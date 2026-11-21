@@ -118,6 +118,7 @@ import kotlinx.coroutines.withContext
 fun LowTubeSearchScreen(
     googleAccountName: String,
     googleAccountEmail: String,
+    youtubeLibraryAccountKey: String = googleAccountEmail,
     googleAccountAvatarUrl: String = "",
     googleAccountMessage: String,
     youtubeBrowserSessionConnected: Boolean = false,
@@ -464,7 +465,7 @@ fun LowTubeSearchScreen(
                 "subscriptions" -> mainTabState.SaveableStateProvider("subscriptions") {
                     SubscriptionsTab(
                         repository = libraryRepository,
-                        accountEmail = googleAccountEmail,
+                        accountEmail = youtubeLibraryAccountKey,
                         refreshRevision = libraryRevision,
                         feedRefreshPreset = feedRefreshPreset,
                         youtubeSyncBusy = youtubeSyncBusy,

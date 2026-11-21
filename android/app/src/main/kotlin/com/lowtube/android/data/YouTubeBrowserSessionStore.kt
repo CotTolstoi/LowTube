@@ -29,6 +29,16 @@ internal data class YouTubeBrowserCookie(
 )
 
 internal data class YouTubeBrowserSession(val cookies: List<YouTubeBrowserCookie>) {
+    fun libraryKey(): String {
+        val identityMaterial = cookies.asSequence()
+            .filter { it.name in setOf("LOGIN_INFO", "SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID") }
+            .sortedBy(YouTubeBrowserCookie::name)
+            .joinToString("\u0000") { "${it.name}=${it.value}" }
+        require(identityMaterial.isNotBlank()) { "The imported YouTube browser session has no account identity." }
+        val digest = MessageDigest.getInstance("SHA-256").digest(identityMaterial.toByteArray(Charsets.UTF_8))
+        return "browser:" + digest.take(16).joinToString("") { "%02x".format(it) }
+    }
+
     fun cookieHeader(host: String = YOUTUBE_HOST, path: String = "/", nowSeconds: Long = System.currentTimeMillis() / 1000L): String =
         cookies.asSequence()
             .filter { it.expiresAtSeconds == 0L || it.expiresAtSeconds > nowSeconds }

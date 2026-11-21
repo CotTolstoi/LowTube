@@ -1,5 +1,13 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.25 — 2026-11-22
+
+Імпортована браузерна YouTube-сесія тепер може читати список каналів із приватної сторінки InnerTube `FEchannels` і синхронізувати його у вкладку Підписки. Дані прив’язуються до локального SHA-256 відбитка auth-cookie, а не зберігають адресу чи саме значення cookies; запит лише читає підписки й не виконує subscribe/unsubscribe. Оригінальний YouTube Data API/OAuth маршрут лишився. `FEchannels` — недокументований endpoint; сумісність і реальна синхронізація не підтверджені, бо цього разу активний cookie-файл не імпортувався. До 50 сторінок і 5000 каналів обмежено на клієнті; незавершене/відхилене завантаження не замінює наявний локальний список.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.25-android-dev`, versionCode 26, minSdk 23 установлено та відкрито на Xiaomi Pad 6 і Android 6/API23 AVD. На планшеті `MainActivity` top-resumed; мережевий sync, авторизаційний запит і playback не запускалися. Коротка foreground-вибірка Pad 6 після встановлення: CPU 0%, PSS 245 296 KiB, RSS 337 512 KiB, SwapPss 585 KiB; системна RAM 5 746 340/913 756 KiB total/available. Це точкова вибірка, не benchmark.
+
+APK: 24 840 150 bytes, SHA-256 `E57A87C21EEF1EF28EAE1D09F213414BEE3BABA0F360E224C5231783C3E54E08`.
+
 ## Версія 0.1.24 — 2026-11-22
 
 Додано альтернативний шлях для читання історії YouTube без OAuth client configuration: у Profile можна вибрати експортований Netscape `cookies.txt`; імпортер читає не більше 2 MiB і залишає лише allowlist login-cookie для `youtube.com`. До збереження LowTube перевіряє `LOGGED_IN` через HTTPS homepage request. Cookie-значення не журналюються, не передаються на сторонні хости та зберігаються лише зашифрованими AES-GCM файлом у `noBackupFilesDir`, ключ — у Android Keystore. Імпортована сесія наразі використовується лише для експериментального read-only FEhistory; підписки й зміни акаунта як і раніше потребують штатної Google Authorization. Реальний `cookies.txt` цього разу не імпортувався, тому прийняття YouTube, FEhistory та поведінка після ротації cookie ще не перевірені; акаунт не вважається підтвердженим до такого acceptance.

@@ -85,6 +85,7 @@ fun MainNavigation(
     googleAccountAvatarUrl: String = "",
     googleAccountMessage: String,
     youtubeBrowserSessionConnected: Boolean = false,
+    youtubeBrowserLibraryKey: String = "",
     googleSignInBusy: Boolean,
     youtubeSyncBusy: Boolean,
     onGoogleSignIn: () -> Unit,
@@ -96,6 +97,9 @@ fun MainNavigation(
     onRequestYouTubeHistoryPage: (String?, (Result<SearchPage>) -> Unit) -> Unit,
     onRequestYouTubeCookieHistoryPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, completion ->
         completion(Result.failure(IllegalStateException("Browser session history is unavailable.")))
+    },
+    onRequestBrowserYouTubeSubscriptions: ((Result<List<YouTubeSubscription>>) -> Unit) -> Unit = { completion ->
+        completion(Result.failure(IllegalStateException("Browser session subscriptions are unavailable.")))
     },
     onChangeYouTubeSubscription: (String, Boolean, (Result<Unit>) -> Unit) -> Unit,
     onDarkThemeChanged: (Boolean) -> Unit,
@@ -123,6 +127,10 @@ fun MainNavigation(
     val preferences = remember(context) { context.getSharedPreferences("lowtube_settings", android.content.Context.MODE_PRIVATE) }
     val currentGoogleAccountEmail by rememberUpdatedState(googleAccountEmail)
     val currentBrowserSessionConnected by rememberUpdatedState(youtubeBrowserSessionConnected)
+    val youtubeLibraryAccountKey = remember(googleAccountEmail, youtubeBrowserSessionConnected, youtubeBrowserLibraryKey) {
+        googleAccountEmail.ifBlank { if (youtubeBrowserSessionConnected) youtubeBrowserLibraryKey else "" }
+    }
+    val currentYoutubeLibraryAccountKey by rememberUpdatedState(youtubeLibraryAccountKey)
     DisposableEffect(library) {
         library.localizeWatchLater(context.getString(R.string.watch_later))
         onDispose { library.close() }
@@ -151,8 +159,8 @@ fun MainNavigation(
     var queueRevision by remember(library) { mutableIntStateOf(0) }
     var expandingQueueRowId by remember(library) { mutableStateOf<Long?>(null) }
     var followedChannels by remember(library) { mutableStateOf(library.localChannels().map { it.id }.toSet()) }
-    val youtubeFollowedChannels = remember(library, libraryRevision, googleAccountEmail) {
-        library.channels(googleAccountEmail).filter { it.fromYouTubeAccount }.map { it.id }.toSet()
+    val youtubeFollowedChannels = remember(library, libraryRevision, youtubeLibraryAccountKey) {
+        library.channels(youtubeLibraryAccountKey).filter { it.fromYouTubeAccount }.map { it.id }.toSet()
     }
     val toggleFollowChannel: (VideoItem) -> Boolean = { video ->
         if (googleAccountEmail.isNotBlank()) {
@@ -597,6 +605,7 @@ fun MainNavigation(
                 LowTubeSearchScreen(
                     googleAccountName = googleAccountName,
                     googleAccountEmail = googleAccountEmail,
+                    youtubeLibraryAccountKey = youtubeLibraryAccountKey,
                     googleAccountAvatarUrl = googleAccountAvatarUrl,
                     googleAccountMessage = googleAccountMessage,
                     youtubeBrowserSessionConnected = youtubeBrowserSessionConnected,
@@ -616,13 +625,19 @@ fun MainNavigation(
                     youtubeSyncMessage = youtubeSyncMessage,
                     onSyncYouTubeSubscriptions = {
                         youtubeSyncMessage = ""
-                        onRequestYouTubeSync { result ->
-                            if (currentGoogleAccountEmail.isBlank()) {
+                        val browserSessionSync = currentGoogleAccountEmail.isBlank() && currentBrowserSessionConnected
+                        val requestedOwner = if (browserSessionSync) currentYoutubeLibraryAccountKey else currentGoogleAccountEmail
+                        val completeSync: (Result<List<YouTubeSubscription>>) -> Unit = complete@{ result ->
+                            val sameIdentity = if (browserSessionSync) {
+                                currentGoogleAccountEmail.isBlank() && currentBrowserSessionConnected &&
+                                    currentYoutubeLibraryAccountKey == requestedOwner
+                            } else currentGoogleAccountEmail.equals(requestedOwner, ignoreCase = true)
+                            if (!sameIdentity) {
                                 youtubeSyncMessage = context.getString(R.string.youtube_sync_failed)
-                                return@onRequestYouTubeSync
+                                return@complete
                             }
                             result.onSuccess { subscriptions ->
-                                runCatching { library.replaceYouTubeAccountSubscriptions(currentGoogleAccountEmail, subscriptions) }
+                                runCatching { library.replaceYouTubeAccountSubscriptions(requestedOwner, subscriptions) }
                                     .onSuccess {
                                         libraryRevision++
                                         youtubeSyncMessage = context.getString(R.string.youtube_sync_success, subscriptions.size)
@@ -630,6 +645,8 @@ fun MainNavigation(
                                     .onFailure { youtubeSyncMessage = it.message ?: context.getString(R.string.youtube_sync_failed) }
                             }.onFailure { youtubeSyncMessage = it.message ?: context.getString(R.string.youtube_sync_failed) }
                         }
+                        if (browserSessionSync) onRequestBrowserYouTubeSubscriptions(completeSync)
+                        else onRequestYouTubeSync(completeSync)
                     },
                     youtubeHistoryItems = youtubeHistoryItems,
                     youtubeHistoryBusy = youtubeHistoryBusy || youtubeSyncBusy,

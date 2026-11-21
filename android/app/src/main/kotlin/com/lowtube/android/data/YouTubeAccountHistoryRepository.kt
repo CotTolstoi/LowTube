@@ -7,6 +7,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -37,6 +38,33 @@ internal class YouTubeAccountHistoryRepository(
         configuration("en", session).loggedIn
     }
 
+    /** Experimental, read-only account subscription list. YouTube may change this private endpoint. */
+    suspend fun subscriptions(session: YouTubeBrowserSession, language: String = "en") = withContext(Dispatchers.IO) {
+        require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+        val configuration = configuration(language, session)
+        if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
+        val subscriptions = linkedMapOf<String, String>()
+        var continuation: String? = null
+        repeat(MAX_SUBSCRIPTION_PAGES) { pageIndex ->
+            val root = browse(session, configuration, SUBSCRIPTIONS_BROWSE_ID, continuation, language)
+            collectChannels(root, subscriptions)
+            if (subscriptions.size > MAX_YOUTUBE_SUBSCRIPTIONS) {
+                throw IOException("YouTube returned too many subscriptions to import safely.")
+            }
+            continuation = findContinuation(root)
+            if (continuation != null && continuation.length > MAX_CONTINUATION_LENGTH) {
+                throw IOException("YouTube returned an invalid subscriptions continuation.")
+            }
+            if (continuation.isNullOrBlank()) return@withContext subscriptions.map { (id, title) ->
+                com.lowtube.android.model.YouTubeSubscription(id, title)
+            }
+            if (pageIndex == MAX_SUBSCRIPTION_PAGES - 1) {
+                throw IOException("YouTube returned too many subscription pages. Try again later.")
+            }
+        }
+        subscriptions.map { (id, title) -> com.lowtube.android.model.YouTubeSubscription(id, title) }
+    }
+
     private suspend fun pageInternal(
         accessToken: String?,
         cookieSession: YouTubeBrowserSession?,
@@ -54,7 +82,24 @@ internal class YouTubeAccountHistoryRepository(
             "YouTube returned an invalid history continuation. Reload the history page."
         }
         val configuration = configuration(language, cookieSession)
-        val body = historyBrowseBody(configuration, language, token)
+        val root = browse(cookieSession, configuration, HISTORY_BROWSE_ID, token, language, accessToken)
+        val page = pageParser.parseSearchPage(root)
+        if (page.items.size > MAX_PAGE_ITEMS) throw IOException("YouTube returned too many account-history entries in one page.")
+        if (page.continuation?.length?.let { it > MAX_CONTINUATION_LENGTH } == true) {
+            throw IOException("YouTube returned an invalid account-history continuation.")
+        }
+        page
+    }
+
+    private fun browse(
+        cookieSession: YouTubeBrowserSession?,
+        configuration: Configuration,
+        browseId: String,
+        continuation: String?,
+        language: String,
+        accessToken: String? = null,
+    ): JSONObject {
+        val body = browseBody(configuration, language, browseId, continuation)
         val url = okhttp3.HttpUrl.Builder()
             .scheme("https")
             .host(YOUTUBE_HOST)
@@ -85,7 +130,7 @@ internal class YouTubeAccountHistoryRepository(
         val request = requestBuilder
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        client.newCall(request).execute().use { response ->
+        return client.newCall(request).execute().use { response ->
             if (response.request.url.host != YOUTUBE_HOST || response.request.url.scheme != "https") {
                 throw IOException("YouTube redirected the account-history request to an unexpected host.")
             }
@@ -93,12 +138,7 @@ internal class YouTubeAccountHistoryRepository(
             val responseBody = response.body ?: throw IOException("YouTube returned an empty account-history page.")
             if (responseBody.contentLength() > MAX_RESPONSE_BYTES) throw IOException("YouTube returned an oversized account-history page.")
             val root = JSONObject(readBounded(responseBody.byteStream(), MAX_RESPONSE_BYTES))
-            val page = pageParser.parseSearchPage(root)
-            if (page.items.size > MAX_PAGE_ITEMS) throw IOException("YouTube returned too many account-history entries in one page.")
-            if (page.continuation?.length?.let { it > MAX_CONTINUATION_LENGTH } == true) {
-                throw IOException("YouTube returned an invalid account-history continuation.")
-            }
-            page
+            root
         }
     }
 
@@ -145,7 +185,10 @@ internal class YouTubeAccountHistoryRepository(
         return loaded
     }
 
-    internal fun historyBrowseBody(configuration: Configuration, language: String, continuation: String?): JSONObject {
+    internal fun historyBrowseBody(configuration: Configuration, language: String, continuation: String?): JSONObject =
+        browseBody(configuration, language, HISTORY_BROWSE_ID, continuation)
+
+    private fun browseBody(configuration: Configuration, language: String, browseId: String, continuation: String?): JSONObject {
         val clientContext = JSONObject()
             .put("clientName", "WEB")
             .put("clientVersion", configuration.clientVersion)
@@ -155,9 +198,50 @@ internal class YouTubeAccountHistoryRepository(
             .put("utcOffsetMinutes", 0)
         if (configuration.visitorData.isNotBlank()) clientContext.put("visitorData", configuration.visitorData)
         val body = JSONObject().put("context", JSONObject().put("client", clientContext))
-        if (continuation.isNullOrBlank()) body.put("browseId", HISTORY_BROWSE_ID)
+        if (continuation.isNullOrBlank()) body.put("browseId", browseId)
         else body.put("continuation", continuation)
         return body
+    }
+
+    private fun collectChannels(value: Any?, output: MutableMap<String, String>) {
+        when (value) {
+            is JSONObject -> {
+                val renderer = value.optJSONObject("channelRenderer")
+                if (renderer != null) {
+                    val id = renderer.optString("channelId")
+                    val titleValue = renderer.opt("title")
+                    val title = when (titleValue) {
+                        is JSONObject -> titleValue.optString("simpleText").ifBlank {
+                            titleValue.optJSONArray("runs")?.let { runs ->
+                                buildString { for (index in 0 until runs.length()) append(runs.optJSONObject(index)?.optString("text").orEmpty()) }
+                            }.orEmpty()
+                        }
+                        null -> ""
+                        else -> ""
+                    }.trim()
+                    if (CHANNEL_ID.matches(id) && title.isNotBlank() && title.length <= 250 && id !in output) output[id] = title
+                }
+                val keys = value.keys()
+                while (keys.hasNext()) collectChannels(value.opt(keys.next()), output)
+            }
+            is JSONArray -> for (index in 0 until value.length()) collectChannels(value.opt(index), output)
+            null -> Unit
+            else -> Unit
+        }
+    }
+
+    private fun findContinuation(value: Any?): String? = when (value) {
+        is JSONObject -> {
+            value.optJSONObject("continuationCommand")?.optString("token")?.takeIf(String::isNotBlank)
+                ?: run {
+                    val keys = value.keys()
+                    var found: String? = null
+                    while (keys.hasNext() && found == null) found = findContinuation(value.opt(keys.next()))
+                    found
+                }
+        }
+        is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { findContinuation(value.opt(it)) }
+        else -> null
     }
 
     private fun embeddedObject(source: String, marker: String): JSONObject? {
@@ -221,6 +305,9 @@ internal class YouTubeAccountHistoryRepository(
     private companion object {
         const val YOUTUBE_HOST = "www.youtube.com"
         const val HISTORY_BROWSE_ID = "FEhistory"
+        private const val SUBSCRIPTIONS_BROWSE_ID = "FEchannels"
+        private const val MAX_SUBSCRIPTION_PAGES = 50
+        private const val MAX_YOUTUBE_SUBSCRIPTIONS = 5_000
         const val MAX_ACCESS_TOKEN_LENGTH = 16_384
         const val MAX_CONTINUATION_LENGTH = 16_384
         const val MAX_VISITOR_DATA_LENGTH = 4_096
@@ -230,6 +317,7 @@ internal class YouTubeAccountHistoryRepository(
         const val CONFIGURATION_TTL_MS = 15 * 60 * 1000L
         val API_KEY = Regex("^[A-Za-z0-9_-]{20,256}$")
         val CLIENT_VERSION = Regex("^[0-9.]{1,64}$")
+        val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
     }
