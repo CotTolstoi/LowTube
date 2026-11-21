@@ -115,6 +115,8 @@
     <string name="youtube_comments_failed">Could not load comments. Try again.</string>
     <string name="youtube_comment_author">YouTube user</string>
     <string name="youtube_pinned_comment">Pinned comment</string>
+    <string name="comments_sort_top">Top comments</string>
+    <string name="comments_sort_newest">Newest first</string>
     <string name="youtube_watch_later_playlist">YouTube Watch later</string>
     <string name="load_youtube_playlists">Load</string>
     <string name="loading_youtube_playlists">Loading…</string>

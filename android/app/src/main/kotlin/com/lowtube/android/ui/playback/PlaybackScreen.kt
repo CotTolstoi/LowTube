@@ -30,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -169,6 +170,7 @@ fun PlaybackScreen(
     var watchedVideo by remember(video.id, playbackRequestId) { mutableStateOf(video) }
     var descriptionExpanded by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
     var commentsExpanded by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
+    var commentsNewestFirst by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
     var comments by remember(video.id, playbackRequestId) { mutableStateOf(emptyList<com.lowtube.android.model.YouTubeComment>()) }
     var commentsContinuation by remember(video.id, playbackRequestId) { mutableStateOf<String?>(null) }
     var commentsCountText by remember(video.id, playbackRequestId) { mutableStateOf("") }
@@ -197,7 +199,7 @@ fun PlaybackScreen(
         commentsMessage = ""
         playbackScope.launch {
             try {
-                val page = repository.commentsPage(watchedVideo.id, continuation, AppLocale.language(context))
+                val page = repository.commentsPage(watchedVideo.id, continuation, AppLocale.language(context), commentsNewestFirst)
                 comments = if (continuation == null) page.items else (comments + page.items).distinctBy { it.id }
                 commentsContinuation = page.continuation
                 commentsCountText = page.countText.ifBlank { commentsCountText }
@@ -1082,6 +1084,34 @@ fun PlaybackScreen(
                             }
                         }
                         if (commentsExpanded) {
+                            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = !commentsNewestFirst,
+                                    onClick = {
+                                        if (commentsNewestFirst && !commentsBusy) {
+                                            commentsNewestFirst = false
+                                            comments = emptyList()
+                                            commentsContinuation = null
+                                            commentsLoaded = false
+                                            loadComments()
+                                        }
+                                    },
+                                    label = { Text(stringResource(R.string.comments_sort_top)) },
+                                )
+                                FilterChip(
+                                    selected = commentsNewestFirst,
+                                    onClick = {
+                                        if (!commentsNewestFirst && !commentsBusy) {
+                                            commentsNewestFirst = true
+                                            comments = emptyList()
+                                            commentsContinuation = null
+                                            commentsLoaded = false
+                                            loadComments()
+                                        }
+                                    },
+                                    label = { Text(stringResource(R.string.comments_sort_newest)) },
+                                )
+                            }
                             if (commentsBusy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                             if (commentsMessage.isNotBlank()) Text(commentsMessage, color = MaterialTheme.colorScheme.error)
                             if (commentsLoaded && comments.isEmpty() && commentsMessage.isBlank()) {

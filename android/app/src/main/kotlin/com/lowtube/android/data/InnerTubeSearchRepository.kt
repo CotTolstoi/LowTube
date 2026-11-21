@@ -104,7 +104,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
         }
 
     /** Loads public YouTube comments through the experimental WEB `next` endpoint. */
-    suspend fun commentsPage(videoId: String, continuation: String? = null, language: String = "en"): YouTubeCommentPage =
+    suspend fun commentsPage(videoId: String, continuation: String? = null, language: String = "en", newestFirst: Boolean = false): YouTubeCommentPage =
         withContext(Dispatchers.IO) {
             operationMutex.withLock {
                 require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
@@ -119,7 +119,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
                 if (token == null) {
                     val requestToken = generateCommentContinuation(videoId)
                     initial = requestNextContinuation(language, requestToken)
-                    token = commentSortContinuation(initial)
+                    token = commentSortContinuation(initial, newestFirst)
                         ?: extractCommentContinuation(initial)
                         ?: return@withLock YouTubeCommentPage(emptyList(), null, countText(initial))
                 }
@@ -1400,7 +1400,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
         return android.util.Base64.encodeToString(raw.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
     }
 
-    private fun commentSortContinuation(root: JSONObject): String? {
+    private fun commentSortContinuation(root: JSONObject, newestFirst: Boolean): String? {
         var token: String? = null
         fun visit(value: Any?, depth: Int) {
             if (token != null || depth > 40) return
@@ -1409,7 +1409,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
                 is JSONObject -> {
                     val header = value.optJSONObject("commentsHeaderRenderer")
                     val items = header?.optJSONObject("sortMenu")?.optJSONObject("sortFilterSubMenuRenderer")?.optJSONArray("subMenuItems")
-                    val first = items?.optJSONObject(0)
+                    val first = items?.optJSONObject(if (newestFirst) 1 else 0)
                     token = first?.optJSONObject("serviceEndpoint")?.optJSONObject("continuationCommand")?.optString("token")
                         ?.takeIf(String::isNotBlank)
                         ?: first?.optJSONObject("continuation")?.optString("reloadContinuationData")?.takeIf(String::isNotBlank)
