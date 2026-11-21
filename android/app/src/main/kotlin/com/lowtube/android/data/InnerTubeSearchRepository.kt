@@ -9,6 +9,8 @@ import com.lowtube.android.model.ChannelHeader
 import com.lowtube.android.model.ResolvedVideoStream
 import com.lowtube.android.model.SavedChannel
 import com.lowtube.android.model.VideoItem
+import com.lowtube.android.model.YouTubeComment
+import com.lowtube.android.model.YouTubeCommentPage
 import com.lowtube.android.model.DownloadFormatOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -98,6 +100,38 @@ class InnerTubeSearchRepository(context: Context? = null) {
                 if (channelUrl && header != null && header.channelId.isBlank() && CHANNEL_ID.matches(channelBrowseId)) {
                     page.copy(channelHeader = header.copy(channelId = channelBrowseId))
                 } else page
+            }
+        }
+
+    /** Loads public YouTube comments through the experimental WEB `next` endpoint. */
+    suspend fun commentsPage(videoId: String, continuation: String? = null, language: String = "en"): YouTubeCommentPage =
+        withContext(Dispatchers.IO) {
+            operationMutex.withLock {
+                require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
+                continuation?.takeIf(String::isNotBlank)?.let {
+                    require(it.length <= MAX_COMMENT_CONTINUATION_LENGTH) { "YouTube returned an invalid comments continuation." }
+                }
+                throwIfCoolingDown()
+                configure(language)
+                val countText: (JSONObject) -> String = ::commentCountText
+                var initial: JSONObject? = null
+                var token = continuation?.takeIf(String::isNotBlank)
+                if (token == null) {
+                    val requestToken = generateCommentContinuation(videoId)
+                    initial = requestNextContinuation(language, requestToken)
+                    token = commentSortContinuation(initial)
+                        ?: extractCommentContinuation(initial)
+                        ?: return@withLock YouTubeCommentPage(emptyList(), null, countText(initial))
+                }
+                val root = requestNextContinuation(language, token!!)
+                val comments = (initial?.let(::parseYouTubeComments).orEmpty() + parseYouTubeComments(root))
+                    .distinctBy { it.id }
+                    .take(MAX_COMMENT_PAGE_ITEMS)
+                YouTubeCommentPage(
+                    items = comments,
+                    continuation = extractCommentContinuation(root)?.take(MAX_COMMENT_CONTINUATION_LENGTH),
+                    countText = countText(initial ?: root),
+                )
             }
         }
 
@@ -1345,6 +1379,168 @@ class InnerTubeSearchRepository(context: Context? = null) {
         return failure is SocketTimeoutException || failure is SocketException || failure is UnknownHostException
     }
 
+    private suspend fun requestNextContinuation(language: String, continuation: String): JSONObject {
+        val body = JSONObject()
+            .put("context", context(language))
+            .put("continuation", continuation)
+        val path = "/youtubei/v1/next?key=${urlEncode(apiKey)}&prettyPrint=false"
+        val root = JSONObject(catalogueRequest(path, body.toString()))
+        root.optJSONObject("responseContext")?.optString("visitorData")?.takeIf(String::isNotBlank)?.let { visitorData = it }
+        return root
+    }
+
+    private fun generateCommentContinuation(videoId: String): String {
+        val raw = buildString {
+            append(0x12.toChar()); append('\r'); append(0x12.toChar()); append(0x0b.toChar())
+            append(videoId); append(0x18.toChar()); append(0x06.toChar()); append("2'\"")
+            append(0x11.toChar()); append('"'); append(0x0b.toChar()); append(videoId)
+            append('0'); append(0x00.toChar()); append('x'); append(0x02.toChar()); append('0')
+            append(0x00.toChar()); append('B'); append(0x10.toChar()); append("comments-section")
+        }
+        return android.util.Base64.encodeToString(raw.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+    }
+
+    private fun commentSortContinuation(root: JSONObject): String? {
+        var token: String? = null
+        fun visit(value: Any?, depth: Int) {
+            if (token != null || depth > 40) return
+            when (value) {
+                is JSONArray -> for (i in 0 until value.length()) visit(value.opt(i), depth + 1)
+                is JSONObject -> {
+                    val header = value.optJSONObject("commentsHeaderRenderer")
+                    val items = header?.optJSONObject("sortMenu")?.optJSONObject("sortFilterSubMenuRenderer")?.optJSONArray("subMenuItems")
+                    val first = items?.optJSONObject(0)
+                    token = first?.optJSONObject("serviceEndpoint")?.optJSONObject("continuationCommand")?.optString("token")
+                        ?.takeIf(String::isNotBlank)
+                        ?: first?.optJSONObject("continuation")?.optString("reloadContinuationData")?.takeIf(String::isNotBlank)
+                    if (token == null) {
+                        val keys = value.keys()
+                        while (keys.hasNext() && token == null) visit(value.opt(keys.next()), depth + 1)
+                    }
+                }
+            }
+        }
+        visit(root, 0)
+        return token
+    }
+
+    private fun commentCountText(root: JSONObject): String {
+        var result = ""
+        fun visit(value: Any?, depth: Int) {
+            if (result.isNotBlank() || depth > 40) return
+            when (value) {
+                is JSONArray -> for (i in 0 until value.length()) visit(value.opt(i), depth + 1)
+                is JSONObject -> {
+                    val header = value.optJSONObject("commentsHeaderRenderer")
+                    result = text(header?.opt("countText")).ifBlank { text(header?.opt("commentsCount")) }
+                    if (result.isBlank()) {
+                        val keys = value.keys()
+                        while (keys.hasNext() && result.isBlank()) visit(value.opt(keys.next()), depth + 1)
+                    }
+                }
+            }
+        }
+        visit(root, 0)
+        return result
+    }
+
+    private fun extractCommentContinuation(root: JSONObject): String? {
+        var token: String? = null
+        fun visit(value: Any?, depth: Int) {
+            if (token != null || depth > 48) return
+            when (value) {
+                is JSONArray -> for (i in 0 until value.length()) visit(value.opt(i), depth + 1)
+                is JSONObject -> {
+                    if (value.has("continuationItemRenderer")) {
+                        val item = value.optJSONObject("continuationItemRenderer")
+                        token = item?.optJSONObject("continuationEndpoint")?.optJSONObject("continuationCommand")?.optString("token")
+                            ?.takeIf(String::isNotBlank)
+                            ?: item?.optJSONObject("button")?.optJSONObject("buttonRenderer")?.optJSONObject("command")
+                                ?.optJSONObject("continuationCommand")?.optString("token")?.takeIf(String::isNotBlank)
+                    }
+                    if (token == null) {
+                        val keys = value.keys()
+                        while (keys.hasNext() && token == null) {
+                            val key = keys.next()
+                            if (key !in setOf("replies", "commentThreadRenderer", "commentsHeaderRenderer", "sortMenu", "sortFilterSubMenuRenderer")) {
+                                visit(value.opt(key), depth + 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        visit(root, 0)
+        return token
+    }
+
+    private fun parseYouTubeComments(root: JSONObject): List<YouTubeComment> {
+        val entities = root.optJSONObject("frameworkUpdates")?.optJSONObject("entityBatchUpdate")?.optJSONArray("mutations")
+        val output = LinkedHashMap<String, YouTubeComment>()
+        fun parseLegacy(renderer: JSONObject): YouTubeComment? {
+            val id = renderer.optString("commentId").takeIf(String::isNotBlank) ?: return null
+            val authorEndpoint = renderer.optJSONObject("authorEndpoint")?.optJSONObject("browseEndpoint")
+            val thumbnails = renderer.optJSONObject("authorThumbnail")?.optJSONArray("thumbnails")
+            val avatar = thumbnails?.optJSONObject((thumbnails.length() - 1).coerceAtLeast(0))?.optString("url").orEmpty()
+            return YouTubeComment(
+                id = id,
+                author = text(renderer.opt("authorText")),
+                authorChannelId = authorEndpoint?.optString("browseId").orEmpty(),
+                authorAvatarUrl = avatar.takeIf { it.startsWith("https://") && it.length <= 2_000 }.orEmpty(),
+                text = text(renderer.opt("contentText")).take(8_000),
+                published = text(renderer.opt("publishedTimeText")).take(120),
+                likeCount = text(renderer.opt("voteCount")).take(64),
+                pinned = renderer.has("pinnedCommentBadge"),
+            )
+        }
+        fun parseModern(viewModel: JSONObject): YouTubeComment? {
+            val ids = listOf(viewModel.optString("commentKey"), viewModel.optString("toolbarStateKey"))
+                .filter(String::isNotBlank).toSet()
+            if (ids.isEmpty() || entities == null) return null
+            for (i in 0 until entities.length()) {
+                val mutation = entities.optJSONObject(i) ?: continue
+                if (mutation.optString("entityKey") !in ids) continue
+                val payload = mutation.optJSONObject("payload")?.optJSONObject("commentEntityPayload") ?: continue
+                val props = payload.optJSONObject("properties") ?: continue
+                val id = props.optString("commentId").takeIf(String::isNotBlank) ?: continue
+                val author = payload.optJSONObject("author")
+                val toolbar = payload.optJSONObject("toolbar")
+                return YouTubeComment(
+                    id = id,
+                    author = author?.optString("displayName").orEmpty(),
+                    authorChannelId = author?.optString("channelId").orEmpty(),
+                    authorAvatarUrl = author?.optString("avatarThumbnailUrl")?.takeIf { it.startsWith("https://") && it.length <= 2_000 }.orEmpty(),
+                    text = props.optJSONObject("content")?.optJSONObject("content")?.optString("content")?.take(8_000).orEmpty(),
+                    published = props.optString("publishedTime").take(120),
+                    likeCount = toolbar?.optString("likeCountA11y")?.take(64).orEmpty(),
+                    pinned = viewModel.optJSONObject("pinnedText") != null,
+                )
+            }
+            return null
+        }
+        fun walk(value: Any?, depth: Int) {
+            if (depth > 48 || output.size >= MAX_COMMENT_PAGE_ITEMS) return
+            when (value) {
+                is JSONArray -> for (i in 0 until value.length()) walk(value.opt(i), depth + 1)
+                is JSONObject -> {
+                    val thread = value.optJSONObject("commentThreadRenderer")
+                    if (thread != null) {
+                        val old = thread.optJSONObject("comment")?.optJSONObject("commentRenderer")
+                        val modernVm = thread.optJSONObject("commentViewModel")?.optJSONObject("commentViewModel")
+                            ?: value.optJSONObject("commentViewModel")
+                        val item = old?.let(::parseLegacy) ?: modernVm?.let(::parseModern)
+                        if (item != null) output.putIfAbsent(item.id, item)
+                        return
+                    }
+                    val keys = value.keys()
+                    while (keys.hasNext() && output.size < MAX_COMMENT_PAGE_ITEMS) walk(value.opt(keys.next()), depth + 1)
+                }
+            }
+        }
+        walk(root, 0)
+        return output.values.toList()
+    }
+
     internal fun parseSearchPage(root: JSONObject): SearchPage {
         val result = linkedMapOf<String, VideoItem>()
         var continuation: String? = null
@@ -1914,6 +2110,8 @@ class InnerTubeSearchRepository(context: Context? = null) {
         private val SUPPORTED_DOWNLOAD_MIME_TYPES = setOf("video/mp4", "video/webm", "audio/mp4", "audio/webm", "audio/mpeg")
         private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
         private const val MAX_PAGE_ITEMS = 100
+        private const val MAX_COMMENT_PAGE_ITEMS = 50
+        private const val MAX_COMMENT_CONTINUATION_LENGTH = 16_384
         private const val MAX_JSON_DEPTH = 80
         private const val RECOMMENDATION_TOPIC_CONTINUATION_PREFIX = "lowtube:topic:"
         private const val MAX_DIAGNOSTIC_RESPONSE_FIELDS = 8

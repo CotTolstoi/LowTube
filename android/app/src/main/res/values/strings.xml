@@ -106,6 +106,15 @@
     <string name="video_views_count">%1$s views</string>
     <string name="video_published_date">Published %1$s</string>
     <string name="video_views_and_date">%1$s views • Published %2$s</string>
+    <string name="youtube_comments">Comments</string>
+    <string name="show_comments">View comments</string>
+    <string name="hide_comments">Hide comments</string>
+    <string name="comments_loading">Loading comments…</string>
+    <string name="load_more_comments">Load more comments</string>
+    <string name="youtube_comments_empty">No comments are available for this video.</string>
+    <string name="youtube_comments_failed">Could not load comments. Try again.</string>
+    <string name="youtube_comment_author">YouTube user</string>
+    <string name="youtube_pinned_comment">Pinned comment</string>
     <string name="youtube_watch_later_playlist">YouTube Watch later</string>
     <string name="load_youtube_playlists">Load</string>
     <string name="loading_youtube_playlists">Loading…</string>

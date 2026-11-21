@@ -12,6 +12,11 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.util.Log
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
@@ -74,6 +79,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
 import com.lowtube.android.R
+import com.lowtube.android.AppLocale
 import com.lowtube.android.data.InnerTubeSearchRepository
 import com.lowtube.android.data.LocalLibraryRepository
 import com.lowtube.android.data.PlaybackStreamPreferences
@@ -98,6 +104,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.isActive
+
+private val YOUTUBE_COMMENT_VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -160,6 +168,13 @@ fun PlaybackScreen(
     var shouldResumePlayback by rememberSaveable(video.id, playbackRequestId, localAudioTrack?.uri) { mutableStateOf(true) }
     var watchedVideo by remember(video.id, playbackRequestId) { mutableStateOf(video) }
     var descriptionExpanded by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
+    var commentsExpanded by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
+    var comments by remember(video.id, playbackRequestId) { mutableStateOf(emptyList<com.lowtube.android.model.YouTubeComment>()) }
+    var commentsContinuation by remember(video.id, playbackRequestId) { mutableStateOf<String?>(null) }
+    var commentsCountText by remember(video.id, playbackRequestId) { mutableStateOf("") }
+    var commentsBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
+    var commentsLoaded by remember(video.id, playbackRequestId) { mutableStateOf(false) }
+    var commentsMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
     val historyGeneration = remember(library, video.id, playbackRequestId) { library.watchHistoryGeneration }
     var displayedFollowState by remember(video.id, playbackRequestId) { mutableStateOf(isFollowing) }
     var readyNotified by remember(video.id, playbackRequestId) { mutableStateOf(false) }
@@ -176,6 +191,26 @@ fun PlaybackScreen(
     var resolvingQueueRowId by remember { mutableStateOf<Long?>(null) }
     var lastObservedDurationMs by remember(video.id, playbackRequestId) { mutableStateOf(0L) }
     val playbackScope = rememberCoroutineScope()
+    fun loadComments(continuation: String? = null) {
+        if (commentsBusy || localAudioTrack != null || watchedVideo.kind == "local-audio") return
+        commentsBusy = true
+        commentsMessage = ""
+        playbackScope.launch {
+            try {
+                val page = repository.commentsPage(watchedVideo.id, continuation, AppLocale.language(context))
+                comments = if (continuation == null) page.items else (comments + page.items).distinctBy { it.id }
+                commentsContinuation = page.continuation
+                commentsCountText = page.countText.ifBlank { commentsCountText }
+                commentsLoaded = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                commentsMessage = failure.message ?: context.getString(R.string.youtube_comments_failed)
+            } finally {
+                commentsBusy = false
+            }
+        }
+    }
     LaunchedEffect(isFollowing, video.id, playbackRequestId) {
         displayedFollowState = isFollowing
     }
@@ -1016,6 +1051,72 @@ fun PlaybackScreen(
                         )
                         TextButton(onClick = { descriptionExpanded = !descriptionExpanded }) {
                             Text(stringResource(if (descriptionExpanded) R.string.show_less else R.string.show_more))
+                        }
+                    }
+                }
+                if (localAudioTrack == null && YOUTUBE_COMMENT_VIDEO_ID.matches(watchedVideo.id)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        androidx.compose.foundation.layout.Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.youtube_comments), style = MaterialTheme.typography.titleMedium)
+                                if (commentsCountText.isNotBlank()) {
+                                    Text(commentsCountText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            TextButton(onClick = {
+                                if (commentsExpanded) commentsExpanded = false else {
+                                    commentsExpanded = true
+                                    if (!commentsLoaded) loadComments()
+                                }
+                            }) {
+                                Text(stringResource(if (commentsExpanded) R.string.hide_comments else R.string.show_comments))
+                            }
+                        }
+                        if (commentsExpanded) {
+                            if (commentsBusy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                            if (commentsMessage.isNotBlank()) Text(commentsMessage, color = MaterialTheme.colorScheme.error)
+                            if (commentsLoaded && comments.isEmpty() && commentsMessage.isBlank()) {
+                                Text(stringResource(R.string.youtube_comments_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            comments.forEach { comment ->
+                                androidx.compose.foundation.layout.Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    if (comment.authorAvatarUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = comment.authorAvatarUrl,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.size(38.dp).clip(CircleShape),
+                                        )
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(comment.author.ifBlank { stringResource(R.string.youtube_comment_author) }, style = MaterialTheme.typography.labelLarge)
+                                            if (comment.published.isNotBlank()) Text(comment.published, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        if (comment.pinned) Text(stringResource(R.string.youtube_pinned_comment), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                        Text(comment.text, style = MaterialTheme.typography.bodyMedium)
+                                        if (comment.likeCount.isNotBlank()) Text("♥ ${comment.likeCount}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            if (commentsContinuation != null) {
+                                TextButton(onClick = { loadComments(commentsContinuation) }, enabled = !commentsBusy) {
+                                    Text(stringResource(if (commentsBusy) R.string.comments_loading else R.string.load_more_comments))
+                                }
+                            }
                         }
                     }
                 }

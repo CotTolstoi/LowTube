@@ -106,6 +106,15 @@
     <string name="video_views_count">%1$s переглядів</string>
     <string name="video_published_date">Опубліковано %1$s</string>
     <string name="video_views_and_date">%1$s переглядів • Опубліковано %2$s</string>
+    <string name="youtube_comments">Коментарі</string>
+    <string name="show_comments">Показати коментарі</string>
+    <string name="hide_comments">Сховати коментарі</string>
+    <string name="comments_loading">Завантаження коментарів…</string>
+    <string name="load_more_comments">Завантажити ще коментарі</string>
+    <string name="youtube_comments_empty">Коментарів до цього відео немає.</string>
+    <string name="youtube_comments_failed">Не вдалося завантажити коментарі. Спробуйте ще раз.</string>
+    <string name="youtube_comment_author">Користувач YouTube</string>
+    <string name="youtube_pinned_comment">Закріплений коментар</string>
     <string name="youtube_watch_later_playlist">Переглянути пізніше на YouTube</string>
     <string name="load_youtube_playlists">Завантажити</string>
     <string name="loading_youtube_playlists">Завантаження…</string>

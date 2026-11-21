@@ -106,6 +106,15 @@
     <string name="video_views_count">%1$s просмотров</string>
     <string name="video_published_date">Опубликовано %1$s</string>
     <string name="video_views_and_date">%1$s просмотров • Опубликовано %2$s</string>
+    <string name="youtube_comments">Комментарии</string>
+    <string name="show_comments">Показать комментарии</string>
+    <string name="hide_comments">Скрыть комментарии</string>
+    <string name="comments_loading">Загрузка комментариев…</string>
+    <string name="load_more_comments">Загрузить ещё комментарии</string>
+    <string name="youtube_comments_empty">Для этого видео нет комментариев.</string>
+    <string name="youtube_comments_failed">Не удалось загрузить комментарии. Попробуйте ещё раз.</string>
+    <string name="youtube_comment_author">Пользователь YouTube</string>
+    <string name="youtube_pinned_comment">Закреплённый комментарий</string>
     <string name="youtube_watch_later_playlist">Посмотреть позже на YouTube</string>
     <string name="load_youtube_playlists">Загрузить</string>
     <string name="loading_youtube_playlists">Загрузка…</string>

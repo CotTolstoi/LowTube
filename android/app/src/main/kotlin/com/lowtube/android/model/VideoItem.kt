@@ -24,6 +24,23 @@ data class SearchPage(
     val channelHeader: ChannelHeader? = null,
 )
 
+data class YouTubeComment(
+    val id: String,
+    val author: String,
+    val authorChannelId: String = "",
+    val authorAvatarUrl: String = "",
+    val text: String,
+    val published: String = "",
+    val likeCount: String = "",
+    val pinned: Boolean = false,
+)
+
+data class YouTubeCommentPage(
+    val items: List<YouTubeComment>,
+    val continuation: String?,
+    val countText: String = "",
+)
+
 data class ChannelHeader(
     val channelId: String = "",
     val title: String,
