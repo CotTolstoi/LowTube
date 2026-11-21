@@ -187,6 +187,7 @@ fun LowTubeSearchScreen(
     val language = currentLanguage()
     val emptySearchMessage = stringResource(R.string.search_empty_query)
     val requestFailedMessage = stringResource(R.string.request_failed_retry)
+    val paginationStoppedMessage = stringResource(R.string.feed_pagination_stopped)
     val downloadFailedMessage = stringResource(R.string.download_failed)
     val mainTabState = rememberSaveableStateHolder()
     val searchGridState = rememberLazyGridState()
@@ -339,7 +340,7 @@ fun LowTubeSearchScreen(
         }
         if (autoLoadAttemptedToken == attemptKey) return@LaunchedEffect
         autoLoadAttemptedToken = attemptKey
-        viewModel.loadMore(requestFailedMessage, pageSize, visibleItems.size)
+        viewModel.loadMore(requestFailedMessage, pageSize, visibleItems.size, paginationStoppedMessage)
     }
 
     val navigationItemColors = NavigationBarItemDefaults.colors(
@@ -684,7 +685,7 @@ fun LowTubeSearchScreen(
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                                 if (visibleItems.isEmpty()) Text(stringResource(R.string.feed_no_matches_yet))
                                 if (state.error != null && !state.homeRefreshFailed) Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                                Button(onClick = { viewModel.loadMore(requestFailedMessage, pageSize, visibleItems.size) }, enabled = !state.loading && !state.loadingMore) {
+                                Button(onClick = { viewModel.loadMore(requestFailedMessage, pageSize, visibleItems.size, paginationStoppedMessage) }, enabled = !state.loading && !state.loadingMore) {
                                     if (state.loadingMore) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                                     else Text(stringResource(R.string.load_more))
                                 }

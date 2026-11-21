@@ -497,3 +497,5 @@
 21.11.2026 16:54:04 UTC, після встановлення `0.1.15-android-dev` на Xiaomi Pad 6 (API33), MainActivity top-resumed, settled idle 5 s: CPU 0,2%, PSS 220,5 MiB, RSS 199,7 MiB, peak RSS 223,3 MiB; RAM 5612/1140 MiB total/available. Одиничний знімок післяінсталяційної стабілізації, не benchmark; playback на планшеті не запускався.
 
 21.11.2026 16:59:26 UTC, після встановлення `0.1.16-android-dev` на Xiaomi Pad 6 (API33), MainActivity top-resumed, settled idle 5 s: CPU 0%, PSS 221,9 MiB, RSS 198,8 MiB, peak RSS 220,7 MiB; RAM 5612/1080 MiB total/available. Одиничний знімок післяінсталяційної стабілізації, не benchmark; playback на планшеті не запускався.
+
+21.11.2026 21:24:50 UTC, після встановлення `0.1.18-android-dev` на Xiaomi Pad 6 (API33), MainActivity top-resumed, settled idle 10 s: CPU 0%, PSS 246,4 MiB, RSS 336,4 MiB, SwapPss 0,5 MiB; RAM 5611,7/984,2 MiB total/available. Одиничний післяінсталяційний знімок, не benchmark; playback і downloads не запускалися.

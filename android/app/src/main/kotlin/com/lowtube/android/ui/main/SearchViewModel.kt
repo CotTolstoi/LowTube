@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lowtube.android.data.InnerTubeSearchRepository
 import com.lowtube.android.model.VideoItem
+import java.security.MessageDigest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +28,9 @@ data class SearchUiState(
     val homeCacheKey: String = "",
     val error: String? = null,
     val homeRefreshFailed: Boolean = false,
+    val continuationPagesLoaded: Int = 0,
+    val requestedContinuationFingerprints: Set<Long> = emptySet(),
+    val paginationStopped: Boolean = false,
 )
 
 class SearchViewModel(
@@ -58,7 +62,12 @@ class SearchViewModel(
         if (!force && cached != null) {
             generation++
             searchJob?.cancel()
-            val restored = cached.copy(displayLimit = pageSize, loading = false, loadingMore = false, error = null)
+            val restored = cached.copy(
+                displayLimit = pageSize,
+                loading = false,
+                loadingMore = false,
+                error = cached.error.takeIf { cached.paginationStopped },
+            )
             mutableState.value = restored
             rememberHomePage(restored)
             return
@@ -164,6 +173,7 @@ class SearchViewModel(
         requestFailedMessage: String = DEFAULT_REQUEST_FAILED_MESSAGE,
         pageSize: Int = FeedPagePolicy.DEFAULT_PAGE_SIZE,
         availableItemCount: Int = -1,
+        paginationStoppedMessage: String = DEFAULT_PAGINATION_STOPPED_MESSAGE,
     ) {
         require(pageSize in FeedPagePolicy.MIN_PAGE_SIZE..FeedPagePolicy.MAX_PAGE_SIZE)
         val current = mutableState.value
@@ -177,6 +187,15 @@ class SearchViewModel(
             return
         }
         val token = current.continuation ?: return
+        if (current.continuationPagesLoaded >= MAX_CONTINUATION_PAGES) {
+            mutableState.value = current.copy(continuation = null, error = paginationStoppedMessage, paginationStopped = true)
+            return
+        }
+        val tokenFingerprint = continuationFingerprint(token)
+        if (tokenFingerprint in current.requestedContinuationFingerprints) {
+            mutableState.value = current.copy(continuation = null, error = paginationStoppedMessage, paginationStopped = true)
+            return
+        }
         val requestGeneration = generation
         mutableState.value = current.copy(loadingMore = true, error = null, homeRefreshFailed = false)
         searchJob = viewModelScope.launch {
@@ -190,15 +209,23 @@ class SearchViewModel(
                     else repository.search(current.query, continuation = token, language = current.requestLanguage)
                 if (requestGeneration == generation) {
                     val merged = (current.items + page.items).distinctBy { it.kind + ":" + it.id }.take(5_000)
+                    val requestedTokens = current.requestedContinuationFingerprints + tokenFingerprint
+                    val loadedPages = current.continuationPagesLoaded + 1
+                    val nextToken = page.continuation?.takeUnless {
+                        merged.size == 5_000 || it == token || continuationFingerprint(it) in requestedTokens ||
+                            loadedPages >= MAX_CONTINUATION_PAGES
+                    }
+                    val paginationStopped = page.continuation != null && nextToken == null && merged.size < 5_000
                     val updated = mutableState.value.copy(
                         items = merged,
-                        continuation = page.continuation?.takeUnless {
-                            merged.size == 5_000 || (it == token && merged.size == current.items.size)
-                        },
+                        continuation = nextToken,
                         playlistTitle = page.playlistTitle ?: current.playlistTitle,
                         channelHeader = page.channelHeader ?: current.channelHeader,
                         loadingMore = false,
-                        error = null,
+                        error = if (paginationStopped) paginationStoppedMessage else null,
+                        continuationPagesLoaded = loadedPages,
+                        requestedContinuationFingerprints = requestedTokens,
+                        paginationStopped = paginationStopped,
                     )
                     mutableState.value = updated
                     if (updated.isHome) rememberHomePage(updated)
@@ -214,6 +241,15 @@ class SearchViewModel(
     private fun safeMessage(error: Exception, fallback: String): String =
         error.message?.take(240)?.ifBlank { fallback } ?: fallback
 
+    private fun continuationFingerprint(token: String): Long {
+        val digest = MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
+        var fingerprint = 0L
+        repeat(Long.SIZE_BYTES) { index ->
+            fingerprint = (fingerprint shl 8) or (digest[index].toLong() and 0xFF)
+        }
+        return fingerprint
+    }
+
     private fun rememberHomePage(page: SearchUiState) {
         if (page.homeCacheKey.isBlank()) return
         homePages[page.homeCacheKey] = page
@@ -223,6 +259,8 @@ class SearchViewModel(
     companion object {
         private const val DEFAULT_EMPTY_SEARCH_MESSAGE = "Enter a video title or YouTube URL."
         private const val DEFAULT_REQUEST_FAILED_MESSAGE = "The request failed. Retry."
+        private const val DEFAULT_PAGINATION_STOPPED_MESSAGE = "Further pages were stopped to avoid repeated or excessive requests. Refine or resubmit your search."
+        private const val MAX_CONTINUATION_PAGES = 64
         private const val MAX_HOME_PAGES = 4
         private val DISCOVERY_LANGUAGES = setOf("any", "en", "uk", "ru", "pl", "de", "fr", "es", "it", "pt", "ja", "ko")
     }
