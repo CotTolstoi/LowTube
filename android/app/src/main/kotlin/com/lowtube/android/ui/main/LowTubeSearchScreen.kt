@@ -101,9 +101,11 @@ import com.lowtube.android.model.LocalPlaylist
 import com.lowtube.android.model.DownloadFormatOption
 import com.lowtube.android.data.LocalLibraryRepository
 import com.lowtube.android.data.LocalSearchHistoryRepository
+import com.lowtube.android.data.YouTubeSearchSuggestions
 import com.lowtube.android.ui.playback.MiniPlayerBar
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -170,6 +172,7 @@ fun LowTubeSearchScreen(
     var query by rememberSaveable { mutableStateOf(state.query) }
     var searchFocused by remember { mutableStateOf(false) }
     var recentSearches by remember(searchHistory) { mutableStateOf(searchHistory.recent()) }
+    var remoteSearchSuggestions by remember { mutableStateOf(emptyList<String>()) }
     var searchKind by rememberSaveable { mutableStateOf("all") }
     var recommendationKind by rememberSaveable {
         mutableStateOf(lowtubePreferences.getString(PREF_RECOMMENDATION_FILTER, "all").orEmpty().takeIf { it in RECOMMENDATION_FILTERS } ?: "all")
@@ -299,6 +302,16 @@ fun LowTubeSearchScreen(
         if (selectedTab == "home") {
             viewModel.loadHome(language, homeDiscoveryTopic, discoveryLanguage, requestFailedMessage = requestFailedMessage, pageSize = pageSize)
         }
+    }
+
+    LaunchedEffect(query, searchFocused, selectedTab, language) {
+        remoteSearchSuggestions = emptyList()
+        val cleanQuery = query.trim()
+        if (selectedTab != "search" || !searchFocused || cleanQuery.length < 2 ||
+            cleanQuery.contains("://") || channelBrowseUrl(cleanQuery) != null
+        ) return@LaunchedEffect
+        delay(300)
+        remoteSearchSuggestions = YouTubeSearchSuggestions.load(cleanQuery, language)
     }
 
     LaunchedEffect(pageSize) { viewModel.setPageSize(pageSize) }
@@ -500,6 +513,24 @@ fun LowTubeSearchScreen(
 
             val matchingRecentSearches = if (query.isBlank()) recentSearches else recentSearches.filter {
                 it.startsWith(query.trim(), ignoreCase = true)
+            }
+            val matchingLiveSuggestions = remoteSearchSuggestions.filterNot {
+                it.equals(query.trim(), ignoreCase = true)
+            }
+            if (searchFocused && matchingLiveSuggestions.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.search_suggestions),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                matchingLiveSuggestions.take(6).forEach { suggestion ->
+                    TextButton(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        onClick = { query = suggestion; executeSearch(suggestion) },
+                    ) {
+                        Text("⌕  $suggestion", modifier = Modifier.fillMaxWidth(), maxLines = 1)
+                    }
+                }
             }
             if (searchFocused && matchingRecentSearches.isNotEmpty()) {
                 Row(

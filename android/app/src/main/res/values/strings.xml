@@ -6,6 +6,7 @@
     <string name="voice_search_prompt">Speak your search</string>
     <string name="voice_search_unavailable">Voice search is not available on this device.</string>
     <string name="recent_searches">Recent searches</string>
+    <string name="search_suggestions">Suggestions</string>
     <string name="clear_recent_searches">Clear</string>
     <string name="home">Home</string>
     <string name="search_tab">Search</string>

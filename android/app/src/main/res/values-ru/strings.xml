@@ -6,6 +6,7 @@
     <string name="voice_search_prompt">Скажите, что искать</string>
     <string name="voice_search_unavailable">Голосовой поиск недоступен на этом устройстве.</string>
     <string name="recent_searches">Недавние поиски</string>
+    <string name="search_suggestions">Подсказки</string>
     <string name="clear_recent_searches">Очистить</string>
     <string name="home">Главная</string>
     <string name="search_tab">Поиск</string>

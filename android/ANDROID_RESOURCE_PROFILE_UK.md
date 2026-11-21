@@ -505,3 +505,5 @@
 21.11.2026 21:38:40 UTC, після встановлення `0.1.20-android-dev` на Xiaomi Pad 6 (API33), MainActivity top-resumed, settled idle 10 s: CPU 0%, PSS 224,7 MiB, RSS 318,0 MiB, SwapPss 0,1 MiB; RAM 5611,7/1104,2 MiB total/available. Одиничний знімок післяінсталяційної стабілізації, не benchmark; playback і downloads не запускалися. Категорії For you було лише виявлено у hierarchy dump, не відкривалися.
 
 21.11.2026 21:45:14 UTC, Xiaomi Pad 6 (API33), LowTube `0.1.21-android-dev` foreground на For you після послідовного відкриття тематичних категорій; playback не запускався. CPU 5,8%, PSS 282,0 MiB, RSS 370,5 MiB, SwapPss 0,1 MiB; RAM 5611,7/989,9 MiB total/available. Цей знімок зроблено після мережевої активності стрічки, тому він не характеризує idle.
+
+21.11.2026 21:56:19 UTC, Xiaomi Pad 6 (API33), LowTube `0.1.22-android-dev` top-resumed на Search після отримання та вибору автопідказки; playback не запускався. CPU 0,5%, PSS 254,1 MiB, RSS 350,8 MiB, SwapPss 0,2 MiB; RAM 5611,7/1116,0 MiB total/available. Це одиничний знімок після мережевого пошуку, не idle-вимір або benchmark.
