@@ -101,6 +101,7 @@
     <string name="new_playlist">New playlist</string>
     <string name="local_playlists">Local playlists</string>
     <string name="youtube_playlists">YouTube playlists</string>
+    <string name="youtube_watch_later_playlist">YouTube Watch later</string>
     <string name="load_youtube_playlists">Load</string>
     <string name="loading_youtube_playlists">Loading…</string>
     <string name="youtube_playlist_video_count">%1$d videos</string>

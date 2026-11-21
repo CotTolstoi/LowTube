@@ -302,6 +302,7 @@ class MainActivity : ComponentActivity() {
             onRequestYouTubePlaylistVideos = ::loadYouTubePlaylistVideos,
             onRequestYouTubeHistoryPage = ::loadYouTubeHistoryPage,
             onRequestYouTubeCookieHistoryPage = ::loadYouTubeCookieHistoryPage,
+            onRequestBrowserYouTubeWatchLaterPage = ::loadYouTubeCookieWatchLaterPage,
             onRequestBrowserYouTubeSubscriptions = ::loadYouTubeCookieSubscriptions,
             onChangeYouTubeSubscription = ::changeYouTubeSubscription,
             onChangeBrowserYouTubeSubscription = ::changeBrowserYouTubeSubscription,
@@ -741,6 +742,37 @@ class MainActivity : ComponentActivity() {
       youtubeSyncBusy = false
       if (youtubeBrowserSessionConnected) completion(result)
       else completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+    }
+  }
+
+  private fun loadYouTubeCookieWatchLaterPage(
+    continuation: String?,
+    completion: (Result<SearchPage>) -> Unit,
+  ) {
+    val store = youtubeBrowserSessionStore
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy || googleAccountEmail.isNotBlank()) {
+      completion(Result.failure(IllegalStateException("Import an active YouTube browser session to read Watch later.")))
+      return
+    }
+    val expectedLibraryKey = youtubeBrowserLibraryKey
+    youtubeSyncBusy = true
+    val generation = ++youtubeSyncGeneration
+    lifecycleScope.launch {
+      val result = runCatching {
+        val session = withContext(Dispatchers.IO) { store.load() }
+            ?: throw IllegalStateException("The imported YouTube browser session has expired. Import it again.")
+        if (session.libraryKey() != expectedLibraryKey) {
+          throw IllegalStateException("The imported YouTube session changed. Try again.")
+        }
+        youtubeAccountHistoryApi.watchLater(session, continuation, AppLocale.language(this@MainActivity))
+      }
+      if (generation != youtubeSyncGeneration) return@launch
+      youtubeSyncBusy = false
+      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank() && youtubeBrowserLibraryKey == expectedLibraryKey) {
+        completion(result)
+      } else {
+        completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+      }
     }
   }
 

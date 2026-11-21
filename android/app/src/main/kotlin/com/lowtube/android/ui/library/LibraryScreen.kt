@@ -243,7 +243,7 @@ fun LibraryScreen(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(playlist.title, style = MaterialTheme.typography.titleMedium)
-                            Text(stringResource(R.string.youtube_playlist_video_count, playlist.videoCount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (playlist.videoCount >= 0) Text(stringResource(R.string.youtube_playlist_video_count, playlist.videoCount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         TextButton(
                             onClick = {

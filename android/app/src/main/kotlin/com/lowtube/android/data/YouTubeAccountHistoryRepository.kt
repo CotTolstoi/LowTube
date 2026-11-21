@@ -37,6 +37,10 @@ internal class YouTubeAccountHistoryRepository(
     suspend fun home(session: YouTubeBrowserSession, continuation: String? = null, language: String = "en"):
         com.lowtube.android.model.SearchPage = pageForBrowse(session, HOME_BROWSE_ID, continuation, language)
 
+    /** Experimental, read-only access to the account's server-side Watch later playlist. */
+    suspend fun watchLater(session: YouTubeBrowserSession, continuation: String? = null, language: String = "en"):
+        com.lowtube.android.model.SearchPage = pageForBrowse(session, WATCH_LATER_BROWSE_ID, continuation, language)
+
     suspend fun verify(session: YouTubeBrowserSession): Boolean = withContext(Dispatchers.IO) {
         require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
         configuration("en", session).loggedIn
@@ -471,6 +475,7 @@ internal class YouTubeAccountHistoryRepository(
         const val HISTORY_BROWSE_ID = "FEhistory"
         private const val SUBSCRIPTIONS_BROWSE_ID = "FEchannels"
         private const val HOME_BROWSE_ID = "FEwhat_to_watch"
+        private const val WATCH_LATER_BROWSE_ID = "VLWL"
         private const val WATCH_LATER_PLAYLIST_ID = "WL"
         private const val MAX_SUBSCRIPTION_PAGES = 50
         private const val MAX_YOUTUBE_SUBSCRIPTIONS = 5_000

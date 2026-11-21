@@ -98,6 +98,9 @@ fun MainNavigation(
     onRequestYouTubeCookieHistoryPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, completion ->
         completion(Result.failure(IllegalStateException("Browser session history is unavailable.")))
     },
+    onRequestBrowserYouTubeWatchLaterPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, completion ->
+        completion(Result.failure(IllegalStateException("Browser session Watch later is unavailable.")))
+    },
     onRequestBrowserYouTubeSubscriptions: ((Result<List<YouTubeSubscription>>) -> Unit) -> Unit = { completion ->
         completion(Result.failure(IllegalStateException("Browser session subscriptions are unavailable.")))
     },
@@ -872,12 +875,16 @@ fun MainNavigation(
                     accountEmail = googleAccountEmail,
                     refreshRevision = libraryRevision,
                     feedRefreshPreset = feedRefreshPreset,
-                    youtubePlaylists = youtubePlaylists,
+                    youtubePlaylists = if (currentGoogleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {
+                        listOf(YouTubePlaylist("WL", context.getString(R.string.youtube_watch_later_playlist), -1)) + youtubePlaylists.filterNot { it.id == "WL" }
+                    } else youtubePlaylists,
                     youtubePlaylistsBusy = youtubePlaylistsBusy || youtubeSyncBusy,
                     youtubePlaylistsMessage = youtubePlaylistsMessage,
                     onLoadYouTubePlaylistVideos = { playlistId, callback ->
                         if (youtubeSyncBusy) callback(Result.failure(IllegalStateException("Another YouTube account request is already in progress.")))
-                        else onRequestYouTubePlaylistVideos(playlistId, callback)
+                        else if (playlistId == "WL" && currentGoogleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {
+                            onRequestBrowserYouTubeWatchLaterPage(null) { result -> callback(result.map { it.items }) }
+                        } else onRequestYouTubePlaylistVideos(playlistId, callback)
                     },
                     onLoadYouTubePlaylists = {
                         if (!youtubePlaylistsBusy && !youtubeSyncBusy) {
