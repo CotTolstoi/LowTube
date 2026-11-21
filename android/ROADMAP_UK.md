@@ -8,6 +8,8 @@
 
 APK: 24 669 564 bytes, SHA-256 `A8AA6A1C4FDC79AB01BB98F651B2AEC6B5DA61C93E07320C587EDAD6A8FF92F7`.
 
+Публікація 0.1.26: вихідний код — commit `bb8f6b8` у `codex/android-shorts-continuation`; APK і release metadata — commit `feee311` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.26.apk). Віддалений файл повторно завантажено; розмір і SHA-256 збігаються.
+
 ## Версія 0.1.25 — 2026-11-22
 
 Імпортована браузерна YouTube-сесія тепер може читати список каналів із приватної сторінки InnerTube `FEchannels` і синхронізувати його у вкладку Підписки. Дані прив’язуються до локального SHA-256 відбитка auth-cookie, а не зберігають адресу чи саме значення cookies; запит лише читає підписки й не виконує subscribe/unsubscribe. Оригінальний YouTube Data API/OAuth маршрут лишився. `FEchannels` — недокументований endpoint; сумісність і реальна синхронізація не підтверджені, бо цього разу активний cookie-файл не імпортувався. До 50 сторінок і 5000 каналів обмежено на клієнті; незавершене/відхилене завантаження не замінює наявний локальний список.
