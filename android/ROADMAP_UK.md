@@ -4,9 +4,11 @@
 
 На watch-сторінці додано Like/Dislike для активної імпортованої YouTube browser-сесії. Клієнт спершу читає авторизований `next` response, знаходить відповідний `likeEndpoint` для цього відео та надсилає його payload на YouTube; повторне натискання поточної оцінки використовує надану YouTube команду `removelike`. Додано локалізацію EN/UK/RU, стан запиту та повідомлення про результат. Дії виконуються тільки після натискання користувача. OAuth-акаунт без імпортованої browser-сесії поки не має цієї можливості. InnerTube endpoint приватний і змінний; реальний account mutation не запускався, тому прийняття запиту YouTube не підтверджене.
 
-`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Playback не запускався: зміни стосуються account action controls, не поведінки плеєра. Після встановлення слід зафіксувати стан MainActivity на Pad 6 та одиничний CPU/PSS/RSS/SwapPss зріз.
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.36-android-dev`, versionCode 37, minSdk 23 встановлено й запущено на Xiaomi Pad 6 і Android 6/API23 AVD; MainActivity на Pad 6 лишилася top-resumed. Playback не запускався: зміни стосуються account action controls, не поведінки плеєра. Коротка foreground-вибірка Pad 6: CPU 0%, PSS 234 810 KiB, RSS 331 432 KiB, SwapPss 155 KiB; точковий зріз, не benchmark.
 
-APK та GitHub-публікація: у процесі.
+APK: 25 228 621 bytes, SHA-256 `F6C92ADDD867BC5A060BFC3FAB46A7C4EE2C549C6E57FAF538F09704753403AD`.
+
+Вихідний код — commit `c1f1e5c` у `codex/android-shorts-continuation`; APK і release metadata — commit `0ceb7da` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.36.apk). Завантажений з GitHub файл збігається з локальним за розміром і SHA-256.
 
 ## Версія 0.1.35 — 2026-11-22
 
