@@ -8,6 +8,8 @@
 
 APK: 24 653 176 bytes, SHA-256 `E081F1BF3F777A8AF2B71D60AF93371244155189EF366BE25B71080BC8E13734`.
 
+Публікація 0.1.24: вихідний код — commit `2b9ffcc` у `codex/android-shorts-continuation`; APK і release metadata — commit `17cfe28` у `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.24.apk). Файл повторно завантажено з GitHub; розмір і SHA-256 збігаються з локальною збіркою.
+
 ## Версія 0.1.23 — 2026-11-22
 
 Пошукову панель наближено до YouTube: локалізований короткий placeholder, компактна кругла кнопка пошуку й нейтральний вигляд живих підказок із піктограмою. Після вибору підказки введений запит відправляється, підказки ховаються, клавіатура закривається; додано відкладене очищення Compose-фокуса, оскільки API23 відновлював фокус під час оновлення списку. На Android 6/API23 AVD вручну введено `lofi music`, вибрано `lofi music for studying` і підтверджено перехід до фільтрів/результатів зі схованою клавіатурою. На Xiaomi Pad 6 встановлена та відкрита MainActivity; її top-resumed стан підтверджено. Відео й плеєр не запускалися. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Після пошуку на Pad 6: CPU 3,5%, PSS 223 102 KiB, RSS 319 148 KiB, SwapPss 157 KiB; система повідомила 5 746 340/1 061 556 KiB total/available RAM. Це короткий знімок під час foreground/network activity, не idle-вимір і не benchmark.
