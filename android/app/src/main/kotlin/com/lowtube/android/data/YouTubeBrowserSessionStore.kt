@@ -50,7 +50,7 @@ internal data class YouTubeBrowserSession(val cookies: List<YouTubeBrowserCookie
             "SAPISID3PHASH" to active["__Secure-3PAPISID"]?.value,
         )
         return candidates.mapNotNull { (scheme, secret) ->
-            if (secret.isNullOrBlank()) null else "$scheme ${nowSeconds}_${sha1Hex("$nowSeconds $secret $origin")}" 
+            if (secret.isNullOrBlank()) null else "$scheme ${nowSeconds}_${sha1Hex("$nowSeconds $secret $origin")}"
         }.takeIf { it.isNotEmpty() }?.joinToString(" ")
     }
 
