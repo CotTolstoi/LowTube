@@ -103,6 +103,9 @@
     <string name="youtube_playlists">Плейлисти YouTube</string>
     <string name="show_more">Показати більше</string>
     <string name="show_less">Згорнути</string>
+    <string name="video_views_count">%1$s переглядів</string>
+    <string name="video_published_date">Опубліковано %1$s</string>
+    <string name="video_views_and_date">%1$s переглядів • Опубліковано %2$s</string>
     <string name="youtube_watch_later_playlist">Переглянути пізніше на YouTube</string>
     <string name="load_youtube_playlists">Завантажити</string>
     <string name="loading_youtube_playlists">Завантаження…</string>

@@ -14,6 +14,7 @@ data class VideoItem(
     val publishedAtMs: Long = 0L,
     val channelAvatarUrl: String = "",
     val description: String = "",
+    val viewCount: Long = 0L,
 )
 
 data class SearchPage(

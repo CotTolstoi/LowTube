@@ -240,6 +240,10 @@ class InnerTubeSearchRepository(context: Context? = null) {
             channelId = details.optString("channelId").ifBlank { video.channelId },
             duration = details.optString("lengthSeconds").toLongOrNull()?.let { formatDuration(it.toString()) } ?: video.duration,
             description = details.optString("shortDescription").take(20_000).ifBlank { video.description },
+            viewCount = details.optString("viewCount").toLongOrNull() ?: video.viewCount,
+            published = player.optJSONObject("microformat")?.optJSONObject("playerMicroformatRenderer")
+                ?.let { it.optString("publishDate").ifBlank { it.optString("uploadDate") } }
+                ?.ifBlank { video.published } ?: video.published,
         )
         return ResolvedPlayerData(
             enrichedVideo,
@@ -1720,6 +1724,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
             thumbnailUrl = "https://i.ytimg.com/vi/$id/hqdefault.jpg",
             url = "https://www.youtube.com/watch?v=$id",
             description = details.optString("shortDescription").take(20_000),
+            viewCount = details.optString("viewCount").toLongOrNull() ?: 0L,
         )
         return SearchPage(listOf(item), null)
     }

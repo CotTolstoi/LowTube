@@ -57,6 +57,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import java.text.DateFormat
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Locale
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
@@ -963,6 +967,26 @@ fun PlaybackScreen(
                     Text(stringResource(R.string.audio_only_playback), style = MaterialTheme.typography.titleMedium)
                 }
                 Text(watchedVideo.title, style = MaterialTheme.typography.titleLarge)
+                if (localAudioTrack == null && (watchedVideo.viewCount > 0 || watchedVideo.published.isNotBlank())) {
+                    val publishedLabel = remember(watchedVideo.published) {
+                        runCatching {
+                            SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).parse(watchedVideo.published)
+                                ?.let(DateFormat.getDateInstance(DateFormat.MEDIUM)::format)
+                        }.getOrNull() ?: watchedVideo.published
+                    }
+                    val viewCountLabel = remember(watchedVideo.viewCount) {
+                        NumberFormat.getIntegerInstance(Locale.getDefault()).format(watchedVideo.viewCount)
+                    }
+                    Text(
+                        when {
+                            watchedVideo.viewCount > 0 && publishedLabel.isNotBlank() -> stringResource(R.string.video_views_and_date, viewCountLabel, publishedLabel)
+                            watchedVideo.viewCount > 0 -> stringResource(R.string.video_views_count, viewCountLabel)
+                            else -> stringResource(R.string.video_published_date, publishedLabel)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (watchedVideo.channel.isNotBlank()) {
                     androidx.compose.foundation.layout.Row(
                         modifier = Modifier.fillMaxWidth(),

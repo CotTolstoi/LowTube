@@ -1,5 +1,15 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.33 — 2026-11-22
+
+Watch screen тепер показує кількість переглядів і дату публікації з player `videoDetails`/`microformat`; число локалізовано для поточного locale, ISO-дату відображено системним форматом дати. Значення лишаються порожніми, коли YouTube не повернув їх. Зміни стосуються метаданих і їх відображення; поведінку плеєра не змінював, тому playback повторно не запускав.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.33-android-dev`, versionCode 34, minSdk 23 встановлено й відкрито на Xiaomi Pad 6; MainActivity top-resumed. Playback не запускався, бо його поведінку не змінювали. Коротка foreground-вибірка: CPU 0%, PSS 247 842 KiB, RSS 341 432 KiB, SwapPss 574 KiB; точковий зріз, не benchmark.
+
+APK: 24 690 321 bytes, SHA-256 `52A1FF03AE6295B40D30D4494A95835FE20C673352D09C4BE923D12B462A2A41`.
+
+Публікацію APK та metadata у гілку `android` зафіксувати після коміту вихідного коду.
+
 ## Версія 0.1.32 — 2026-11-22
 
 На сторінці перегляду додано блок опису відео зі згортанням/розгортанням і локалізацією EN/UK/RU. Метадані `shortDescription` беруться з відповіді player і обмежені 20 000 символів; короткі прямі запити метаданих теж повертають опис. Для зміни player UI запущено наявний opt-in `YoutubeResolverPlaybackAcceptanceTest#resolvedStreamStartsAndAdvancesWithoutReachingTwoMinutes` на Android 6/API23 AVD: 1 тест, 0 failures, 0 skipped, 15,348 s; перший елемент обрізаний на 12 s, наступний програвався щонайменше 1 s, assertion не допускає media position понад 120 s. Це не є acceptance опису на реальному відео чи інших Android версіях.
