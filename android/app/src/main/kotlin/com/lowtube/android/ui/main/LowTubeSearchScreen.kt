@@ -174,6 +174,9 @@ fun LowTubeSearchScreen(
     var recommendationKind by rememberSaveable {
         mutableStateOf(lowtubePreferences.getString(PREF_RECOMMENDATION_FILTER, "all").orEmpty().takeIf { it in RECOMMENDATION_FILTERS } ?: "all")
     }
+    var homeTopicCategory by rememberSaveable {
+        mutableStateOf(lowtubePreferences.getString(PREF_HOME_TOPIC_CATEGORY, "for_you").orEmpty().takeIf { it in HOME_TOPIC_CATEGORIES } ?: "for_you")
+    }
     var autoLoadAttemptedToken by remember(state.query, state.isHome, state.homeCacheKey, selectedTab, state.displayLimit) { mutableStateOf<String?>(null) }
     var saveTarget by remember { mutableStateOf<VideoItem?>(null) }
     var downloadTarget by remember { mutableStateOf<VideoItem?>(null) }
@@ -187,6 +190,13 @@ fun LowTubeSearchScreen(
     val language = currentLanguage()
     val emptySearchMessage = stringResource(R.string.search_empty_query)
     val requestFailedMessage = stringResource(R.string.request_failed_retry)
+    val homeDiscoveryTopic = when (homeTopicCategory) {
+        "music" -> "music"
+        "gaming" -> "gaming"
+        "news" -> "news"
+        "sports" -> "sports"
+        else -> discoveryTopic
+    }
     val paginationStoppedMessage = stringResource(R.string.feed_pagination_stopped)
     val downloadFailedMessage = stringResource(R.string.download_failed)
     val mainTabState = rememberSaveableStateHolder()
@@ -285,9 +295,9 @@ fun LowTubeSearchScreen(
         }
     }
 
-    LaunchedEffect(language, requestFailedMessage, selectedTab, discoveryTopic, discoveryLanguage) {
+    LaunchedEffect(language, requestFailedMessage, selectedTab, homeDiscoveryTopic, discoveryLanguage) {
         if (selectedTab == "home") {
-            viewModel.loadHome(language, discoveryTopic, discoveryLanguage, requestFailedMessage = requestFailedMessage, pageSize = pageSize)
+            viewModel.loadHome(language, homeDiscoveryTopic, discoveryLanguage, requestFailedMessage = requestFailedMessage, pageSize = pageSize)
         }
     }
 
@@ -514,6 +524,33 @@ fun LowTubeSearchScreen(
 
             }
 
+            if (selectedTab == "home") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        "for_you" to R.string.feed_topic_for_you,
+                        "music" to R.string.feed_topic_music,
+                        "gaming" to R.string.feed_topic_gaming,
+                        "news" to R.string.feed_topic_news,
+                        "sports" to R.string.feed_topic_sports,
+                    ).forEach { (value, label) ->
+                        FilterChip(
+                            selected = homeTopicCategory == value,
+                            onClick = {
+                                if (homeTopicCategory != value) {
+                                    homeTopicCategory = value
+                                    lowtubePreferences.edit().putString(PREF_HOME_TOPIC_CATEGORY, value).apply()
+                                    recommendationsGridState.requestScrollToItem(0)
+                                }
+                            },
+                            label = { Text(stringResource(label)) },
+                        )
+                    }
+                }
+            }
+
             if (selectedTab == "search" || selectedTab == "home") {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -563,7 +600,7 @@ fun LowTubeSearchScreen(
             if (state.homeRefreshFailed && state.error != null && state.items.isNotEmpty()) {
                 Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = {
-                    viewModel.loadHome(language, discoveryTopic, discoveryLanguage, force = true,
+                    viewModel.loadHome(language, homeDiscoveryTopic, discoveryLanguage, force = true,
                         requestFailedMessage = requestFailedMessage, pageSize = pageSize)
                 }) { Text(stringResource(R.string.retry)) }
             }
@@ -582,7 +619,7 @@ fun LowTubeSearchScreen(
                     if (state.isHome || state.query.isNotBlank()) {
                         Button(onClick = {
                             if (state.isHome) {
-                                viewModel.loadHome(language, discoveryTopic, discoveryLanguage, force = true,
+                                viewModel.loadHome(language, homeDiscoveryTopic, discoveryLanguage, force = true,
                                     requestFailedMessage = requestFailedMessage, pageSize = pageSize)
                             } else {
                                 viewModel.search(state.query, language, emptySearchMessage, requestFailedMessage, pageSize)
@@ -844,6 +881,8 @@ internal fun ChannelHeaderCard(
 }
 
 private const val PREF_RECOMMENDATION_FILTER = "recommendation_filter"
+private const val PREF_HOME_TOPIC_CATEGORY = "recommendation_topic_category"
+private val HOME_TOPIC_CATEGORIES = setOf("for_you", "music", "gaming", "news", "sports")
 private val RECOMMENDATION_FILTERS = setOf("all", "video", "shorts", "live")
 
 @Composable

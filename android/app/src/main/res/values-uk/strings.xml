@@ -10,6 +10,11 @@
     <string name="home">Головна</string>
     <string name="search_tab">Пошук</string>
     <string name="recommendations_tab">Для вас</string>
+    <string name="feed_topic_for_you">Для вас</string>
+    <string name="feed_topic_music">Музика</string>
+    <string name="feed_topic_gaming">Ігри</string>
+    <string name="feed_topic_news">Новини</string>
+    <string name="feed_topic_sports">Спорт</string>
     <string name="subscriptions_tab">Підписки</string>
     <string name="profile">Профіль</string>
     <string name="more_menu">Ще</string>
