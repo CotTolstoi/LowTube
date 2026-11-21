@@ -421,4 +421,8 @@
     <string name="feed_no_matches_yet">На завантажених сторінках збігів немає.</string>
     <string name="feed_pagination_stopped">Завантаження зупинено, щоб уникнути повторів або надмірних запитів. Уточніть запит або надішліть його знову.</string>
     <string name="downloads_read_failed">Не вдалося прочитати список завантажень. Спробуйте ще раз.</string>
+    <string name="youtube_like">Подобається</string>
+    <string name="youtube_dislike">Не подобається</string>
+    <string name="youtube_rating_saved">Оцінку оновлено на YouTube.</string>
+    <string name="youtube_rating_failed">Не вдалося оновити оцінку.</string>
 </resources>

@@ -421,4 +421,8 @@
     <string name="feed_no_matches_yet">На загруженных страницах совпадений нет.</string>
     <string name="feed_pagination_stopped">Загрузка остановлена, чтобы избежать повторов или чрезмерного числа запросов. Уточните запрос или отправьте его снова.</string>
     <string name="downloads_read_failed">Не удалось прочитать список загрузок. Попробуйте ещё раз.</string>
+    <string name="youtube_like">Нравится</string>
+    <string name="youtube_dislike">Не нравится</string>
+    <string name="youtube_rating_saved">Оценка обновлена на YouTube.</string>
+    <string name="youtube_rating_failed">Не удалось обновить оценку.</string>
 </resources>

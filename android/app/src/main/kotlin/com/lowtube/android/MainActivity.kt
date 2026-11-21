@@ -307,6 +307,7 @@ class MainActivity : ComponentActivity() {
             onChangeYouTubeSubscription = ::changeYouTubeSubscription,
             onChangeBrowserYouTubeSubscription = ::changeBrowserYouTubeSubscription,
             onEditBrowserYouTubeWatchLater = ::editBrowserYouTubeWatchLater,
+            onRateBrowserYouTubeVideo = ::rateBrowserYouTubeVideo,
             onDarkThemeChanged = { enabled ->
               darkTheme = enabled
               getSharedPreferences("lowtube_settings", MODE_PRIVATE).edit().putBoolean("dark_theme", enabled).apply()
@@ -856,6 +857,40 @@ class MainActivity : ComponentActivity() {
           throw IllegalStateException("The imported YouTube session changed. Try again.")
         }
         youtubeAccountHistoryApi.editWatchLater(session, videoId, add, AppLocale.language(this@MainActivity))
+      }
+      if (generation != youtubeSyncGeneration) return@launch
+      youtubeSyncBusy = false
+      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank() && youtubeBrowserLibraryKey == expectedLibraryKey) {
+        completion(result)
+      } else {
+        completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+      }
+    }
+  }
+
+  private fun rateBrowserYouTubeVideo(
+    videoId: String,
+    requested: String,
+    expectedLibraryKey: String,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    val store = youtubeBrowserSessionStore
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy ||
+      googleAccountEmail.isNotBlank() || youtubeBrowserLibraryKey != expectedLibraryKey
+    ) {
+      completion(Result.failure(IllegalStateException("Import an active YouTube browser session before rating videos.")))
+      return
+    }
+    youtubeSyncBusy = true
+    val generation = ++youtubeSyncGeneration
+    lifecycleScope.launch {
+      val result = runCatching {
+        val session = withContext(Dispatchers.IO) { store.load() }
+            ?: throw IllegalStateException("The imported YouTube browser session has expired. Import it again.")
+        if (session.libraryKey() != expectedLibraryKey) {
+          throw IllegalStateException("The imported YouTube session changed. Try again.")
+        }
+        youtubeAccountHistoryApi.rateVideo(session, videoId, requested, AppLocale.language(this@MainActivity))
       }
       if (generation != youtubeSyncGeneration) return@launch
       youtubeSyncBusy = false

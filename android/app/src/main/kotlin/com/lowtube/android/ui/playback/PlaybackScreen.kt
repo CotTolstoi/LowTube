@@ -113,6 +113,10 @@ private val YOUTUBE_COMMENT_VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
 fun PlaybackScreen(
     video: VideoItem,
     playbackRequestId: Long,
+    browserRatingAvailable: Boolean = false,
+    onRateBrowserYouTubeVideo: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, done ->
+        done(Result.failure(IllegalStateException("Import an active YouTube browser session first.")))
+    },
     isFollowing: Boolean,
     onToggleFollow: (VideoItem) -> Boolean,
     localAudioTrack: LocalAudioTrack?,
@@ -156,6 +160,8 @@ fun PlaybackScreen(
     var seekFeedbackSequence by remember(video.id, playbackRequestId) { mutableIntStateOf(0) }
     var decoderSnapshot by remember(video.id, playbackRequestId) { mutableStateOf(PlaybackDecoderDiagnostics.read(decoderPreferences)) }
     var message by remember { mutableStateOf<String?>(null) }
+    var ratingBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
+    var ratingMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
     var speedMenuExpanded by remember { mutableStateOf(false) }
     var audioMenuExpanded by remember { mutableStateOf(false) }
     var subtitleMenuExpanded by remember { mutableStateOf(false) }
@@ -1004,6 +1010,46 @@ fun PlaybackScreen(
                     Text(stringResource(R.string.audio_only_playback), style = MaterialTheme.typography.titleMedium)
                 }
                 Text(watchedVideo.title, style = MaterialTheme.typography.titleLarge)
+                if (browserRatingAvailable && localAudioTrack == null && YOUTUBE_COMMENT_VIDEO_ID.matches(watchedVideo.id)) {
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            enabled = !ratingBusy,
+                            onClick = {
+                                ratingBusy = true
+                                ratingMessage = ""
+                                onRateBrowserYouTubeVideo(watchedVideo.id, "LIKE") { result ->
+                                    ratingBusy = false
+                                    ratingMessage = result.fold(
+                                        { context.getString(R.string.youtube_rating_saved) },
+                                        { it.message ?: context.getString(R.string.youtube_rating_failed) },
+                                    )
+                                }
+                            },
+                        ) { Text(stringResource(R.string.youtube_like)) }
+                        TextButton(
+                            enabled = !ratingBusy,
+                            onClick = {
+                                ratingBusy = true
+                                ratingMessage = ""
+                                onRateBrowserYouTubeVideo(watchedVideo.id, "DISLIKE") { result ->
+                                    ratingBusy = false
+                                    ratingMessage = result.fold(
+                                        { context.getString(R.string.youtube_rating_saved) },
+                                        { it.message ?: context.getString(R.string.youtube_rating_failed) },
+                                    )
+                                }
+                            },
+                        ) { Text(stringResource(R.string.youtube_dislike)) }
+                        if (ratingBusy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
+                    if (ratingMessage.isNotBlank()) {
+                        Text(ratingMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 if (localAudioTrack == null && (watchedVideo.viewCount > 0 || watchedVideo.published.isNotBlank())) {
                     val publishedLabel = remember(watchedVideo.published) {
                         runCatching {

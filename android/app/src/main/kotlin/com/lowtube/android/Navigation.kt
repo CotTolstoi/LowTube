@@ -111,6 +111,9 @@ fun MainNavigation(
     onEditBrowserYouTubeWatchLater: (String, String, Boolean, (Result<Unit>) -> Unit) -> Unit = { _, _, _, completion ->
         completion(Result.failure(IllegalStateException("Browser session Watch later actions are unavailable.")))
     },
+    onRateBrowserYouTubeVideo: (String, String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, _, completion ->
+        completion(Result.failure(IllegalStateException("Browser session video ratings are unavailable.")))
+    },
     onDarkThemeChanged: (Boolean) -> Unit,
     onLanguageChanged: (String) -> Unit,
     uiScale: Float = UiScaleOptions.DEFAULT,
@@ -1091,6 +1094,10 @@ fun MainNavigation(
                 else PlaybackScreen(
                     video = video,
                     playbackRequestId = playbackRequestId,
+                    browserRatingAvailable = youtubeBrowserSessionConnected && googleAccountEmail.isBlank(),
+                    onRateBrowserYouTubeVideo = { videoId, rating, completion ->
+                        onRateBrowserYouTubeVideo(videoId, rating, youtubeLibraryAccountKey, completion)
+                    },
                     isFollowing = video.channelId in followedChannels || (pendingYouTubeSubscriptionChanges[video.channelId] ?: (video.channelId in youtubeFollowedChannels)),
                     onToggleFollow = toggleFollowChannel,
                     localAudioTrack = selectedLocalAudio,

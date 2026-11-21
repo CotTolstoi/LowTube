@@ -203,6 +203,130 @@ internal class YouTubeAccountHistoryRepository(
             }
         }
 
+    /** Sends the exact like command supplied by the authenticated WEB watch-next response. */
+    suspend fun rateVideo(session: YouTubeBrowserSession, videoId: String, requested: String, language: String = "en") =
+        withContext(Dispatchers.IO) {
+            require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+            require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
+            require(requested == "LIKE" || requested == "DISLIKE") { "Choose Like or Dislike." }
+            val configuration = configuration(language, session)
+            if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
+            val context = clientContext(configuration, language)
+            val nextBody = JSONObject()
+                .put("context", JSONObject().put("client", context))
+                .put("videoId", videoId)
+                .put("racyCheckOk", true)
+                .put("contentCheckOk", true)
+            val nextRoot = postAccountJson(session, configuration, "next", nextBody, MAX_RESPONSE_BYTES)
+            val currentRating = findRatingStatus(nextRoot)
+            val requestedPath = when {
+                currentRating == requested -> "removelike"
+                requested == "LIKE" -> "like"
+                else -> "dislike"
+            }
+            val endpoint = findRatingEndpoint(nextRoot, requestedPath, videoId)
+                ?: throw IOException("YouTube did not provide an available rating action for this video.")
+            val apiUrl = endpoint.first
+            val payload = endpoint.second
+            val body = JSONObject().put("context", JSONObject().put("client", context))
+            endpoint.third?.let { body.put("clickTrackingParams", it) }
+            val keys = payload.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                body.put(key, payload.get(key))
+            }
+            val result = postAccountJson(session, configuration, apiUrl, body, MAX_MUTATION_RESPONSE_BYTES)
+            if (result.has("error")) throw IOException("YouTube rejected the rating change.")
+        }
+
+    private fun clientContext(configuration: Configuration, language: String): JSONObject = JSONObject()
+        .put("clientName", "WEB")
+        .put("clientVersion", configuration.clientVersion)
+        .put("hl", language.take(8))
+        .put("gl", "US")
+        .put("timeZone", "UTC")
+        .put("utcOffsetMinutes", 0)
+        .apply { if (configuration.visitorData.isNotBlank()) put("visitorData", configuration.visitorData) }
+
+    private fun postAccountJson(
+        session: YouTubeBrowserSession,
+        configuration: Configuration,
+        apiPath: String,
+        body: JSONObject,
+        maxBytes: Int,
+    ): JSONObject {
+        val path = apiPath.removePrefix("/youtubei/v1/").trim('/')
+        if (!RATING_PATH.matches(path)) throw IOException("YouTube returned an unsupported account action.")
+        val url = okhttp3.HttpUrl.Builder()
+            .scheme("https")
+            .host(YOUTUBE_HOST)
+            .addPathSegments("youtubei/v1/$path")
+            .addQueryParameter("key", configuration.apiKey)
+            .addQueryParameter("prettyPrint", "false")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json")
+            .header("Origin", "https://www.youtube.com")
+            .header("Referer", "https://www.youtube.com/")
+            .header("X-Origin", "https://www.youtube.com")
+            .header("X-Goog-AuthUser", configuration.authUser)
+            .header("X-Youtube-Client-Name", "1")
+            .header("X-Youtube-Client-Version", configuration.clientVersion)
+            .apply { if (configuration.visitorData.isNotBlank()) header("X-Goog-Visitor-Id", configuration.visitorData) }
+            .header("Cookie", session.cookieHeader())
+            .header("Authorization", requireNotNull(session.authorizationHeader()))
+            .header("X-Youtube-Bootstrap-Logged-In", "true")
+            .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        return client.newCall(request).execute().use { response ->
+            if (response.request.url.host != YOUTUBE_HOST || response.request.url.scheme != "https") {
+                throw IOException("YouTube redirected the account action to an unexpected host.")
+            }
+            if (!response.isSuccessful) throw subscriptionHttpError(response.code)
+            val responseBody = response.body ?: return@use JSONObject()
+            if (responseBody.contentLength() > maxBytes) throw IOException("YouTube returned an oversized account action response.")
+            val content = readBounded(responseBody.byteStream(), maxBytes)
+            if (content.isBlank()) JSONObject() else runCatching { JSONObject(content) }
+                .getOrElse { throw IOException("YouTube returned an invalid account action response.") }
+        }
+    }
+
+    private fun findRatingStatus(value: Any?): String? = when (value) {
+        is JSONObject -> {
+            val direct = value.optJSONObject("likeStatusEntity")?.optString("likeStatus")
+                ?: value.optString("likeStatus").takeIf { it == "LIKE" || it == "DISLIKE" }
+            if (direct == "LIKE" || direct == "DISLIKE") direct else {
+                val keys = value.keys()
+                var found: String? = null
+                while (keys.hasNext() && found == null) found = findRatingStatus(value.opt(keys.next()))
+                found
+            }
+        }
+        is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { findRatingStatus(value.opt(it)) }
+        else -> null
+    }
+
+    private fun findRatingEndpoint(value: Any?, path: String, videoId: String): Triple<String, JSONObject, String?>? {
+        when (value) {
+            is JSONObject -> {
+                val metaPath = value.optJSONObject("commandMetadata")?.optJSONObject("webCommandMetadata")
+                    ?.optString("apiUrl").orEmpty().removePrefix("/youtubei/v1/").trim('/')
+                val endpoint = value.optJSONObject("likeEndpoint")
+                if (metaPath == "like/$path" && endpoint != null &&
+                    endpoint.optJSONObject("target")?.optString("videoId") == videoId
+                ) return Triple(metaPath, endpoint, value.optString("clickTrackingParams").takeIf(String::isNotBlank))
+                val keys = value.keys()
+                while (keys.hasNext()) findRatingEndpoint(value.opt(keys.next()), path, videoId)?.let { return it }
+            }
+            is JSONArray -> for (index in 0 until value.length()) {
+                findRatingEndpoint(value.opt(index), path, videoId)?.let { return it }
+            }
+        }
+        return null
+    }
+
     private suspend fun pageInternal(
         accessToken: String?,
         cookieSession: YouTubeBrowserSession?,
@@ -489,6 +613,7 @@ internal class YouTubeAccountHistoryRepository(
         const val CONFIGURATION_TTL_MS = 15 * 60 * 1000L
         val API_KEY = Regex("^[A-Za-z0-9_-]{20,256}$")
         val CLIENT_VERSION = Regex("^[0-9.]{1,64}$")
+        private val RATING_PATH = Regex("^(?:next|like/(?:like|dislike|removelike))$")
         val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
         val VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
         private const val SUBSCRIBE_PARAMS = "EgIIAhgA"
