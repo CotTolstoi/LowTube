@@ -413,13 +413,14 @@ fun MainNavigation(
                 val listener = object : Media3Player.Listener {
                     override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                         val item = mediaItem ?: return
+                        // Capture controller state on its application looper before launching IO work.
+                        if (activeController.currentMediaItem?.mediaId != item.mediaId) return
                         val rowId = item.mediaMetadata.extras?.getLong(PRELOADED_QUEUE_ROW_ID_EXTRA, 0L) ?: 0L
                         if (rowId <= 0L) return
                         scope.launch {
                             val queuedEntry = withContext(Dispatchers.IO) {
                                 library.queue().firstOrNull { it.rowId == rowId && it.video.id == item.mediaId }
                             } ?: return@launch
-                            if (activeController.currentMediaItem?.mediaId != item.mediaId) return@launch
                             val removed = withContext(Dispatchers.IO) { library.removeQueueEntry(rowId) }
                             if (!removed) return@launch
                             shortsSession = emptyList()
