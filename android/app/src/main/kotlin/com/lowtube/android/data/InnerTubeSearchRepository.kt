@@ -12,6 +12,7 @@ import com.lowtube.android.model.VideoItem
 import com.lowtube.android.model.DownloadFormatOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -20,9 +21,12 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 /** Aggregate-only instrumentation hook for comparing anonymous YouTube player clients. */
 internal data class PlayerClientStreamSummary(
@@ -87,7 +91,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
                         browse.optString("params").takeIf(String::isNotBlank)?.let { payload.put("params", it) }
                     }
                 } else body
-                val root = JSONObject(request("/youtubei/v1/$endpoint?prettyPrint=false", requestBody.toString(), true))
+                val root = JSONObject(catalogueRequest("/youtubei/v1/$endpoint?prettyPrint=false", requestBody.toString()))
                 root.optJSONObject("responseContext")?.optString("visitorData")?.takeIf(String::isNotBlank)?.let { visitorData = it }
                 val page = parseSearchPage(root)
                 val header = page.channelHeader
@@ -114,7 +118,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
             }
         }
 
-    private fun topicRecommendations(
+    private suspend fun topicRecommendations(
         language: String,
         topic: String,
         discoveryLanguage: String,
@@ -123,7 +127,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
         val body = JSONObject().put("context", context(language))
         if (continuation.isNullOrBlank()) body.put("query", discoveryQuery(topic, discoveryLanguage))
         else body.put("continuation", continuation)
-        val root = JSONObject(request("/youtubei/v1/search?prettyPrint=false", body.toString(), true))
+        val root = JSONObject(catalogueRequest("/youtubei/v1/search?prettyPrint=false", body.toString()))
         root.optJSONObject("responseContext")?.optString("visitorData")?.takeIf(String::isNotBlank)?.let { visitorData = it }
         val page = parseSearchPage(root)
         return page.copy(continuation = page.continuation?.let { RECOMMENDATION_TOPIC_CONTINUATION_PREFIX + it })
@@ -166,7 +170,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
             if (!CHANNEL_ID.matches(id)) throw IOException("YouTube could not resolve a channel ID for this address.")
             val payload = JSONObject().put("context", context(language)).put("browseId", id)
             browse.optString("params").takeIf(String::isNotBlank)?.let { payload.put("params", it) }
-            val root = JSONObject(request("/youtubei/v1/browse?prettyPrint=false", payload.toString(), true))
+            val root = JSONObject(catalogueRequest("/youtubei/v1/browse?prettyPrint=false", payload.toString()))
             val title = channelTitle(root).ifBlank { id }
             SavedChannel(id, title.take(250), "https://www.youtube.com/channel/$id")
         }
@@ -1311,6 +1315,31 @@ class InnerTubeSearchRepository(context: Context? = null) {
         }
     }
 
+    /** Retry one transient, read-only catalogue POST without retrying quota/cooldown responses. */
+    private suspend fun catalogueRequest(path: String, body: String): String {
+        var attempt = 0
+        while (true) {
+            try {
+                return request(path, body, api = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: IOException) {
+                if (attempt >= CATALOGUE_RETRY_LIMIT || !isTransientCatalogueFailure(failure)) throw failure
+                attempt++
+                delay(CATALOGUE_RETRY_DELAY_MS)
+            }
+        }
+    }
+
+    private fun isTransientCatalogueFailure(failure: IOException): Boolean {
+        val message = failure.message.orEmpty()
+        if (message.contains("HTTP 429") || message.contains("HTTP 503") || message.contains("paused catalogue requests")) {
+            return false
+        }
+        if (CATALOGUE_TRANSIENT_HTTP_STATUS.containsMatchIn(message)) return true
+        return failure is SocketTimeoutException || failure is SocketException || failure is UnknownHostException
+    }
+
     internal fun parseSearchPage(root: JSONObject): SearchPage {
         val result = linkedMapOf<String, VideoItem>()
         var continuation: String? = null
@@ -1747,11 +1776,10 @@ class InnerTubeSearchRepository(context: Context? = null) {
         return segments.firstOrNull() == "channel" || segments.firstOrNull() in setOf("c", "user") || segments.firstOrNull()?.startsWith("@") == true
     }
 
-    private fun resolveChannelBrowse(url: String, language: String): JSONObject {
-        val response = JSONObject(request(
+    private suspend fun resolveChannelBrowse(url: String, language: String): JSONObject {
+        val response = JSONObject(catalogueRequest(
             "/youtubei/v1/navigation/resolve_url?prettyPrint=false",
             JSONObject().put("context", context(language)).put("url", url).toString(),
-            true,
         ))
         val browse = response.optJSONObject("endpoint")?.optJSONObject("browseEndpoint")
             ?: throw IOException("YouTube could not resolve this channel URL.")
@@ -1870,6 +1898,9 @@ class InnerTubeSearchRepository(context: Context? = null) {
     companion object {
         private val catalogueCooldown = java.util.concurrent.atomic.AtomicLong()
         private const val REQUEST_TIMEOUT_MS = 25_000
+        private const val CATALOGUE_RETRY_LIMIT = 1
+        private const val CATALOGUE_RETRY_DELAY_MS = 400L
+        private val CATALOGUE_TRANSIENT_HTTP_STATUS = Regex("HTTP (?:408|500|502|504)\\b")
         private const val PLAYER_TIMEOUT_MS = 12_000
         private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
         private val HANDLE = Regex("^@[^/?#\\s]{1,100}$")
