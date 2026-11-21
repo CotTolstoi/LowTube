@@ -8,6 +8,8 @@
 
 APK: 24 669 565 bytes, SHA-256 `BE725EA44EA9179766A6FB9688A8DE155626A9CACCD0E079179D78A3AD0B1B70`.
 
+Публікація 0.1.27: вихідний код — commit `1746447` у `codex/android-shorts-continuation`; APK і release metadata — commit `86f9b59` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.27.apk). Файл повторно завантажено з GitHub; розмір і SHA-256 збігаються.
+
 ## Версія 0.1.26 — 2026-11-22
 
 Для категорії рекомендацій **For you** додано read-only персональну стрічку `FEwhat_to_watch` через імпортовану YouTube browser session; вона має окремий локальний кеш за відбитком сесії й підтримує стандартну continuation-пагінацію/повтор запиту. Для Music/Gaming/News/Sports та гостьового режиму лишається тематичний discovery feed. Авторизований endpoint недокументований і може змінюватися; цього разу cookies не імпортувалися, тож серверна сумісність, персоналізація та пагінація не підтверджені.
