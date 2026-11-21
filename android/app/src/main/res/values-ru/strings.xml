@@ -22,6 +22,11 @@
     <string name="google_account">Аккаунт Google</string>
     <string name="account_guest">Гость</string>
     <string name="account_sign_in_help">Войдите через Google. Доступ к данным YouTube будет запрашиваться отдельно, когда понадобится.</string>
+    <string name="account_browser_session_name">Сессия YouTube из браузера</string>
+    <string name="account_browser_session_help">Импортируйте файл cookies.txt в формате Netscape из браузера, где открыт YouTube. LowTube шифрует его на этом устройстве. Этот экспериментальный способ пока поддерживает историю просмотров аккаунта.</string>
+    <string name="account_browser_session_import">Импортировать сессию YouTube из браузера</string>
+    <string name="account_browser_session_connected">YouTube подтвердил сессию браузера. Она зашифрована на устройстве; экспериментальный способ открывает историю просмотров.</string>
+    <string name="account_browser_session_import_failed">Не удалось подтвердить сессию. Выберите свежий экспорт cookies.txt из браузера, где открыт YouTube.</string>
     <string name="account_sign_in">Войти через Google</string>
     <string name="account_switch">Сменить аккаунт Google</string>
     <string name="account_sign_out">Выйти</string>

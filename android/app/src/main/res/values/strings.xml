@@ -22,6 +22,11 @@
     <string name="google_account">Google account</string>
     <string name="account_guest">Guest</string>
     <string name="account_sign_in_help">Sign in with Google. YouTube account permissions are requested separately when needed.</string>
+    <string name="account_browser_session_name">YouTube browser session</string>
+    <string name="account_browser_session_help">Import a Netscape cookies.txt export from a browser signed in to YouTube. LowTube encrypts it on this device. This experimental route currently supports account watch history.</string>
+    <string name="account_browser_session_import">Import YouTube browser session</string>
+    <string name="account_browser_session_connected">YouTube verified the browser session. It is encrypted on this device; account watch history is available through this experimental route.</string>
+    <string name="account_browser_session_import_failed">The session could not be verified. Choose a fresh cookies.txt export from a browser signed in to YouTube.</string>
     <string name="account_sign_in">Sign in with Google</string>
     <string name="account_switch">Switch Google account</string>
     <string name="account_sign_out">Sign out</string>

@@ -1,5 +1,13 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.24 — 2026-11-22
+
+Додано альтернативний шлях для читання історії YouTube без OAuth client configuration: у Profile можна вибрати експортований Netscape `cookies.txt`; імпортер читає не більше 2 MiB і залишає лише allowlist login-cookie для `youtube.com`. До збереження LowTube перевіряє `LOGGED_IN` через HTTPS homepage request. Cookie-значення не журналюються, не передаються на сторонні хости та зберігаються лише зашифрованими AES-GCM файлом у `noBackupFilesDir`, ключ — у Android Keystore. Імпортована сесія наразі використовується лише для експериментального read-only FEhistory; підписки й зміни акаунта як і раніше потребують штатної Google Authorization. Реальний `cookies.txt` цього разу не імпортувався, тому прийняття YouTube, FEhistory та поведінка після ротації cookie ще не перевірені; акаунт не вважається підтвердженим до такого acceptance.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.24-android-dev`, versionCode 25, minSdk 23 встановлено на Xiaomi Pad 6: Profile показав кнопку імпорту, MainActivity лишився top-resumed. Та сама APK встановилась і відкрила MainActivity на Android 6/API23 AVD. Без вибору cookie-файлу, доступу до історії, playback або завантажень. Знімок на Pad 6 у Profile: CPU 0%, PSS 201 636 KiB, RSS 296 312 KiB, SwapPss 148 KiB; RAM 5 746 340/897 012 KiB total/available. Це короткий foreground sample, не benchmark.
+
+APK: 24 653 176 bytes, SHA-256 `E081F1BF3F777A8AF2B71D60AF93371244155189EF366BE25B71080BC8E13734`.
+
 ## Версія 0.1.23 — 2026-11-22
 
 Пошукову панель наближено до YouTube: локалізований короткий placeholder, компактна кругла кнопка пошуку й нейтральний вигляд живих підказок із піктограмою. Після вибору підказки введений запит відправляється, підказки ховаються, клавіатура закривається; додано відкладене очищення Compose-фокуса, оскільки API23 відновлював фокус під час оновлення списку. На Android 6/API23 AVD вручну введено `lofi music`, вибрано `lofi music for studying` і підтверджено перехід до фільтрів/результатів зі схованою клавіатурою. На Xiaomi Pad 6 встановлена та відкрита MainActivity; її top-resumed стан підтверджено. Відео й плеєр не запускалися. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Після пошуку на Pad 6: CPU 3,5%, PSS 223 102 KiB, RSS 319 148 KiB, SwapPss 157 KiB; система повідомила 5 746 340/1 061 556 KiB total/available RAM. Це короткий знімок під час foreground/network activity, не idle-вимір і не benchmark.

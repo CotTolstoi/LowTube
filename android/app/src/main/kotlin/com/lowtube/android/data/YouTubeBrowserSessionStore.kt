@@ -1,0 +1,257 @@
+package com.lowtube.android.data
+
+import android.content.Context
+import android.net.Uri
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.security.KeyStore
+import java.security.MessageDigest
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** A narrowly scoped, imported YouTube web session. Cookie values are credentials. */
+internal data class YouTubeBrowserCookie(
+    val domain: String,
+    val path: String,
+    val name: String,
+    val value: String,
+    val expiresAtSeconds: Long,
+    val secure: Boolean,
+)
+
+internal data class YouTubeBrowserSession(val cookies: List<YouTubeBrowserCookie>) {
+    fun cookieHeader(host: String = YOUTUBE_HOST, path: String = "/", nowSeconds: Long = System.currentTimeMillis() / 1000L): String =
+        cookies.asSequence()
+            .filter { it.expiresAtSeconds == 0L || it.expiresAtSeconds > nowSeconds }
+            .filter { it.secure }
+            .filter { cookie ->
+                val domain = cookie.domain.removePrefix(".")
+                host == domain || (cookie.domain.startsWith('.') && host.endsWith(".$domain"))
+            }
+            .filter { path.startsWith(it.path) }
+            .joinToString("; ") { "${it.name}=${it.value}" }
+
+    fun authorizationHeader(origin: String = YOUTUBE_ORIGIN, nowSeconds: Long = System.currentTimeMillis() / 1000L): String? {
+        val active = cookies.asSequence()
+            .filter { it.expiresAtSeconds == 0L || it.expiresAtSeconds > nowSeconds }
+            .associateBy { it.name }
+        val candidates = listOf(
+            "SAPISIDHASH" to active["SAPISID"]?.value,
+            "SAPISID1PHASH" to active["__Secure-1PAPISID"]?.value,
+            "SAPISID3PHASH" to active["__Secure-3PAPISID"]?.value,
+        )
+        return candidates.mapNotNull { (scheme, secret) ->
+            if (secret.isNullOrBlank()) null else "$scheme ${nowSeconds}_${sha1Hex("$nowSeconds $secret $origin")}" 
+        }.takeIf { it.isNotEmpty() }?.joinToString(" ")
+    }
+
+    fun isAuthenticated(nowSeconds: Long = System.currentTimeMillis() / 1000L): Boolean {
+        val active = cookies.asSequence()
+            .filter { it.expiresAtSeconds == 0L || it.expiresAtSeconds > nowSeconds }
+            .associateBy { it.name }
+        val login = active["LOGIN_INFO"]?.value.orEmpty()
+        val sapisid = active["SAPISID"]?.value ?: active["__Secure-1PAPISID"]?.value ?: active["__Secure-3PAPISID"]?.value
+        return login.isNotBlank() && sapisid?.isNotBlank() == true
+    }
+
+    private fun sha1Hex(value: String): String = MessageDigest.getInstance("SHA-1")
+        .digest(value.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+
+    companion object {
+        const val YOUTUBE_HOST = "www.youtube.com"
+        const val YOUTUBE_ORIGIN = "https://www.youtube.com"
+    }
+}
+
+/** Parses only the YouTube authentication cookies from a Netscape cookie export. */
+internal object YouTubeCookieFileParser {
+    internal val allowedNames = setOf(
+        "SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID",
+        "SID", "HSID", "SSID", "APISID", "__Secure-1PSID", "__Secure-3PSID",
+        "__Secure-1PSIDTS", "__Secure-3PSIDTS", "LOGIN_INFO",
+    )
+    private val cookieNamePattern = Regex("^[A-Za-z0-9_\\-]{1,96}$")
+    private const val MAX_COOKIE_COUNT = 48
+    private const val MAX_COOKIE_VALUE_LENGTH = 8 * 1024
+
+    fun parse(source: String, nowSeconds: Long = System.currentTimeMillis() / 1000L): YouTubeBrowserSession {
+        require(source.length <= YouTubeBrowserSessionStore.MAX_IMPORT_BYTES) { "The selected cookie file is too large." }
+        val firstLine = source.lineSequence().firstOrNull().orEmpty().removePrefix("\uFEFF")
+        require(firstLine == "# Netscape HTTP Cookie File" || firstLine == "# HTTP Cookie File") {
+            "Choose a Netscape/Mozilla cookies.txt file exported from a browser session."
+        }
+        val cookies = LinkedHashMap<Pair<String, String>, YouTubeBrowserCookie>()
+        source.lineSequence().drop(1).forEach { rawLine ->
+            if (rawLine.isBlank()) return@forEach
+            val line = if (rawLine.startsWith("#HttpOnly_")) rawLine.removePrefix("#HttpOnly_") else {
+                if (rawLine.startsWith('#')) return@forEach
+                rawLine
+            }
+            val fields = line.split('\t', limit = 7)
+            if (fields.size != 7) return@forEach
+            val rawDomain = fields[0].lowercase()
+            if (rawDomain !in setOf(".youtube.com", "youtube.com")) return@forEach
+            val includeSubdomains = fields[1].equals("TRUE", ignoreCase = true)
+            if (rawDomain.startsWith('.') && !includeSubdomains) return@forEach
+            val domain = if (includeSubdomains) ".youtube.com" else "youtube.com"
+            val path = fields[2].takeIf { it.startsWith('/') && it.length <= 256 } ?: return@forEach
+            val secure = fields[3].equals("TRUE", ignoreCase = true)
+            if (!secure) return@forEach
+            val expiry = fields[4].toLongOrNull() ?: return@forEach
+            if (expiry != 0L && expiry <= nowSeconds) return@forEach
+            val name = fields[5]
+            val value = fields[6]
+            if (name !in allowedNames || !cookieNamePattern.matches(name)) return@forEach
+            if (value.isBlank() || value.length > MAX_COOKIE_VALUE_LENGTH || value.any { it.isISOControl() || it == ';' }) return@forEach
+            cookies[domain to name] = YouTubeBrowserCookie(domain, path, name, value, expiry, secure)
+            require(cookies.size <= MAX_COOKIE_COUNT) { "The cookie file contains too many YouTube session cookies." }
+        }
+        val session = YouTubeBrowserSession(cookies.values.toList())
+        require(session.isAuthenticated(nowSeconds)) {
+            "The export has no active YouTube login cookies. Export it again from a browser signed in to YouTube."
+        }
+        return session
+    }
+}
+
+/** Imports and stores session cookies encrypted with a non-exportable Android Keystore key. */
+internal class YouTubeBrowserSessionStore(context: Context) {
+    private val resolver = context.applicationContext.contentResolver
+    private val file = AtomicFile(File(context.applicationContext.noBackupFilesDir, STORE_FILE_NAME))
+
+    fun read(uri: Uri): YouTubeBrowserSession {
+        val stream = resolver.openInputStream(uri) ?: throw IOException("The selected cookie file could not be opened.")
+        val bytes = stream.use { readBounded(it, MAX_IMPORT_BYTES) }
+        val source = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
+        return YouTubeCookieFileParser.parse(source)
+    }
+
+    fun save(session: YouTubeBrowserSession) = saveEncrypted(session)
+
+    fun load(): YouTubeBrowserSession? = runCatching {
+        val encrypted = file.openRead().use { readBounded(it, MAX_STORED_BYTES) }
+        require(encrypted.size > IV_LENGTH + 1 && encrypted[0] == FORMAT_VERSION)
+        val iv = encrypted.copyOfRange(1, 1 + IV_LENGTH)
+        val cipherText = encrypted.copyOfRange(1 + IV_LENGTH, encrypted.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, getKey(create = false), GCMParameterSpec(128, iv))
+        sessionFromJson(String(cipher.doFinal(cipherText), Charsets.UTF_8))
+    }.getOrNull()?.takeIf { it.isAuthenticated() }
+
+    fun clear() {
+        file.delete()
+        runCatching {
+            val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
+            if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
+        }
+    }
+
+    private fun saveEncrypted(session: YouTubeBrowserSession) {
+        require(session.isAuthenticated()) { "The YouTube browser session is no longer active." }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getKey(create = true))
+        val encrypted = byteArrayOf(FORMAT_VERSION) + cipher.iv + cipher.doFinal(sessionToJson(session).toByteArray(Charsets.UTF_8))
+        require(encrypted.size <= MAX_STORED_BYTES)
+        val output = file.startWrite()
+        try {
+            output.write(encrypted)
+            output.fd.sync()
+            file.finishWrite(output)
+        } catch (failure: Exception) {
+            file.failWrite(output)
+            throw failure
+        }
+    }
+
+    private fun getKey(create: Boolean): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
+        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        if (!create) throw IOException("The encrypted YouTube session key is unavailable. Import the session again.")
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEY_STORE)
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setRandomizedEncryptionRequired(true)
+                .build(),
+        )
+        return generator.generateKey()
+    }
+
+    private fun sessionToJson(session: YouTubeBrowserSession): String = JSONObject()
+        .put("version", FORMAT_VERSION.toInt())
+        .put("cookies", JSONArray().apply {
+            session.cookies.forEach { cookie ->
+                put(JSONObject()
+                    .put("domain", cookie.domain)
+                    .put("path", cookie.path)
+                    .put("name", cookie.name)
+                    .put("value", cookie.value)
+                    .put("expiry", cookie.expiresAtSeconds)
+                    .put("secure", cookie.secure))
+            }
+        }).toString()
+
+    private fun sessionFromJson(source: String): YouTubeBrowserSession {
+        val root = JSONObject(source)
+        require(root.optInt("version") == FORMAT_VERSION.toInt())
+        val array = root.optJSONArray("cookies") ?: throw IOException("The encrypted YouTube session is invalid.")
+        require(array.length() in 1..MAX_COOKIE_COUNT)
+        val cookies = buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val domain = item.optString("domain")
+                val name = item.optString("name")
+                val value = item.optString("value")
+                if (domain !in setOf(".youtube.com", "youtube.com") || name !in YouTubeCookieFileParser.allowedNames) continue
+                if (value.isBlank() || value.length > MAX_COOKIE_VALUE_LENGTH) continue
+                val path = item.optString("path", "/").takeIf { it.startsWith('/') && it.length <= 256 } ?: continue
+                val expiry = item.optLong("expiry")
+                if (expiry != 0L && expiry <= System.currentTimeMillis() / 1000L) continue
+                add(YouTubeBrowserCookie(domain, path, name, value, expiry, item.optBoolean("secure")))
+            }
+        }
+        val session = YouTubeBrowserSession(cookies)
+        require(session.isAuthenticated())
+        return session
+    }
+
+    private fun readBounded(input: InputStream, maximumBytes: Int): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > maximumBytes) throw IOException("The selected session file is too large.")
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
+    companion object {
+        const val MAX_IMPORT_BYTES = 2 * 1024 * 1024
+        private const val MAX_STORED_BYTES = 64 * 1024
+        private const val MAX_COOKIE_VALUE_LENGTH = 8 * 1024
+        private const val MAX_COOKIE_COUNT = 48
+        private const val IV_LENGTH = 12
+        private const val FORMAT_VERSION: Byte = 1
+        private const val STORE_FILE_NAME = "youtube-browser-session.bin"
+        private const val KEY_ALIAS = "lowtube-youtube-browser-session-v1"
+        private const val ANDROID_KEY_STORE = "AndroidKeyStore"
+    }
+}

@@ -453,6 +453,7 @@ internal fun ProfileTab(
     accountEmail: String,
     accountAvatarUrl: String = "",
     accountMessage: String,
+    browserSessionConnected: Boolean = false,
     signInBusy: Boolean,
     youtubeHistoryItems: List<VideoItem> = emptyList(),
     youtubeHistoryBusy: Boolean = false,
@@ -461,6 +462,7 @@ internal fun ProfileTab(
     onLoadYouTubeHistory: (Boolean) -> Unit = {},
     onPlayHistoryVideo: (VideoItem) -> Unit = {},
     onSignIn: () -> Unit,
+    onImportYouTubeBrowserSession: () -> Unit = {},
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -470,8 +472,14 @@ internal fun ProfileTab(
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.google_account), style = MaterialTheme.typography.titleMedium)
                     if (accountEmail.isBlank()) {
-                        Text(stringResource(R.string.account_guest), style = MaterialTheme.typography.bodyLarge)
-                        Text(stringResource(R.string.account_sign_in_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            stringResource(if (browserSessionConnected) R.string.account_browser_session_name else R.string.account_guest),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            stringResource(if (browserSessionConnected) R.string.account_browser_session_help else R.string.account_sign_in_help),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     } else {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(
@@ -506,7 +514,12 @@ internal fun ProfileTab(
                         if (signInBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         else Text(stringResource(if (accountEmail.isBlank()) R.string.account_sign_in else R.string.account_switch))
                     }
-                    if (accountEmail.isNotBlank()) TextButton(onClick = onSignOut) { Text(stringResource(R.string.account_sign_out)) }
+                    TextButton(enabled = !signInBusy, onClick = onImportYouTubeBrowserSession) {
+                        Text(stringResource(R.string.account_browser_session_import))
+                    }
+                    if (accountEmail.isNotBlank() || browserSessionConnected) TextButton(onClick = onSignOut) {
+                        Text(stringResource(R.string.account_sign_out))
+                    }
                 }
             }
     }

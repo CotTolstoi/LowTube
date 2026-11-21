@@ -84,14 +84,19 @@ fun MainNavigation(
     googleAccountEmail: String,
     googleAccountAvatarUrl: String = "",
     googleAccountMessage: String,
+    youtubeBrowserSessionConnected: Boolean = false,
     googleSignInBusy: Boolean,
     youtubeSyncBusy: Boolean,
     onGoogleSignIn: () -> Unit,
+    onImportYouTubeBrowserSession: () -> Unit = {},
     onGoogleSignOut: () -> Unit,
     onRequestYouTubeSync: ((Result<List<YouTubeSubscription>>) -> Unit) -> Unit,
     onRequestYouTubePlaylists: ((Result<List<YouTubePlaylist>>) -> Unit) -> Unit,
     onRequestYouTubePlaylistVideos: (String, (Result<List<VideoItem>>) -> Unit) -> Unit,
     onRequestYouTubeHistoryPage: (String?, (Result<SearchPage>) -> Unit) -> Unit,
+    onRequestYouTubeCookieHistoryPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, completion ->
+        completion(Result.failure(IllegalStateException("Browser session history is unavailable.")))
+    },
     onChangeYouTubeSubscription: (String, Boolean, (Result<Unit>) -> Unit) -> Unit,
     onDarkThemeChanged: (Boolean) -> Unit,
     onLanguageChanged: (String) -> Unit,
@@ -117,6 +122,7 @@ fun MainNavigation(
     val scope = rememberCoroutineScope()
     val preferences = remember(context) { context.getSharedPreferences("lowtube_settings", android.content.Context.MODE_PRIVATE) }
     val currentGoogleAccountEmail by rememberUpdatedState(googleAccountEmail)
+    val currentBrowserSessionConnected by rememberUpdatedState(youtubeBrowserSessionConnected)
     DisposableEffect(library) {
         library.localizeWatchLater(context.getString(R.string.watch_later))
         onDispose { library.close() }
@@ -205,7 +211,7 @@ fun MainNavigation(
     var youtubeHistoryMessage by remember { mutableStateOf("") }
     var youtubeHistoryBusy by remember { mutableStateOf(false) }
     var youtubeHistoryPageCount by remember { mutableIntStateOf(0) }
-    LaunchedEffect(googleAccountEmail) {
+    LaunchedEffect(googleAccountEmail, youtubeBrowserSessionConnected) {
         youtubePlaylists = emptyList()
         youtubePlaylistsMessage = ""
         youtubePlaylistsBusy = false
@@ -216,17 +222,26 @@ fun MainNavigation(
         youtubeHistoryPageCount = 0
     }
     val loadYouTubeHistory: (Boolean) -> Unit = { reload ->
-        if (googleAccountEmail.isBlank()) {
+        if (googleAccountEmail.isBlank() && !youtubeBrowserSessionConnected) {
             youtubeHistoryMessage = context.getString(R.string.youtube_history_sign_in_required)
         } else if (!youtubeHistoryBusy && !youtubeSyncBusy) {
             val continuation = if (reload) null else youtubeHistoryContinuation
             if (reload || continuation != null) {
                 val requestedAccount = googleAccountEmail
+                val requestedBrowserSession = googleAccountEmail.isBlank() && youtubeBrowserSessionConnected
                 youtubeHistoryBusy = true
                 youtubeHistoryMessage = ""
-                onRequestYouTubeHistoryPage(continuation) { result ->
+                val requestHistoryPage: (((Result<SearchPage>) -> Unit) -> Unit) = if (requestedBrowserSession) {
+                    { completion -> onRequestYouTubeCookieHistoryPage(continuation, completion) }
+                } else {
+                    { completion -> onRequestYouTubeHistoryPage(continuation, completion) }
+                }
+                requestHistoryPage { result ->
                     youtubeHistoryBusy = false
-                    if (!currentGoogleAccountEmail.equals(requestedAccount, ignoreCase = true)) {
+                    val sameIdentity = if (requestedBrowserSession) {
+                        currentBrowserSessionConnected && currentGoogleAccountEmail.isBlank()
+                    } else currentGoogleAccountEmail.equals(requestedAccount, ignoreCase = true)
+                    if (!sameIdentity) {
                         youtubeHistoryItems = emptyList()
                         youtubeHistoryContinuation = null
                         youtubeHistoryMessage = ""
@@ -584,8 +599,10 @@ fun MainNavigation(
                     googleAccountEmail = googleAccountEmail,
                     googleAccountAvatarUrl = googleAccountAvatarUrl,
                     googleAccountMessage = googleAccountMessage,
+                    youtubeBrowserSessionConnected = youtubeBrowserSessionConnected,
                     googleSignInBusy = googleSignInBusy,
                     onGoogleSignIn = onGoogleSignIn,
+                    onImportYouTubeBrowserSession = onImportYouTubeBrowserSession,
                     onGoogleSignOut = {
                         library.clearYouTubeAccountSubscriptions()
                         libraryRevision++

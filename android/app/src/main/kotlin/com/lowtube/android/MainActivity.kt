@@ -30,6 +30,8 @@ import com.lowtube.android.data.DownloadStreamPreferences
 import com.lowtube.android.data.FirstRunSetupPreferences
 import com.lowtube.android.data.YouTubeDataApiRepository
 import com.lowtube.android.data.YouTubeAccountHistoryRepository
+import com.lowtube.android.data.YouTubeBrowserSession
+import com.lowtube.android.data.YouTubeBrowserSessionStore
 import com.lowtube.android.model.SearchPage
 import com.lowtube.android.model.YouTubeSubscription
 import com.lowtube.android.model.YouTubePlaylist
@@ -80,6 +82,8 @@ class MainActivity : ComponentActivity() {
   private var googleAccountAvatarUrl by mutableStateOf("")
   private var googleAccountMessage by mutableStateOf("")
   private var googleAccountMessageStore: GoogleAccountMessageStore? = null
+  private var youtubeBrowserSessionStore: YouTubeBrowserSessionStore? = null
+  private var youtubeBrowserSessionConnected by mutableStateOf(false)
   private var googleSignInBusy by mutableStateOf(false)
   private var youtubeSyncBusy by mutableStateOf(false)
   private var pictureInPictureEligible = false
@@ -92,6 +96,9 @@ class MainActivity : ComponentActivity() {
   private var youtubeSyncGeneration = 0
   private val youtubeDataApi = YouTubeDataApiRepository()
   private val youtubeAccountHistoryApi = YouTubeAccountHistoryRepository()
+  private val youtubeCookieFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) importYouTubeBrowserSession(uri)
+  }
   private val googleAccountSelectionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
     if (result.resultCode != RESULT_OK) {
       googleSignInBusy = false
@@ -196,6 +203,8 @@ class MainActivity : ComponentActivity() {
     openDownloadsRequested = intent?.action == ACTION_OPEN_DOWNLOADS
     val preferences = getSharedPreferences("lowtube_settings", MODE_PRIVATE)
     googleAccountMessageStore = GoogleAccountMessageStore(this)
+    youtubeBrowserSessionStore = YouTubeBrowserSessionStore(this)
+    youtubeBrowserSessionConnected = youtubeBrowserSessionStore?.load() != null
     googleAccountMessage = googleAccountMessageStore?.load().orEmpty()
     darkTheme = preferences.getBoolean("dark_theme", true)
     uiScale = UiScaleOptions.normalize(preferences.getFloat("ui_scale", UiScaleOptions.DEFAULT))
@@ -278,14 +287,17 @@ class MainActivity : ComponentActivity() {
             googleAccountEmail = googleAccountEmail,
             googleAccountAvatarUrl = googleAccountAvatarUrl,
             googleAccountMessage = googleAccountMessage,
+            youtubeBrowserSessionConnected = youtubeBrowserSessionConnected,
             googleSignInBusy = googleSignInBusy,
             youtubeSyncBusy = youtubeSyncBusy,
             onGoogleSignIn = ::signInWithGoogle,
+            onImportYouTubeBrowserSession = ::selectYouTubeBrowserSession,
             onGoogleSignOut = ::signOutGoogle,
             onRequestYouTubeSync = ::syncYouTubeSubscriptions,
             onRequestYouTubePlaylists = ::loadYouTubePlaylists,
             onRequestYouTubePlaylistVideos = ::loadYouTubePlaylistVideos,
             onRequestYouTubeHistoryPage = ::loadYouTubeHistoryPage,
+            onRequestYouTubeCookieHistoryPage = ::loadYouTubeCookieHistoryPage,
             onChangeYouTubeSubscription = ::changeYouTubeSubscription,
             onDarkThemeChanged = { enabled ->
               darkTheme = enabled
@@ -444,6 +456,37 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  private fun selectYouTubeBrowserSession() {
+    if (googleSignInBusy) return
+    try {
+      youtubeCookieFileLauncher.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
+    } catch (_: Exception) {
+      updateGoogleAccountMessage(getString(R.string.account_browser_session_import_failed))
+    }
+  }
+
+  private fun importYouTubeBrowserSession(uri: Uri) {
+    if (googleSignInBusy) return
+    googleSignInBusy = true
+    updateGoogleAccountMessage("")
+    lifecycleScope.launch {
+      try {
+        val store = youtubeBrowserSessionStore ?: throw IllegalStateException("Session storage is unavailable.")
+        val session = withContext(Dispatchers.IO) { store.read(uri) }
+        val accepted = youtubeAccountHistoryApi.verify(session)
+        if (!accepted) throw IllegalStateException("YouTube did not confirm a signed-in browser session.")
+        withContext(Dispatchers.IO) { store.save(session) }
+        youtubeBrowserSessionConnected = true
+        if (googleAccountEmail.isBlank()) googleAccountName = getString(R.string.account_browser_session_name)
+        updateGoogleAccountMessage(getString(R.string.account_browser_session_connected))
+      } catch (_: Exception) {
+        updateGoogleAccountMessage(getString(R.string.account_browser_session_import_failed))
+      } finally {
+        googleSignInBusy = false
+      }
+    }
+  }
+
   private fun requestGoogleProfileAuthorization(email: String? = null) {
     val requestBuilder = AuthorizationRequest.builder()
       .setRequestedScopes(listOf(Scope(OPENID_SCOPE), Scope(EMAIL_SCOPE), Scope(PROFILE_SCOPE)))
@@ -585,6 +628,8 @@ class MainActivity : ComponentActivity() {
     googleAccountName = ""
     googleAccountEmail = ""
     googleAccountAvatarUrl = ""
+    youtubeBrowserSessionConnected = false
+    youtubeBrowserSessionStore?.clear()
     updateGoogleAccountMessage("")
     youtubeSyncBusy = false
     youtubeSyncGeneration++
@@ -666,6 +711,28 @@ class MainActivity : ComponentActivity() {
       { accessToken -> youtubeAccountHistoryApi.page(accessToken, continuation, AppLocale.language(this)) },
       completion,
     )
+  }
+
+  private fun loadYouTubeCookieHistoryPage(
+    continuation: String?,
+    completion: (Result<SearchPage>) -> Unit,
+  ) {
+    val store = youtubeBrowserSessionStore
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy) {
+      completion(Result.failure(IllegalStateException("Import an active YouTube browser session to read account history.")))
+      return
+    }
+    youtubeSyncBusy = true
+    lifecycleScope.launch {
+      val result = runCatching {
+        val session = withContext(Dispatchers.IO) { store.load() }
+            ?: throw IllegalStateException("The imported YouTube browser session has expired. Import it again.")
+        youtubeAccountHistoryApi.page(session, continuation, AppLocale.language(this@MainActivity))
+      }
+      youtubeSyncBusy = false
+      if (youtubeBrowserSessionConnected) completion(result)
+      else completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+    }
   }
 
   private fun <T> requestYouTubeReadData(
