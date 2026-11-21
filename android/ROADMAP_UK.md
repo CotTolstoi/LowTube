@@ -1,5 +1,13 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.26 — 2026-11-22
+
+Для категорії рекомендацій **For you** додано read-only персональну стрічку `FEwhat_to_watch` через імпортовану YouTube browser session; вона має окремий локальний кеш за відбитком сесії й підтримує стандартну continuation-пагінацію/повтор запиту. Для Music/Gaming/News/Sports та гостьового режиму лишається тематичний discovery feed. Авторизований endpoint недокументований і може змінюватися; цього разу cookies не імпортувалися, тож серверна сумісність, персоналізація та пагінація не підтверджені.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.26-android-dev`, versionCode 27, minSdk 23 установлено й запущено на Xiaomi Pad 6 та Android 6/API23 AVD. На планшеті `MainActivity` top-resumed; FATAL EXCEPTION/VerifyError у короткому logcat зрізі не виявлено. Плеєр не змінювався й не запускався. Foreground point sample Pad 6 після встановлення: CPU 0%, PSS 219 052 KiB, RSS 312 940 KiB, SwapPss 233 KiB; system RAM 5 746 340/777 208 KiB total/available. Це точкова вибірка, не benchmark.
+
+APK: 24 669 564 bytes, SHA-256 `A8AA6A1C4FDC79AB01BB98F651B2AEC6B5DA61C93E07320C587EDAD6A8FF92F7`.
+
 ## Версія 0.1.25 — 2026-11-22
 
 Імпортована браузерна YouTube-сесія тепер може читати список каналів із приватної сторінки InnerTube `FEchannels` і синхронізувати його у вкладку Підписки. Дані прив’язуються до локального SHA-256 відбитка auth-cookie, а не зберігають адресу чи саме значення cookies; запит лише читає підписки й не виконує subscribe/unsubscribe. Оригінальний YouTube Data API/OAuth маршрут лишився. `FEchannels` — недокументований endpoint; сумісність і реальна синхронізація не підтверджені, бо цього разу активний cookie-файл не імпортувався. До 50 сторінок і 5000 каналів обмежено на клієнті; незавершене/відхилене завантаження не замінює наявний локальний список.

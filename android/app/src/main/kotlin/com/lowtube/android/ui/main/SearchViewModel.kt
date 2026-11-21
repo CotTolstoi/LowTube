@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lowtube.android.data.InnerTubeSearchRepository
 import com.lowtube.android.model.VideoItem
+import com.lowtube.android.model.SearchPage
 import java.security.MessageDigest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +41,7 @@ class SearchViewModel(
     val state: StateFlow<SearchUiState> = mutableState.asStateFlow()
     private val homePages = LinkedHashMap<String, SearchUiState>()
     private var savedSearch: SearchUiState? = null
+    private var activeHomePageLoader: (suspend (String?) -> SearchPage)? = null
     private var searchJob: Job? = null
     private var generation = 0
 
@@ -50,11 +52,15 @@ class SearchViewModel(
         force: Boolean = false,
         requestFailedMessage: String = DEFAULT_REQUEST_FAILED_MESSAGE,
         pageSize: Int = FeedPagePolicy.DEFAULT_PAGE_SIZE,
+        cacheNamespace: String = "",
+        homePageLoader: (suspend (String?) -> SearchPage)? = null,
     ) {
         require(pageSize in FeedPagePolicy.MIN_PAGE_SIZE..FeedPagePolicy.MAX_PAGE_SIZE)
         val cleanTopic = topic.trim().take(200).ifBlank { "science and technology" }
         val cleanDiscoveryLanguage = discoveryLanguage.takeIf { it in DISCOVERY_LANGUAGES } ?: "any"
-        val cacheKey = "$language|$cleanTopic|$cleanDiscoveryLanguage"
+        activeHomePageLoader = homePageLoader
+        val namespace = cacheNamespace.trim().take(128)
+        val cacheKey = "${namespace.takeIf(String::isNotBlank)?.let { "$it|"}.orEmpty()}$language|$cleanTopic|$cleanDiscoveryLanguage"
         val current = mutableState.value
         if (!current.isHome && current.searched) savedSearch = current
         if (!force && current.isHome && current.homeCacheKey == cacheKey && (current.loading || current.items.isNotEmpty())) return
@@ -87,7 +93,8 @@ class SearchViewModel(
                 homeCacheKey = cacheKey,
             )
             try {
-                val page = repository.recommendations(language, cleanTopic, cleanDiscoveryLanguage)
+                val page = homePageLoader?.invoke(null)
+                    ?: repository.recommendations(language, cleanTopic, cleanDiscoveryLanguage)
                 if (requestGeneration == generation) {
                     val loaded = mutableState.value.copy(
                         items = page.items,
@@ -200,13 +207,14 @@ class SearchViewModel(
         mutableState.value = current.copy(loadingMore = true, error = null, homeRefreshFailed = false)
         searchJob = viewModelScope.launch {
             try {
-                val page = if (current.isHome) repository.recommendations(
-                    current.requestLanguage,
-                    current.homeTopic,
-                    current.discoveryLanguage,
-                    token,
-                )
-                    else repository.search(current.query, continuation = token, language = current.requestLanguage)
+                val page = if (current.isHome) activeHomePageLoader?.invoke(token)
+                    ?: repository.recommendations(
+                        current.requestLanguage,
+                        current.homeTopic,
+                        current.discoveryLanguage,
+                        token,
+                    )
+                else repository.search(current.query, continuation = token, language = current.requestLanguage)
                 if (requestGeneration == generation) {
                     val merged = (current.items + page.items).distinctBy { it.kind + ":" + it.id }.take(5_000)
                     val requestedTokens = current.requestedContinuationFingerprints + tokenFingerprint

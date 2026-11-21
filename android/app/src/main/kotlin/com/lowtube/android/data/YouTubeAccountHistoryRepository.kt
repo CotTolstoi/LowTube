@@ -12,7 +12,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Experimental, read-only account history adapter for YouTube's private InnerTube FEhistory browse.
+ * Experimental, read-only adapter for YouTube's private InnerTube account browse pages.
  * OAuth tokens and imported browser cookies are request-scoped and never logged; this endpoint is
  * not part of the supported YouTube Data API and may stop accepting these authorization flows.
  */
@@ -32,6 +32,10 @@ internal class YouTubeAccountHistoryRepository(
 
     suspend fun page(session: YouTubeBrowserSession, continuation: String? = null, language: String = "en"):
         com.lowtube.android.model.SearchPage = pageInternal(null, session, continuation, language)
+
+    /** Experimental, read-only personalized Home feed. YouTube may change this private endpoint. */
+    suspend fun home(session: YouTubeBrowserSession, continuation: String? = null, language: String = "en"):
+        com.lowtube.android.model.SearchPage = pageForBrowse(session, HOME_BROWSE_ID, continuation, language)
 
     suspend fun verify(session: YouTubeBrowserSession): Boolean = withContext(Dispatchers.IO) {
         require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
@@ -87,6 +91,28 @@ internal class YouTubeAccountHistoryRepository(
         if (page.items.size > MAX_PAGE_ITEMS) throw IOException("YouTube returned too many account-history entries in one page.")
         if (page.continuation?.length?.let { it > MAX_CONTINUATION_LENGTH } == true) {
             throw IOException("YouTube returned an invalid account-history continuation.")
+        }
+        page
+    }
+
+    private suspend fun pageForBrowse(
+        session: YouTubeBrowserSession,
+        browseId: String,
+        continuation: String?,
+        language: String,
+    ): com.lowtube.android.model.SearchPage = withContext(Dispatchers.IO) {
+        require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+        val token = continuation?.trim()?.takeIf(String::isNotEmpty)
+        require(token == null || token.length <= MAX_CONTINUATION_LENGTH) {
+            "YouTube returned an invalid recommendation continuation. Reload recommendations."
+        }
+        val configuration = configuration(language, session)
+        if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
+        val root = browse(session, configuration, browseId, token, language)
+        val page = pageParser.parseSearchPage(root)
+        if (page.items.size > MAX_PAGE_ITEMS) throw IOException("YouTube returned too many account recommendations in one page.")
+        if (page.continuation?.length?.let { it > MAX_CONTINUATION_LENGTH } == true) {
+            throw IOException("YouTube returned an invalid recommendation continuation.")
         }
         page
     }
@@ -306,6 +332,7 @@ internal class YouTubeAccountHistoryRepository(
         const val YOUTUBE_HOST = "www.youtube.com"
         const val HISTORY_BROWSE_ID = "FEhistory"
         private const val SUBSCRIPTIONS_BROWSE_ID = "FEchannels"
+        private const val HOME_BROWSE_ID = "FEwhat_to_watch"
         private const val MAX_SUBSCRIPTION_PAGES = 50
         private const val MAX_YOUTUBE_SUBSCRIPTIONS = 5_000
         const val MAX_ACCESS_TOKEN_LENGTH = 16_384

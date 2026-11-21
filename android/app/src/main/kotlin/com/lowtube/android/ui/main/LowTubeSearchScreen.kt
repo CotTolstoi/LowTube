@@ -99,11 +99,14 @@ import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import com.lowtube.android.R
+import com.lowtube.android.AppLocale
 import com.lowtube.android.model.VideoItem
 import com.lowtube.android.model.LocalPlaylist
 import com.lowtube.android.model.DownloadFormatOption
 import com.lowtube.android.data.LocalLibraryRepository
 import com.lowtube.android.data.LocalSearchHistoryRepository
+import com.lowtube.android.data.YouTubeAccountHistoryRepository
+import com.lowtube.android.data.YouTubeBrowserSessionStore
 import com.lowtube.android.data.YouTubeSearchSuggestions
 import com.lowtube.android.ui.playback.MiniPlayerBar
 import kotlin.math.roundToInt
@@ -178,6 +181,8 @@ fun LowTubeSearchScreen(
     val lowtubePreferences = remember(context) {
         context.getSharedPreferences("lowtube_settings", android.content.Context.MODE_PRIVATE)
     }
+    val browserSessionStore = remember(context) { YouTubeBrowserSessionStore(context.applicationContext) }
+    val accountFeedRepository = remember { YouTubeAccountHistoryRepository() }
     var query by rememberSaveable { mutableStateOf(state.query) }
     var searchFocused by remember { mutableStateOf(false) }
     var searchSubmitted by remember { mutableStateOf(false) }
@@ -209,6 +214,34 @@ fun LowTubeSearchScreen(
         "news" -> "news"
         "sports" -> "sports"
         else -> discoveryTopic
+    }
+    val accountHomePageLoader: (suspend (String?) -> com.lowtube.android.model.SearchPage)? = remember(
+        browserSessionStore,
+        accountFeedRepository,
+        youtubeBrowserSessionConnected,
+        youtubeLibraryAccountKey,
+        googleAccountEmail,
+    ) {
+        if (youtubeBrowserSessionConnected && youtubeLibraryAccountKey.isNotBlank() && googleAccountEmail.isBlank()) {
+            { continuation ->
+                val session = withContext(Dispatchers.IO) { browserSessionStore.load() }
+                    ?: throw IllegalStateException("The imported YouTube browser session has expired. Import it again.")
+                accountFeedRepository.home(session, continuation, AppLocale.language(context))
+            }
+        } else null
+    }
+    val activeHomePageLoader = accountHomePageLoader.takeIf { homeTopicCategory == "for_you" }
+    val loadCurrentHome: (Boolean) -> Unit = { force ->
+        viewModel.loadHome(
+            language,
+            homeDiscoveryTopic,
+            discoveryLanguage,
+            force = force,
+            requestFailedMessage = requestFailedMessage,
+            pageSize = pageSize,
+            cacheNamespace = if (activeHomePageLoader != null) youtubeLibraryAccountKey else "",
+            homePageLoader = activeHomePageLoader,
+        )
     }
     val paginationStoppedMessage = stringResource(R.string.feed_pagination_stopped)
     val downloadFailedMessage = stringResource(R.string.download_failed)
@@ -316,9 +349,9 @@ fun LowTubeSearchScreen(
         }
     }
 
-    LaunchedEffect(language, requestFailedMessage, selectedTab, homeDiscoveryTopic, discoveryLanguage) {
+    LaunchedEffect(language, requestFailedMessage, selectedTab, homeDiscoveryTopic, discoveryLanguage, activeHomePageLoader) {
         if (selectedTab == "home") {
-            viewModel.loadHome(language, homeDiscoveryTopic, discoveryLanguage, requestFailedMessage = requestFailedMessage, pageSize = pageSize)
+            loadCurrentHome(false)
         }
     }
 
@@ -674,8 +707,7 @@ fun LowTubeSearchScreen(
             if (state.homeRefreshFailed && state.error != null && state.items.isNotEmpty()) {
                 Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = {
-                    viewModel.loadHome(language, homeDiscoveryTopic, discoveryLanguage, force = true,
-                        requestFailedMessage = requestFailedMessage, pageSize = pageSize)
+                    loadCurrentHome(true)
                 }) { Text(stringResource(R.string.retry)) }
             }
             if (state.loading && state.isHome && state.items.isNotEmpty()) {
@@ -693,8 +725,7 @@ fun LowTubeSearchScreen(
                     if (state.isHome || state.query.isNotBlank()) {
                         Button(onClick = {
                             if (state.isHome) {
-                                viewModel.loadHome(language, homeDiscoveryTopic, discoveryLanguage, force = true,
-                                    requestFailedMessage = requestFailedMessage, pageSize = pageSize)
+                                loadCurrentHome(true)
                             } else {
                                 viewModel.search(state.query, language, emptySearchMessage, requestFailedMessage, pageSize)
                             }
