@@ -873,6 +873,7 @@ fun MainNavigation(
                 LibraryScreen(
                     repository = library,
                     accountEmail = googleAccountEmail,
+                    sessionIdentity = if (currentGoogleAccountEmail.isBlank()) youtubeBrowserLibraryKey else currentGoogleAccountEmail,
                     refreshRevision = libraryRevision,
                     feedRefreshPreset = feedRefreshPreset,
                     youtubePlaylists = if (currentGoogleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {
@@ -880,11 +881,15 @@ fun MainNavigation(
                     } else youtubePlaylists,
                     youtubePlaylistsBusy = youtubePlaylistsBusy || youtubeSyncBusy,
                     youtubePlaylistsMessage = youtubePlaylistsMessage,
+                    onLoadBrowserWatchLaterPage = { continuation, callback ->
+                        if (youtubeSyncBusy) callback(Result.failure(IllegalStateException("Another YouTube account request is already in progress.")))
+                        else if (currentGoogleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {
+                            onRequestBrowserYouTubeWatchLaterPage(continuation, callback)
+                        } else callback(Result.failure(IllegalStateException("Import an active YouTube browser session to read Watch later.")))
+                    },
                     onLoadYouTubePlaylistVideos = { playlistId, callback ->
                         if (youtubeSyncBusy) callback(Result.failure(IllegalStateException("Another YouTube account request is already in progress.")))
-                        else if (playlistId == "WL" && currentGoogleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {
-                            onRequestBrowserYouTubeWatchLaterPage(null) { result -> callback(result.map { it.items }) }
-                        } else onRequestYouTubePlaylistVideos(playlistId, callback)
+                        else onRequestYouTubePlaylistVideos(playlistId, callback)
                     },
                     onLoadYouTubePlaylists = {
                         if (!youtubePlaylistsBusy && !youtubeSyncBusy) {

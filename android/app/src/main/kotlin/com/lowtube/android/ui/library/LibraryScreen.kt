@@ -65,6 +65,7 @@ import com.lowtube.android.model.LocalAudioTrack
 import com.lowtube.android.model.VideoItem
 import com.lowtube.android.model.WatchHistoryEntry
 import com.lowtube.android.model.YouTubePlaylist
+import com.lowtube.android.model.SearchPage
 import com.lowtube.android.ui.main.channelBrowseUrl
 import com.lowtube.android.ui.main.VideoThumbnailPolicy
 import kotlinx.coroutines.CancellationException
@@ -76,11 +77,15 @@ import kotlinx.coroutines.launch
 fun LibraryScreen(
     repository: LocalLibraryRepository,
     accountEmail: String,
+    sessionIdentity: String = accountEmail,
     refreshRevision: Int,
     feedRefreshPreset: Int = 1,
     youtubePlaylists: List<YouTubePlaylist> = emptyList(),
     youtubePlaylistsBusy: Boolean = false,
     youtubePlaylistsMessage: String = "",
+    onLoadBrowserWatchLaterPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, callback ->
+        callback(Result.failure(IllegalStateException("YouTube Watch later is unavailable.")))
+    },
     onLoadYouTubePlaylists: () -> Unit = {},
     onLoadYouTubePlaylistVideos: (String, (Result<List<VideoItem>>) -> Unit) -> Unit = { _, callback ->
         callback(Result.failure(IllegalStateException("YouTube playlist access is unavailable.")))
@@ -138,15 +143,33 @@ fun LibraryScreen(
     var youtubePlaylistVideos by remember { mutableStateOf(emptyList<VideoItem>()) }
     var youtubePlaylistVideosBusy by remember { mutableStateOf(false) }
     var youtubePlaylistVideosMessage by remember { mutableStateOf("") }
+    var youtubePlaylistContinuation by remember { mutableStateOf<String?>(null) }
     val availableYouTubePlaylistVideos = remember(youtubePlaylistVideos) {
         youtubePlaylistVideos.filter { it.kind != "unavailable" }
     }
 
-    LaunchedEffect(accountEmail) {
+    LaunchedEffect(accountEmail, sessionIdentity) {
         selectedYouTubePlaylist = null
         youtubePlaylistVideos = emptyList()
         youtubePlaylistVideosBusy = false
         youtubePlaylistVideosMessage = ""
+        youtubePlaylistContinuation = null
+    }
+
+    fun loadNextWatchLaterPage() {
+        val continuation = youtubePlaylistContinuation ?: return
+        if (youtubePlaylistVideosBusy || selectedYouTubePlaylist?.id != "WL") return
+        youtubePlaylistVideosBusy = true
+        youtubePlaylistVideosMessage = ""
+        onLoadBrowserWatchLaterPage(continuation) { result ->
+            youtubePlaylistVideosBusy = false
+            result.onSuccess { page ->
+                youtubePlaylistVideos = (youtubePlaylistVideos + page.items).distinctBy { it.id }
+                youtubePlaylistContinuation = page.continuation
+            }.onFailure { failure ->
+                youtubePlaylistVideosMessage = failure.message ?: context.getString(R.string.youtube_playlist_open_failed)
+            }
+        }
     }
 
     Scaffold(topBar = {
@@ -251,11 +274,22 @@ fun LibraryScreen(
                                 selectedYouTubePlaylist = playlist
                                 youtubePlaylistVideos = emptyList()
                                 youtubePlaylistVideosMessage = ""
+                                youtubePlaylistContinuation = null
                                 youtubePlaylistVideosBusy = true
-                                onLoadYouTubePlaylistVideos(playlist.id) { result ->
-                                    youtubePlaylistVideosBusy = false
-                                    result.onSuccess { youtubePlaylistVideos = it }
-                                        .onFailure { youtubePlaylistVideosMessage = it.message ?: context.getString(R.string.youtube_playlist_open_failed) }
+                                if (playlist.id == "WL") {
+                                    onLoadBrowserWatchLaterPage(null) { result ->
+                                        youtubePlaylistVideosBusy = false
+                                        result.onSuccess { page ->
+                                            youtubePlaylistVideos = page.items.distinctBy { it.id }
+                                            youtubePlaylistContinuation = page.continuation
+                                        }.onFailure { youtubePlaylistVideosMessage = it.message ?: context.getString(R.string.youtube_playlist_open_failed) }
+                                    }
+                                } else {
+                                    onLoadYouTubePlaylistVideos(playlist.id) { result ->
+                                        youtubePlaylistVideosBusy = false
+                                        result.onSuccess { youtubePlaylistVideos = it }
+                                            .onFailure { youtubePlaylistVideosMessage = it.message ?: context.getString(R.string.youtube_playlist_open_failed) }
+                                    }
                                 }
                             },
                             enabled = !youtubePlaylistVideosBusy,
@@ -275,7 +309,7 @@ fun LibraryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(playlist.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { selectedYouTubePlaylist = null; youtubePlaylistVideos = emptyList() }) {
+                            TextButton(onClick = { selectedYouTubePlaylist = null; youtubePlaylistVideos = emptyList(); youtubePlaylistContinuation = null }) {
                                 Text(stringResource(R.string.close))
                             }
                         }
@@ -302,6 +336,11 @@ fun LibraryScreen(
                 }
                 items(youtubePlaylistVideos, key = { "youtube-playlist-video:${playlist.id}:${it.id}" }) { video ->
                     YouTubePlaylistVideoRow(video, onPlay = { onPlay(video) }, onQueue = { onAddToQueue(listOf(video)) })
+                }
+                if (playlist.id == "WL" && youtubePlaylistContinuation != null) item(key = "youtube-watch-later-more:${playlist.id}") {
+                    TextButton(onClick = ::loadNextWatchLaterPage, enabled = !youtubePlaylistVideosBusy) {
+                        Text(stringResource(if (youtubePlaylistVideosBusy) R.string.loading_youtube_playlists else R.string.load_more))
+                    }
                 }
             }
 
@@ -520,7 +559,9 @@ fun LibraryScreen(
                 youtubePlaylistVideos = youtubePlaylistVideos,
                 youtubePlaylistVideosBusy = youtubePlaylistVideosBusy,
                 youtubePlaylistVideosMessage = youtubePlaylistVideosMessage,
-                onCloseYouTubePlaylist = { selectedYouTubePlaylist = null; youtubePlaylistVideos = emptyList() },
+                youtubePlaylistContinuation = youtubePlaylistContinuation,
+                onLoadMoreWatchLater = ::loadNextWatchLaterPage,
+                onCloseYouTubePlaylist = { selectedYouTubePlaylist = null; youtubePlaylistVideos = emptyList(); youtubePlaylistContinuation = null },
                 onPlayPlaylist = onPlayPlaylist,
                 onAddToQueue = onAddToQueue,
                 onAddVideoUrl = { playlistId ->
@@ -678,6 +719,8 @@ private fun LibrarySelectionPane(
     youtubePlaylistVideos: List<VideoItem>,
     youtubePlaylistVideosBusy: Boolean,
     youtubePlaylistVideosMessage: String,
+    youtubePlaylistContinuation: String?,
+    onLoadMoreWatchLater: () -> Unit,
     onCloseYouTubePlaylist: () -> Unit,
     onPlayPlaylist: (List<VideoItem>) -> Unit,
     onAddToQueue: (List<VideoItem>) -> Unit,
@@ -735,7 +778,7 @@ private fun LibrarySelectionPane(
                         Text(youtubePlaylist.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                         TextButton(onClick = onCloseYouTubePlaylist) { Text(stringResource(R.string.close)) }
                     }
-                    Text(stringResource(R.string.youtube_playlist_video_count, youtubePlaylist.videoCount), style = MaterialTheme.typography.bodySmall)
+                    if (youtubePlaylist.videoCount >= 0) Text(stringResource(R.string.youtube_playlist_video_count, youtubePlaylist.videoCount), style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { onPlayPlaylist(youtubePlaylistVideos.filter { it.kind != "unavailable" }) }, enabled = youtubePlaylistVideos.any { it.kind != "unavailable" }) {
                             Text(stringResource(R.string.play_all))
@@ -755,6 +798,11 @@ private fun LibrarySelectionPane(
             }
             items(youtubePlaylistVideos, key = { "youtube-playlist-video:${youtubePlaylist.id}:${it.id}" }) { video ->
                 YouTubePlaylistVideoRow(video, onPlay = { onPlayVideo(video) }, onQueue = { onAddToQueue(listOf(video)) })
+            }
+            if (youtubePlaylist.id == "WL" && youtubePlaylistContinuation != null) item {
+                TextButton(onClick = onLoadMoreWatchLater, enabled = !youtubePlaylistVideosBusy) {
+                    Text(stringResource(if (youtubePlaylistVideosBusy) R.string.loading_youtube_playlists else R.string.load_more))
+                }
             }
         }
 
