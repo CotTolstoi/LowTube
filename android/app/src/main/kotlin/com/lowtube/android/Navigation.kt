@@ -105,6 +105,9 @@ fun MainNavigation(
     onChangeBrowserYouTubeSubscription: (String, Boolean, String, (Result<Unit>) -> Unit) -> Unit = { _, _, _, completion ->
         completion(Result.failure(IllegalStateException("Browser session subscription changes are unavailable.")))
     },
+    onEditBrowserYouTubeWatchLater: (String, String, Boolean, (Result<Unit>) -> Unit) -> Unit = { _, _, _, completion ->
+        completion(Result.failure(IllegalStateException("Browser session Watch later actions are unavailable.")))
+    },
     onDarkThemeChanged: (Boolean) -> Unit,
     onLanguageChanged: (String) -> Unit,
     uiScale: Float = UiScaleOptions.DEFAULT,
@@ -745,6 +748,15 @@ fun MainNavigation(
                                 Toast.makeText(context, R.string.saved_to_watch_later, Toast.LENGTH_SHORT).show()
                             }
                             .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
+                    },
+                    onSaveToYouTubeWatchLater = { video ->
+                        onEditBrowserYouTubeWatchLater(video.id, youtubeLibraryAccountKey, true) { result ->
+                            result.onSuccess {
+                                Toast.makeText(context, R.string.saved_to_youtube_watch_later, Toast.LENGTH_SHORT).show()
+                            }.onFailure { failure ->
+                                Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show()
+                            }
+                        }
                     },
                     onSaveToPlaylist = { video, playlistId ->
                         runCatching { library.addVideo(playlistId, video) }

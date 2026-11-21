@@ -136,6 +136,69 @@ internal class YouTubeAccountHistoryRepository(
         }
     }
 
+    /** Adds/removes a video in the account's YouTube Watch later list after an explicit user action. */
+    suspend fun editWatchLater(session: YouTubeBrowserSession, videoId: String, add: Boolean, language: String = "en") =
+        withContext(Dispatchers.IO) {
+            require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+            require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
+            val configuration = configuration(language, session)
+            if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
+            val action = if (add) JSONObject().put("action", "ACTION_ADD_VIDEO").put("addedVideoId", videoId)
+            else JSONObject().put("action", "ACTION_REMOVE_VIDEO_BY_VIDEO_ID").put("removedVideoId", videoId)
+            val clientContext = JSONObject()
+                .put("clientName", "WEB")
+                .put("clientVersion", configuration.clientVersion)
+                .put("hl", language.take(8))
+                .put("gl", "US")
+                .put("timeZone", "UTC")
+                .put("utcOffsetMinutes", 0)
+            if (configuration.visitorData.isNotBlank()) clientContext.put("visitorData", configuration.visitorData)
+            val body = JSONObject()
+                .put("context", JSONObject().put("client", clientContext))
+                .put("playlistId", WATCH_LATER_PLAYLIST_ID)
+                .put("actions", JSONArray().put(action))
+            val url = okhttp3.HttpUrl.Builder()
+                .scheme("https")
+                .host(YOUTUBE_HOST)
+                .addPathSegments("youtubei/v1/browse/edit_playlist")
+                .addQueryParameter("key", configuration.apiKey)
+                .addQueryParameter("prettyPrint", "false")
+                .build()
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json")
+                .header("Origin", "https://www.youtube.com")
+                .header("Referer", "https://www.youtube.com/")
+                .header("X-Origin", "https://www.youtube.com")
+                .header("X-Goog-AuthUser", configuration.authUser)
+                .header("X-Youtube-Client-Name", "1")
+                .header("X-Youtube-Client-Version", configuration.clientVersion)
+                .apply { if (configuration.visitorData.isNotBlank()) header("X-Goog-Visitor-Id", configuration.visitorData) }
+                .header("Cookie", session.cookieHeader())
+                .header("Authorization", requireNotNull(session.authorizationHeader()))
+                .header("X-Youtube-Bootstrap-Logged-In", "true")
+                .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (response.request.url.host != YOUTUBE_HOST || response.request.url.scheme != "https") {
+                    throw IOException("YouTube redirected the playlist request to an unexpected host.")
+                }
+                if (!response.isSuccessful) throw subscriptionHttpError(response.code)
+                val responseBody = response.body ?: return@use
+                if (responseBody.contentLength() > MAX_MUTATION_RESPONSE_BYTES) {
+                    throw IOException("YouTube returned an oversized playlist response.")
+                }
+                val content = readBounded(responseBody.byteStream(), MAX_MUTATION_RESPONSE_BYTES)
+                if (content.isNotBlank()) {
+                    val root = runCatching { JSONObject(content) }.getOrElse {
+                        throw IOException("YouTube returned an invalid playlist response.")
+                    }
+                    if (root.has("error")) throw IOException("YouTube rejected the Watch later change.")
+                }
+            }
+        }
+
     private suspend fun pageInternal(
         accessToken: String?,
         cookieSession: YouTubeBrowserSession?,
@@ -408,6 +471,7 @@ internal class YouTubeAccountHistoryRepository(
         const val HISTORY_BROWSE_ID = "FEhistory"
         private const val SUBSCRIPTIONS_BROWSE_ID = "FEchannels"
         private const val HOME_BROWSE_ID = "FEwhat_to_watch"
+        private const val WATCH_LATER_PLAYLIST_ID = "WL"
         private const val MAX_SUBSCRIPTION_PAGES = 50
         private const val MAX_YOUTUBE_SUBSCRIPTIONS = 5_000
         const val MAX_ACCESS_TOKEN_LENGTH = 16_384
@@ -421,6 +485,7 @@ internal class YouTubeAccountHistoryRepository(
         val API_KEY = Regex("^[A-Za-z0-9_-]{20,256}$")
         val CLIENT_VERSION = Regex("^[0-9.]{1,64}$")
         val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
+        val VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
         private const val SUBSCRIBE_PARAMS = "EgIIAhgA"
         private const val UNSUBSCRIBE_PARAMS = "CgIIAhgA"
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()

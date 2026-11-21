@@ -152,6 +152,7 @@ fun LowTubeSearchScreen(
     onResolveDownloadOptions: (VideoItem, Boolean, (Result<List<DownloadFormatOption>>) -> Unit) -> Unit,
     onDownload: (VideoItem, DownloadFormatOption) -> Unit,
     onSaveVideo: (VideoItem) -> Unit,
+    onSaveToYouTubeWatchLater: (VideoItem) -> Unit = {},
     onSaveToPlaylist: (VideoItem, String) -> Unit,
     localPlaylists: List<LocalPlaylist>,
     channelBrowseRequest: String?,
@@ -851,6 +852,14 @@ fun LowTubeSearchScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { saveTarget = null; onSaveVideo(video) }) {
                         Text(stringResource(R.string.watch_later))
+                    }
+                    if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank()) {
+                        TextButton(
+                            enabled = !youtubeSyncBusy,
+                            onClick = { saveTarget = null; onSaveToYouTubeWatchLater(video) },
+                        ) {
+                            Text(stringResource(R.string.youtube_watch_later))
+                        }
                     }
                     if (localPlaylists.isEmpty()) {
                         Text(stringResource(R.string.no_local_playlists), color = MaterialTheme.colorScheme.onSurfaceVariant)

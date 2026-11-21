@@ -177,6 +177,8 @@
     <string name="youtube_subscription_change_failed">Could not update the YouTube subscription. Check account permission and connection, then try again.</string>
     <string name="browse_channel">Browse videos</string>
     <string name="saved_to_watch_later">Saved to Watch later</string>
+    <string name="youtube_watch_later">Save to YouTube Watch later</string>
+    <string name="saved_to_youtube_watch_later">Saved to YouTube Watch later</string>
     <string name="shorts_save">Save to Watch later</string>
     <string name="shorts_no_more">No more Shorts are available in this feed.</string>
     <string name="shorts_load_failed">Could not load more Shorts. Swipe up to retry.</string>

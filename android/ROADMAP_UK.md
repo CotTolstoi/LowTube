@@ -1,5 +1,13 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.28 — 2026-11-22
+
+У меню збереження картки додано окрему дію **Save to YouTube Watch later** для активної імпортованої browser session; вона змінює серверний `WL` список через `browse/edit_playlist` після явного натискання, тоді як наявна дія Watch later лишається локальною. Доступ до віддаленої дії обмежений підключеною cookie-сесією; запит перевіряє незмінність її відбитка й не записує cookies у логи. Endpoint недокументований; жодного реального save/remove запиту не надсилали, тому серверне прийняття і синхронізацію результату ще треба перевірити.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.28-android-dev`, versionCode 29, minSdk 23 установлено й відкрито на Xiaomi Pad 6 та Android 6/API23 AVD. MainActivity лишилася top-resumed на планшеті; playback і віддалені account changes не запускалися. Коротка післястартова foreground-вибірка Pad 6: CPU 0,6%, PSS 238 210 KiB, RSS 337 948 KiB, SwapPss 468 KiB; system RAM 5 746 340/1 124 608 KiB total/available. Це короткий зріз після запуску, не idle benchmark.
+
+APK: 24 670 790 bytes, SHA-256 `3A27EB1A9DAA50E98E89E70D4E08BEC8A6BB030E3C82017320B8E27753422F02`.
+
 ## Версія 0.1.27 — 2026-11-22
 
 Додано явне керування YouTube-підпискою через імпортовану браузерну сесію: дії Subscribe/Unsubscribe надсилають відповідний InnerTube endpoint лише після натискання, звіряють локальний відбиток сесії до/після запиту й оновлюють локальну бібліотеку після успішної HTTP/API відповіді. Використано endpoint і `params` WEB Subscribe/Unsubscribe; вони не є публічним API. Реальна зміна підписки не запускалася — відсутня імпортована активна сесія, тож acceptance YouTube лишається відкритим. Google OAuth/Data API шлях не змінювався.
