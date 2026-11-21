@@ -1,5 +1,13 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.27 — 2026-11-22
+
+Додано явне керування YouTube-підпискою через імпортовану браузерну сесію: дії Subscribe/Unsubscribe надсилають відповідний InnerTube endpoint лише після натискання, звіряють локальний відбиток сесії до/після запиту й оновлюють локальну бібліотеку після успішної HTTP/API відповіді. Використано endpoint і `params` WEB Subscribe/Unsubscribe; вони не є публічним API. Реальна зміна підписки не запускалася — відсутня імпортована активна сесія, тож acceptance YouTube лишається відкритим. Google OAuth/Data API шлях не змінювався.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.27-android-dev`, versionCode 28, minSdk 23 установлено й відкрито на Xiaomi Pad 6 та Android 6/API23 AVD. На планшеті `MainActivity` top-resumed; підписку віддалено не змінював і playback не запускав. Foreground point sample Pad 6 після 8 секунд: CPU 0%, PSS 230 520 KiB, RSS 322 192 KiB, SwapPss 150 KiB; system RAM 5 746 340/948 828 KiB total/available. Це точкова вибірка, не benchmark.
+
+APK: 24 669 565 bytes, SHA-256 `BE725EA44EA9179766A6FB9688A8DE155626A9CACCD0E079179D78A3AD0B1B70`.
+
 ## Версія 0.1.26 — 2026-11-22
 
 Для категорії рекомендацій **For you** додано read-only персональну стрічку `FEwhat_to_watch` через імпортовану YouTube browser session; вона має окремий локальний кеш за відбитком сесії й підтримує стандартну continuation-пагінацію/повтор запиту. Для Music/Gaming/News/Sports та гостьового режиму лишається тематичний discovery feed. Авторизований endpoint недокументований і може змінюватися; цього разу cookies не імпортувалися, тож серверна сумісність, персоналізація та пагінація не підтверджені.

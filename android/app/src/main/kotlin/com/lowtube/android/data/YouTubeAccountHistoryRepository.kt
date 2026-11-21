@@ -12,7 +12,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Experimental, read-only adapter for YouTube's private InnerTube account browse pages.
+ * Experimental adapter for YouTube's private InnerTube account browse pages and explicit actions.
  * OAuth tokens and imported browser cookies are request-scoped and never logged; this endpoint is
  * not part of the supported YouTube Data API and may stop accepting these authorization flows.
  */
@@ -67,6 +67,73 @@ internal class YouTubeAccountHistoryRepository(
             }
         }
         subscriptions.map { (id, title) -> com.lowtube.android.model.YouTubeSubscription(id, title) }
+    }
+
+    /** Mutates a YouTube subscription only after the user explicitly invokes Subscribe/Unsubscribe. */
+    suspend fun changeSubscription(
+        session: YouTubeBrowserSession,
+        channelId: String,
+        subscribed: Boolean,
+        language: String = "en",
+    ) = withContext(Dispatchers.IO) {
+        require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+        require(CHANNEL_ID.matches(channelId)) { "This channel has an invalid YouTube channel ID." }
+        val configuration = configuration(language, session)
+        if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
+        val endpoint = if (subscribed) "subscribe" else "unsubscribe"
+        val params = if (subscribed) SUBSCRIBE_PARAMS else UNSUBSCRIBE_PARAMS
+        val clientContext = JSONObject()
+            .put("clientName", "WEB")
+            .put("clientVersion", configuration.clientVersion)
+            .put("hl", language.take(8))
+            .put("gl", "US")
+            .put("timeZone", "UTC")
+            .put("utcOffsetMinutes", 0)
+        if (configuration.visitorData.isNotBlank()) clientContext.put("visitorData", configuration.visitorData)
+        val body = JSONObject()
+            .put("context", JSONObject().put("client", clientContext))
+            .put("channelIds", JSONArray().put(channelId))
+            .put("params", params)
+        val url = okhttp3.HttpUrl.Builder()
+            .scheme("https")
+            .host(YOUTUBE_HOST)
+            .addPathSegments("youtubei/v1/subscription/$endpoint")
+            .addQueryParameter("key", configuration.apiKey)
+            .addQueryParameter("prettyPrint", "false")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json")
+            .header("Origin", "https://www.youtube.com")
+            .header("Referer", "https://www.youtube.com/")
+            .header("X-Origin", "https://www.youtube.com")
+            .header("X-Goog-AuthUser", configuration.authUser)
+            .header("X-Youtube-Client-Name", "1")
+            .header("X-Youtube-Client-Version", configuration.clientVersion)
+            .apply { if (configuration.visitorData.isNotBlank()) header("X-Goog-Visitor-Id", configuration.visitorData) }
+            .header("Cookie", session.cookieHeader())
+            .header("Authorization", requireNotNull(session.authorizationHeader()))
+            .header("X-Youtube-Bootstrap-Logged-In", "true")
+            .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (response.request.url.host != YOUTUBE_HOST || response.request.url.scheme != "https") {
+                throw IOException("YouTube redirected the subscription request to an unexpected host.")
+            }
+            if (!response.isSuccessful) throw subscriptionHttpError(response.code)
+            val responseBody = response.body ?: return@use
+            if (responseBody.contentLength() > MAX_MUTATION_RESPONSE_BYTES) {
+                throw IOException("YouTube returned an oversized subscription response.")
+            }
+            val content = readBounded(responseBody.byteStream(), MAX_MUTATION_RESPONSE_BYTES)
+            if (content.isNotBlank()) {
+                val root = runCatching { JSONObject(content) }.getOrElse {
+                    throw IOException("YouTube returned an invalid subscription response.")
+                }
+                if (root.has("error")) throw IOException("YouTube rejected the subscription change.")
+            }
+        }
     }
 
     private suspend fun pageInternal(
@@ -328,6 +395,14 @@ internal class YouTubeAccountHistoryRepository(
 
     private fun historyHttpError(status: Int): IOException = YouTubeAccountHistoryHttpException(status)
 
+    private fun subscriptionHttpError(status: Int): IOException = IOException(
+        when (status) {
+            400, 401, 403 -> "YouTube did not accept the imported session for this subscription change (HTTP $status)."
+            429, 503 -> "YouTube temporarily limited subscription changes (HTTP $status)."
+            else -> "YouTube subscription change failed (HTTP $status)."
+        },
+    )
+
     private companion object {
         const val YOUTUBE_HOST = "www.youtube.com"
         const val HISTORY_BROWSE_ID = "FEhistory"
@@ -341,10 +416,13 @@ internal class YouTubeAccountHistoryRepository(
         const val MAX_CONFIGURATION_BYTES = 4 * 1024 * 1024
         const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
         const val MAX_PAGE_ITEMS = 100
+        private const val MAX_MUTATION_RESPONSE_BYTES = 512 * 1024
         const val CONFIGURATION_TTL_MS = 15 * 60 * 1000L
         val API_KEY = Regex("^[A-Za-z0-9_-]{20,256}$")
         val CLIENT_VERSION = Regex("^[0-9.]{1,64}$")
         val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
+        private const val SUBSCRIBE_PARAMS = "EgIIAhgA"
+        private const val UNSUBSCRIBE_PARAMS = "CgIIAhgA"
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
     }

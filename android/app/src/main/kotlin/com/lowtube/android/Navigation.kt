@@ -102,6 +102,9 @@ fun MainNavigation(
         completion(Result.failure(IllegalStateException("Browser session subscriptions are unavailable.")))
     },
     onChangeYouTubeSubscription: (String, Boolean, (Result<Unit>) -> Unit) -> Unit,
+    onChangeBrowserYouTubeSubscription: (String, Boolean, String, (Result<Unit>) -> Unit) -> Unit = { _, _, _, completion ->
+        completion(Result.failure(IllegalStateException("Browser session subscription changes are unavailable.")))
+    },
     onDarkThemeChanged: (Boolean) -> Unit,
     onLanguageChanged: (String) -> Unit,
     uiScale: Float = UiScaleOptions.DEFAULT,
@@ -188,6 +191,34 @@ fun MainNavigation(
                         if (failure.message?.contains("cancel", ignoreCase = true) != true) {
                             Toast.makeText(context, R.string.youtube_subscription_change_failed, Toast.LENGTH_LONG).show()
                         }
+                    }
+                    pendingYouTubeSubscriptionChanges = pendingYouTubeSubscriptionChanges - channelId
+                }
+                requested || channelId in followedChannels
+            }
+        } else if (currentBrowserSessionConnected && currentYoutubeLibraryAccountKey.isNotBlank()) {
+            val channelId = video.channelId
+            val pending = pendingYouTubeSubscriptionChanges[channelId]
+            if (pending != null) {
+                pending || channelId in followedChannels
+            } else {
+                val requested = channelId !in youtubeFollowedChannels
+                val owner = currentYoutubeLibraryAccountKey
+                pendingYouTubeSubscriptionChanges = pendingYouTubeSubscriptionChanges + (channelId to requested)
+                onChangeBrowserYouTubeSubscription(channelId, requested, owner) { result ->
+                    result.onSuccess {
+                        runCatching {
+                            library.setYouTubeAccountSubscription(
+                                owner,
+                                channelId,
+                                video.channel.ifBlank { channelId },
+                                requested,
+                            )
+                        }
+                            .onSuccess { libraryRevision++ }
+                            .onFailure { Toast.makeText(context, R.string.youtube_subscription_change_failed, Toast.LENGTH_LONG).show() }
+                    }.onFailure { failure ->
+                        Toast.makeText(context, failure.message ?: context.getString(R.string.youtube_subscription_change_failed), Toast.LENGTH_LONG).show()
                     }
                     pendingYouTubeSubscriptionChanges = pendingYouTubeSubscriptionChanges - channelId
                 }
