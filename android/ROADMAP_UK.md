@@ -8,6 +8,8 @@
 
 APK: 24 670 790 bytes, SHA-256 `3A27EB1A9DAA50E98E89E70D4E08BEC8A6BB030E3C82017320B8E27753422F02`.
 
+Публікація 0.1.28: вихідний код — commit `4672f1d` у `codex/android-shorts-continuation`; APK і release metadata — commit `b8b4f74` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.28.apk). Віддалений файл повторно завантажено; розмір і SHA-256 збігаються.
+
 ## Версія 0.1.27 — 2026-11-22
 
 Додано явне керування YouTube-підпискою через імпортовану браузерну сесію: дії Subscribe/Unsubscribe надсилають відповідний InnerTube endpoint лише після натискання, звіряють локальний відбиток сесії до/після запиту й оновлюють локальну бібліотеку після успішної HTTP/API відповіді. Використано endpoint і `params` WEB Subscribe/Unsubscribe; вони не є публічним API. Реальна зміна підписки не запускалася — відсутня імпортована активна сесія, тож acceptance YouTube лишається відкритим. Google OAuth/Data API шлях не змінювався.
