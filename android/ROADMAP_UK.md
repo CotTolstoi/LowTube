@@ -8,6 +8,8 @@
 
 APK: 24 840 150 bytes, SHA-256 `E57A87C21EEF1EF28EAE1D09F213414BEE3BABA0F360E224C5231783C3E54E08`.
 
+Публікація 0.1.25: вихідний код — commit `175c7bb` у `codex/android-shorts-continuation`; APK і release metadata — commit `fc143e2` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.25.apk). Файл повторно завантажено з GitHub; розмір і SHA-256 збігаються.
+
 ## Версія 0.1.24 — 2026-11-22
 
 Додано альтернативний шлях для читання історії YouTube без OAuth client configuration: у Profile можна вибрати експортований Netscape `cookies.txt`; імпортер читає не більше 2 MiB і залишає лише allowlist login-cookie для `youtube.com`. До збереження LowTube перевіряє `LOGGED_IN` через HTTPS homepage request. Cookie-значення не журналюються, не передаються на сторонні хости та зберігаються лише зашифрованими AES-GCM файлом у `noBackupFilesDir`, ключ — у Android Keystore. Імпортована сесія наразі використовується лише для експериментального read-only FEhistory; підписки й зміни акаунта як і раніше потребують штатної Google Authorization. Реальний `cookies.txt` цього разу не імпортувався, тому прийняття YouTube, FEhistory та поведінка після ротації cookie ще не перевірені; акаунт не вважається підтвердженим до такого acceptance.
