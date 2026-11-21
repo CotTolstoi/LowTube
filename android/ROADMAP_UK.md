@@ -891,4 +891,5 @@ Search тепер через 300 ms debounce завантажує до шест�
 
 APK: 24 616 074 bytes, SHA-256 `D0C7CE894937D54D8B35472E242C4BE24FAD03716D191E73DF831098AC022E74`.
 
-Публікація 0.1.22: вихідний код — commit `e6b034e` у `codex/android-shorts-continuation`; APK і release metadata — commit `b5c43d6` у `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.22.apk). Розмір 24 616 074 bytes; SHA-256 `D0C7CE894937D54D8B35472E242C4BE24FAD03716D191E73DF831098AC022E74`; завантажений із GitHub APK збігся з локальним за розміром і SHA-256.
+
+22.11.2026, Android6/API23 live acceptance цієї збірки: Search `lofi music` повернув п’ять рекомендацій; IME Search виконав звичайний запит і показав результати, зокрема `1 A.M Study Session 📚 [lofi hip hop]`. На API23 живий suggest endpoint і наступний catalogue search працюють разом. Playback не запускався; Pad 6 лишився top-resumed.
