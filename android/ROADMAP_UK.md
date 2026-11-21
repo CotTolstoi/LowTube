@@ -8,7 +8,7 @@ Watch screen тепер показує кількість переглядів �
 
 APK: 24 690 321 bytes, SHA-256 `52A1FF03AE6295B40D30D4494A95835FE20C673352D09C4BE923D12B462A2A41`.
 
-Публікацію APK та metadata у гілку `android` зафіксувати після коміту вихідного коду.
+Вихідний код — commit `0ebe521` у `codex/android-shorts-continuation`; APK та metadata — commit `690d8fe` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.33.apk). Файл повторно завантажено з GitHub; розмір і SHA-256 збігаються.
 
 ## Версія 0.1.32 — 2026-11-22
 
