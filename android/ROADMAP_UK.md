@@ -8,7 +8,7 @@
 
 APK: 24 687 738 bytes, SHA-256 `1DF6785B687305648E585F3253C61C7E21E39B5ACBE12FA24EE141AFB027C0E9`.
 
-Публікацію APK і metadata у гілку `android` зафіксувати після коміту вихідного коду.
+Вихідний код — commit `dd62907` у `codex/android-shorts-continuation`; APK і metadata — commit `4685feb` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.30.apk). Файл повторно завантажено з GitHub; розмір і SHA-256 збігаються.
 
 ## Версія 0.1.29 — 2026-11-22
 
