@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -57,6 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshotFlow
@@ -72,6 +74,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -107,6 +110,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -163,6 +167,8 @@ fun LowTubeSearchScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val uiScope = rememberCoroutineScope()
     val searchHistory = remember(context, searchHistoryRepository) {
         searchHistoryRepository ?: LocalSearchHistoryRepository(context)
     }
@@ -171,6 +177,7 @@ fun LowTubeSearchScreen(
     }
     var query by rememberSaveable { mutableStateOf(state.query) }
     var searchFocused by remember { mutableStateOf(false) }
+    var searchSubmitted by remember { mutableStateOf(false) }
     var recentSearches by remember(searchHistory) { mutableStateOf(searchHistory.recent()) }
     var remoteSearchSuggestions by remember { mutableStateOf(emptyList<String>()) }
     var searchKind by rememberSaveable { mutableStateOf("all") }
@@ -240,12 +247,20 @@ fun LowTubeSearchScreen(
             recentSearches = searchHistory.record(normalized)
             val target = channelBrowseUrl(normalized) ?: normalized
             query = target
+            searchSubmitted = true
             searchKind = channelBrowseTab(target)?.kind ?: "all"
             onSelectedTabChanged("search")
             submitSearch(target)
         }
         searchFocused = false
-        focusManager.clearFocus()
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+        uiScope.launch {
+            delay(120)
+            searchFocused = false
+            keyboardController?.hide()
+            focusManager.clearFocus(force = true)
+        }
     }
     val searchAction = { executeSearch(query) }
     val voiceSearchLauncher = rememberLauncherForActivityResult(
@@ -484,7 +499,7 @@ fun LowTubeSearchScreen(
             ) {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = { query = it; searchSubmitted = false },
                     modifier = Modifier.weight(1f).onFocusChanged { searchFocused = it.isFocused },
                     singleLine = true,
                     label = { Text(stringResource(R.string.search_hint)) },
@@ -499,7 +514,17 @@ fun LowTubeSearchScreen(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { searchAction() }),
                 )
-                Button(onClick = searchAction, enabled = !state.loading) { Text(stringResource(R.string.search_action)) }
+                IconButton(
+                    onClick = searchAction,
+                    enabled = !state.loading,
+                    modifier = Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_nav_search),
+                        contentDescription = stringResource(R.string.search_action),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             directPlaylistQueueItem?.let { playlist ->
@@ -517,7 +542,7 @@ fun LowTubeSearchScreen(
             val matchingLiveSuggestions = remoteSearchSuggestions.filterNot {
                 it.equals(query.trim(), ignoreCase = true)
             }
-            if (searchFocused && matchingLiveSuggestions.isNotEmpty()) {
+            if (searchFocused && !searchSubmitted && matchingLiveSuggestions.isNotEmpty()) {
                 Text(
                     stringResource(R.string.search_suggestions),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -526,13 +551,26 @@ fun LowTubeSearchScreen(
                 matchingLiveSuggestions.take(6).forEach { suggestion ->
                     TextButton(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                         onClick = { query = suggestion; executeSearch(suggestion) },
                     ) {
-                        Text("⌕  $suggestion", modifier = Modifier.fillMaxWidth(), maxLines = 1)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_nav_search),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(suggestion, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
-            if (searchFocused && matchingRecentSearches.isNotEmpty()) {
+            if (searchFocused && !searchSubmitted && matchingRecentSearches.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,

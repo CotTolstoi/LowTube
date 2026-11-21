@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">LowTube</string>
-    <string name="search_hint">Поиск видео или URL YouTube</string>
+    <string name="search_hint">Поиск YouTube</string>
     <string name="search_action">Найти</string>
     <string name="voice_search">Голосовой поиск</string>
     <string name="voice_search_prompt">Скажите, что искать</string>
