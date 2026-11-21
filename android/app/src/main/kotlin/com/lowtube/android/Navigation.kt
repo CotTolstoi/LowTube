@@ -1098,6 +1098,9 @@ fun MainNavigation(
                     onRateBrowserYouTubeVideo = { videoId, rating, completion ->
                         onRateBrowserYouTubeVideo(videoId, rating, youtubeLibraryAccountKey, completion)
                     },
+                    onSaveBrowserYouTubeWatchLater = { videoId, completion ->
+                        onEditBrowserYouTubeWatchLater(videoId, youtubeLibraryAccountKey, true, completion)
+                    },
                     isFollowing = video.channelId in followedChannels || (pendingYouTubeSubscriptionChanges[video.channelId] ?: (video.channelId in youtubeFollowedChannels)),
                     onToggleFollow = toggleFollowChannel,
                     localAudioTrack = selectedLocalAudio,

@@ -117,6 +117,9 @@ fun PlaybackScreen(
     onRateBrowserYouTubeVideo: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, done ->
         done(Result.failure(IllegalStateException("Import an active YouTube browser session first.")))
     },
+    onSaveBrowserYouTubeWatchLater: (String, (Result<Unit>) -> Unit) -> Unit = { _, done ->
+        done(Result.failure(IllegalStateException("Import an active YouTube browser session first.")))
+    },
     isFollowing: Boolean,
     onToggleFollow: (VideoItem) -> Boolean,
     localAudioTrack: LocalAudioTrack?,
@@ -162,6 +165,8 @@ fun PlaybackScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var ratingBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var ratingMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
+    var watchLaterBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
+    var watchLaterMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
     var speedMenuExpanded by remember { mutableStateOf(false) }
     var audioMenuExpanded by remember { mutableStateOf(false) }
     var subtitleMenuExpanded by remember { mutableStateOf(false) }
@@ -1017,7 +1022,7 @@ fun PlaybackScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         TextButton(
-                            enabled = !ratingBusy,
+                            enabled = !ratingBusy && !watchLaterBusy,
                             onClick = {
                                 ratingBusy = true
                                 ratingMessage = ""
@@ -1031,7 +1036,7 @@ fun PlaybackScreen(
                             },
                         ) { Text(stringResource(R.string.youtube_like)) }
                         TextButton(
-                            enabled = !ratingBusy,
+                            enabled = !ratingBusy && !watchLaterBusy,
                             onClick = {
                                 ratingBusy = true
                                 ratingMessage = ""
@@ -1044,10 +1049,27 @@ fun PlaybackScreen(
                                 }
                             },
                         ) { Text(stringResource(R.string.youtube_dislike)) }
-                        if (ratingBusy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        TextButton(
+                            enabled = !ratingBusy && !watchLaterBusy,
+                            onClick = {
+                                watchLaterBusy = true
+                                watchLaterMessage = ""
+                                onSaveBrowserYouTubeWatchLater(watchedVideo.id) { result ->
+                                    watchLaterBusy = false
+                                    watchLaterMessage = result.fold(
+                                        { context.getString(R.string.saved_to_youtube_watch_later) },
+                                        { it.message ?: context.getString(R.string.action_failed) },
+                                    )
+                                }
+                            },
+                        ) { Text(stringResource(R.string.youtube_watch_later)) }
+                        if (ratingBusy || watchLaterBusy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                     if (ratingMessage.isNotBlank()) {
                         Text(ratingMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (watchLaterMessage.isNotBlank()) {
+                        Text(watchLaterMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (localAudioTrack == null && (watchedVideo.viewCount > 0 || watchedVideo.published.isNotBlank())) {
