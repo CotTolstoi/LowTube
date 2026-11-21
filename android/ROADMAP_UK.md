@@ -4,7 +4,11 @@
 
 На watch-сторінці додано окрему дію **Save to YouTube Watch later** для активної імпортованої browser-сесії. Вона повторно використовує явний `browse/edit_playlist` шлях уже наявної карткової дії; локальний список Watch later лишився окремим. Під час очікування запиту кнопки оцінювання та збереження блокуються, щоб не запустити паралельні зміни цієї YouTube-сесії. Відповідь приватного endpoint цього разу не викликав — реальне збереження не перевірене.
 
-`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Playback не запускався: player behavior не змінювалася. APK встановлюється на Pad 6 та Android 6/API23 AVD; ресурсний зріз і GitHub-публікацію додати після перевірки.
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.37-android-dev`, versionCode 38, minSdk 23 встановлено й запущено на Xiaomi Pad 6 та Android 6/API23 AVD; MainActivity на Pad 6 лишилася top-resumed. Playback не запускався: player behavior не змінювалася. Коротка foreground-вибірка Pad 6: CPU 0%, PSS 261 929 KiB, RSS 350 112 KiB, SwapPss 572 KiB; точковий зріз, не benchmark.
+
+APK: 24 747 484 bytes, SHA-256 `9C4BE4B834650ED40747304DFA0F5158E01C994E90EF0B495A6B721CD17C696F`.
+
+Вихідний код — commit `c36213c` у `codex/android-shorts-continuation`; APK і metadata — commit `8ac0dbf` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.37.apk). Файл з GitHub перевірений: розмір і SHA-256 збігаються.
 
 ## Версія 0.1.36 — 2026-11-22
 
