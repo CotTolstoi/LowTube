@@ -13,6 +13,7 @@ data class VideoItem(
     val url: String,
     val publishedAtMs: Long = 0L,
     val channelAvatarUrl: String = "",
+    val description: String = "",
 )
 
 data class SearchPage(

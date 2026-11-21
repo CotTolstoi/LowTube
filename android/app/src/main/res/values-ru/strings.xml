@@ -101,6 +101,8 @@
     <string name="new_playlist">Новый плейлист</string>
     <string name="local_playlists">Локальные плейлисты</string>
     <string name="youtube_playlists">Плейлисты YouTube</string>
+    <string name="show_more">Показать ещё</string>
+    <string name="show_less">Свернуть</string>
     <string name="youtube_watch_later_playlist">Посмотреть позже на YouTube</string>
     <string name="load_youtube_playlists">Загрузить</string>
     <string name="loading_youtube_playlists">Загрузка…</string>

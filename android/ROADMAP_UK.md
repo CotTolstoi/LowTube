@@ -1,5 +1,15 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.32 — 2026-11-22
+
+На сторінці перегляду додано блок опису відео зі згортанням/розгортанням і локалізацією EN/UK/RU. Метадані `shortDescription` беруться з відповіді player і обмежені 20 000 символів; короткі прямі запити метаданих теж повертають опис. Для зміни player UI запущено наявний opt-in `YoutubeResolverPlaybackAcceptanceTest#resolvedStreamStartsAndAdvancesWithoutReachingTwoMinutes` на Android 6/API23 AVD: 1 тест, 0 failures, 0 skipped, 15,348 s; перший елемент обрізаний на 12 s, наступний програвався щонайменше 1 s, assertion не допускає media position понад 120 s. Це не є acceptance опису на реальному відео чи інших Android версіях.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.32-android-dev`, versionCode 33, minSdk 23 встановлено та відкрито на Xiaomi Pad 6; MainActivity top-resumed. На фізичному планшеті playback не запускався. Коротка foreground-вибірка після запуску: CPU 0%, PSS 239 179 KiB, RSS 334 652 KiB, SwapPss 462 KiB; точковий зріз, не benchmark.
+
+APK: 24 688 712 bytes, SHA-256 `8B1B25FD4144D90E06CF80045E6D88CE00EBBA016E8BE3CC0C8376019046FD93`.
+
+Публікацію APK і metadata у гілку `android` зафіксувати після коміту вихідного коду.
+
 ## Версія 0.1.30 — 2026-11-22
 
 Список YouTube **Переглянути пізніше** через імпортовану сесію тепер завантажує наступні сторінки за continuation-токеном; уже показані відео дедуплікуються за ID. Вміст відкритого списку та continuation очищаються при зміні ідентичності сесії. Pagination використовує приватний InnerTube endpoint і не перевірена наживо через відсутність імпортованої браузерної сесії.

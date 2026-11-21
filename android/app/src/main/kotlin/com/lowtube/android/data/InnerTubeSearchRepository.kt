@@ -239,6 +239,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
             channel = details.optString("author").ifBlank { video.channel },
             channelId = details.optString("channelId").ifBlank { video.channelId },
             duration = details.optString("lengthSeconds").toLongOrNull()?.let { formatDuration(it.toString()) } ?: video.duration,
+            description = details.optString("shortDescription").take(20_000).ifBlank { video.description },
         )
         return ResolvedPlayerData(
             enrichedVideo,
@@ -1718,6 +1719,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
             liveStatus = liveStatus,
             thumbnailUrl = "https://i.ytimg.com/vi/$id/hqdefault.jpg",
             url = "https://www.youtube.com/watch?v=$id",
+            description = details.optString("shortDescription").take(20_000),
         )
         return SearchPage(listOf(item), null)
     }

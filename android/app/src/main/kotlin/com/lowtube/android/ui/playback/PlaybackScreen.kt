@@ -155,6 +155,7 @@ fun PlaybackScreen(
     var loading by remember(video.id, playbackRequestId) { mutableStateOf(true) }
     var shouldResumePlayback by rememberSaveable(video.id, playbackRequestId, localAudioTrack?.uri) { mutableStateOf(true) }
     var watchedVideo by remember(video.id, playbackRequestId) { mutableStateOf(video) }
+    var descriptionExpanded by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
     val historyGeneration = remember(library, video.id, playbackRequestId) { library.watchHistoryGeneration }
     var displayedFollowState by remember(video.id, playbackRequestId) { mutableStateOf(isFollowing) }
     var readyNotified by remember(video.id, playbackRequestId) { mutableStateOf(false) }
@@ -973,6 +974,24 @@ fun PlaybackScreen(
                             ChannelFollowControl(isFollowing = displayedFollowState) {
                                 displayedFollowState = onToggleFollow(watchedVideo)
                             }
+                        }
+                    }
+                }
+                if (localAudioTrack == null && watchedVideo.description.isNotBlank()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            watchedVideo.description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = if (descriptionExpanded) Int.MAX_VALUE else 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        TextButton(onClick = { descriptionExpanded = !descriptionExpanded }) {
+                            Text(stringResource(if (descriptionExpanded) R.string.show_less else R.string.show_more))
                         }
                     }
                 }
