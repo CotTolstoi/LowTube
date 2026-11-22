@@ -47,7 +47,11 @@ internal class YouTubeAccountHistoryRepository(
 
     suspend fun verify(session: YouTubeBrowserSession): Boolean = withContext(Dispatchers.IO) {
         require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
-        configuration("en", session).loggedIn
+        val configuration = configuration("en", session)
+        if (!configuration.loggedIn) return@withContext false
+        val history = browse(session, configuration, HISTORY_BROWSE_ID, null, "en")
+        pageParser.parseSearchPage(history)
+        true
     }
 
     /** Experimental, read-only account subscription list. YouTube may change this private endpoint. */
