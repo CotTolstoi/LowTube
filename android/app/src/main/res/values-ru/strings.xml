@@ -127,6 +127,8 @@
     <string name="load_more_comments">Загрузить ещё комментарии</string>
     <string name="youtube_comments_empty">Для этого видео нет комментариев.</string>
     <string name="youtube_comments_failed">Не удалось загрузить комментарии. Попробуйте ещё раз.</string>
+    <string name="related_videos">Похожие видео</string>
+    <string name="related_videos_failed">Не удалось загрузить похожие видео.</string>
     <string name="youtube_comment_write">Добавить комментарий</string>
     <string name="youtube_comment_placeholder">Напишите публичный комментарий…</string>
     <string name="youtube_comment_send">Комментировать</string>

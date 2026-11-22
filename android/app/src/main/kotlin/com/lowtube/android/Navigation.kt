@@ -1194,6 +1194,15 @@ fun MainNavigation(
                             playbackRequestId++
                         }
                     },
+                    onPlayRelatedVideo = { related ->
+                        shortsSession = emptyList()
+                        shortsSessionIndex = -1
+                        selectedQueueRowId = null
+                        selectedLocalAudio = null
+                        selectedLocalVideoSource = null
+                        selectedVideo = related
+                        playbackRequestId++
+                    },
                     onPlaybackSpeedChanged = { updated ->
                         playbackSpeed = updated.coerceIn(0.25f, 2f)
                         context.getSharedPreferences("lowtube_settings", android.content.Context.MODE_PRIVATE).edit()

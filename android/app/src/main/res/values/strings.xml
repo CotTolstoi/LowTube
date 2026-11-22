@@ -127,6 +127,8 @@
     <string name="load_more_comments">Load more comments</string>
     <string name="youtube_comments_empty">No comments are available for this video.</string>
     <string name="youtube_comments_failed">Could not load comments. Try again.</string>
+    <string name="related_videos">Up next</string>
+    <string name="related_videos_failed">Could not load related videos.</string>
     <string name="youtube_comment_write">Add a comment</string>
     <string name="youtube_comment_placeholder">Write a public comment…</string>
     <string name="youtube_comment_send">Comment</string>

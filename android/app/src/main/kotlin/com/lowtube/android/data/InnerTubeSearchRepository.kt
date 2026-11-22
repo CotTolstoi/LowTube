@@ -154,6 +154,28 @@ class InnerTubeSearchRepository(context: Context? = null) {
             }
         }
 
+    /** Loads the public watch-next sidebar for a video without changing the active player item. */
+    suspend fun relatedVideosPage(videoId: String, language: String = "en"): SearchPage =
+        withContext(Dispatchers.IO) {
+            operationMutex.withLock {
+                require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
+                throwIfCoolingDown()
+                configure(language)
+                val body = JSONObject().put("context", context(language)).put("videoId", videoId)
+                val root = JSONObject(catalogueRequest(
+                    "/youtubei/v1/next?key=${urlEncode(apiKey)}&prettyPrint=false",
+                    body.toString(),
+                ))
+                root.optJSONObject("responseContext")?.optString("visitorData")
+                    ?.takeIf(String::isNotBlank)?.let { visitorData = it }
+                parseSearchPage(root, includeSecondaryContents = true).let { page ->
+                    page.copy(items = page.items.filter { it.kind == "video" || it.kind == "live" || it.kind == "shorts" }
+                        .filterNot { it.id == videoId }
+                        .take(MAX_RELATED_VIDEO_ITEMS))
+                }
+            }
+        }
+
     suspend fun recommendations(
         language: String = "en",
         topic: String = "science and technology",
@@ -1788,7 +1810,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
         return output.values.toList()
     }
 
-    internal fun parseSearchPage(root: JSONObject): SearchPage {
+    internal fun parseSearchPage(root: JSONObject, includeSecondaryContents: Boolean = false): SearchPage {
         val result = linkedMapOf<String, VideoItem>()
         var continuation: String? = null
         var playlistTitle: String? = null
@@ -1835,13 +1857,14 @@ class InnerTubeSearchRepository(context: Context? = null) {
                                 ).ifBlank { nestedString(renderer, "continuationCommand", "token") }
                             }
                             "nextContinuationData" -> continuation = renderer?.optString("continuation")?.takeIf(String::isNotBlank)
-                            "videoRenderer", "gridVideoRenderer", "reelItemRenderer" -> add(legacyVideo(renderer, key))
+                            "videoRenderer", "gridVideoRenderer", "reelItemRenderer", "compactVideoRenderer" -> add(legacyVideo(renderer, key))
                             "channelRenderer", "gridChannelRenderer" -> add(channelResult(renderer))
                             "playlistVideoRenderer", "playlistPanelVideoRenderer" -> add(legacyVideo(renderer, key, preserveUnavailable = true))
                             "playlistRenderer", "gridPlaylistRenderer" -> add(playlist(renderer))
                             "lockupViewModel" -> add(lockup(renderer))
                             "shortsLockupViewModel" -> add(shorts(renderer))
-                            "menu", "navigationEndpoint", "header", "sidebar", "secondaryContents", "engagementPanels", "frameworkUpdates" -> Unit
+                            "secondaryContents" -> if (includeSecondaryContents) visit(value.opt(key), depth + 1)
+                            "menu", "navigationEndpoint", "header", "sidebar", "engagementPanels", "frameworkUpdates" -> Unit
                             else -> if (!key.contains("promoted", true) && !key.contains("adSlot", true)) visit(value.opt(key), depth + 1)
                         }
                     }
@@ -2468,6 +2491,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
         private val SUPPORTED_DOWNLOAD_MIME_TYPES = setOf("video/mp4", "video/webm", "audio/mp4", "audio/webm", "audio/mpeg")
         private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
         private const val MAX_PAGE_ITEMS = 100
+        private const val MAX_RELATED_VIDEO_ITEMS = 20
         private const val MAX_COMMENT_PAGE_ITEMS = 50
         private const val MAX_COMMENT_CONTINUATION_LENGTH = 16_384
         private const val MAX_JSON_DEPTH = 80

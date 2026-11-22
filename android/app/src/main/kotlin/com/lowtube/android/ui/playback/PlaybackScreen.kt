@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -161,6 +162,7 @@ fun PlaybackScreen(
     onPlaybackReady: () -> Unit,
     onAdvanceQueue: () -> Unit,
     onPreviousVideo: () -> Unit,
+    onPlayRelatedVideo: (VideoItem) -> Unit = {},
     onBack: () -> Unit,
     canNavigateShortsBack: Boolean = false,
     canNavigateShortsForward: Boolean = false,
@@ -220,6 +222,9 @@ fun PlaybackScreen(
     var commentsBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var commentsLoaded by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var commentsMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
+    var relatedVideos by remember(video.id, playbackRequestId) { mutableStateOf(emptyList<VideoItem>()) }
+    var relatedVideosLoading by remember(video.id, playbackRequestId) { mutableStateOf(false) }
+    var relatedVideosMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
     var commentDraft by rememberSaveable(video.id, playbackRequestId) { mutableStateOf("") }
     var commentPostBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var commentPostMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
@@ -282,6 +287,20 @@ fun PlaybackScreen(
             } finally {
                 commentsBusy = false
             }
+        }
+    }
+    LaunchedEffect(video.id, playbackRequestId, localAudioTrack?.uri) {
+        if (localAudioTrack != null || !YOUTUBE_COMMENT_VIDEO_ID.matches(video.id)) return@LaunchedEffect
+        relatedVideosLoading = true
+        relatedVideosMessage = ""
+        try {
+            relatedVideos = repository.relatedVideosPage(video.id, AppLocale.language(context)).items
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            relatedVideosMessage = failure.message ?: context.getString(R.string.related_videos_failed)
+        } finally {
+            relatedVideosLoading = false
         }
     }
     fun loadCommentReplies(comment: com.lowtube.android.model.YouTubeComment, continuation: String? = null) {
@@ -1499,6 +1518,47 @@ fun PlaybackScreen(
                         )
                         TextButton(onClick = { descriptionExpanded = !descriptionExpanded }) {
                             Text(stringResource(if (descriptionExpanded) R.string.show_less else R.string.show_more))
+                        }
+                    }
+                }
+                if (localAudioTrack == null && YOUTUBE_COMMENT_VIDEO_ID.matches(watchedVideo.id)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(stringResource(R.string.related_videos), style = MaterialTheme.typography.titleMedium)
+                        if (relatedVideosLoading) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (relatedVideosMessage.isNotBlank() && relatedVideos.isEmpty()) {
+                            Text(relatedVideosMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        relatedVideos.forEach { item ->
+                            androidx.compose.foundation.layout.Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable { onPlayRelatedVideo(item) }
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AsyncImage(
+                                    model = item.thumbnailUrl,
+                                    contentDescription = null,
+                                    modifier = Modifier.weight(0.9f).aspectRatio(16f / 9f)
+                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
+                                    contentScale = ContentScale.Crop,
+                                )
+                                Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        listOf(item.channel, item.duration).filter(String::isNotBlank).joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
