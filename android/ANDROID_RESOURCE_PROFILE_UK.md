@@ -586,3 +586,6 @@
 # Знімок LowStream 0.1.124 — Xiaomi Pad 6 — 2026-11-22
 
 Після встановлення та запуску LowStream на Android 13/API33 виконано 5-секундний startup/idle sample: CPU 0% одного ядра, PSS 157,5 MiB, RSS 173,9 MiB, peak RSS 188,6 MiB; загальна/доступна RAM 5612/957 MiB. Це одиничний короткий знімок одразу після запуску, не benchmark. First-run екран не завершувався, playback і мережеву синхронізацію не запускали.
+# Знімок LowStream 0.1.125 — Xiaomi Pad 6 — 2026-11-22
+
+Після встановлення й запуску Android 13/API33: п’ятисекундний startup/idle sample — CPU 0,2% одного ядра, PSS 167,1 MiB, RSS 182,1 MiB, peak RSS 186,2 MiB; RAM пристрою 5612/964 MiB total/available. Одиничний знімок, не benchmark. Майстер першого запуску не завершувався; синхронізація та playback не запускалися.
