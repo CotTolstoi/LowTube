@@ -54,7 +54,7 @@
 
 ## Медіаплеєр
 
-- [ ] Публічні коментарі watch-сторінки: читання першої/continuation сторінок та сортування реалізовані через InnerTube WEB `next`; у 0.1.41 додано top-level composer через `commentThreads.insert`, у 0.1.42 — inline reply через `comments.insert`. Обидва write-flow запитують `youtube.force-ssl` лише після явної дії користувача; поля обмежені 10 000 Unicode code point. Реальні Google OAuth/API запити не виконувалися, тому право коментування, thread parent ID, помилки модерації та фактичне оновлення списку ще не прийняті.
+- [ ] Публічні коментарі watch-сторінки: читання першої/continuation сторінок та сортування реалізовані через InnerTube WEB `next`; у 0.1.41 додано top-level composer через `commentThreads.insert`, у 0.1.42 — inline reply через `comments.insert`, у 0.1.45 — згортані reply threads із окремою continuation пагінацією через read-only WEB `next`. Обидва write-flow запитують `youtube.force-ssl` лише після явної дії користувача; поля обмежені 10 000 Unicode code point. Реальні Google OAuth/API запити та live reply response не перевірялися, тому право коментування, thread parent ID, помилки модерації й live continuation ще не прийняті.
 
 20.11.2026: додано Android-еквівалент Windows `Start over`. PlaybackScreen скидає незавершену history position та seeks підготовлений Media3 item на 0, залишає картку в локальній історії й не запускає відтворення самостійно. `PlaybackStartOverAcceptanceTest` пройшов на Android6/API23 AVD, Android13/API33 AVD та фізичному Android13/API33 з 8-секундним беззвучним WAV: близько 0,5 s playback, pause, UI action, position 0; відео не запускалося, мережевих запитів не було, медіачас <120 s.
 

@@ -1,5 +1,15 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.45 — 2026-11-22
+
+У секції коментарів додано розгортання відповідей: якщо thread renderer має reply continuation, кнопка завантажує окрему сторінку й показує автора, текст і лайки; подальші сторінки мають власний continuation, який не змішується з пагінацією верхніх коментарів. Стани завантаження та помилки локалізовані EN/UK/RU. Реальну структуру live reply response і роботу continuation цього разу не перевіряв.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.45-android-dev`, versionCode 46, minSdk 23 встановлено на Xiaomi Pad 6 і Android 6/API23 AVD; MainActivity лишилася top-resumed на Pad 6. Player behavior не змінено, playback не запускався. Foreground startup snapshot Pad 6: CPU 3,7%, PSS 253 730 KiB, RSS 347 028 KiB, SwapPss 577 KiB; CPU знятий одразу після запуску, не idle benchmark.
+
+APK: 24 789 226 bytes, SHA-256 `B2F77EA8738555F4CA7BAA4CFB07AA1E663838FE8F0D6EE7160443408B632713`.
+
+Вихідний код — commit `b672b8e` у `codex/android-shorts-continuation`; APK і release metadata — commit `0630352` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.45.apk). Віддалений файл збігається з локальною збіркою за розміром і SHA-256.
+
 ## Версія 0.1.44 — 2026-11-22
 
 Персональна стрічка тепер має явний fallback: якщо OAuth або приватний `FEwhat_to_watch` не відповідає, For you завантажує загальні тематичні рекомендації та позначає їх у UI як неперсональні. Якщо збій трапляється під час персональної пагінації, стрічка перезапускається з першої загальної сторінки та надалі використовує її continuation, без змішування токенів різних джерел. Це зберігає доступ до рекомендацій навіть без налаштованого OAuth. Runtime fallback не інжектувався, тому поведінка підтверджена збіркою, а не живим збоєм сервера.
