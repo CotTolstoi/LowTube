@@ -272,7 +272,7 @@ fun MainNavigation(
     var youtubeHistoryMessage by remember { mutableStateOf("") }
     var youtubeHistoryBusy by remember { mutableStateOf(false) }
     var youtubeHistoryPageCount by remember { mutableIntStateOf(0) }
-    LaunchedEffect(googleAccountEmail, youtubeBrowserSessionConnected) {
+    LaunchedEffect(googleAccountEmail, youtubeBrowserSessionConnected, youtubeBrowserLibraryKey) {
         youtubePlaylists = emptyList()
         youtubePlaylistsMessage = ""
         youtubePlaylistsBusy = false
@@ -290,6 +290,7 @@ fun MainNavigation(
             if (reload || continuation != null) {
                 val requestedAccount = googleAccountEmail
                 val requestedBrowserSession = googleAccountEmail.isBlank() && youtubeBrowserSessionConnected
+                val requestedBrowserLibraryKey = if (requestedBrowserSession) youtubeLibraryAccountKey else ""
                 youtubeHistoryBusy = true
                 youtubeHistoryMessage = ""
                 val requestHistoryPage: (((Result<SearchPage>) -> Unit) -> Unit) = if (requestedBrowserSession) {
@@ -300,7 +301,8 @@ fun MainNavigation(
                 requestHistoryPage { result ->
                     youtubeHistoryBusy = false
                     val sameIdentity = if (requestedBrowserSession) {
-                        currentBrowserSessionConnected && currentGoogleAccountEmail.isBlank()
+                        currentBrowserSessionConnected && currentGoogleAccountEmail.isBlank() &&
+                            currentYoutubeLibraryAccountKey == requestedBrowserLibraryKey
                     } else currentGoogleAccountEmail.equals(requestedAccount, ignoreCase = true)
                     if (!sameIdentity) {
                         youtubeHistoryItems = emptyList()
@@ -918,11 +920,18 @@ fun MainNavigation(
                     },
                     onLoadYouTubePlaylists = {
                         if (!youtubePlaylistsBusy && !youtubeSyncBusy) {
+                            val requestedEmail = googleAccountEmail
+                            val requestedBrowserSession = googleAccountEmail.isBlank() && youtubeBrowserSessionConnected
+                            val requestedBrowserLibraryKey = if (requestedBrowserSession) youtubeLibraryAccountKey else ""
                             youtubePlaylistsBusy = true
                             youtubePlaylistsMessage = ""
                             onRequestYouTubePlaylists { result ->
                                 youtubePlaylistsBusy = false
-                                if (currentGoogleAccountEmail.equals(googleAccountEmail, ignoreCase = true)) {
+                                val sameIdentity = if (requestedBrowserSession) {
+                                    currentBrowserSessionConnected && currentGoogleAccountEmail.isBlank() &&
+                                        currentYoutubeLibraryAccountKey == requestedBrowserLibraryKey
+                                } else currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)
+                                if (sameIdentity) {
                                     result.onSuccess { playlists ->
                                         youtubePlaylists = playlists
                                         youtubePlaylistsMessage = context.getString(R.string.youtube_playlists_loaded, playlists.size)

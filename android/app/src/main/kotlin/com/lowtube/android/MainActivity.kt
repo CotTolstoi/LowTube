@@ -491,8 +491,13 @@ class MainActivity : ComponentActivity() {
         val accepted = youtubeAccountHistoryApi.verify(session)
         if (!accepted) throw IllegalStateException("YouTube did not confirm a signed-in browser session.")
         withContext(Dispatchers.IO) { store.save(session) }
+        val importedLibraryKey = session.libraryKey()
+        if (googleAccountEmail.isBlank() && importedLibraryKey != youtubeBrowserLibraryKey) {
+          youtubeSyncGeneration++
+          youtubeSyncBusy = false
+        }
         youtubeBrowserSessionConnected = true
-        youtubeBrowserLibraryKey = session.libraryKey()
+        youtubeBrowserLibraryKey = importedLibraryKey
         if (googleAccountEmail.isBlank()) googleAccountName = getString(R.string.account_browser_session_name)
         updateGoogleAccountMessage(getString(R.string.account_browser_session_connected))
       } catch (_: Exception) {
@@ -812,20 +817,29 @@ class MainActivity : ComponentActivity() {
     completion: (Result<SearchPage>) -> Unit,
   ) {
     val store = youtubeBrowserSessionStore
-    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy) {
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy || googleAccountEmail.isNotBlank()) {
       completion(Result.failure(IllegalStateException("Import an active YouTube browser session to read account history.")))
       return
     }
+    val expectedLibraryKey = youtubeBrowserLibraryKey
     youtubeSyncBusy = true
+    val generation = ++youtubeSyncGeneration
     lifecycleScope.launch {
       val result = runCatching {
         val session = withContext(Dispatchers.IO) { store.load() }
             ?: throw IllegalStateException("The imported YouTube browser session has expired. Import it again.")
+        if (session.libraryKey() != expectedLibraryKey) {
+          throw IllegalStateException("The imported YouTube session changed. Try again.")
+        }
         youtubeAccountHistoryApi.page(session, continuation, AppLocale.language(this@MainActivity))
       }
+      if (generation != youtubeSyncGeneration) return@launch
       youtubeSyncBusy = false
-      if (youtubeBrowserSessionConnected) completion(result)
-      else completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank() && youtubeBrowserLibraryKey == expectedLibraryKey) {
+        completion(result)
+      } else {
+        completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+      }
     }
   }
 
@@ -868,17 +882,21 @@ class MainActivity : ComponentActivity() {
       completion(Result.failure(IllegalStateException("Import an active YouTube browser session to sync subscriptions.")))
       return
     }
+    val expectedLibraryKey = youtubeBrowserLibraryKey
     youtubeSyncBusy = true
     val generation = ++youtubeSyncGeneration
     lifecycleScope.launch {
       val result = runCatching {
         val session = withContext(Dispatchers.IO) { store.load() }
             ?: throw IllegalStateException("The imported YouTube browser session has expired. Import it again.")
+        if (session.libraryKey() != expectedLibraryKey) {
+          throw IllegalStateException("The imported YouTube session changed. Try again.")
+        }
         youtubeAccountHistoryApi.subscriptions(session, AppLocale.language(this@MainActivity))
       }
       if (generation == youtubeSyncGeneration) youtubeSyncBusy = false
       if (generation != youtubeSyncGeneration) return@launch
-      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank()) completion(result)
+      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank() && youtubeBrowserLibraryKey == expectedLibraryKey) completion(result)
       else completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
     }
   }
