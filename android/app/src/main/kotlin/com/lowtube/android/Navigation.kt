@@ -104,6 +104,9 @@ fun MainNavigation(
     onRenameYouTubePlaylist: (YouTubePlaylist, String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { _, _, completion ->
         completion(Result.failure(IllegalStateException("YouTube playlist renaming is unavailable.")))
     },
+    onSetYouTubePlaylistPrivacy: (YouTubePlaylist, String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { _, _, completion ->
+        completion(Result.failure(IllegalStateException("YouTube playlist visibility controls are unavailable.")))
+    },
     onAddYouTubePlaylistItem: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
         completion(Result.failure(IllegalStateException("YouTube playlist edits are unavailable.")))
     },
@@ -756,6 +759,32 @@ fun MainNavigation(
             }
         }
     }
+    val setYouTubePlaylistPrivacy: (YouTubePlaylist, String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { playlist, privacyStatus, completion ->
+        if (googleAccountEmail.isBlank() || youtubePlaylistsBusy || youtubeSyncBusy) {
+            completion(Result.failure(IllegalStateException("Sign in with Google and wait for current YouTube account requests to finish.")))
+        } else if (!playlist.id.startsWith("PL") || privacyStatus !in setOf("private", "unlisted", "public")) {
+            completion(Result.failure(IllegalArgumentException("Choose a valid visibility for a user-created YouTube playlist.")))
+        } else {
+            val requestedEmail = googleAccountEmail
+            youtubePlaylistsBusy = true
+            youtubePlaylistsMessage = ""
+            onSetYouTubePlaylistPrivacy(playlist, privacyStatus) { result ->
+                youtubePlaylistsBusy = false
+                if (currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)) {
+                    result.onSuccess { updated ->
+                        youtubePlaylists = youtubePlaylists.map { if (it.id == updated.id) updated else it }
+                        youtubePlaylistsMessage = context.getString(R.string.youtube_playlist_visibility_updated)
+                        completion(Result.success(updated))
+                    }.onFailure { failure ->
+                        youtubePlaylistsMessage = failure.message ?: context.getString(R.string.youtube_playlists_failed)
+                        completion(Result.failure(failure))
+                    }
+                } else {
+                    completion(Result.failure(IllegalStateException("The Google account changed before the playlist visibility changed.")))
+                }
+            }
+        }
+    }
     val addChannel: (String) -> Unit = { input ->
         scope.launch {
             runCatching { catalogue.resolveChannel(input, AppLocale.language(context)) }
@@ -1084,6 +1113,7 @@ fun MainNavigation(
                         onCreateYouTubePlaylist = createYouTubePlaylist,
                     onDeleteYouTubePlaylist = deleteYouTubePlaylist,
                     onRenameYouTubePlaylist = renameYouTubePlaylist,
+                    onSetYouTubePlaylistPrivacy = setYouTubePlaylistPrivacy,
                     onLoadBrowserWatchLaterPage = { continuation, callback ->
                         if (youtubeSyncBusy) callback(Result.failure(IllegalStateException("Another YouTube account request is already in progress.")))
                         else if (currentGoogleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {

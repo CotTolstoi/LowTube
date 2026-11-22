@@ -287,6 +287,7 @@ class MainActivity : ComponentActivity() {
             onCreateYouTubePlaylist = ::createYouTubePlaylist,
             onDeleteYouTubePlaylist = ::deleteYouTubePlaylist,
             onRenameYouTubePlaylist = ::renameYouTubePlaylist,
+            onSetYouTubePlaylistPrivacy = ::setYouTubePlaylistPrivacy,
             onAddYouTubePlaylistItem = ::addYouTubePlaylistItem,
             onRequestYouTubePlaylistVideos = ::loadYouTubePlaylistVideos,
             onRequestYouTubeHistoryPage = ::loadYouTubeHistoryPage,
@@ -822,6 +823,22 @@ class MainActivity : ComponentActivity() {
     requestYouTubeAuthorizedData(
       YOUTUBE_MANAGE_SCOPE,
       { accessToken -> youtubeDataApi.renamePlaylist(accessToken, playlist, title) },
+      completion,
+    )
+  }
+
+  private fun setYouTubePlaylistPrivacy(
+    playlist: YouTubePlaylist,
+    privacyStatus: String,
+    completion: (Result<YouTubePlaylist>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before changing a YouTube playlist's visibility.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.setPlaylistPrivacy(accessToken, playlist, privacyStatus) },
       completion,
     )
   }

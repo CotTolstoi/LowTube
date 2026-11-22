@@ -29,6 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -95,6 +96,9 @@ fun LibraryScreen(
     onRenameYouTubePlaylist: (YouTubePlaylist, String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { _, _, callback ->
         callback(Result.failure(IllegalStateException("YouTube playlist renaming is unavailable.")))
     },
+    onSetYouTubePlaylistPrivacy: (YouTubePlaylist, String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { _, _, callback ->
+        callback(Result.failure(IllegalStateException("YouTube playlist visibility controls are unavailable.")))
+    },
     onLoadBrowserWatchLaterPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, callback ->
         callback(Result.failure(IllegalStateException("YouTube Watch later is unavailable.")))
     },
@@ -151,6 +155,9 @@ fun LibraryScreen(
     var renameYouTubePlaylistName by remember { mutableStateOf("") }
     var renameYouTubePlaylistError by remember { mutableStateOf<String?>(null) }
     var youtubePlaylistActionsExpanded by remember { mutableStateOf("") }
+    var playlistVisibilityTarget by remember { mutableStateOf<YouTubePlaylist?>(null) }
+    var playlistVisibilityChoice by remember { mutableStateOf("") }
+    var playlistVisibilityError by remember { mutableStateOf<String?>(null) }
     var showAddChannelDialog by remember { mutableStateOf(false) }
     var channelInput by remember { mutableStateOf("") }
     var showAddVideoUrlDialog by remember { mutableStateOf(false) }
@@ -347,6 +354,15 @@ fun LibraryScreen(
                                                 renameYouTubePlaylistTarget = playlist
                                                 renameYouTubePlaylistName = playlist.title
                                                 renameYouTubePlaylistError = null
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.change_youtube_playlist_visibility)) },
+                                            onClick = {
+                                                youtubePlaylistActionsExpanded = ""
+                                                playlistVisibilityTarget = playlist
+                                                playlistVisibilityChoice = playlist.privacyStatus.ifBlank { "private" }
+                                                playlistVisibilityError = null
                                             },
                                         )
                                         DropdownMenuItem(
@@ -714,6 +730,57 @@ fun LibraryScreen(
             dismissButton = {
                 TextButton(onClick = { showCreateYouTubePlaylistDialog = false }) { Text(stringResource(R.string.cancel)) }
             },
+        )
+    }
+
+    playlistVisibilityTarget?.let { playlist ->
+        val choices = listOf("private", "unlisted", "public")
+        AlertDialog(
+            onDismissRequest = { if (!youtubePlaylistsBusy) playlistVisibilityTarget = null },
+            title = { Text(stringResource(R.string.change_youtube_playlist_visibility)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.youtube_playlist_visibility_help))
+                    choices.forEach { choice ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { playlistVisibilityChoice = choice },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = playlistVisibilityChoice == choice,
+                                onClick = { playlistVisibilityChoice = choice },
+                            )
+                            Text(stringResource(when (choice) {
+                                "public" -> R.string.youtube_visibility_public
+                                "unlisted" -> R.string.youtube_visibility_unlisted
+                                else -> R.string.youtube_visibility_private
+                            }))
+                        }
+                    }
+                    playlistVisibilityError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = playlistVisibilityChoice in choices && playlistVisibilityChoice != playlist.privacyStatus && !youtubePlaylistsBusy,
+                    onClick = {
+                        onSetYouTubePlaylistPrivacy(playlist, playlistVisibilityChoice) { result ->
+                            result.onSuccess { updated ->
+                                if (selectedYouTubePlaylist?.id == updated.id) selectedYouTubePlaylist = updated
+                                playlistVisibilityTarget = null
+                                playlistVisibilityError = null
+                                Toast.makeText(context, R.string.youtube_playlist_visibility_updated, Toast.LENGTH_SHORT).show()
+                            }.onFailure { failure ->
+                                playlistVisibilityError = failure.message ?: context.getString(R.string.youtube_playlists_failed)
+                            }
+                        }
+                    },
+                ) {
+                    if (youtubePlaylistsBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text(stringResource(R.string.save))
+                }
+            },
+            dismissButton = { TextButton(onClick = { playlistVisibilityTarget = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 

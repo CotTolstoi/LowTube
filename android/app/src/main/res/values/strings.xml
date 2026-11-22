@@ -182,6 +182,12 @@
     <string name="rename_youtube_playlist">Rename</string>
     <string name="rename_youtube_playlist_title">Rename YouTube playlist</string>
     <string name="youtube_playlist_renamed">YouTube playlist renamed.</string>
+    <string name="change_youtube_playlist_visibility">Change visibility</string>
+    <string name="youtube_playlist_visibility_help">Choose who can see this playlist. Public lists are visible to anyone on YouTube.</string>
+    <string name="youtube_visibility_private">Private</string>
+    <string name="youtube_visibility_unlisted">Unlisted</string>
+    <string name="youtube_visibility_public">Public</string>
+    <string name="youtube_playlist_visibility_updated">Playlist visibility updated.</string>
     <string name="youtube_playlist_open_failed">Could not open this YouTube playlist. Try again.</string>
     <string name="video_unavailable">Video unavailable</string>
     <string name="youtube_playlist_empty">This playlist has no available videos.</string>

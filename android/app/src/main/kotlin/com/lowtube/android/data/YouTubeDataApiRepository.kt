@@ -131,7 +131,7 @@ class YouTubeDataApiRepository {
                 .scheme("https")
                 .host("www.googleapis.com")
                 .addPathSegments("youtube/v3/playlists")
-                .addQueryParameter("part", "snippet,contentDetails")
+                .addQueryParameter("part", "snippet,contentDetails,status")
                 .addQueryParameter("mine", "true")
                 .addQueryParameter("maxResults", PAGE_SIZE.toString())
                 .apply { if (!pageToken.isNullOrBlank()) addQueryParameter("pageToken", pageToken) }
@@ -161,6 +161,8 @@ class YouTubeDataApiRepository {
                         videoCount = videoCount,
                         description = snippet.optString("description").take(MAX_PLAYLIST_DESCRIPTION_LENGTH),
                         defaultLanguage = snippet.optString("defaultLanguage").take(MAX_LANGUAGE_CODE_LENGTH),
+                        privacyStatus = item.optJSONObject("status")?.optString("privacyStatus").orEmpty(),
+                        podcastStatus = item.optJSONObject("status")?.optString("podcastStatus").orEmpty(),
                     )
                     if (result.size > MAX_PLAYLISTS) throw IOException("This account has too many playlists to load.")
                 }
@@ -204,7 +206,12 @@ class YouTubeDataApiRepository {
             val id = item.optString("id")
             val savedTitle = item.optJSONObject("snippet")?.optString("title")?.trim().orEmpty()
             if (!PLAYLIST_ID.matches(id) || savedTitle.isBlank()) throw IOException("YouTube returned an invalid created playlist.")
-            YouTubePlaylist(id, savedTitle.take(MAX_TITLE_LENGTH), item.optJSONObject("contentDetails")?.optInt("itemCount", 0)?.coerceAtLeast(0) ?: 0)
+            YouTubePlaylist(
+                id = id,
+                title = savedTitle.take(MAX_TITLE_LENGTH),
+                videoCount = item.optJSONObject("contentDetails")?.optInt("itemCount", 0)?.coerceAtLeast(0) ?: 0,
+                privacyStatus = item.optJSONObject("status")?.optString("privacyStatus").orEmpty().ifBlank { "private" },
+            )
         }
     }
 
@@ -273,6 +280,49 @@ class YouTubeDataApiRepository {
             if (!response.isSuccessful) throw IOException(playlistMutationError(response.code, readErrorBody(response), "rename this playlist"))
         }
         playlist.copy(title = cleanTitle.take(MAX_TITLE_LENGTH), description = description)
+    }
+
+    /** Changes visibility of a user-created playlist while preserving its mutable snippet/status fields. */
+    suspend fun setPlaylistPrivacy(
+        accessToken: String,
+        playlist: YouTubePlaylist,
+        privacyStatus: String,
+    ): YouTubePlaylist = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(PLAYLIST_ID.matches(playlist.id) && playlist.id.startsWith("PL")) {
+            "Only user-created YouTube playlists can change visibility."
+        }
+        require(privacyStatus in ALLOWED_PLAYLIST_PRIVACY_STATUSES) { "Choose a valid YouTube playlist visibility." }
+        val snippet = JSONObject()
+            .put("title", playlist.title)
+            .put("description", playlist.description.take(MAX_PLAYLIST_DESCRIPTION_LENGTH))
+        playlist.defaultLanguage.take(MAX_LANGUAGE_CODE_LENGTH).takeIf(String::isNotBlank)?.let { snippet.put("defaultLanguage", it) }
+        val status = JSONObject().put("privacyStatus", privacyStatus)
+        playlist.podcastStatus.take(MAX_PODCAST_STATUS_LENGTH).takeIf(String::isNotBlank)?.let { status.put("podcastStatus", it) }
+        val body = JSONObject()
+            .put("id", playlist.id)
+            .put("snippet", snippet)
+            .put("status", status)
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/playlists")
+            .addQueryParameter("part", "snippet,status")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .put(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException(playlistMutationError(response.code, readErrorBody(response), "change this playlist's visibility"))
+        }
+        playlist.copy(privacyStatus = privacyStatus)
     }
 
     /** Reads one authenticated playlist, including private playlists owned by the signed-in user. */
@@ -674,6 +724,8 @@ class YouTubeDataApiRepository {
         private const val MAX_PLAYLIST_TITLE_CODE_POINTS = 150
         private const val MAX_PLAYLIST_DESCRIPTION_LENGTH = 5000
         private const val MAX_LANGUAGE_CODE_LENGTH = 32
+        private const val MAX_PODCAST_STATUS_LENGTH = 32
+        private val ALLOWED_PLAYLIST_PRIVACY_STATUSES = setOf("private", "unlisted", "public")
         private const val MAX_ACCESS_TOKEN_LENGTH = 8192
         private const val MAX_COMMENT_CODE_POINTS = 10000
         private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")

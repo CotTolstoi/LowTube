@@ -178,6 +178,12 @@
     <string name="rename_youtube_playlist">Переименовать</string>
     <string name="rename_youtube_playlist_title">Переименовать плейлист YouTube</string>
     <string name="youtube_playlist_renamed">Плейлист YouTube переименован.</string>
+    <string name="change_youtube_playlist_visibility">Изменить видимость</string>
+    <string name="youtube_playlist_visibility_help">Выберите, кто может видеть этот плейлист. Публичные списки доступны всем на YouTube.</string>
+    <string name="youtube_visibility_private">Приватный</string>
+    <string name="youtube_visibility_unlisted">По ссылке</string>
+    <string name="youtube_visibility_public">Публичный</string>
+    <string name="youtube_playlist_visibility_updated">Видимость плейлиста обновлена.</string>
     <string name="youtube_playlist_open_failed">Не удалось открыть этот плейлист YouTube. Попробуйте ещё раз.</string>
     <string name="video_unavailable">Видео недоступно</string>
     <string name="youtube_playlist_empty">В этом плейлисте нет доступных видео.</string>
