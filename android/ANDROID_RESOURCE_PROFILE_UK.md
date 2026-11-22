@@ -2,6 +2,10 @@
 
 Збираємо локальні знімки навантаження під час розробки Android-версії та оновлюємо їх для важливих сценаріїв. Це ручне вимірювання через ADB, не фонова телеметрія: дані не передаються назовні й не містять URL, історії перегляду, cookies чи вмісту пошуку.
 
+## Останній знімок
+
+2026-11-22 19:09:07 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowStream `0.1.130` після встановлення, startup/idle 5 s: CPU 0% одного ядра, PSS 170,3 MiB, RSS 192,8 MiB, peak RSS 193,1 MiB; системна RAM 5612/1010 MiB total/available. `versionCode=131`, minSdk 23; `MainActivity` top-resumed. Відео й завантаження не запускалися. Точковий знімок, не benchmark.
+
 ## Методика
 
 - Команда: `android/tools/Measure-ResourceUsage.ps1 -Serial <adb-serial> -SampleSeconds 5 -State <state>`.
