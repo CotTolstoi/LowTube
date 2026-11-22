@@ -485,11 +485,14 @@ class MainActivity : ComponentActivity() {
     googleSignInBusy = true
     updateGoogleAccountMessage("")
     lifecycleScope.launch {
+      var failureMessage = R.string.account_browser_session_file_failed
       try {
         val store = youtubeBrowserSessionStore ?: throw IllegalStateException("Session storage is unavailable.")
         val session = withContext(Dispatchers.IO) { store.read(uri) }
+        failureMessage = R.string.account_browser_session_verify_failed
         val accepted = youtubeAccountHistoryApi.verify(session)
         if (!accepted) throw IllegalStateException("YouTube did not confirm a signed-in browser session.")
+        failureMessage = R.string.account_browser_session_store_failed
         withContext(Dispatchers.IO) { store.save(session) }
         val importedLibraryKey = session.libraryKey()
         if (googleAccountEmail.isBlank() && importedLibraryKey != youtubeBrowserLibraryKey) {
@@ -500,8 +503,10 @@ class MainActivity : ComponentActivity() {
         youtubeBrowserLibraryKey = importedLibraryKey
         if (googleAccountEmail.isBlank()) googleAccountName = getString(R.string.account_browser_session_name)
         updateGoogleAccountMessage(getString(R.string.account_browser_session_connected))
+      } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
       } catch (_: Exception) {
-        updateGoogleAccountMessage(getString(R.string.account_browser_session_import_failed))
+        updateGoogleAccountMessage(getString(failureMessage))
       } finally {
         googleSignInBusy = false
       }

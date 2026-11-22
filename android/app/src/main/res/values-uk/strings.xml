@@ -31,6 +31,9 @@
     <string name="account_browser_session_guide_body">1. Увійди в YouTube у браузері, яким керуєш. 2. Експортуй cookies для youtube.com у форматі Netscape cookies.txt і передай файл на цей пристрій. 3. Імпортуй файл тут. Стався до експорту як до пароля й видали спільну копію після імпорту. LowTube перевірить сесію, збереже лише підтримувані cookies YouTube, зашифрує їх на пристрої та видалить після виходу. Браузерні сесії можуть завершуватися.</string>
     <string name="account_browser_session_connected">YouTube підтвердив сесію браузера й зашифрував її на пристрої. Її можна використовувати для історії, підписок, Watch Later та оцінок; вихід видаляє сесію.</string>
     <string name="account_browser_session_import_failed">Не вдалося підтвердити сесію. Виберіть новий експорт cookies.txt з браузера, де відкрито YouTube.</string>
+    <string name="account_browser_session_file_failed">Не вдалося прочитати файл як підтримуваний експорт YouTube cookies.txt. Виберіть новий експорт у форматі Netscape.</string>
+    <string name="account_browser_session_verify_failed">YouTube не підтвердив сесію. Перевірте з’єднання й виберіть новий cookies.txt з браузера, де відкрито YouTube.</string>
+    <string name="account_browser_session_store_failed">Сесію підтверджено, але її не вдалося безпечно зберегти на пристрої. Спробуйте імпортувати її знову.</string>
     <string name="account_sign_in">Увійти через Google</string>
     <string name="account_switch">Змінити Google-акаунт</string>
     <string name="account_sign_out">Вийти</string>
