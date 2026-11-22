@@ -8,6 +8,8 @@
 
 Після повернення на головний екран три короткі idle-зразки: CPU 0,0%, PSS 228,1–229,1 MiB, RSS 329,7–330,6 MiB, SwapPss 0,13 MiB. Це точкові виміри, не benchmark. MainActivity лишилася top-resumed; попередня MediaSession лишилася paused.
 
+APK опубліковано у GitHub `android` commit `2bb3ba4`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.49.apk). Віддалений файл звірено з локальним: 24 824 779 bytes, SHA-256 `7BC083763671D5D0AC3824AC1B4EA45A88B0C4FAA25D3A742CEEF640B0C85BE9`.
+
 ## Версія 0.1.48 — 2026-11-22
 
 ## Версія 0.1.48 — 2026-11-22
