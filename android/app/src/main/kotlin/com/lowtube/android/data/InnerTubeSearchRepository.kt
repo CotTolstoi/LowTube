@@ -3,6 +3,7 @@ package com.lowtube.android.data
 import android.os.Build
 import android.os.SystemClock
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
 import com.lowtube.android.model.SearchPage
@@ -51,6 +52,10 @@ internal data class PlayerClientStreamSummary(
 
 /** Guest catalogue client plus bounded public-stream resolution; private account data stays out of this layer. */
 class InnerTubeSearchRepository(context: Context? = null) {
+    private val applicationContext = context?.applicationContext
+    private val androidPlayerClientVersion by lazy(LazyThreadSafetyMode.NONE) {
+        installedYouTubeClientVersion(applicationContext)
+    }
     private val operationMutex = Mutex()
     private val playerScriptCache = YoutubePlayerScriptCache()
     private val playerJavaScriptRuntime = context?.let { YoutubePlayerJavaScriptRuntime() }
@@ -1148,7 +1153,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
         acceptsStreaming: (JSONObject) -> Boolean,
     ): ResolvedPlayerResponse {
         if (apiKey.isBlank()) throw IOException("YouTube player configuration is incomplete. Retry the video.")
-        val androidClientVersion = "20.13.41"
+        val androidClientVersion = androidPlayerClientVersion
         val androidClient = PlayerRequestClient(
             name = "ANDROID",
             version = androidClientVersion,
@@ -1360,6 +1365,24 @@ class InnerTubeSearchRepository(context: Context? = null) {
     private fun androidPlayerUserAgent(clientVersion: String): String =
         "com.google.android.youtube/$clientVersion (Linux; U; Android ${Build.VERSION.RELEASE}; " +
             "${Build.MODEL} Build/${Build.ID}) gzip"
+
+    private fun installedYouTubeClientVersion(context: Context?): String {
+        if (context == null) return DEFAULT_ANDROID_CLIENT_VERSION
+        val packageInfo = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    YOUTUBE_PACKAGE_NAME,
+                    PackageManager.PackageInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(YOUTUBE_PACKAGE_NAME, 0)
+            }
+        }.getOrNull() ?: return DEFAULT_ANDROID_CLIENT_VERSION
+        return packageInfo.versionName
+            ?.takeIf(ANDROID_CLIENT_VERSION_PATTERN::matches)
+            ?: DEFAULT_ANDROID_CLIENT_VERSION
+    }
 
     private fun playerClientStreamSummary(client: String, streaming: JSONObject): PlayerClientStreamSummary {
         var formatCount = 0
@@ -2413,6 +2436,9 @@ class InnerTubeSearchRepository(context: Context? = null) {
         private const val CATALOGUE_RETRY_DELAY_MS = 400L
         private val CATALOGUE_TRANSIENT_HTTP_STATUS = Regex("HTTP (?:408|500|502|504)\\b")
         private const val PLAYER_TIMEOUT_MS = 12_000
+        private const val YOUTUBE_PACKAGE_NAME = "com.google.android.youtube"
+        private const val DEFAULT_ANDROID_CLIENT_VERSION = "20.13.41"
+        private val ANDROID_CLIENT_VERSION_PATTERN = Regex("^[0-9]+\\.[0-9]+\\.[0-9]+$")
         private val VIEW_COUNT_MARKER = Regex("(?i)\\bviews?\\b|перегляд|просмотр|vues?|aufrufe|visuali[sz]ações|visualizzazioni")
         private val VIEW_COUNT_NUMBER = Regex("(?i)(\\d[\\d.,\\s\\u00A0]*)(?:\\s*)(K|M|B|thousand|million|billion|тыс\\.?|тысяч(?:а|и)?|млн|миллион(?:а|ов)?|млрд|миллиард(?:а|ов)?)?")
         private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
