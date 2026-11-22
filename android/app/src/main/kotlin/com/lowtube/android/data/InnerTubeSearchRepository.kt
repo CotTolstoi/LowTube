@@ -884,31 +884,10 @@ class InnerTubeSearchRepository(context: Context? = null) {
         val acceptedBatchResults = pendingUrlTransforms.mapIndexed { index, item ->
             batchResults.getOrNull(index)?.let { YoutubePlayerUrlTransformer.acceptUrlNTransform(item.url, it) }
         }
-        val fallbackIndexes = acceptedBatchResults.indices.filter { acceptedBatchResults[it] == null }
-            .take(MAX_MARKER_URL_BATCH)
-        val markerBatchResults = if (fallbackIndexes.isNotEmpty() && executableFunctions.markerCandidateNames.isNotEmpty()) {
-            val candidates = executableFunctions.markerCandidateNames.take(MAX_MARKER_URL_CANDIDATES)
-            val rawResults = try {
-                runtime.executeFullPlayerUrlObjectNTransforms(
-                    playerScript.source,
-                    candidates,
-                    fallbackIndexes.map { pendingUrlTransforms[it].url },
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                emptyList()
-            }
-            List(pendingUrlTransforms.size) { index ->
-                val fallbackIndex = fallbackIndexes.indexOf(index)
-                if (fallbackIndex < 0) null
-                else rawResults.getOrNull(fallbackIndex)?.url?.let {
-                    YoutubePlayerUrlTransformer.acceptUrlNTransform(pendingUrlTransforms[index].url, it)
-                }
-            }
-        } else emptyList()
+        val unresolvedAlrIndexes = ArrayList<Int>()
+        val resolvedNUrls = MutableList<String?>(pendingUrlTransforms.size) { null }
         pendingUrlTransforms.forEachIndexed { index, item ->
-            var urlTransformed = acceptedBatchResults.getOrNull(index) ?: markerBatchResults.getOrNull(index)
+            var urlTransformed = acceptedBatchResults.getOrNull(index)
             if (urlTransformed == null && urlFunction != null) {
                 val attempt = executeUrlTransformWithRecovery(
                     playerScript,
@@ -928,6 +907,37 @@ class InnerTubeSearchRepository(context: Context? = null) {
                 runCatching { runtime.executeFunction(throttlingSource, function, throttled) }.getOrNull()
             } else null
             val updatedUrl = urlTransformed ?: result?.let { YoutubePlayerUrlTransformer.applyN(item.url, it) }
+            if (updatedUrl != null && isTrustedStreamUrl(updatedUrl)) {
+                resolvedNUrls[index] = updatedUrl
+            } else if (urlFunction != null && hasAlrYesFallbackMarker(item.url)) {
+                // Run the heuristic only after the located URL n-transform and the generic
+                // n transform both failed, and only for the explicit `alr=yes` URL case.
+                unresolvedAlrIndexes += index
+            }
+        }
+        val fallbackIndexes = unresolvedAlrIndexes.take(MAX_MARKER_URL_BATCH)
+        if (fallbackIndexes.isNotEmpty() && executableFunctions.markerCandidateNames.isNotEmpty()) {
+            val candidates = executableFunctions.markerCandidateNames.take(MAX_MARKER_URL_CANDIDATES)
+            val rawResults = try {
+                runtime.executeFullPlayerUrlObjectNTransforms(
+                    playerScript.source,
+                    candidates,
+                    fallbackIndexes.map { pendingUrlTransforms[it].url },
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+            fallbackIndexes.forEachIndexed { resultIndex, itemIndex ->
+                val originalUrl = pendingUrlTransforms[itemIndex].url
+                resolvedNUrls[itemIndex] = rawResults.getOrNull(resultIndex)?.url?.let {
+                    YoutubePlayerUrlTransformer.acceptUrlNTransform(originalUrl, it)
+                }
+            }
+        }
+        pendingUrlTransforms.forEachIndexed { index, item ->
+            val updatedUrl = resolvedNUrls.getOrNull(index)
             if (updatedUrl.isNullOrBlank() || !isTrustedStreamUrl(updatedUrl)) item.format.remove("url")
             else item.format.put("url", updatedUrl)
         }
@@ -943,6 +953,9 @@ class InnerTubeSearchRepository(context: Context? = null) {
         val segments = path.split('/')
         return (0 until segments.lastIndex).any { index -> segments[index] == "n" && segments[index + 1].isNotBlank() }
     }
+
+    private fun hasAlrYesFallbackMarker(url: String): Boolean =
+        runCatching { Uri.parse(url).getQueryParameter("alr") == "yes" }.getOrDefault(false)
 
     private suspend fun executeUrlTransformWithRecovery(
         playerScript: YoutubePlayerScriptCache.PlayerScript,

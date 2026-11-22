@@ -1,5 +1,15 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.48 — 2026-11-22
+
+У resolver-і YouTube MWEB URL-object `n` fallback тепер обмежений URL, що мають точний query marker `alr=yes`. Кандидатний fallback запускається тільки після того, як звичайна функція URL `n`-transform і generic `n` transform не дали безпечного результату; успішний вихід проходить наявну перевірку незмінності HTTPS host/path та фактичної зміни `n`. Евристичні функції з player bundle більше не пробуються для довільних `n` URL.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK встановлено через ADB на Xiaomi Pad 6. Короткий live sanity check `Big Buck Bunny` показав MediaSession `PLAYING` на позиції 2,9 s; playback призупинено біля 11,9 s, значно раніше за межу 2 хв. Цей fixture підтверджує, що звичайний playback лишився працездатним, але не запускає спеціально MWEB `alr=yes` fallback; його live acceptance залишається відкритим. MainActivity лишилася top-resumed, playback — paused.
+
+Після паузи зроблено чотири короткі виміри процесу в Player UI: PSS 229,9–231,1 MiB, RSS 328,2–329,3 MiB, SwapPss 0,13 MiB; CPU був 0% у трьох зразках, один перехідний зразок показав 11,1%, а наступний settled sample — 0%. Це точкові виміри після короткого playback, не benchmark.
+
+## Версія 0.1.47 — 2026-11-22
+
 ## Версія 0.1.47 — 2026-11-22
 
 У Profile тепер явно показується, що в цій збірці Google OAuth не налаштований: кнопка входу не запускається й не завершується хибним повідомленням про скасування. Основним доступним шляхом є явний імпорт YouTube `cookies.txt` у Netscape форматі; копіювання браузерного профілю автоматично не виконується. Довідка пояснює шифрування імпортованих YouTube cookies на пристрої та доступні дії сесії: історія (експериментальний endpoint), підписки, Watch later та оцінки. Локалізацію оновлено EN/UK/RU.
