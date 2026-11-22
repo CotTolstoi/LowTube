@@ -37,22 +37,47 @@ data class SubscriptionFeedRefresh(
     val retryInSeconds: Long = 0,
 )
 
-/** Explicit, bounded refresh of local channel uploads using YouTube's public Atom feeds. */
+/** Explicit account-scoped and OS-scheduled all-account refresh using public YouTube Atom feeds. */
 class LocalSubscriptionFeedRepository(
     private val library: LocalLibraryRepository,
     private val innerTube: InnerTubeSearchRepository,
 ) {
     suspend fun refreshBatch(language: String = "en", preset: Int = 1, accountEmail: String = ""): SubscriptionFeedRefresh =
-        refreshMutex.withLock { refreshBatchOnIo(language, preset, accountEmail) }
+        refreshMutex.withLock {
+            refreshBatchOnIo(
+                language = language,
+                preset = preset,
+                channels = { library.channels(accountEmail) },
+                feed = { library.subscriptionFeed(accountEmail) },
+                remaining = { library.unattemptedFeedChannelCount(accountEmail) },
+            )
+        }
 
-    private suspend fun refreshBatchOnIo(language: String, preset: Int, accountEmail: String): SubscriptionFeedRefresh = withContext(Dispatchers.IO) {
-        val channels = library.channels(accountEmail)
-        if (channels.isEmpty()) return@withContext SubscriptionFeedRefresh(emptyList(), 0, emptyList(), 0)
+    suspend fun refreshAllSubscribedChannelsBatch(language: String = "en", preset: Int = 1): SubscriptionFeedRefresh =
+        refreshMutex.withLock {
+            refreshBatchOnIo(
+                language = language,
+                preset = preset,
+                channels = library::allSubscribedChannels,
+                feed = library::allAccountSubscriptionFeed,
+                remaining = library::allUnattemptedFeedChannelCount,
+            )
+        }
+
+    private suspend fun refreshBatchOnIo(
+        language: String,
+        preset: Int,
+        channels: () -> List<SavedChannel>,
+        feed: () -> List<VideoItem>,
+        remaining: () -> Int,
+    ): SubscriptionFeedRefresh = withContext(Dispatchers.IO) {
+        val subscribedChannels = channels()
+        if (subscribedChannels.isEmpty()) return@withContext SubscriptionFeedRefresh(emptyList(), 0, emptyList(), 0)
         val retryInSeconds = remainingCooldownSeconds()
         if (retryInSeconds > 0) throw SubscriptionFeedCooldownException(retryInSeconds)
 
         val policy = SubscriptionFeedRefreshPolicy.fromPreset(preset)
-        val selected = library.channelsForFeedRefresh(channels, policy.channelsPerBatch)
+        val selected = library.channelsForFeedRefresh(subscribedChannels, policy.channelsPerBatch)
         val gate = Semaphore(policy.maxConcurrentRequests)
         val servicePaused = AtomicBoolean(false)
         val wroteFeed = AtomicBoolean(false)
@@ -91,10 +116,10 @@ class LocalSubscriptionFeedRepository(
         val failed = outcomes.filter { it.error != null }.map { it.channel.title.ifBlank { it.channel.id } }
         val refreshedChannels = outcomes.count { it.error == null }
         SubscriptionFeedRefresh(
-            videos = library.subscriptionFeed(accountEmail),
+            videos = feed(),
             refreshedChannels = refreshedChannels,
             failedChannels = failed,
-            remainingChannels = library.unattemptedFeedChannelCount(accountEmail),
+            remainingChannels = remaining(),
             failureDetails = outcomes.mapNotNull { it.error?.take(160) },
             browseFallbackChannels = outcomes.count { it.usedBrowseFallback },
             retryInSeconds = remainingCooldownSeconds(),

@@ -6,7 +6,7 @@ import androidx.work.WorkerParameters
 import com.lowtube.android.AppLocale
 import kotlinx.coroutines.CancellationException
 
-/** Refreshes a bounded batch from local subscriptions without account credentials or cookies. */
+/** Refreshes a bounded batch across local/account subscriptions using public feeds only. */
 class SubscriptionFeedRefreshWorker(
     appContext: Context,
     params: WorkerParameters,
@@ -16,9 +16,9 @@ class SubscriptionFeedRefreshWorker(
             .coerceIn(0, 2)
         val library = LocalLibraryRepository(applicationContext)
         return try {
-            if (library.localChannels().isEmpty()) return Result.success()
+            if (!library.hasAnySubscriptions()) return Result.success()
             val result = LocalSubscriptionFeedRepository(library, InnerTubeSearchRepository(applicationContext))
-                .refreshBatch(AppLocale.language(applicationContext), preset)
+                .refreshAllSubscribedChannelsBatch(AppLocale.language(applicationContext), preset)
             if (result.refreshedChannels == 0 && result.failedChannels.isNotEmpty()) retryOrWaitForNextPeriod()
             else Result.success()
         } catch (cancelled: CancellationException) {

@@ -116,6 +116,26 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         }
     }
 
+    fun hasAnySubscriptions(): Boolean = readableDatabase.rawQuery(
+        "SELECT EXISTS(SELECT channel_id FROM subscriptions UNION SELECT channel_id FROM youtube_account_subscriptions)",
+        null,
+    ).use { it.moveToFirst() && it.getInt(0) != 0 }
+
+    /** Public feed refresh needs channel IDs only; account emails and OAuth tokens stay out of WorkManager. */
+    fun allSubscribedChannels(): List<SavedChannel> {
+        val channels = localChannels().associateByTo(LinkedHashMap()) { it.id }
+        readableDatabase.rawQuery(
+            "SELECT channel_id, title, url, category FROM youtube_account_subscriptions ORDER BY synced_at DESC, title COLLATE NOCASE",
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getString(0)
+                if (id !in channels) channels[id] = SavedChannel(id, cursor.getString(1), cursor.getString(2), true, cursor.getString(3))
+            }
+        }
+        return channels.values.sortedBy { it.title.lowercase() }
+    }
+
     fun localSubscriptionCategories(): List<String> = readableDatabase.rawQuery(
         "SELECT DISTINCT category FROM subscriptions WHERE TRIM(category)<>'' ORDER BY category COLLATE NOCASE", null,
     ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
@@ -330,6 +350,14 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         arrayOf(accountEmail.trim().lowercase()),
     ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
+    fun allUnattemptedFeedChannelCount(): Int = readableDatabase.rawQuery(
+        """SELECT COUNT(*) FROM (
+               SELECT channel_id FROM subscriptions
+               UNION SELECT channel_id FROM youtube_account_subscriptions
+           ) s WHERE NOT EXISTS (SELECT 1 FROM channel_feed_state f WHERE f.channel_id=s.channel_id)""",
+        null,
+    ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
     fun replaceChannelFeed(channelId: String, videos: List<VideoItem>, updatedAt: Long): Boolean {
         require(CHANNEL_ID.matches(channelId))
         require(videos.size <= MAX_FEED_ITEMS_PER_CHANNEL && videos.all { VIDEO_ID.matches(it.id) && it.channelId == channelId })
@@ -375,6 +403,22 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
                UNION SELECT channel_id FROM youtube_account_subscriptions WHERE owner_email=?
            ) ORDER BY published_at_ms DESC, video_id LIMIT ?""",
         arrayOf(accountEmail.trim().lowercase(), MAX_SUBSCRIPTION_FEED_ITEMS.toString()),
+    ).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) add(VideoItem(
+                id = cursor.getString(0), title = cursor.getString(1), channel = cursor.getString(2), channelId = cursor.getString(3),
+                published = cursor.getString(4), duration = cursor.getString(5), kind = cursor.getString(6),
+                thumbnailUrl = cursor.getString(7), url = cursor.getString(8), publishedAtMs = cursor.getLong(9), channelAvatarUrl = cursor.getString(10),
+            ))
+        }
+    }
+
+    fun allAccountSubscriptionFeed(): List<VideoItem> = readableDatabase.rawQuery(
+        """SELECT video_id, title, channel, channel_id, published, duration, kind, thumbnail_url, url, published_at_ms, channel_avatar_url
+           FROM channel_feed_items WHERE channel_id IN (
+               SELECT channel_id FROM subscriptions UNION SELECT channel_id FROM youtube_account_subscriptions
+           ) ORDER BY published_at_ms DESC, video_id LIMIT ?""",
+        arrayOf(MAX_SUBSCRIPTION_FEED_ITEMS.toString()),
     ).use { cursor ->
         buildList {
             while (cursor.moveToNext()) add(VideoItem(

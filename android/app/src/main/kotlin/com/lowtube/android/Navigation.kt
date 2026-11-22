@@ -417,10 +417,10 @@ fun MainNavigation(
         }
     }
     LaunchedEffect(library, libraryRevision, feedRefreshPreset) {
-        val hasLocalChannels = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            library.localChannels().isNotEmpty()
+        val hasSubscriptions = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            library.hasAnySubscriptions()
         }
-        SubscriptionFeedRefreshScheduler.synchronize(context.applicationContext, feedRefreshPreset, hasLocalChannels)
+        SubscriptionFeedRefreshScheduler.synchronize(context.applicationContext, feedRefreshPreset, hasSubscriptions)
     }
     var mainTab by rememberSaveable { mutableStateOf("home") }
     var returnMainTab by rememberSaveable { mutableStateOf("home") }
