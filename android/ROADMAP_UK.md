@@ -1,5 +1,9 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.113 — 2026-11-22 (двоколонкові основні Settings на планшеті)
+
+Звичайний Settings тепер переходить у дві незалежно прокручувані колонки від 680 dp — той самий поріг, що у first-run setup; Xiaomi Pad 6 має 720 dp у портреті. Максимальна ширина лишилася 1280 dp. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK встановлено на Pad 6 і MainActivity лишилася у foreground на first-run setup; екран звичайних Settings навмисно не відкривав, щоб зберегти поточний майстер та вибори користувача, тому його новий layout ще потребує візуальної перевірки. 5-секундний sample на setup: CPU 1%, PSS 164,0 MiB, RSS 181,3 MiB, peak RSS 187,2 MiB, RAM 5612/874 MiB; одиничний snapshot, не benchmark. Playback не змінювався й не запускався. APK готується до публікації.
+
 ## Версія 0.1.112 — 2026-11-22 (планшетний first-run setup)
 
 Поріг широкого layout першого налаштування знижено з 800 до 680 dp: це вмикає дві незалежно прокручувані колонки на Xiaomi Pad 6 у портреті (720 dp), зберігає центральне обмеження ширини та фіксовані кнопки внизу. Після `adb install -r` майстер лишився відкритим, вибрані мова/масштаб/тема та playback/download параметри збережено; скриншот підтвердив дві колонки й видимі кнопки. Збірка `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. 5-секундний sample на Pad 6 (`23043RP34G`, API33), first-run setup: CPU 0%, PSS 159,3 MiB, RSS 179,7 MiB, peak RSS 185,9 MiB, RAM 5612/1100 MiB. Одиничний snapshot, не benchmark. Відео не запускалося. APK готується до публікації.
