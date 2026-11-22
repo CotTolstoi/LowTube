@@ -6,6 +6,8 @@
 
 `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. `0.1.51-android-dev` (versionCode 52, minSdk 23) встановлено на Xiaomi Pad 6 та Android 6/API23 x86_64 AVD; обидва MainActivity відкрилися, AVD не починав playback. На Pad 6 відкрито публічний ролик Discovery; quality menu показало `Auto`, `360p`, `720p`, `144p`. Перемикання на `720p` зберегло playhead приблизно на 60,3 s, але CDN відповів HTTP 403 і Media3 перейшла в Source error. Відтворення припинене до 2 хвилин, причина означає, що multi-resolution switch ще не прийнятий на цьому fixture. MainActivity лишилася top-resumed; FATAL EXCEPTION не знайдено. Після зупинки: три виміри PSS 230,8–231,9 MiB, RSS 337,5–338,6 MiB, SwapPss 0,14 MiB; `top` показав 0,0% CPU в одному idle-зразку; системна RAM 5 611,7/1 020,1 MiB total/available. Це точкові післятестові виміри, не benchmark.
 
+APK опубліковано в GitHub `android` commit `b8fc640`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.51.apk). Віддалений APK звірено з локальним: 24 825 974 bytes, SHA-256 `3CB8DE9DCEE25F9C519DD688476B7D1B9F23B00F52EE9DD1F15DFE00AB008205`.
+
 ## Версія 0.1.50 — 2026-11-22
 
 У мініплеєрі додано компактну дію закриття з доступною локалізованою назвою. Вона зупиняє та очищає поточний MediaSession item, прибирає мініплеєр і видаляє його checkpoint; локальна історія перегляду та черга не очищаються. Рядок мініплеєра лишається переходом у повний плеєр, окремі Pause/Play продовжують керувати відтворенням. Локалізація EN/UK/RU.
