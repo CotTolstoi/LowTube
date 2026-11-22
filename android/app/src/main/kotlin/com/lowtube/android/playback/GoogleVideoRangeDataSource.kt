@@ -8,6 +8,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import java.io.EOFException
 import java.io.IOException
+import javax.net.ssl.SSLProtocolException
 
 /**
  * Sends finite HTTP byte ranges to Google Video Server. Some YouTube stream URLs reject
@@ -24,6 +25,7 @@ internal class GoogleVideoRangeDataSource(
     private var logicalRemaining = C.LENGTH_UNSET.toLong()
     private var totalLength = C.LENGTH_UNSET.toLong()
     private var passthrough = false
+    private var tlsRangeRetryUsed = false
 
     override fun addTransferListener(transferListener: TransferListener) {
         transferListeners += transferListener
@@ -67,7 +69,17 @@ internal class GoogleVideoRangeDataSource(
                 continue
             }
 
-            val bytesRead = source.read(buffer, offset, maxRead)
+            val bytesRead = try {
+                source.read(buffer, offset, maxRead)
+            } catch (failure: IOException) {
+                if (!passthrough && !tlsRangeRetryUsed && failure.hasSslProtocolException()) {
+                    tlsRangeRetryUsed = true
+                    closeActiveSourceIgnoringFailure()
+                    openNextChunk(forceConnectionClose = true)
+                    continue
+                }
+                throw failure
+            }
             if (bytesRead == C.RESULT_END_OF_INPUT) {
                 if (passthrough) return C.RESULT_END_OF_INPUT
                 if (activeChunkRemaining > 0L) throw EOFException("Google Video Server ended a byte range early.")
@@ -103,9 +115,10 @@ internal class GoogleVideoRangeDataSource(
     }
 
     @Throws(IOException::class)
-    private fun openNextChunk() {
+    private fun openNextChunk(forceConnectionClose: Boolean = false) {
         val original = request ?: throw IOException("No active Google Video Server request.")
         if (logicalRemaining == 0L) return
+        if (!forceConnectionClose) tlsRangeRetryUsed = false
         val chunkLength = if (logicalRemaining == C.LENGTH_UNSET.toLong()) {
             MAX_RANGE_BYTES
         } else {
@@ -115,7 +128,13 @@ internal class GoogleVideoRangeDataSource(
             .setUri(original.uri)
             .setHttpMethod(original.httpMethod)
             .setHttpBody(original.httpBody)
-            .setHttpRequestHeaders(original.httpRequestHeaders)
+            .setHttpRequestHeaders(
+                if (forceConnectionClose) {
+                    original.httpRequestHeaders.filterKeys { !it.equals("Connection", ignoreCase = true) } + ("Connection" to "close")
+                } else {
+                    original.httpRequestHeaders
+                },
+            )
             .setPosition(logicalPosition)
             .setLength(chunkLength)
             .setKey(original.key)
@@ -123,7 +142,18 @@ internal class GoogleVideoRangeDataSource(
             .build()
         val source = createHttpSource()
         activeSource = source
-        val openedLength = source.open(chunk)
+        val openedLength = try {
+            source.open(chunk)
+        } catch (failure: IOException) {
+            if (!forceConnectionClose && failure.hasSslProtocolException()) {
+                closeActiveSourceIgnoringFailure()
+                tlsRangeRetryUsed = true
+                openNextChunk(forceConnectionClose = true)
+                return
+            }
+            closeActiveSourceIgnoringFailure()
+            throw failure
+        }
         val status = source.responseCode
         if (status == 200 && logicalPosition == 0L) {
             // Some CDN responses ignore a Range at byte zero but still return the whole file.
@@ -169,6 +199,19 @@ internal class GoogleVideoRangeDataSource(
         source.close()
     }
 
+    private fun closeActiveSourceIgnoringFailure() {
+        runCatching { closeActiveSource() }
+    }
+
+    private fun Throwable.hasSslProtocolException(): Boolean {
+        var current: Throwable? = this
+        repeat(MAX_CAUSE_DEPTH) {
+            if (current is SSLProtocolException) return true
+            current = current?.cause
+        }
+        return false
+    }
+
     private fun isGoogleVideo(uri: Uri): Boolean {
         val host = uri.host?.lowercase().orEmpty()
         return uri.scheme == "https" && (host == "googlevideo.com" || host.endsWith(".googlevideo.com"))
@@ -182,6 +225,7 @@ internal class GoogleVideoRangeDataSource(
 
     private companion object {
         const val MAX_RANGE_BYTES = 1_048_576L
+        const val MAX_CAUSE_DEPTH = 8
         val CONTENT_RANGE = Regex("bytes (\\d+)-(\\d+)/(\\d+|\\*)", RegexOption.IGNORE_CASE)
     }
 }
