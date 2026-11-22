@@ -42,20 +42,27 @@ class PlaybackQualityRollbackAcceptanceTest {
     }
 
     @Test
-    fun qualitySwitch403RetriesWebThenIosAndStopsAfterTwoFallbacks() {
-        val web = requireNotNull(qualitySwitchAlternateClientRetry(0, 720, 403))
-        assertEquals(true, web.preferWebClient)
-        assertEquals(false, web.preferIosClient)
+    fun qualitySwitch403FallsBackFromTheRejectedClientAndDoesNotRepeatIt() {
+        val web = requireNotNull(qualitySwitchAlternateClientRetry(0, 720, 403, "ANDROID", setOf("ANDROID")))
+        assertEquals("WEB", web.preferredClientName)
+        assertEquals(setOf("ANDROID"), web.excludedClientNames)
         assertEquals(720, web.height)
         assertEquals(1, web.nextAttempt)
 
-        val ios = requireNotNull(qualitySwitchAlternateClientRetry(web.nextAttempt, web.height, 403))
-        assertEquals(false, ios.preferWebClient)
-        assertEquals(true, ios.preferIosClient)
+        val ios = requireNotNull(qualitySwitchAlternateClientRetry(web.nextAttempt, web.height, 403, "WEB", web.excludedClientNames))
+        assertEquals("IOS", ios.preferredClientName)
+        assertEquals(setOf("ANDROID", "WEB"), ios.excludedClientNames)
         assertEquals(2, ios.nextAttempt)
 
         assertNull(qualitySwitchAlternateClientRetry(ios.nextAttempt, ios.height, 403))
         assertNull(qualitySwitchAlternateClientRetry(0, 720, 404))
+
+        val androidFallback = requireNotNull(qualitySwitchAlternateClientRetry(0, 480, 403, "IOS", setOf("IOS")))
+        assertEquals("ANDROID", androidFallback.preferredClientName)
+        val secondFallback = requireNotNull(
+            qualitySwitchAlternateClientRetry(1, 480, 403, "ANDROID", androidFallback.excludedClientNames),
+        )
+        assertEquals("WEB", secondFallback.preferredClientName)
     }
 
     private fun item(id: String, requestId: Long, queueRowId: Long): MediaItem = MediaItem.Builder()

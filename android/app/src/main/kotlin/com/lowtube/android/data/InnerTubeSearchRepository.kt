@@ -277,11 +277,20 @@ class InnerTubeSearchRepository(context: Context? = null) {
         preferWebClient: Boolean = false,
         preferIosClient: Boolean = false,
         preferredVideoHeight: Int? = null,
+        preferredClientName: String? = null,
+        excludedClientNames: Set<String> = emptySet(),
     ): ResolvedVideoStream = withContext(Dispatchers.IO) {
         operationMutex.withLock {
             // Keep Android → WEB → IOS as the primary order. The VR client is a last
             // fallback for videos whose regular client responses have no usable stream.
-            val resolved = resolvePlayerData(video, preferWebClient, preferIosClient, allowVrFallback = true) { streaming ->
+            val resolved = resolvePlayerData(
+                video,
+                preferWebClient,
+                preferIosClient,
+                allowVrFallback = true,
+                preferredClientName = preferredClientName,
+                excludedClientNames = excludedClientNames,
+            ) { streaming ->
                 hasDirectOrDash(streaming) ||
                     (playerJavaScriptRuntime != null && hasObfuscatedSignaturePlaybackFormat(streaming))
             }
@@ -305,6 +314,8 @@ class InnerTubeSearchRepository(context: Context? = null) {
         preferWebClient: Boolean,
         preferIosClient: Boolean = false,
         allowVrFallback: Boolean = false,
+        preferredClientName: String? = null,
+        excludedClientNames: Set<String> = emptySet(),
         acceptsStreaming: (JSONObject) -> Boolean,
     ): ResolvedPlayerData {
         require(VIDEO_ID.matches(video.id)) { "This item is not a playable video." }
@@ -329,10 +340,13 @@ class InnerTubeSearchRepository(context: Context? = null) {
             preferIosClient,
             requestSignatureTimestamp,
             allowVrFallback,
+            preferredClientName,
+            excludedClientNames,
             acceptsStreaming,
         )
             .takeIf { acceptsStreaming(it.streaming) }
-            ?: pageStreaming?.takeIf(acceptsStreaming)?.let { ResolvedPlayerResponse(it, USER_AGENT, clientName = "WATCH_PAGE") }
+            ?: pageStreaming?.takeIf { "WATCH_PAGE" !in excludedClientNames && acceptsStreaming(it) }
+                ?.let { ResolvedPlayerResponse(it, USER_AGENT, clientName = "WATCH_PAGE") }
             ?: throw IOException("YouTube did not return a stream suitable for this operation.")
         val streaming = if (containsPlayerJsChallenge(resolvedStreaming.streaming)) {
             val runtime = playerJavaScriptRuntime
@@ -1206,6 +1220,8 @@ class InnerTubeSearchRepository(context: Context? = null) {
         preferIosClient: Boolean,
         requestSignatureTimestamp: Int,
         allowVrFallback: Boolean,
+        preferredClientName: String?,
+        excludedClientNames: Set<String>,
         acceptsStreaming: (JSONObject) -> Boolean,
     ): ResolvedPlayerResponse {
         if (apiKey.isBlank()) throw IOException("YouTube player configuration is incomplete. Retry the video.")
@@ -1219,26 +1235,28 @@ class InnerTubeSearchRepository(context: Context? = null) {
         Log.i(PLAYER_DIAGNOSTICS_TAG, "androidPlayerClientVersion=$androidClientVersion")
         val webClient = PlayerRequestClient("WEB", clientVersion, "1", USER_AGENT)
         val iosClient = PlayerRequestClient("IOS", IOS_CLIENT_VERSION, "5", IOS_USER_AGENT)
-        val baseClients = when {
+        val androidVrClient = PlayerRequestClient(
+            name = "ANDROID_VR",
+            version = ANDROID_VR_CLIENT_VERSION,
+            id = "28",
+            userAgent = ANDROID_VR_USER_AGENT,
+            clientFields = JSONObject()
+                .put("deviceMake", "Oculus")
+                .put("deviceModel", "Quest 3")
+                .put("androidSdkVersion", 32)
+                .put("osName", "Android")
+                .put("osVersion", "12L")
+                .put("userAgent", ANDROID_VR_USER_AGENT),
+        )
+        val standardOrder = when {
             preferIosClient -> listOf(iosClient, webClient, androidClient)
             preferWebClient -> listOf(webClient, androidClient, iosClient)
             else -> listOf(androidClient, webClient, iosClient)
         }
-        val clients = if (allowVrFallback) {
-            baseClients + PlayerRequestClient(
-                name = "ANDROID_VR",
-                version = ANDROID_VR_CLIENT_VERSION,
-                id = "28",
-                userAgent = ANDROID_VR_USER_AGENT,
-                clientFields = JSONObject()
-                    .put("deviceMake", "Oculus")
-                    .put("deviceModel", "Quest 3")
-                    .put("androidSdkVersion", 32)
-                    .put("osName", "Android")
-                    .put("osVersion", "12L")
-                    .put("userAgent", ANDROID_VR_USER_AGENT),
-            )
-        } else baseClients
+        val allClients = standardOrder + listOfNotNull(androidVrClient.takeIf { allowVrFallback })
+        val clients = if (preferredClientName.isNullOrBlank()) allClients else {
+            allClients.sortedBy { if (it.name == preferredClientName) 0 else 1 }
+        }.filterNot { it.name in excludedClientNames }
         var lastStatus = ""
         for (playerClient in clients) {
             val name = playerClient.name
@@ -1305,58 +1323,60 @@ class InnerTubeSearchRepository(context: Context? = null) {
                 // A failed anonymous client is followed by the next client.
             }
         }
-        val mwebConfiguration = currentMwebClientConfiguration(videoId)
-        val mwebClient = PlayerRequestClient(
-            "MWEB",
-            mwebConfiguration.clientVersion,
-            "2",
-            MWEB_USER_AGENT,
-        )
-        val mwebContext = JSONObject()
-            .put("clientName", mwebClient.name)
-            .put("clientVersion", mwebClient.version)
-            .put("hl", "en")
-            .put("gl", "US")
-            .put("userAgent", mwebClient.userAgent)
-        val mwebPayload = JSONObject()
-            .put("videoId", videoId)
-            .put("context", JSONObject().put("client", mwebContext))
-            .put("contentCheckOk", true)
-            .put("racyCheckOk", true)
-        val mwebSignatureTimestamp = mwebConfiguration.signatureTimestamp.takeIf { it > 0 }
-            ?: requestSignatureTimestamp
-        if (mwebSignatureTimestamp > 0) mwebPayload.put(
-            "playbackContext",
-            JSONObject().put("contentPlaybackContext", JSONObject().put("signatureTimestamp", mwebSignatureTimestamp)),
-        )
-        try {
-            val response = playerRequestOverrideForAcceptance?.invoke(
-                mwebPayload.toString(),
-                mwebClient.version,
-                mwebClient.id,
-                mwebClient.userAgent,
-            ) ?: playerRequest(mwebPayload.toString(), mwebClient.version, mwebClient.id, mwebClient.userAgent)
-            val streaming = response.optJSONObject("streamingData")
-            if (streaming != null) {
-                val summary = playerClientStreamSummary(mwebClient.name, streaming)
-                playerClientStreamSummaryObserver?.invoke(summary)
-                Log.i(PLAYER_DIAGNOSTICS_TAG, summary.toSafeLogLine())
-                if (acceptsStreaming(streaming)) {
-                    return ResolvedPlayerResponse(
-                        streaming = streaming,
-                        userAgent = mwebClient.userAgent,
-                        clientName = mwebClient.name,
-                        playerScriptUrl = mwebConfiguration.playerScriptUrl,
-                        captionTracks = YouTubeCaptionTrackParser.parse(response, videoId),
-                    )
+        if ("MWEB" !in excludedClientNames) {
+            val mwebConfiguration = currentMwebClientConfiguration(videoId)
+            val mwebClient = PlayerRequestClient(
+                "MWEB",
+                mwebConfiguration.clientVersion,
+                "2",
+                MWEB_USER_AGENT,
+            )
+            val mwebContext = JSONObject()
+                .put("clientName", mwebClient.name)
+                .put("clientVersion", mwebClient.version)
+                .put("hl", "en")
+                .put("gl", "US")
+                .put("userAgent", mwebClient.userAgent)
+            val mwebPayload = JSONObject()
+                .put("videoId", videoId)
+                .put("context", JSONObject().put("client", mwebContext))
+                .put("contentCheckOk", true)
+                .put("racyCheckOk", true)
+            val mwebSignatureTimestamp = mwebConfiguration.signatureTimestamp.takeIf { it > 0 }
+                ?: requestSignatureTimestamp
+            if (mwebSignatureTimestamp > 0) mwebPayload.put(
+                "playbackContext",
+                JSONObject().put("contentPlaybackContext", JSONObject().put("signatureTimestamp", mwebSignatureTimestamp)),
+            )
+            try {
+                val response = playerRequestOverrideForAcceptance?.invoke(
+                    mwebPayload.toString(),
+                    mwebClient.version,
+                    mwebClient.id,
+                    mwebClient.userAgent,
+                ) ?: playerRequest(mwebPayload.toString(), mwebClient.version, mwebClient.id, mwebClient.userAgent)
+                val streaming = response.optJSONObject("streamingData")
+                if (streaming != null) {
+                    val summary = playerClientStreamSummary(mwebClient.name, streaming)
+                    playerClientStreamSummaryObserver?.invoke(summary)
+                    Log.i(PLAYER_DIAGNOSTICS_TAG, summary.toSafeLogLine())
+                    if (acceptsStreaming(streaming)) {
+                        return ResolvedPlayerResponse(
+                            streaming = streaming,
+                            userAgent = mwebClient.userAgent,
+                            clientName = mwebClient.name,
+                            playerScriptUrl = mwebConfiguration.playerScriptUrl,
+                            captionTracks = YouTubeCaptionTrackParser.parse(response, videoId),
+                        )
+                    }
                 }
+                lastStatus = response.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
+            } catch (_: IOException) {
+                // Fall through to watch-page data or the bounded unavailable-stream message.
             }
-            lastStatus = response.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
-        } catch (_: IOException) {
-            // Fall through to watch-page data or the bounded unavailable-stream message.
         }
         val streaming = pageResponse.optJSONObject("streamingData")
-        if (streaming != null && acceptsStreaming(streaming)) return ResolvedPlayerResponse(
+        if (streaming != null && "WATCH_PAGE" !in excludedClientNames && acceptsStreaming(streaming)) return ResolvedPlayerResponse(
             streaming = streaming,
             userAgent = USER_AGENT,
             clientName = "WATCH_PAGE",

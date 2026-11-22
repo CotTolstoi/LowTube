@@ -31,7 +31,7 @@ internal object PlaybackRecoveryPolicy {
         }
     }
 
-    /** Retry a client-bound 403 with WEB first, then IOS first on the second bounded retry. */
+    /** Retry a client-bound 403 with bounded WEB/IOS resolution attempts. */
     fun shouldPreferWebClientOnRetry(errorCode: Int, httpStatusCode: Int?, retriesUsed: Int): Boolean =
         errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
             httpStatusCode == HTTP_FORBIDDEN && retriesUsed == 0
