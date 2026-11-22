@@ -8,6 +8,7 @@ import android.util.Log
 import com.lowtube.android.model.SearchPage
 import com.lowtube.android.model.ChannelHeader
 import com.lowtube.android.model.ResolvedVideoStream
+import com.lowtube.android.model.ResolvedAudioStream
 import com.lowtube.android.model.SavedChannel
 import com.lowtube.android.model.VideoItem
 import com.lowtube.android.model.YouTubeComment
@@ -520,20 +521,26 @@ class InnerTubeSearchRepository(context: Context? = null) {
         val selected = requestedHeight?.let { targetHeight ->
             val exactHeight = videoCandidates.filter { it.json.optInt("height", 0) == targetHeight }
             exactHeight.firstOrNull { it.videoMuxed }
-                ?: exactHeight.firstOrNull()
+                ?: exactHeight.firstOrNull { it.videoOnly && playbackAudioFor(it, audioCandidates) != null }
                 ?: videoCandidates.asSequence()
                     .filter { it.json.optInt("height", 0) in 1 until targetHeight }
                     .sortedWith(compareByDescending<PlaybackFormat> { it.json.optInt("height", 0) }
                         .thenByDescending { it.json.optLong("bitrate", 0) })
                     .firstOrNull { it.videoMuxed }
-        } ?: videoCandidates.firstOrNull { it.videoMuxed } ?: videoCandidates.firstOrNull()
+        } ?: videoCandidates.firstOrNull { it.videoMuxed }
+            ?: videoCandidates.firstOrNull { it.videoOnly && playbackAudioFor(it, audioCandidates) != null }
         if (selected != null) {
+            val companionAudio = if (selected.videoOnly) playbackAudioFor(selected, audioCandidates) else null
             val nPresent = runCatching { Uri.parse(selected.url).getQueryParameter("n").orEmpty().isNotBlank() }.getOrDefault(false)
             Log.i(
                 PLAYER_DIAGNOSTICS_TAG,
-                "selected client=$clientName itag=${selected.json.optInt("itag", 0)} height=${selected.json.optInt("height", 0)} fps=${selected.json.optDouble("fps", 0.0)} codec=${selected.codec} muxed=${selected.videoMuxed} nPresent=$nPresent requested=${requestedHeight ?: "auto"}",
+                "selected client=$clientName itag=${selected.json.optInt("itag", 0)} height=${selected.json.optInt("height", 0)} fps=${selected.json.optDouble("fps", 0.0)} codec=${selected.codec} muxed=${selected.videoMuxed} audioItag=${companionAudio?.json?.optInt("itag", 0) ?: 0} nPresent=$nPresent requested=${requestedHeight ?: "auto"}",
             )
-            return selected.toStream(video, userAgent = userAgent).copy(availableVideoHeights = availableVideoHeights)
+            val audioStream = companionAudio?.toCompanionAudioStream(userAgent)
+            return selected.toStream(video, userAgent = userAgent).copy(
+                availableVideoHeights = availableVideoHeights,
+                companionAudio = audioStream,
+            )
         }
 
         if (isTrustedStreamUrl(dashUrl)) return ResolvedVideoStream(
@@ -557,6 +564,26 @@ class InnerTubeSearchRepository(context: Context? = null) {
         if (!url.startsWith("https://")) return false
         val host = runCatching { Uri.parse(url).host?.lowercase().orEmpty() }.getOrDefault("")
         return host == "googlevideo.com" || host.endsWith(".googlevideo.com")
+    }
+
+    private fun playbackAudioFor(video: PlaybackFormat, audioCandidates: List<PlaybackFormat>): PlaybackFormat? {
+        val compatible = when {
+            video.mimeType == "video/mp4" -> audioCandidates.filter {
+                it.mimeType == "audio/mp4" && it.codec.startsWith("mp4a")
+            }
+            video.mimeType == "video/webm" -> audioCandidates.filter { it.mimeType == "audio/webm" }
+            else -> emptyList()
+        }
+        if (compatible.isEmpty()) return null
+        val preferredCodec = when {
+            video.mimeType == "video/mp4" -> "mp4a"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> "opus"
+            else -> "vorbis"
+        }
+        return compatible.asSequence()
+            .filter { it.codec.startsWith(preferredCodec, ignoreCase = true) }
+            .maxByOrNull { it.json.optLong("bitrate", 0) }
+            ?: compatible.maxByOrNull { it.json.optLong("bitrate", 0) }
     }
 
     private fun parsePlaybackFormats(streaming: JSONObject): List<PlaybackFormat> {
@@ -726,6 +753,14 @@ class InnerTubeSearchRepository(context: Context? = null) {
             itag = json.optInt("itag", 0),
             isAudioOnly = isAudioOnly,
             isMuxed = videoMuxed,
+        )
+
+        fun toCompanionAudioStream(userAgent: String) = ResolvedAudioStream(
+            uri = url,
+            mimeType = mimeType,
+            codec = codec,
+            userAgent = userAgent,
+            itag = json.optInt("itag", 0),
         )
     }
 

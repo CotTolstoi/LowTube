@@ -230,7 +230,14 @@ class PlaybackService : MediaSessionService() {
             .setArtist(video.channel)
             .apply {
                 stream?.userAgent?.takeIf(String::isNotBlank)?.let { userAgent ->
-                    setExtras(Bundle().apply { putString(PLAYBACK_USER_AGENT_EXTRA, userAgent) })
+                    setExtras(Bundle().apply {
+                        putString(PLAYBACK_USER_AGENT_EXTRA, userAgent)
+                        stream.companionAudio?.let { audio ->
+                            putString(COMPANION_AUDIO_URI, audio.uri)
+                            putString(COMPANION_AUDIO_MIME_TYPE, audio.mimeType)
+                            putString(COMPANION_AUDIO_USER_AGENT, audio.userAgent)
+                        }
+                    })
                 }
                 if (includeArtwork) PlaybackArtworkPolicy.resolve(video)?.let { setArtworkUri(Uri.parse(it)) }
             }
@@ -305,13 +312,18 @@ internal class ExternalAudioMediaSourceFactory(
             }
         }
         if (extras == null) return delegate.createMediaSource(mediaItem)
-        val audioUri = extras.getString(EXTERNAL_AUDIO_URI).orEmpty()
+        val localAudioUri = extras.getString(EXTERNAL_AUDIO_URI).orEmpty()
+        val companionAudioUri = extras.getString(COMPANION_AUDIO_URI).orEmpty()
+        val audioUri = localAudioUri.ifBlank { companionAudioUri }
         if (audioUri.isBlank()) return delegate.createMediaSource(mediaItem)
 
         val videoExtras = Bundle(extras).apply {
             remove(EXTERNAL_AUDIO_URI)
             remove(EXTERNAL_AUDIO_MIME_TYPE)
             remove(EXTERNAL_AUDIO_LABEL)
+            remove(COMPANION_AUDIO_URI)
+            remove(COMPANION_AUDIO_MIME_TYPE)
+            remove(COMPANION_AUDIO_USER_AGENT)
         }
         val videoMetadata = mediaItem.mediaMetadata.buildUpon().setExtras(videoExtras).build()
         val videoItem = mediaItem.buildUpon().setMediaMetadata(videoMetadata).build()
@@ -320,7 +332,19 @@ internal class ExternalAudioMediaSourceFactory(
             setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_TEXT),
         )
         val audioBuilder = MediaItem.Builder().setUri(Uri.parse(audioUri))
-        extras.getString(EXTERNAL_AUDIO_MIME_TYPE)?.takeIf(String::isNotBlank)?.let(audioBuilder::setMimeType)
+        val audioMimeType = if (localAudioUri.isNotBlank()) {
+            extras.getString(EXTERNAL_AUDIO_MIME_TYPE)
+        } else {
+            extras.getString(COMPANION_AUDIO_MIME_TYPE)
+        }
+        audioMimeType?.takeIf(String::isNotBlank)?.let(audioBuilder::setMimeType)
+        if (localAudioUri.isBlank()) {
+            extras.getString(COMPANION_AUDIO_USER_AGENT)?.takeIf(String::isNotBlank)?.let { userAgent ->
+                audioBuilder.setMediaMetadata(MediaMetadata.Builder().setExtras(Bundle().apply {
+                    putString(PLAYBACK_USER_AGENT_EXTRA, userAgent)
+                }).build())
+            }
+        }
         val audioSource = FilteringMediaSource(
             delegate.createMediaSource(audioBuilder.build()),
             setOf(C.TRACK_TYPE_AUDIO),
@@ -333,6 +357,9 @@ internal const val EXTERNAL_AUDIO_URI = "com.lowtube.android.external_audio.uri"
 internal const val EXTERNAL_AUDIO_MIME_TYPE = "com.lowtube.android.external_audio.mime_type"
 internal const val EXTERNAL_AUDIO_LABEL = "com.lowtube.android.external_audio.label"
 internal const val PLAYBACK_USER_AGENT_EXTRA = "com.lowtube.android.playback.user_agent"
+internal const val COMPANION_AUDIO_URI = "com.lowtube.android.playback.companion_audio.uri"
+internal const val COMPANION_AUDIO_MIME_TYPE = "com.lowtube.android.playback.companion_audio.mime_type"
+internal const val COMPANION_AUDIO_USER_AGENT = "com.lowtube.android.playback.companion_audio.user_agent"
 
 internal fun configurePlaybackPreload(player: ExoPlayer, enabled: Boolean) {
     player.setPreloadConfiguration(

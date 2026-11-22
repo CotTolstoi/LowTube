@@ -99,6 +99,9 @@ import com.lowtube.android.playback.PlaybackSpeedPolicy
 import com.lowtube.android.playback.EXTERNAL_AUDIO_LABEL
 import com.lowtube.android.playback.EXTERNAL_AUDIO_MIME_TYPE
 import com.lowtube.android.playback.EXTERNAL_AUDIO_URI
+import com.lowtube.android.playback.COMPANION_AUDIO_URI
+import com.lowtube.android.playback.COMPANION_AUDIO_MIME_TYPE
+import com.lowtube.android.playback.COMPANION_AUDIO_USER_AGENT
 import com.lowtube.android.playback.PLAYBACK_USER_AGENT_EXTRA
 import com.lowtube.android.playback.youtubeCaptionConfigurations
 import kotlinx.coroutines.CancellationException
@@ -1886,12 +1889,17 @@ internal fun remoteMediaItem(
     val metadata = metadataBuilder.build()
     val withExternalAudio = if (externalAudio == null) metadata else metadataWithExternalAudio(metadata, externalAudio)
     val identityMetadata = metadataWithQueueIdentity(withExternalAudio, playbackRequestId, queueRowId)
-    val itemMetadata = if (stream.availableVideoHeights.isEmpty() && stream.userAgent.isBlank()) identityMetadata else {
+    val itemMetadata = if (stream.availableVideoHeights.isEmpty() && stream.userAgent.isBlank() && stream.companionAudio == null) identityMetadata else {
         val extras = Bundle(identityMetadata.extras ?: Bundle()).apply {
             if (stream.availableVideoHeights.isNotEmpty()) {
                 putString(AVAILABLE_VIDEO_HEIGHTS_EXTRA, stream.availableVideoHeights.joinToString(","))
             }
             stream.userAgent.takeIf(String::isNotBlank)?.let { putString(PLAYBACK_USER_AGENT_EXTRA, it) }
+            stream.companionAudio?.let { audio ->
+                putString(COMPANION_AUDIO_URI, audio.uri)
+                putString(COMPANION_AUDIO_MIME_TYPE, audio.mimeType)
+                putString(COMPANION_AUDIO_USER_AGENT, audio.userAgent)
+            }
         }
         identityMetadata.buildUpon().setExtras(extras).build()
     }
