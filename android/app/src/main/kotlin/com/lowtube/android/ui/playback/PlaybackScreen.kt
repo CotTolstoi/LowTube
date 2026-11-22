@@ -102,6 +102,7 @@ import com.lowtube.android.playback.EXTERNAL_AUDIO_URI
 import com.lowtube.android.playback.COMPANION_AUDIO_URI
 import com.lowtube.android.playback.COMPANION_AUDIO_MIME_TYPE
 import com.lowtube.android.playback.COMPANION_AUDIO_USER_AGENT
+import com.lowtube.android.playback.AVAILABLE_VIDEO_HEIGHTS_EXTRA
 import com.lowtube.android.playback.PLAYBACK_USER_AGENT_EXTRA
 import com.lowtube.android.playback.youtubeCaptionConfigurations
 import kotlinx.coroutines.CancellationException
@@ -1928,7 +1929,6 @@ private fun metadataWithQueueIdentity(metadata: MediaMetadata, requestId: Long?,
 }
 
 internal const val PRELOADED_QUEUE_ROW_ID_EXTRA = "com.lowtube.android.playback.PRELOADED_QUEUE_ROW_ID"
-private const val AVAILABLE_VIDEO_HEIGHTS_EXTRA = "com.lowtube.android.playback.AVAILABLE_VIDEO_HEIGHTS"
 
 internal data class ExternalAudioConfiguration(
     val uri: Uri,

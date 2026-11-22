@@ -1113,7 +1113,13 @@ class InnerTubeSearchRepository(context: Context? = null) {
         acceptsStreaming: (JSONObject) -> Boolean,
     ): ResolvedPlayerResponse {
         if (apiKey.isBlank()) throw IOException("YouTube player configuration is incomplete. Retry the video.")
-        val androidClient = PlayerRequestClient("ANDROID", "20.13.41", "3", USER_AGENT)
+        val androidClientVersion = "20.13.41"
+        val androidClient = PlayerRequestClient(
+            name = "ANDROID",
+            version = androidClientVersion,
+            id = "3",
+            userAgent = androidPlayerUserAgent(androidClientVersion),
+        )
         val webClient = PlayerRequestClient("WEB", clientVersion, "1", USER_AGENT)
         val iosClient = PlayerRequestClient("IOS", IOS_CLIENT_VERSION, "5", IOS_USER_AGENT)
         val baseClients = if (preferWebClient) {
@@ -1153,6 +1159,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
                     .put("osVersion", Build.VERSION.RELEASE)
                     .put("deviceMake", Build.MANUFACTURER)
                     .put("deviceModel", Build.MODEL)
+                    .put("userAgent", userAgent)
             }
             if (name == "IOS") {
                 client.put("deviceMake", "Apple")
@@ -1314,6 +1321,10 @@ class InnerTubeSearchRepository(context: Context? = null) {
             signatureTimestamp = signatureTimestamp,
         )
     }
+
+    private fun androidPlayerUserAgent(clientVersion: String): String =
+        "com.google.android.youtube/$clientVersion (Linux; U; Android ${Build.VERSION.RELEASE}; " +
+            "${Build.MODEL} Build/${Build.ID}) gzip"
 
     private fun playerClientStreamSummary(client: String, streaming: JSONObject): PlayerClientStreamSummary {
         var formatCount = 0
