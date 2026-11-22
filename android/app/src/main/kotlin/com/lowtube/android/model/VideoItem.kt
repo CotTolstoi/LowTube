@@ -17,6 +17,8 @@ data class VideoItem(
     val viewCount: Long = 0L,
     /** Opaque playlistItems resource ID, present only for videos loaded from a YouTube playlist. */
     val playlistItemId: String = "",
+    /** Zero-based YouTube playlist order when loaded from playlistItems.list; otherwise -1. */
+    val playlistPosition: Int = -1,
 )
 
 data class SearchPage(

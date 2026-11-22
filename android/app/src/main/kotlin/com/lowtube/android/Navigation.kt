@@ -110,6 +110,9 @@ fun MainNavigation(
     onRemoveYouTubePlaylistItem: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
         completion(Result.failure(IllegalStateException("Removing YouTube playlist items is unavailable.")))
     },
+    onMoveYouTubePlaylistItem: (String, String, String, Int, (Result<Unit>) -> Unit) -> Unit = { _, _, _, _, completion ->
+        completion(Result.failure(IllegalStateException("Reordering YouTube playlist items is unavailable.")))
+    },
     onAddYouTubePlaylistItem: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
         completion(Result.failure(IllegalStateException("YouTube playlist edits are unavailable.")))
     },
@@ -817,6 +820,31 @@ fun MainNavigation(
             }
         }
     }
+    val moveYouTubePlaylistItem: (String, String, String, Int, (Result<Unit>) -> Unit) -> Unit = { playlistId, playlistItemId, videoId, newPosition, completion ->
+        if (googleAccountEmail.isBlank() || youtubePlaylistsBusy || youtubeSyncBusy) {
+            completion(Result.failure(IllegalStateException("Sign in with Google and wait for current YouTube account requests to finish.")))
+        } else if (!playlistId.startsWith("PL") || newPosition < 0) {
+            completion(Result.failure(IllegalArgumentException("Choose a valid position in a user-created YouTube playlist.")))
+        } else {
+            val requestedEmail = googleAccountEmail
+            youtubePlaylistsBusy = true
+            youtubePlaylistsMessage = ""
+            onMoveYouTubePlaylistItem(playlistId, playlistItemId, videoId, newPosition) { result ->
+                youtubePlaylistsBusy = false
+                if (currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)) {
+                    result.onSuccess {
+                        youtubePlaylistsMessage = context.getString(R.string.youtube_playlist_order_updated)
+                        completion(Result.success(Unit))
+                    }.onFailure { failure ->
+                        youtubePlaylistsMessage = failure.message ?: context.getString(R.string.youtube_playlists_failed)
+                        completion(Result.failure(failure))
+                    }
+                } else {
+                    completion(Result.failure(IllegalStateException("The Google account changed before the playlist order changed.")))
+                }
+            }
+        }
+    }
     val addChannel: (String) -> Unit = { input ->
         scope.launch {
             runCatching { catalogue.resolveChannel(input, AppLocale.language(context)) }
@@ -1147,6 +1175,7 @@ fun MainNavigation(
                     onRenameYouTubePlaylist = renameYouTubePlaylist,
                     onSetYouTubePlaylistPrivacy = setYouTubePlaylistPrivacy,
                     onRemoveYouTubePlaylistItem = removeYouTubePlaylistItem,
+                    onMoveYouTubePlaylistItem = moveYouTubePlaylistItem,
                     onLoadBrowserWatchLaterPage = { continuation, callback ->
                         if (youtubeSyncBusy) callback(Result.failure(IllegalStateException("Another YouTube account request is already in progress.")))
                         else if (currentGoogleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {

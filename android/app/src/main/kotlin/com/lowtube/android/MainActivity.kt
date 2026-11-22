@@ -289,6 +289,7 @@ class MainActivity : ComponentActivity() {
             onRenameYouTubePlaylist = ::renameYouTubePlaylist,
             onSetYouTubePlaylistPrivacy = ::setYouTubePlaylistPrivacy,
             onRemoveYouTubePlaylistItem = ::removeYouTubePlaylistItem,
+            onMoveYouTubePlaylistItem = ::moveYouTubePlaylistItem,
             onAddYouTubePlaylistItem = ::addYouTubePlaylistItem,
             onRequestYouTubePlaylistVideos = ::loadYouTubePlaylistVideos,
             onRequestYouTubeHistoryPage = ::loadYouTubeHistoryPage,
@@ -794,6 +795,24 @@ class MainActivity : ComponentActivity() {
     requestYouTubeAuthorizedData(
       YOUTUBE_MANAGE_SCOPE,
       { accessToken -> youtubeDataApi.removePlaylistItem(accessToken, playlistId, playlistItemId) },
+      completion,
+    )
+  }
+
+  private fun moveYouTubePlaylistItem(
+    playlistId: String,
+    playlistItemId: String,
+    videoId: String,
+    newPosition: Int,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before reordering a YouTube playlist.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.movePlaylistItem(accessToken, playlistId, playlistItemId, videoId, newPosition) },
       completion,
     )
   }

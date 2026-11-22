@@ -375,6 +375,7 @@ class YouTubeDataApiRepository {
                         thumbnailUrl = if (unavailable) "" else "https://i.ytimg.com/vi/$playableVideoId/hqdefault.jpg",
                         url = playableVideoId?.let { "https://www.youtube.com/watch?v=$it" }.orEmpty(),
                         playlistItemId = playlistItemId,
+                        playlistPosition = snippet?.optInt("position", -1)?.takeIf { it >= 0 } ?: -1,
                     )
                     if (result.size > MAX_PLAYLIST_VIDEOS) throw IOException("This playlist has too many items to load in one request.")
                 }
@@ -447,6 +448,58 @@ class YouTubeDataApiRepository {
                     response.code == 401 -> "YouTube authorization expired. Try removing the item again."
                     response.code == 403 -> "YouTube denied access to remove this playlist item."
                     else -> "YouTube could not remove this playlist item (HTTP ${response.code}). Try again later."
+                }
+                throw IOException(message)
+            }
+        }
+    }
+
+    suspend fun movePlaylistItem(
+        accessToken: String,
+        playlistId: String,
+        playlistItemId: String,
+        videoId: String,
+        newPosition: Int,
+    ) = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(PLAYLIST_ID.matches(playlistId) && playlistId.startsWith("PL")) {
+            "Only items in user-created YouTube playlists can be reordered."
+        }
+        require(PLAYLIST_ITEM_ID.matches(playlistItemId)) { "This YouTube playlist item has an invalid ID." }
+        require(VIDEO_ID.matches(videoId)) { "This playlist item has no movable video." }
+        require(newPosition in 0 until MAX_PLAYLIST_VIDEOS) { "Choose a valid playlist position." }
+        val body = JSONObject()
+            .put("id", playlistItemId)
+            .put("snippet", JSONObject()
+                .put("playlistId", playlistId)
+                .put("resourceId", JSONObject().put("kind", "youtube#video").put("videoId", videoId))
+                .put("position", newPosition))
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/playlistItems")
+            .addQueryParameter("part", "snippet")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .put(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val errorBody = readErrorBody(response)
+                val message = when {
+                    errorBody.contains("manualSortRequired") -> "Change this playlist's ordering to Manual on YouTube before moving videos."
+                    errorBody.contains("playlistItemNotFound") || response.code == 404 -> "This playlist item is no longer available. Reload the playlist."
+                    errorBody.contains("playlistOperationUnsupported") -> "YouTube does not allow reordering items in this playlist."
+                    response.code == 401 -> "YouTube authorization expired. Try moving the item again."
+                    response.code == 403 -> "YouTube denied access to reorder this playlist item."
+                    else -> "YouTube could not reorder this playlist item (HTTP ${response.code}). Try again later."
                 }
                 throw IOException(message)
             }

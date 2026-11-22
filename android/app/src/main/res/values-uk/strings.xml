@@ -184,6 +184,9 @@
     <string name="youtube_visibility_unlisted">За посиланням</string>
     <string name="youtube_visibility_public">Публічний</string>
     <string name="youtube_playlist_visibility_updated">Видимість плейлиста оновлено.</string>
+    <string name="youtube_playlist_order_updated">Порядок відео оновлено.</string>
+    <string name="move_up">Вище</string>
+    <string name="move_down">Нижче</string>
     <string name="remove_youtube_playlist_item_title">Вилучити відео з плейлиста YouTube?</string>
     <string name="remove_youtube_playlist_item_confirmation">Вилучити «%1$s» із «%2$s»?</string>
     <string name="youtube_playlist_item_removed">Відео вилучено з плейлиста YouTube.</string>

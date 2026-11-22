@@ -102,6 +102,9 @@ fun LibraryScreen(
     onRemoveYouTubePlaylistItem: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, callback ->
         callback(Result.failure(IllegalStateException("Removing YouTube playlist items is unavailable.")))
     },
+    onMoveYouTubePlaylistItem: (String, String, String, Int, (Result<Unit>) -> Unit) -> Unit = { _, _, _, _, callback ->
+        callback(Result.failure(IllegalStateException("Reordering YouTube playlist items is unavailable.")))
+    },
     onLoadBrowserWatchLaterPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, callback ->
         callback(Result.failure(IllegalStateException("YouTube Watch later is unavailable.")))
     },
@@ -201,6 +204,25 @@ fun LibraryScreen(
                 youtubePlaylistContinuation = page.continuation
             }.onFailure { failure ->
                 youtubePlaylistVideosMessage = failure.message ?: context.getString(R.string.youtube_playlist_open_failed)
+            }
+        }
+    }
+
+    fun moveYouTubePlaylistVideo(playlist: YouTubePlaylist, video: VideoItem, newPosition: Int) {
+        if (youtubePlaylistsBusy || youtubePlaylistVideosBusy || !playlist.id.startsWith("PL") ||
+            video.playlistItemId.isBlank() || video.playlistPosition < 0 || video.kind == "unavailable") return
+        onMoveYouTubePlaylistItem(playlist.id, video.playlistItemId, video.id, newPosition) { result ->
+            result.onSuccess {
+                val fromPosition = youtubePlaylistVideos.indexOfFirst { it.playlistItemId == video.playlistItemId }
+                if (fromPosition >= 0 && newPosition in youtubePlaylistVideos.indices) {
+                    val reordered = youtubePlaylistVideos.toMutableList()
+                    val moved = reordered.removeAt(fromPosition)
+                    reordered.add(newPosition, moved)
+                    youtubePlaylistVideos = reordered.mapIndexed { index, item -> item.copy(playlistPosition = index) }
+                }
+                Toast.makeText(context, R.string.youtube_playlist_order_updated, Toast.LENGTH_SHORT).show()
+            }.onFailure { failure ->
+                Toast.makeText(context, failure.message ?: context.getString(R.string.youtube_playlists_failed), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -422,12 +444,19 @@ fun LibraryScreen(
                 }
                 items(youtubePlaylistVideos, key = { "youtube-playlist-video:${playlist.id}:${it.playlistItemId.ifBlank { it.id }}" }) { video ->
                     val canRemove = accountEmail.isNotBlank() && playlist.id.startsWith("PL") && video.playlistItemId.isNotBlank()
+                    val canMove = canRemove && video.playlistPosition >= 0 && video.kind != "unavailable"
                     YouTubePlaylistVideoRow(
                         video,
                         onPlay = { onPlay(video) },
                         onQueue = { onAddToQueue(listOf(video)) },
                         onRemove = if (canRemove) {
                             { removeYouTubePlaylistItemTarget = playlist to video; removeYouTubePlaylistItemError = null }
+                        } else null,
+                        onMoveUp = if (canMove && video.playlistPosition > 0) {
+                            { moveYouTubePlaylistVideo(playlist, video, video.playlistPosition - 1) }
+                        } else null,
+                        onMoveDown = if (canMove && video.playlistPosition < youtubePlaylistVideos.lastIndex) {
+                            { moveYouTubePlaylistVideo(playlist, video, video.playlistPosition + 1) }
                         } else null,
                     )
                 }
@@ -659,6 +688,7 @@ fun LibraryScreen(
                     removeYouTubePlaylistItemTarget = playlist to video
                     removeYouTubePlaylistItemError = null
                 },
+                onMoveYouTubePlaylistItem = ::moveYouTubePlaylistVideo,
                 onLoadMoreWatchLater = ::loadNextWatchLaterPage,
                 onCloseYouTubePlaylist = { selectedYouTubePlaylist = null; youtubePlaylistVideos = emptyList(); youtubePlaylistContinuation = null },
                 onPlayPlaylist = onPlayPlaylist,
@@ -1036,6 +1066,7 @@ private fun LibrarySelectionPane(
     youtubePlaylistContinuation: String?,
     canManageYouTubePlaylistItems: Boolean,
     onRequestRemoveYouTubePlaylistItem: (YouTubePlaylist, VideoItem) -> Unit,
+    onMoveYouTubePlaylistItem: (YouTubePlaylist, VideoItem, Int) -> Unit,
     onLoadMoreWatchLater: () -> Unit,
     onCloseYouTubePlaylist: () -> Unit,
     onPlayPlaylist: (List<VideoItem>) -> Unit,
@@ -1114,12 +1145,19 @@ private fun LibrarySelectionPane(
             }
             items(youtubePlaylistVideos, key = { "youtube-playlist-video:${youtubePlaylist.id}:${it.playlistItemId.ifBlank { it.id }}" }) { video ->
                 val canRemove = canManageYouTubePlaylistItems && youtubePlaylist.id.startsWith("PL") && video.playlistItemId.isNotBlank()
+                val canMove = canRemove && video.playlistPosition >= 0 && video.kind != "unavailable"
                 YouTubePlaylistVideoRow(
                     video,
                     onPlay = { onPlayVideo(video) },
                     onQueue = { onAddToQueue(listOf(video)) },
                     onRemove = if (canRemove) {
                         { onRequestRemoveYouTubePlaylistItem(youtubePlaylist, video) }
+                    } else null,
+                    onMoveUp = if (canMove && video.playlistPosition > 0) {
+                        { onMoveYouTubePlaylistItem(youtubePlaylist, video, video.playlistPosition - 1) }
+                    } else null,
+                    onMoveDown = if (canMove && video.playlistPosition < youtubePlaylistVideos.lastIndex) {
+                        { onMoveYouTubePlaylistItem(youtubePlaylist, video, video.playlistPosition + 1) }
                     } else null,
                 )
             }
@@ -1201,7 +1239,14 @@ private fun WatchHistoryRow(entry: WatchHistoryEntry, onPlay: () -> Unit, onRemo
 }
 
 @Composable
-private fun YouTubePlaylistVideoRow(video: VideoItem, onPlay: () -> Unit, onQueue: () -> Unit, onRemove: (() -> Unit)? = null) {
+private fun YouTubePlaylistVideoRow(
+    video: VideoItem,
+    onPlay: () -> Unit,
+    onQueue: () -> Unit,
+    onRemove: (() -> Unit)? = null,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+) {
     val unavailable = video.kind == "unavailable"
     Card(Modifier.fillMaxWidth().then(if (unavailable) Modifier else Modifier.clickable(onClick = onPlay))) {
         Row(
@@ -1221,6 +1266,16 @@ private fun YouTubePlaylistVideoRow(video: VideoItem, onPlay: () -> Unit, onQueu
                 }
             } else {
                 Column {
+                    if (onMoveUp != null || onMoveDown != null) {
+                        Row {
+                            onMoveUp?.let {
+                                TextButton(onClick = it) { Text("↑ ${stringResource(R.string.move_up)}") }
+                            }
+                            onMoveDown?.let {
+                                TextButton(onClick = it) { Text("↓ ${stringResource(R.string.move_down)}") }
+                            }
+                        }
+                    }
                     TextButton(onClick = onPlay) { Text(stringResource(R.string.play)) }
                     TextButton(onClick = onQueue) { Text(stringResource(R.string.add_to_queue)) }
                     onRemove?.let { TextButton(onClick = it) { Text(stringResource(R.string.remove)) } }

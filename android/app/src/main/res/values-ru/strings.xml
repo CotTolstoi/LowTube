@@ -184,6 +184,9 @@
     <string name="youtube_visibility_unlisted">По ссылке</string>
     <string name="youtube_visibility_public">Публичный</string>
     <string name="youtube_playlist_visibility_updated">Видимость плейлиста обновлена.</string>
+    <string name="youtube_playlist_order_updated">Порядок видео обновлён.</string>
+    <string name="move_up">Выше</string>
+    <string name="move_down">Ниже</string>
     <string name="remove_youtube_playlist_item_title">Удалить видео из плейлиста YouTube?</string>
     <string name="remove_youtube_playlist_item_confirmation">Удалить «%1$s» из «%2$s»?</string>
     <string name="youtube_playlist_item_removed">Видео удалено из плейлиста YouTube.</string>
