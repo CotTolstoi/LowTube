@@ -2,7 +2,6 @@ package com.lowtube.android
 
 import android.os.Bundle
 import android.os.Build
-import android.os.Environment
 import android.content.res.Configuration
 import android.app.PictureInPictureParams
 import android.util.Rational
@@ -479,7 +478,7 @@ class MainActivity : ComponentActivity() {
   private fun selectYouTubeBrowserSession() {
     if (googleSignInBusy) return
     val transferFile = windowsSessionTransferFile()
-    if (transferFile?.isFile == true) {
+    if (transferFile.isFile) {
       importWindowsSessionTransfer(transferFile)
       return
     }
@@ -490,10 +489,7 @@ class MainActivity : ComponentActivity() {
     }
   }
 
-  private fun windowsSessionTransferFile(): java.io.File? =
-    getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)?.let { directory ->
-      java.io.File(directory, WINDOWS_SESSION_TRANSFER_FILE_NAME)
-    }
+  private fun windowsSessionTransferFile(): java.io.File = java.io.File(filesDir, WINDOWS_SESSION_TRANSFER_FILE_NAME)
 
   private fun importWindowsSessionTransfer(file: java.io.File) = importYouTubeBrowserSession(uri = null, transferFile = file)
 

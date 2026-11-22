@@ -12,11 +12,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$remoteDirectory = '/sdcard/Android/data/com.lowtube.android/files/Documents'
-$remotePath = "$remoteDirectory/LowTube-session-import.cookies.txt"
+$remoteTemporaryPath = $null
+$privateRelativePath = 'files/LowTube-session-import.cookies.txt'
 
 if (-not $TransferConfirmed) {
-    throw 'Session transfer not started. Rerun with -TransferConfirmed after reviewing that a temporary sign-in file will be placed in LowTube app-specific storage on Android.'
+    throw 'Session transfer not started. Rerun with -TransferConfirmed after reviewing that a temporary sign-in file will be placed in LowTube internal private storage on Android.'
 }
 if (-not (Test-Path -LiteralPath $LowTubeExecutable -PathType Leaf)) {
     throw 'The Windows LowTube executable was not found. Pass its path with -LowTubeExecutable.'
@@ -30,6 +30,10 @@ if ($LASTEXITCODE -ne 0 -or $deviceState -ne 'device') {
 $packagePath = (& $adb -s $Serial shell pm path com.lowtube.android 2>$null | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $packagePath.StartsWith('package:')) {
     throw 'Install and open LowTube on the selected device before transferring its session.'
+}
+$runAsCheck = (& $adb -s $Serial shell run-as com.lowtube.android id 2>&1 | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or -not $runAsCheck.StartsWith('uid=')) {
+    throw 'The installed LowTube build does not allow private app transfer. Install the debuggable LowTube APK and try again.'
 }
 
 $cookies = $null
@@ -49,9 +53,6 @@ try {
         throw 'Windows LowTube has no unexpired YouTube sign-in cookies to transfer.'
     }
 
-    & $adb -s $Serial shell mkdir -p $remoteDirectory
-    if ($LASTEXITCODE -ne 0) { throw 'Could not prepare LowTube app-specific storage on Android.' }
-
     # Keep the temporary host file private and remove it immediately after adb push.
     $bytes = [Text.Encoding]::UTF8.GetBytes($cookies)
     $cookies = $null
@@ -68,15 +69,20 @@ try {
     )))
     Set-Acl -LiteralPath $tempPath -AclObject $acl
     [IO.File]::WriteAllBytes($tempPath, $bytes)
-    & $adb -s $Serial push $tempPath $remotePath
+    $remoteTemporaryPath = '/data/local/tmp/LowTube-session-' + [Guid]::NewGuid().ToString('N') + '.cookies.txt'
+    & $adb -s $Serial push $tempPath $remoteTemporaryPath
     if ($LASTEXITCODE -ne 0) {
-        & $adb -s $Serial shell rm -f $remotePath | Out-Null
-        throw 'ADB could not write the temporary session file to Android.'
+        throw 'ADB could not stage the temporary session file on Android.'
     }
+    $copyResult = (& $adb -s $Serial shell run-as com.lowtube.android sh -c "umask 077; cat $remoteTemporaryPath > $privateRelativePath" 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'LowTube could not move the session into its private app storage.' }
 
-    Write-Output 'Session transferred to LowTube private external storage. In LowTube, open Profile > Import YouTube session; after verification the app deletes the transfer file.'
+    Write-Output 'Session transferred into LowTube private app storage. In LowTube, open Profile > Import YouTube session; after verification the app deletes the transfer file.'
 }
 finally {
+    if ($remoteTemporaryPath) {
+        & $adb -s $Serial shell rm -f $remoteTemporaryPath 2>$null | Out-Null
+    }
     if ($null -ne $bytes) { [Array]::Clear($bytes, 0, $bytes.Length) }
     if ($tempPath -and (Test-Path -LiteralPath $tempPath)) {
         try {
