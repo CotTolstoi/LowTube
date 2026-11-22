@@ -4,6 +4,10 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
+val googleSignInConfigured = providers.gradleProperty("googleSignInConfigured")
+  .map { value -> value.toBooleanStrictOrNull() ?: error("googleSignInConfigured must be true or false") }
+  .getOrElse(false)
+
 android {
   namespace = "com.lowtube.android"
   compileSdk = 36
@@ -16,6 +20,7 @@ android {
     ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64") }
     versionCode = 104
     versionName = "0.1.103-android-dev"
+    resValue("bool", "google_sign_in_configured", googleSignInConfigured.toString())
   }
 
   buildTypes {

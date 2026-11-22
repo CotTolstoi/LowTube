@@ -1,4 +1,0 @@
-<resources>
-    <!-- Set to true only after an Android OAuth client is registered for this package and signer. -->
-    <bool name="google_sign_in_configured">false</bool>
-</resources>
