@@ -108,10 +108,12 @@ import com.lowtube.android.playback.PLAYBACK_USER_AGENT_EXTRA
 import com.lowtube.android.playback.youtubeCaptionConfigurations
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.isActive
 import kotlin.math.roundToInt
@@ -865,6 +867,27 @@ fun PlaybackScreen(
         }
     }
 
+    suspend fun saveCurrentWatchProgressOffMain(active: Player) {
+        if (localAudioTrack != null ||
+            watchedVideo.id != video.id ||
+            active.currentMediaItem?.mediaId != video.id ||
+            active.playbackState == Player.STATE_ENDED
+        ) return
+        val position = active.currentPosition
+        if (position <= 0L) return
+        val progressVideo = watchedVideo
+        val duration = active.duration.coerceAtLeast(0L)
+        val generation = historyGeneration
+        withContext(Dispatchers.IO) {
+            library.recordWatchProgress(
+                progressVideo,
+                position,
+                duration,
+                historyGeneration = generation,
+            )
+        }
+    }
+
     DisposableEffect(controller, video.id, playbackRequestId, localAudioTrack?.uri, localVideoSource?.uri) {
         onDispose {
             onPictureInPictureEligibilityChanged(false, immersiveShorts)
@@ -1102,7 +1125,9 @@ fun PlaybackScreen(
         if (localAudioTrack != null) return@LaunchedEffect
         while (true) {
             delay(3_000)
-            if (activeController.playbackState == Player.STATE_READY) saveCurrentWatchProgress(activeController)
+            if (activeController.playbackState == Player.STATE_READY) {
+                saveCurrentWatchProgressOffMain(activeController)
+            }
         }
     }
 
