@@ -51,6 +51,11 @@ internal data class PlayerClientStreamSummary(
     val videoFormats: String,
 )
 
+private data class CachedRelatedVideoPage(
+    val page: SearchPage,
+    val cachedAtElapsedMs: Long,
+)
+
 /** Guest catalogue client plus bounded public-stream resolution; private account data stays out of this layer. */
 class InnerTubeSearchRepository(context: Context? = null) {
     private val applicationContext = context?.applicationContext
@@ -162,21 +167,30 @@ class InnerTubeSearchRepository(context: Context? = null) {
                 continuation?.takeIf(String::isNotBlank)?.let {
                     require(it.length <= MAX_RELATED_CONTINUATION_LENGTH) { "YouTube returned an invalid related-videos continuation." }
                 }
+                val token = continuation?.takeIf(String::isNotBlank)
+                val cacheKey = "$videoId|$language|${token.orEmpty()}"
+                val now = SystemClock.elapsedRealtime()
+                relatedVideoPageCache.get(cacheKey)?.let { cached ->
+                    if (now - cached.cachedAtElapsedMs < RELATED_VIDEO_CACHE_TTL_MS) return@withLock cached.page
+                    relatedVideoPageCache.remove(cacheKey)
+                }
                 throwIfCoolingDown()
                 configure(language)
-                val root = if (continuation.isNullOrBlank()) {
+                val root = if (token == null) {
                     val body = JSONObject().put("context", context(language)).put("videoId", videoId)
                     JSONObject(catalogueRequest(
                         "/youtubei/v1/next?key=${urlEncode(apiKey)}&prettyPrint=false",
                         body.toString(),
                     ))
-                } else requestNextContinuation(language, continuation)
+                } else requestNextContinuation(language, token)
                 root.optJSONObject("responseContext")?.optString("visitorData")
                     ?.takeIf(String::isNotBlank)?.let { visitorData = it }
-                parseSearchPage(root, includeSecondaryContents = true).let { page ->
-                    page.copy(items = page.items.filter { it.kind == "video" || it.kind == "live" || it.kind == "shorts" }
+                parseSearchPage(root, includeSecondaryContents = true).let { parsed ->
+                    val page = parsed.copy(items = parsed.items.filter { it.kind == "video" || it.kind == "live" || it.kind == "shorts" }
                         .filterNot { it.id == videoId }
                         .take(MAX_RELATED_VIDEO_ITEMS))
+                    relatedVideoPageCache.put(cacheKey, CachedRelatedVideoPage(page, now))
+                    page
                 }
             }
         }
@@ -2476,6 +2490,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
 
     companion object {
         private val catalogueCooldown = java.util.concurrent.atomic.AtomicLong()
+        private val relatedVideoPageCache = android.util.LruCache<String, CachedRelatedVideoPage>(MAX_RELATED_VIDEO_CACHE_ENTRIES)
         private const val PLAYER_DIAGNOSTICS_TAG = "LowTubeResolver"
         private const val MAX_LOGGED_VIDEO_FORMATS = 16
         private const val REQUEST_TIMEOUT_MS = 25_000
@@ -2497,7 +2512,9 @@ class InnerTubeSearchRepository(context: Context? = null) {
         private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
         private const val MAX_PAGE_ITEMS = 100
         private const val MAX_RELATED_VIDEO_ITEMS = 20
+        private const val MAX_RELATED_VIDEO_CACHE_ENTRIES = 12
         private const val MAX_RELATED_CONTINUATION_LENGTH = 16_384
+        private const val RELATED_VIDEO_CACHE_TTL_MS = 15 * 60 * 1_000L
         private const val MAX_COMMENT_PAGE_ITEMS = 50
         private const val MAX_COMMENT_CONTINUATION_LENGTH = 16_384
         private const val MAX_JSON_DEPTH = 80

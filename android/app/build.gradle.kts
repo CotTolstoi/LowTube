@@ -18,8 +18,8 @@ android {
     targetSdk = 36
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64") }
-    versionCode = 109
-    versionName = "0.1.108-android-dev"
+    versionCode = 110
+    versionName = "0.1.109-android-dev"
     resValue("bool", "google_sign_in_configured", googleSignInConfigured.toString())
   }
 

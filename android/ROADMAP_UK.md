@@ -1,5 +1,9 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.109 — 2026-11-22 (bounded watch-next cache)
+
+Watch-next сторінки кешуються в процесі за відео, мовою та continuation token на 15 хвилин; LRU обмежено 12 сторінками по максимум 20 карток. Термін життя використовує monotonic elapsed time. Кешовані дані лишаються лише в RAM, не записуються в акаунтний або дисковий кеш і доступні навіть під час тимчасового cooldown мережевих запитів. Це зменшує повторні HTTP запити під час повернення до переглянутого відео; фактичну економію запитів ще не виміряно. Збірка `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Playback не запускався.
+
 ## Версія 0.1.108 — 2026-11-22 (дії на схожих відео)
 
 Картки блока схожих відео тепер мають швидкі дії «У чергу» та «Переглянути пізніше». Обидві використовують локальну SQLite-бібліотеку LowTube, оновлюють revision відповідного списку й показують результат користувачу; відтворення запускається лише натисканням на саму картку. Збірка `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.108` установлено на Xiaomi Pad 6 (`23043RP34G`, API33) через `adb install -r`, дані збережені; після запуску `MainActivity` підтверджено top-resumed. 5-секундний Home idle sample: CPU 0%, PSS 167,6 MiB, RSS 182,1 MiB, peak RSS 182,5 MiB, RAM 5612/1070 MiB. Це одиничний post-install sample, не benchmark. Watch-next UI та live endpoint response ще не перевірені; playback не запускався.
