@@ -519,3 +519,5 @@
 22.11.2026, LowTube `0.1.89-android-dev` після bounded player acceptance на емуляторах: API23 LowTube foreground, PSS 52 984 KiB, swap 0; RAM 2 050 340/1 043 340 KiB total/free. API33 LowTube foreground, PSS 127 698 KiB, RSS 207 660 KiB, SwapPss 208 KiB; CPU 0% одного знімка; RAM 2 012 912/719 984 KiB total/available. Одиничні знімки після активності тестового процесу та запуску застосунку, не benchmark; Pad 6 не оновлено через системне підтвердження Xiaomi.
 
 22.11.2026, окремий opt-in `reportsAlternativePublicPlayerClientVariants` на API23 перевірив живий MWEB player JS і не створював Media3 player. Загальний test process: CPU 5 233 ms, wall 5 936 ms, PSS 36 680→89 142 KiB; після завершення LowTube знову показав CPU 0% в одному `dumpsys cpuinfo`. Це коротке навантаження resolver/QuickJS, не app idle вимір і не benchmark.
+
+22.11.2026 11:34:35 UTC, після встановлення LowTube `0.1.93-android-dev` на Xiaomi Pad 6 (`23043RP34G`, API33), MainActivity foreground, idle sample 10 s: CPU 0% одного ядра, PSS 120 MiB, RSS 116 MiB, peak RSS 188,5 MiB; RAM пристрою 5612/1053 MiB total/available. Одиничний знімок після інсталяції, не benchmark; playback не запускався.
