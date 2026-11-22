@@ -1166,6 +1166,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
             id = "3",
             userAgent = androidPlayerUserAgent(androidClientVersion),
         )
+        Log.i(PLAYER_DIAGNOSTICS_TAG, "androidPlayerClientVersion=$androidClientVersion")
         val webClient = PlayerRequestClient("WEB", clientVersion, "1", USER_AGENT)
         val iosClient = PlayerRequestClient("IOS", IOS_CLIENT_VERSION, "5", IOS_USER_AGENT)
         val baseClients = if (preferWebClient) {
