@@ -13,6 +13,8 @@
 
 ## Перші знімки
 
+22.11.2026 09:32 UTC, LowTube 0.1.84 на Android 6/API23 x86_64 AVD та Android 13/API33 x86_64 AVD, Home/idle: по одному 5-секундному sample — API23 CPU 0% одного ядра, PSS 51,9 MiB, RSS 87,2 MiB, peak RSS 87,4 MiB, RAM 2002/1007 MiB total/available; API33 emulator CPU 0%, PSS 106,5 MiB, RSS 177,7 MiB, peak RSS 178,1 MiB, RAM 1966/718 MiB. MainActivity була на передньому плані, відтворення не запускалося. Це короткі знімки емуляторів без playback, не benchmark і не оцінка фізичного Pad 6; API23 та API33 цифри напряму не порівнювати.
+
 21.11.2026 15:59 UTC, LowTube 0.1.8 на Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), після встановлення, головний екран foreground: 5-секундний sample — CPU 0% одного ядра, PSS 229,2 MiB, RSS 209,5 MiB, peak RSS 214,4 MiB, системна RAM 5612/921 MiB total/available. Відео й завантаження не запускалися. Це одиничний post-install idle-знімок, не benchmark і не висновок щодо регресії від 0.1.7.
 
 21.11.2026, API23 x86_64 AVD, `SOFTWARE_PREFERRED` bounded playback acceptance: весь instrumentation/probe інтервал 15,167 s, CPU process 3 201 ms (~21,1% одного ядра), PSS 27 317 → 51 405 KiB, RSS 58 040 → 84 236 KiB. Media3 ініціалізував `OMX.google.h264.decoder`; перший кліп був обмежений 12 s, а наступний зупинений на 1,095 s (<2 хв). Значення охоплюють instrumentation/resolver/Media3, це короткий ріст від початкового стану, не steady-state LowTube, не benchmark; системну RAM у цьому запуску не записано.
