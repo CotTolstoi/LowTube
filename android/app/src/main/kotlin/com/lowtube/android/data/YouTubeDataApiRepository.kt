@@ -301,6 +301,45 @@ class YouTubeDataApiRepository {
         }
     }
 
+    /** Publishes a reply to a top-level comment; parentId is the comment thread ID. */
+    suspend fun postCommentReply(accessToken: String, parentId: String, text: String) = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(COMMENT_THREAD_ID.matches(parentId)) { "This comment has an invalid thread ID." }
+        val replyText = text.trim()
+        require(replyText.isNotEmpty()) { "A reply cannot be empty." }
+        require(replyText.codePointCount(0, replyText.length) <= MAX_COMMENT_CODE_POINTS) {
+            "This reply is too long. Shorten it and try again."
+        }
+        val body = JSONObject()
+            .put("snippet", JSONObject()
+                .put("parentId", parentId)
+                .put("textOriginal", replyText))
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/comments")
+            .addQueryParameter("part", "snippet")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .post(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val errorBody = readErrorBody(response)
+                val reason = Regex(""""reason"\s*:\s*"([A-Za-z]+)"""")
+                    .find(errorBody)?.groupValues?.getOrNull(1).orEmpty()
+                throw IOException(commentMutationError(response.code, reason))
+            }
+        }
+    }
+
     private fun currentRating(accessToken: String, videoId: String): String =
         HttpUrl.Builder()
             .scheme("https")
@@ -482,6 +521,7 @@ class YouTubeDataApiRepository {
         private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
         private val PLAYLIST_ID = Regex("^[A-Za-z0-9_-]{1,256}$")
         private val VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
+        private val COMMENT_THREAD_ID = Regex("^[A-Za-z0-9_-]{1,256}$")
         private val PLAYLIST_ITEM_ID = Regex("^[A-Za-z0-9_-]{1,128}$")
         private const val MAX_PLAYLIST_PAGES = 100
         private const val MAX_PLAYLISTS = PAGE_SIZE * MAX_PLAYLIST_PAGES

@@ -124,6 +124,9 @@ fun PlaybackScreen(
     onPostGoogleYouTubeComment: (String, String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, _, done ->
         done(Result.failure(IllegalStateException("Sign in with Google before commenting.")))
     },
+    onReplyGoogleYouTubeComment: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, done ->
+        done(Result.failure(IllegalStateException("Sign in with Google before replying.")))
+    },
     isFollowing: Boolean,
     onToggleFollow: (VideoItem) -> Boolean,
     localAudioTrack: LocalAudioTrack?,
@@ -195,6 +198,10 @@ fun PlaybackScreen(
     var commentDraft by rememberSaveable(video.id, playbackRequestId) { mutableStateOf("") }
     var commentPostBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var commentPostMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
+    var replyingToCommentId by remember(video.id, playbackRequestId) { mutableStateOf<String?>(null) }
+    var replyDraft by rememberSaveable(video.id, playbackRequestId) { mutableStateOf("") }
+    var replyBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
+    var replyMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
     val historyGeneration = remember(library, video.id, playbackRequestId) { library.watchHistoryGeneration }
     var displayedFollowState by remember(video.id, playbackRequestId) { mutableStateOf(isFollowing) }
     var readyNotified by remember(video.id, playbackRequestId) { mutableStateOf(false) }
@@ -1316,6 +1323,64 @@ fun PlaybackScreen(
                                         if (comment.pinned) Text(stringResource(R.string.youtube_pinned_comment), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                         Text(comment.text, style = MaterialTheme.typography.bodyMedium)
                                         if (comment.likeCount.isNotBlank()) Text("♥ ${comment.likeCount}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (googleRatingAvailable && comment.id.matches(Regex("^[A-Za-z0-9_-]{1,256}$"))) {
+                                            TextButton(
+                                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                                                onClick = {
+                                                    replyingToCommentId = if (replyingToCommentId == comment.id) null else comment.id
+                                                    replyDraft = ""
+                                                    replyMessage = ""
+                                                },
+                                            ) { Text(stringResource(R.string.youtube_comment_reply)) }
+                                            if (replyingToCommentId == comment.id) {
+                                                androidx.compose.material3.OutlinedTextField(
+                                                    value = replyDraft,
+                                                    onValueChange = { replyDraft = it.take(10000); replyMessage = "" },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    enabled = !replyBusy,
+                                                    label = { Text(stringResource(R.string.youtube_comment_write_reply)) },
+                                                    placeholder = { Text(stringResource(R.string.youtube_comment_reply_placeholder)) },
+                                                    minLines = 1,
+                                                    maxLines = 4,
+                                                )
+                                                androidx.compose.foundation.layout.Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.End,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    if (replyBusy) CircularProgressIndicator(Modifier.size(18.dp))
+                                                    TextButton(
+                                                        enabled = replyDraft.isNotBlank() && !replyBusy,
+                                                        onClick = {
+                                                            val submittedText = replyDraft.trim()
+                                                            if (submittedText.isBlank() || replyBusy) return@TextButton
+                                                            replyBusy = true
+                                                            replyMessage = ""
+                                                            onReplyGoogleYouTubeComment(comment.id, submittedText) { result ->
+                                                                result.onSuccess {
+                                                                    replyDraft = ""
+                                                                    replyMessage = context.getString(R.string.youtube_comment_reply_sent)
+                                                                    comments = emptyList()
+                                                                    commentsContinuation = null
+                                                                    commentsLoaded = false
+                                                                    if (!commentsBusy) loadComments()
+                                                                }.onFailure { failure ->
+                                                                    replyMessage = failure.message ?: context.getString(R.string.youtube_comment_reply_failed)
+                                                                }
+                                                                replyBusy = false
+                                                            }
+                                                        },
+                                                    ) { Text(stringResource(R.string.youtube_comment_reply_send)) }
+                                                }
+                                                if (replyMessage.isNotBlank()) {
+                                                    Text(
+                                                        replyMessage,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = if (replyMessage == context.getString(R.string.youtube_comment_reply_sent)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

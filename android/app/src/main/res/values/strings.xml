@@ -118,6 +118,12 @@
     <string name="youtube_comment_send">Comment</string>
     <string name="youtube_comment_sent">Comment sent</string>
     <string name="youtube_comment_failed">Could not post the comment. Try again.</string>
+    <string name="youtube_comment_reply">Reply</string>
+    <string name="youtube_comment_write_reply">Write a reply</string>
+    <string name="youtube_comment_reply_placeholder">Reply publicly…</string>
+    <string name="youtube_comment_reply_send">Reply</string>
+    <string name="youtube_comment_reply_sent">Reply sent</string>
+    <string name="youtube_comment_reply_failed">Could not post the reply. Try again.</string>
     <string name="youtube_like">Like</string>
     <string name="youtube_dislike">Dislike</string>
     <string name="youtube_rating_saved">Rating updated on YouTube.</string>

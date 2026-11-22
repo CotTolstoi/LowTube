@@ -310,6 +310,7 @@ class MainActivity : ComponentActivity() {
             onRateBrowserYouTubeVideo = ::rateBrowserYouTubeVideo,
             onRateGoogleYouTubeVideo = ::rateGoogleYouTubeVideo,
             onPostGoogleYouTubeComment = ::postGoogleYouTubeComment,
+            onReplyGoogleYouTubeComment = ::replyGoogleYouTubeComment,
             onDarkThemeChanged = { enabled ->
               darkTheme = enabled
               getSharedPreferences("lowtube_settings", MODE_PRIVATE).edit().putBoolean("dark_theme", enabled).apply()
@@ -931,8 +932,24 @@ class MainActivity : ComponentActivity() {
       return
     }
     requestYouTubeAuthorizedData(
-      YOUTUBE_MANAGE_SCOPE,
+      YOUTUBE_COMMENT_SCOPE,
       { accessToken -> youtubeDataApi.postVideoComment(accessToken, videoId, channelId, text) },
+      completion,
+    )
+  }
+
+  private fun replyGoogleYouTubeComment(
+    parentId: String,
+    text: String,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before replying.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_COMMENT_SCOPE,
+      { accessToken -> youtubeDataApi.postCommentReply(accessToken, parentId, text) },
       completion,
     )
   }
@@ -1158,6 +1175,7 @@ class MainActivity : ComponentActivity() {
     private const val PROFILE_SCOPE = "profile"
     private const val YOUTUBE_READONLY_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
     private const val YOUTUBE_MANAGE_SCOPE = "https://www.googleapis.com/auth/youtube"
+    private const val YOUTUBE_COMMENT_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
     private const val GOOGLE_ACCOUNT_TYPE = "com.google"
     private val YOUTUBE_LINK_HOSTS = setOf("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be")
     private val VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")

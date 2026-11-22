@@ -118,6 +118,12 @@
     <string name="youtube_comment_send">Комментировать</string>
     <string name="youtube_comment_sent">Комментарий отправлен</string>
     <string name="youtube_comment_failed">Не удалось отправить комментарий. Попробуйте ещё раз.</string>
+    <string name="youtube_comment_reply">Ответить</string>
+    <string name="youtube_comment_write_reply">Написать ответ</string>
+    <string name="youtube_comment_reply_placeholder">Публичный ответ…</string>
+    <string name="youtube_comment_reply_send">Ответить</string>
+    <string name="youtube_comment_reply_sent">Ответ отправлен</string>
+    <string name="youtube_comment_reply_failed">Не удалось отправить ответ. Попробуйте ещё раз.</string>
     <string name="youtube_comment_author">Пользователь YouTube</string>
     <string name="youtube_pinned_comment">Закреплённый комментарий</string>
     <string name="comments_sort_top">Популярные</string>

@@ -120,6 +120,9 @@ fun MainNavigation(
     onPostGoogleYouTubeComment: (String, String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, _, completion ->
         completion(Result.failure(IllegalStateException("Google account comments are unavailable.")))
     },
+    onReplyGoogleYouTubeComment: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
+        completion(Result.failure(IllegalStateException("Google account comment replies are unavailable.")))
+    },
     onDarkThemeChanged: (Boolean) -> Unit,
     onLanguageChanged: (String) -> Unit,
     uiScale: Float = UiScaleOptions.DEFAULT,
@@ -1108,6 +1111,9 @@ fun MainNavigation(
                     },
                     onPostGoogleYouTubeComment = { videoId, channelId, text, completion ->
                         onPostGoogleYouTubeComment(videoId, channelId, text, completion)
+                    },
+                    onReplyGoogleYouTubeComment = { parentId, text, completion ->
+                        onReplyGoogleYouTubeComment(parentId, text, completion)
                     },
                     onSaveBrowserYouTubeWatchLater = { videoId, completion ->
                         onEditBrowserYouTubeWatchLater(videoId, youtubeLibraryAccountKey, true, completion)
