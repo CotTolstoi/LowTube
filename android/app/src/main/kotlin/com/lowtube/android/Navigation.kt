@@ -98,6 +98,9 @@ fun MainNavigation(
     onCreateYouTubePlaylist: (String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { _, completion ->
         completion(Result.failure(IllegalStateException("YouTube playlist creation is unavailable.")))
     },
+    onDeleteYouTubePlaylist: (String, (Result<Unit>) -> Unit) -> Unit = { _, completion ->
+        completion(Result.failure(IllegalStateException("YouTube playlist deletion is unavailable.")))
+    },
     onAddYouTubePlaylistItem: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
         completion(Result.failure(IllegalStateException("YouTube playlist edits are unavailable.")))
     },
@@ -700,6 +703,30 @@ fun MainNavigation(
             }
         }
     }
+    val deleteYouTubePlaylist: (String, (Result<Unit>) -> Unit) -> Unit = { playlistId, completion ->
+        if (googleAccountEmail.isBlank() || youtubePlaylistsBusy || youtubeSyncBusy) {
+            completion(Result.failure(IllegalStateException("Sign in with Google and wait for current YouTube account requests to finish.")))
+        } else {
+            val requestedEmail = googleAccountEmail
+            youtubePlaylistsBusy = true
+            youtubePlaylistsMessage = ""
+            onDeleteYouTubePlaylist(playlistId) { result ->
+                youtubePlaylistsBusy = false
+                if (currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)) {
+                    result.onSuccess {
+                        youtubePlaylists = youtubePlaylists.filterNot { it.id == playlistId }
+                        youtubePlaylistsMessage = context.getString(R.string.youtube_playlist_deleted)
+                        completion(Result.success(Unit))
+                    }.onFailure { failure ->
+                        youtubePlaylistsMessage = failure.message ?: context.getString(R.string.youtube_playlists_failed)
+                        completion(Result.failure(failure))
+                    }
+                } else {
+                    completion(Result.failure(IllegalStateException("The Google account changed before the playlist was deleted.")))
+                }
+            }
+        }
+    }
     val addChannel: (String) -> Unit = { input ->
         scope.launch {
             runCatching { catalogue.resolveChannel(input, AppLocale.language(context)) }
@@ -1026,6 +1053,7 @@ fun MainNavigation(
                     youtubePlaylistsBusy = youtubePlaylistsBusy || youtubeSyncBusy,
                     youtubePlaylistsMessage = youtubePlaylistsMessage,
                         onCreateYouTubePlaylist = createYouTubePlaylist,
+                    onDeleteYouTubePlaylist = deleteYouTubePlaylist,
                     onLoadBrowserWatchLaterPage = { continuation, callback ->
                         if (youtubeSyncBusy) callback(Result.failure(IllegalStateException("Another YouTube account request is already in progress.")))
                         else if (currentGoogleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {

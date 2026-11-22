@@ -89,6 +89,9 @@ fun LibraryScreen(
     onCreateYouTubePlaylist: (String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { _, callback ->
         callback(Result.failure(IllegalStateException("YouTube playlist creation is unavailable.")))
     },
+    onDeleteYouTubePlaylist: (String, (Result<Unit>) -> Unit) -> Unit = { _, callback ->
+        callback(Result.failure(IllegalStateException("YouTube playlist deletion is unavailable.")))
+    },
     onLoadBrowserWatchLaterPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, callback ->
         callback(Result.failure(IllegalStateException("YouTube Watch later is unavailable.")))
     },
@@ -139,6 +142,8 @@ fun LibraryScreen(
     var showCreateYouTubePlaylistDialog by remember { mutableStateOf(false) }
     var createYouTubePlaylistName by remember { mutableStateOf("") }
     var createYouTubePlaylistError by remember { mutableStateOf<String?>(null) }
+    var deleteYouTubePlaylistTarget by remember { mutableStateOf<YouTubePlaylist?>(null) }
+    var deleteYouTubePlaylistError by remember { mutableStateOf<String?>(null) }
     var showAddChannelDialog by remember { mutableStateOf(false) }
     var channelInput by remember { mutableStateOf("") }
     var showAddVideoUrlDialog by remember { mutableStateOf(false) }
@@ -289,8 +294,9 @@ fun LibraryScreen(
                             Text(playlist.title, style = MaterialTheme.typography.titleMedium)
                             if (playlist.videoCount >= 0) Text(stringResource(R.string.youtube_playlist_video_count, playlist.videoCount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        TextButton(
-                            onClick = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = {
                                 selectedId = null
                                 selectedYouTubePlaylist = playlist
                                 youtubePlaylistVideos = emptyList()
@@ -313,9 +319,19 @@ fun LibraryScreen(
                                     }
                                 }
                             },
-                            enabled = !youtubePlaylistVideosBusy,
-                        ) {
-                            Text(stringResource(if (youtubePlaylistVideosBusy) R.string.loading_youtube_playlists else R.string.open_youtube_playlist))
+                                    enabled = !youtubePlaylistVideosBusy && !youtubePlaylistsBusy,
+                                ) {
+                                    Text(stringResource(if (youtubePlaylistVideosBusy) R.string.loading_youtube_playlists else R.string.open_youtube_playlist))
+                                }
+                            if (accountEmail.isNotBlank() && playlist.id != "WL") {
+                                TextButton(
+                                    onClick = {
+                                        deleteYouTubePlaylistTarget = playlist
+                                        deleteYouTubePlaylistError = null
+                                    },
+                                    enabled = !youtubePlaylistsBusy,
+                                ) { Text(stringResource(R.string.delete)) }
+                            }
                         }
                     }
                 }
@@ -669,6 +685,46 @@ fun LibraryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showCreateYouTubePlaylistDialog = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+
+    deleteYouTubePlaylistTarget?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { if (!youtubePlaylistsBusy) deleteYouTubePlaylistTarget = null },
+            title = { Text(stringResource(R.string.delete_youtube_playlist_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.delete_youtube_playlist_confirmation, playlist.title))
+                    deleteYouTubePlaylistError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !youtubePlaylistsBusy,
+                    onClick = {
+                        onDeleteYouTubePlaylist(playlist.id) { result ->
+                            result.onSuccess {
+                                if (selectedYouTubePlaylist?.id == playlist.id) {
+                                    selectedYouTubePlaylist = null
+                                    youtubePlaylistVideos = emptyList()
+                                    youtubePlaylistContinuation = null
+                                }
+                                deleteYouTubePlaylistTarget = null
+                                deleteYouTubePlaylistError = null
+                                Toast.makeText(context, R.string.youtube_playlist_deleted, Toast.LENGTH_SHORT).show()
+                            }.onFailure { failure ->
+                                deleteYouTubePlaylistError = failure.message ?: context.getString(R.string.youtube_playlists_failed)
+                            }
+                        }
+                    },
+                ) {
+                    if (youtubePlaylistsBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text(stringResource(R.string.delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteYouTubePlaylistTarget = null }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }

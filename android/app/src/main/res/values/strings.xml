@@ -128,6 +128,9 @@
     <string name="youtube_playlist_private_default">New playlists are private. You can change visibility later in YouTube.</string>
     <string name="youtube_playlist_created">Created YouTube playlist: %1$s.</string>
     <string name="youtube_playlist_created_toast">YouTube playlist created</string>
+    <string name="delete_youtube_playlist_title">Delete YouTube playlist?</string>
+    <string name="delete_youtube_playlist_confirmation">Delete “%1$s” from your YouTube account? This cannot be undone.</string>
+    <string name="youtube_playlist_deleted">YouTube playlist deleted</string>
     <string name="show_more">Show more</string>
     <string name="show_less">Show less</string>
     <string name="video_views_count">%1$s views</string>

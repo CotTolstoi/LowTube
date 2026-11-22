@@ -202,6 +202,27 @@ class YouTubeDataApiRepository {
         }
     }
 
+    suspend fun deletePlaylist(accessToken: String, playlistId: String) = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(PLAYLIST_ID.matches(playlistId)) { "This YouTube playlist has an invalid ID." }
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/playlists")
+            .addQueryParameter("id", playlistId)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .delete()
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException(playlistMutationError(response.code, readErrorBody(response)))
+        }
+    }
+
     /** Reads one authenticated playlist, including private playlists owned by the signed-in user. */
     suspend fun playlistVideos(accessToken: String, playlistId: String): List<VideoItem> = withContext(Dispatchers.IO) {
         require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {

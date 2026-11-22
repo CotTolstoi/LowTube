@@ -128,6 +128,9 @@
     <string name="youtube_playlist_private_default">Новые плейлисты приватные. Позже видимость можно изменить в YouTube.</string>
     <string name="youtube_playlist_created">Создан плейлист YouTube: %1$s.</string>
     <string name="youtube_playlist_created_toast">Плейлист YouTube создан</string>
+    <string name="delete_youtube_playlist_title">Удалить плейлист YouTube?</string>
+    <string name="delete_youtube_playlist_confirmation">Удалить «%1$s» из аккаунта YouTube? Это действие нельзя отменить.</string>
+    <string name="youtube_playlist_deleted">Плейлист YouTube удалён</string>
     <string name="show_more">Показать ещё</string>
     <string name="show_less">Свернуть</string>
     <string name="video_views_count">%1$s просмотров</string>
