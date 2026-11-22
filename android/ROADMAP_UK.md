@@ -15,7 +15,7 @@
 
 ## Версія 0.1.71 — 2026-11-22
 
-Звичайне автоматичне відтворення й надалі використовує DASH адаптацію Media3. При явному виборі висоти resolver тепер передає плеєру конкретний перетворений video/audio формат замість повторного відкриття DASH manifest. Це усуває різницю між вибраною прямою парою потоків і representation URL-ами manifest при перемиканні якості. `separateAudioAnd720pVideoStartWithoutReachingTwoMinutes` пройшов на Android 6/API 23 (720p, Media3 вибрав відео та companion audio й відтворив 5 s у 15-секундному кліпі; весь тест ~9 s). На Pad 6/API 33 звичайний APK встановлено й відкрито; встановлення instrumentation APK відхилене системою як `INSTALL_FAILED_USER_RESTRICTED`, тому цей bounded test на Pad 6 не завершився. Idle snapshot після відкриття: PSS 221 336 KiB, RSS 320 948 KiB, SwapPss 445 KiB; CPU не вимірювався, це один знімок, не benchmark. 
+Звичайне автоматичне відтворення й надалі використовує DASH адаптацію Media3. При явному виборі висоти resolver тепер передає плеєру конкретний перетворений video/audio формат замість повторного відкриття DASH manifest. Це усуває різницю між вибраною прямою парою потоків і representation URL-ами manifest при перемиканні якості. `separateAudioAnd720pVideoStartWithoutReachingTwoMinutes` пройшов на Android 6/API 23 (720p, Media3 вибрав відео та companion audio й відтворив 5 s у 15-секундному кліпі; весь тест ~9 s). На Pad 6/API 33 звичайний APK встановлено й відкрито; встановлення instrumentation APK відхилене системою як `INSTALL_FAILED_USER_RESTRICTED`, тому цей bounded test на Pad 6 не завершився. Idle snapshot після відкриття: PSS 221 336 KiB, RSS 320 948 KiB, SwapPss 445 KiB; CPU не вимірювався, це один знімок, не benchmark.
 
 ## Версія 0.1.70 — 2026-11-22
 
