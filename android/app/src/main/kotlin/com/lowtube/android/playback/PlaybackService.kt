@@ -96,6 +96,10 @@ class PlaybackService : MediaSessionService() {
                     activeAudioContentType = contentType
                     player.setAudioAttributes(PlaybackAudioAttributesPolicy.audioAttributes(mediaItem?.localConfiguration?.mimeType), true)
                 }
+                PlaybackDecoderDiagnostics.setCurrentResolverClient(
+                    this@PlaybackService,
+                    mediaItem?.mediaMetadata?.extras?.getString(PLAYBACK_RESOLVER_CLIENT_EXTRA),
+                )
                 PlaybackDecoderDiagnostics.clearDecoder(this@PlaybackService)
             }
         })
@@ -232,6 +236,9 @@ class PlaybackService : MediaSessionService() {
                 stream?.userAgent?.takeIf(String::isNotBlank)?.let { userAgent ->
                     setExtras(Bundle().apply {
                         putString(PLAYBACK_USER_AGENT_EXTRA, userAgent)
+                        stream.resolverClientName.takeIf(String::isNotBlank)?.let {
+                            putString(PLAYBACK_RESOLVER_CLIENT_EXTRA, it)
+                        }
                         if (stream.availableVideoHeights.isNotEmpty()) {
                             putString(AVAILABLE_VIDEO_HEIGHTS_EXTRA, stream.availableVideoHeights.joinToString(","))
                         }
@@ -360,6 +367,7 @@ internal const val EXTERNAL_AUDIO_URI = "com.lowtube.android.external_audio.uri"
 internal const val EXTERNAL_AUDIO_MIME_TYPE = "com.lowtube.android.external_audio.mime_type"
 internal const val EXTERNAL_AUDIO_LABEL = "com.lowtube.android.external_audio.label"
 internal const val PLAYBACK_USER_AGENT_EXTRA = "com.lowtube.android.playback.user_agent"
+internal const val PLAYBACK_RESOLVER_CLIENT_EXTRA = "com.lowtube.android.playback.resolver_client"
 internal const val AVAILABLE_VIDEO_HEIGHTS_EXTRA = "com.lowtube.android.playback.AVAILABLE_VIDEO_HEIGHTS"
 internal const val COMPANION_AUDIO_URI = "com.lowtube.android.playback.companion_audio.uri"
 internal const val COMPANION_AUDIO_MIME_TYPE = "com.lowtube.android.playback.companion_audio.mime_type"

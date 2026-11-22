@@ -85,6 +85,7 @@ data class ResolvedVideoStream(
     val companionAudio: ResolvedAudioStream? = null,
     val youtubeCaptionTracks: List<YouTubeCaptionTrack> = emptyList(),
     val availableVideoHeights: List<Int> = emptyList(),
+    val resolverClientName: String = "",
 )
 
 /** One directly downloadable native source format; signed URLs stay in memory only. */

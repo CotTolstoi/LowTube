@@ -97,7 +97,7 @@ internal object DiagnosticReportFormatter {
         }
         snapshot.playbackFailure.mediaLoadFailure?.let { load ->
             appendLine(
-                "Failed media request: host=${load.host}, path=${load.path.ifBlank { "other" }}, " +
+                "Failed media request: client=${load.resolverClientName}, host=${load.host}, path=${load.path.ifBlank { "other" }}, " +
                     "itag=${load.itag ?: "unknown"}, track=${load.trackType}, mime=${load.sampleMimeType.ifBlank { "unknown" }}, " +
                     "position=${load.requestPosition}, length=${load.requestLength}, bytes=${load.bytesLoaded}, " +
                     "duration=${load.loadDurationMs} ms, HTTP=${load.httpStatusCode ?: "unknown"}, " +

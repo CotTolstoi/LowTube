@@ -26,6 +26,7 @@ internal data class PlaybackFailureSnapshot(
 )
 
 internal data class PlaybackMediaLoadFailureSnapshot(
+    val resolverClientName: String = "unknown",
     val host: String = "other",
     val path: String = "",
     val itag: Int? = null,
@@ -121,7 +122,17 @@ internal object PlaybackDecoderDiagnostics {
             .remove(KEY_PLAYBACK_HTTP_STATUS)
             .remove(KEY_MEDIA_LOAD_FAILURE)
             .remove(KEY_PENDING_MEDIA_LOAD_FAILURE)
+            .remove(KEY_CURRENT_RESOLVER_CLIENT)
             .apply()
+    }
+
+    fun setCurrentResolverClient(context: Context, clientName: String?) {
+        val client = clientName.orEmpty().uppercase(Locale.ROOT)
+            .takeIf { it in SAFE_RESOLVER_CLIENTS }
+        val editor = preferences(context.applicationContext).edit()
+        if (client == null) editor.remove(KEY_CURRENT_RESOLVER_CLIENT)
+        else editor.putString(KEY_CURRENT_RESOLVER_CLIENT, client)
+        editor.apply()
     }
 
     fun clearDecoder(context: Context) {
@@ -179,7 +190,13 @@ internal object PlaybackDecoderDiagnostics {
         val sampleMimeType = mediaLoadData.trackFormat?.sampleMimeType.orEmpty()
             .takeIf { SAFE_MIME_TYPE.matches(it) }
             .orEmpty()
+        val resolverClientName = preferences(context.applicationContext)
+            .getString(KEY_CURRENT_RESOLVER_CLIENT, "")
+            .orEmpty()
+            .takeIf { it in SAFE_RESOLVER_CLIENTS }
+            ?: "unknown"
         val request = PlaybackMediaLoadFailureSnapshot(
+            resolverClientName = resolverClientName,
             host = if (isGoogleVideo) GOOGLEVIDEO_HOST else "other",
             path = if (isGoogleVideo && uri.path == PLAYBACK_PATH) PLAYBACK_PATH else "",
             itag = if (isGoogleVideo) uri.getQueryParameter("itag")?.toIntOrNull()?.takeIf { it in 1..10_000 } else null,
@@ -211,25 +228,29 @@ internal object PlaybackDecoderDiagnostics {
         preferences.getString(key, null)?.let { raw ->
             runCatching {
                 val values = raw.split('|')
-                if (values.size != MEDIA_LOAD_FIELD_COUNT) return@runCatching null
+                if (values.size !in setOf(LEGACY_MEDIA_LOAD_FIELD_COUNT, MEDIA_LOAD_FIELD_COUNT)) return@runCatching null
+                val offset = if (values.size == MEDIA_LOAD_FIELD_COUNT) 0 else -1
+                fun field(index: Int) = values[index + offset]
                 PlaybackMediaLoadFailureSnapshot(
-                    host = values[0].takeIf { it == GOOGLEVIDEO_HOST } ?: "other",
-                    path = values[1].takeIf { it == PLAYBACK_PATH }.orEmpty(),
-                    itag = values[2].toIntOrNull()?.takeIf { it in 1..10_000 },
-                    trackType = values[3].takeIf { it in setOf("video", "audio", "text", "other") } ?: "unknown",
-                    sampleMimeType = values[4].takeIf { SAFE_MIME_TYPE.matches(it) }.orEmpty(),
-                    requestPosition = values[5].toLongOrNull()?.takeIf { it >= 0L } ?: -1L,
-                    requestLength = values[6].toLongOrNull()?.takeIf { it >= 0L } ?: -1L,
-                    bytesLoaded = values[7].toLongOrNull()?.coerceIn(0L, MAX_DIAGNOSTIC_BYTES) ?: 0L,
-                    loadDurationMs = values[8].toLongOrNull()?.coerceIn(0L, MAX_DIAGNOSTIC_DURATION_MS) ?: 0L,
-                    httpStatusCode = values[9].toIntOrNull()?.takeIf { it in 100..599 },
-                    hasNParameter = values[10] == "1",
-                    hasPoToken = values[11] == "1",
+                    resolverClientName = if (offset == 0) field(0).takeIf { it in SAFE_RESOLVER_CLIENTS } ?: "unknown" else "unknown",
+                    host = field(1).takeIf { it == GOOGLEVIDEO_HOST } ?: "other",
+                    path = field(2).takeIf { it == PLAYBACK_PATH }.orEmpty(),
+                    itag = field(3).toIntOrNull()?.takeIf { it in 1..10_000 },
+                    trackType = field(4).takeIf { it in setOf("video", "audio", "text", "other") } ?: "unknown",
+                    sampleMimeType = field(5).takeIf { SAFE_MIME_TYPE.matches(it) }.orEmpty(),
+                    requestPosition = field(6).toLongOrNull()?.takeIf { it >= 0L } ?: -1L,
+                    requestLength = field(7).toLongOrNull()?.takeIf { it >= 0L } ?: -1L,
+                    bytesLoaded = field(8).toLongOrNull()?.coerceIn(0L, MAX_DIAGNOSTIC_BYTES) ?: 0L,
+                    loadDurationMs = field(9).toLongOrNull()?.coerceIn(0L, MAX_DIAGNOSTIC_DURATION_MS) ?: 0L,
+                    httpStatusCode = field(10).toIntOrNull()?.takeIf { it in 100..599 },
+                    hasNParameter = field(11) == "1",
+                    hasPoToken = field(12) == "1",
                 )
             }.getOrNull()
         }
 
     private fun encodeMediaLoadFailure(value: PlaybackMediaLoadFailureSnapshot): String = listOf(
+        value.resolverClientName,
         value.host,
         value.path,
         value.itag?.toString().orEmpty(),
@@ -280,14 +301,17 @@ internal object PlaybackDecoderDiagnostics {
     private const val KEY_PLAYBACK_HTTP_STATUS = "last_playback_http_status"
     private const val KEY_MEDIA_LOAD_FAILURE = "last_playback_media_load_failure"
     private const val KEY_PENDING_MEDIA_LOAD_FAILURE = "pending_playback_media_load_failure"
+    private const val KEY_CURRENT_RESOLVER_CLIENT = "current_playback_resolver_client"
     private const val GOOGLEVIDEO_HOST = "googlevideo.com"
     private const val PLAYBACK_PATH = "/videoplayback"
-    private const val MEDIA_LOAD_FIELD_COUNT = 12
+    private const val MEDIA_LOAD_FIELD_COUNT = 13
+    private const val LEGACY_MEDIA_LOAD_FIELD_COUNT = 12
     private const val MAX_DIAGNOSTIC_BYTES = 1_000_000_000_000L
     private const val MAX_DIAGNOSTIC_DURATION_MS = 24L * 60L * 60L * 1_000L
     private const val MAX_DECODER_NAME_LENGTH = 256
     private const val MAX_INPUT_FORMAT_LENGTH = 128
     private const val MAX_CAUSE_DEPTH = 8
     private val SAFE_MIME_TYPE = Regex("[A-Za-z0-9.+/-]{1,64}")
+    private val SAFE_RESOLVER_CLIENTS = setOf("ANDROID", "WEB", "IOS", "MWEB", "ANDROID_VR", "WATCH_PAGE")
     private val SAFE_ERROR_CODE = Regex("[A-Z0-9_]{1,80}")
 }

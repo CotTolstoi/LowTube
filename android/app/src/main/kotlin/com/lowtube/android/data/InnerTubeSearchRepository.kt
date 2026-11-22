@@ -249,7 +249,10 @@ class InnerTubeSearchRepository(context: Context? = null) {
                 preferredVideoHeight,
                 resolved.clientName,
             )
-                .copy(youtubeCaptionTracks = resolved.captionTracks)
+            .copy(
+                youtubeCaptionTracks = resolved.captionTracks,
+                resolverClientName = resolved.clientName,
+            )
         }
     }
 
