@@ -33,6 +33,7 @@ import com.lowtube.android.data.YouTubeAccountHistoryRepository
 import com.lowtube.android.data.YouTubeBrowserSession
 import com.lowtube.android.data.YouTubeBrowserSessionStore
 import com.lowtube.android.model.SearchPage
+import com.lowtube.android.model.VideoItem
 import com.lowtube.android.model.YouTubeSubscription
 import com.lowtube.android.model.YouTubePlaylist
 import com.lowtube.android.data.PlaybackStreamPreferences
@@ -709,14 +710,81 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun loadYouTubePlaylists(completion: (Result<List<YouTubePlaylist>>) -> Unit) {
-    requestYouTubeReadData(youtubeDataApi::userPlaylists, completion)
+    if (googleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {
+      loadYouTubeCookiePlaylists(completion)
+    } else {
+      requestYouTubeReadData(youtubeDataApi::userPlaylists, completion)
+    }
   }
 
   private fun loadYouTubePlaylistVideos(
     playlistId: String,
-    completion: (Result<List<com.lowtube.android.model.VideoItem>>) -> Unit,
+    completion: (Result<List<VideoItem>>) -> Unit,
   ) {
-    requestYouTubeReadData({ accessToken -> youtubeDataApi.playlistVideos(accessToken, playlistId) }, completion)
+    if (googleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {
+      loadYouTubeCookiePlaylistVideos(playlistId, completion)
+    } else {
+      requestYouTubeReadData({ accessToken -> youtubeDataApi.playlistVideos(accessToken, playlistId) }, completion)
+    }
+  }
+
+  private fun loadYouTubeCookiePlaylists(completion: (Result<List<YouTubePlaylist>>) -> Unit) {
+    val store = youtubeBrowserSessionStore
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy || googleAccountEmail.isNotBlank()) {
+      completion(Result.failure(IllegalStateException("Import an active YouTube browser session to read playlists.")))
+      return
+    }
+    val expectedLibraryKey = youtubeBrowserLibraryKey
+    youtubeSyncBusy = true
+    val generation = ++youtubeSyncGeneration
+    lifecycleScope.launch {
+      val result = runCatching {
+        val session = withContext(Dispatchers.IO) { store.load() }
+            ?: throw IllegalStateException("The imported YouTube browser session has expired. Import it again.")
+        if (session.libraryKey() != expectedLibraryKey) {
+          throw IllegalStateException("The imported YouTube session changed. Try again.")
+        }
+        youtubeAccountHistoryApi.playlists(session, AppLocale.language(this@MainActivity))
+      }
+      if (generation != youtubeSyncGeneration) return@launch
+      youtubeSyncBusy = false
+      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank() && youtubeBrowserLibraryKey == expectedLibraryKey) {
+        completion(result)
+      } else {
+        completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+      }
+    }
+  }
+
+  private fun loadYouTubeCookiePlaylistVideos(
+    playlistId: String,
+    completion: (Result<List<VideoItem>>) -> Unit,
+  ) {
+    val store = youtubeBrowserSessionStore
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy || googleAccountEmail.isNotBlank()) {
+      completion(Result.failure(IllegalStateException("Import an active YouTube browser session to read playlists.")))
+      return
+    }
+    val expectedLibraryKey = youtubeBrowserLibraryKey
+    youtubeSyncBusy = true
+    val generation = ++youtubeSyncGeneration
+    lifecycleScope.launch {
+      val result = runCatching {
+        val session = withContext(Dispatchers.IO) { store.load() }
+            ?: throw IllegalStateException("The imported YouTube browser session has expired. Import it again.")
+        if (session.libraryKey() != expectedLibraryKey) {
+          throw IllegalStateException("The imported YouTube session changed. Try again.")
+        }
+        youtubeAccountHistoryApi.playlistVideos(session, playlistId, AppLocale.language(this@MainActivity))
+      }
+      if (generation != youtubeSyncGeneration) return@launch
+      youtubeSyncBusy = false
+      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank() && youtubeBrowserLibraryKey == expectedLibraryKey) {
+        completion(result)
+      } else {
+        completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+      }
+    }
   }
 
   private fun loadYouTubeHistoryPage(

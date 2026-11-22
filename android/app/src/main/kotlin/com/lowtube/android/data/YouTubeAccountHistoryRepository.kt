@@ -45,6 +45,69 @@ internal class YouTubeAccountHistoryRepository(
     suspend fun watchLater(session: YouTubeBrowserSession, continuation: String? = null, language: String = "en"):
         com.lowtube.android.model.SearchPage = pageForBrowse(session, WATCH_LATER_BROWSE_ID, continuation, language)
 
+    /** Experimental, read-only list of the signed-in user's playlists. */
+    suspend fun playlists(session: YouTubeBrowserSession, language: String = "en") = withContext(Dispatchers.IO) {
+        require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+        val configuration = configuration(language, session)
+        if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
+        val playlists = linkedMapOf<String, com.lowtube.android.model.YouTubePlaylist>()
+        var continuation: String? = null
+        repeat(MAX_PLAYLIST_PAGES) { pageIndex ->
+            val root = browse(session, configuration, PLAYLISTS_BROWSE_ID, continuation, language)
+            val page = pageParser.parseSearchPage(root)
+            page.items.asSequence().filter { it.kind == "playlist" }.forEach { item ->
+                if (PLAYLIST_ID.matches(item.id) && item.title.isNotBlank()) {
+                    playlists.putIfAbsent(item.id, com.lowtube.android.model.YouTubePlaylist(item.id, item.title, -1))
+                }
+            }
+            if (playlists.size > MAX_YOUTUBE_PLAYLISTS) {
+                throw IOException("YouTube returned too many playlists to load safely.")
+            }
+            val nextContinuation = page.continuation ?: findContinuation(root)
+            if (nextContinuation.isNullOrBlank()) return@withContext playlists.values.toList()
+            if (nextContinuation.length > MAX_CONTINUATION_LENGTH) {
+                throw IOException("YouTube returned an invalid playlists continuation.")
+            }
+            continuation = nextContinuation
+            if (pageIndex == MAX_PLAYLIST_PAGES - 1) {
+                throw IOException("YouTube returned too many playlist pages. Try again later.")
+            }
+        }
+        playlists.values.toList()
+    }
+
+    /** Reads all pages of one private playlist with explicit bounds for the account library UI. */
+    suspend fun playlistVideos(
+        session: YouTubeBrowserSession,
+        playlistId: String,
+        language: String = "en",
+    ): List<com.lowtube.android.model.VideoItem> = withContext(Dispatchers.IO) {
+        require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+        require(PLAYLIST_ID.matches(playlistId)) { "This YouTube playlist has an invalid ID." }
+        val configuration = configuration(language, session)
+        if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
+        val videos = linkedMapOf<String, com.lowtube.android.model.VideoItem>()
+        var continuation: String? = null
+        repeat(MAX_PLAYLIST_PAGES) { pageIndex ->
+            val root = browse(session, configuration, "VL$playlistId", continuation, language)
+            val page = pageParser.parseSearchPage(root)
+            page.items.filter { it.kind != "playlist" }.forEach { item -> videos.putIfAbsent(item.id, item) }
+            if (videos.size > MAX_PLAYLIST_VIDEOS) {
+                throw IOException("This YouTube playlist has too many videos to load safely.")
+            }
+            val nextContinuation = page.continuation ?: findContinuation(root)
+            if (nextContinuation.isNullOrBlank()) return@withContext videos.values.toList()
+            if (nextContinuation.length > MAX_CONTINUATION_LENGTH) {
+                throw IOException("YouTube returned an invalid playlist continuation.")
+            }
+            continuation = nextContinuation
+            if (pageIndex == MAX_PLAYLIST_PAGES - 1) {
+                throw IOException("This YouTube playlist has too many pages to load at once.")
+            }
+        }
+        videos.values.toList()
+    }
+
     suspend fun verify(session: YouTubeBrowserSession): Boolean = withContext(Dispatchers.IO) {
         require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
         val configuration = configuration("en", session)
@@ -630,10 +693,14 @@ internal class YouTubeAccountHistoryRepository(
         const val HISTORY_BROWSE_ID = "FEhistory"
         private const val SUBSCRIPTIONS_BROWSE_ID = "FEchannels"
         private const val HOME_BROWSE_ID = "FEwhat_to_watch"
+        private const val PLAYLISTS_BROWSE_ID = "FEplaylist_aggregation"
         private const val WATCH_LATER_BROWSE_ID = "VLWL"
         private const val WATCH_LATER_PLAYLIST_ID = "WL"
         private const val MAX_SUBSCRIPTION_PAGES = 50
         private const val MAX_YOUTUBE_SUBSCRIPTIONS = 5_000
+        private const val MAX_PLAYLIST_PAGES = 50
+        private const val MAX_YOUTUBE_PLAYLISTS = 1_000
+        private const val MAX_PLAYLIST_VIDEOS = 5_000
         const val MAX_ACCESS_TOKEN_LENGTH = 16_384
         const val MAX_CONTINUATION_LENGTH = 16_384
         const val MAX_VISITOR_DATA_LENGTH = 4_096
@@ -647,6 +714,7 @@ internal class YouTubeAccountHistoryRepository(
         private val RATING_PATH = Regex("^(?:next|like/(?:like|dislike|removelike))$")
         val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
         val VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
+        private val PLAYLIST_ID = Regex("^[A-Za-z0-9_-]{10,200}$")
         private const val SUBSCRIBE_PARAMS = "EgIIAhgA"
         private const val UNSUBSCRIBE_PARAMS = "CgIIAhgA"
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
