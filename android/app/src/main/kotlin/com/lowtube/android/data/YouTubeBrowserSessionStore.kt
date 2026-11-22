@@ -47,8 +47,14 @@ internal data class YouTubeBrowserSession(val cookies: List<YouTubeBrowserCookie
                 val domain = cookie.domain.removePrefix(".")
                 host == domain || (cookie.domain.startsWith('.') && host.endsWith(".$domain"))
             }
-            .filter { path.startsWith(it.path) }
+            .filter { cookiePathMatches(path, it.path) }
             .joinToString("; ") { "${it.name}=${it.value}" }
+
+    private fun cookiePathMatches(requestPath: String, cookiePath: String): Boolean {
+        if (requestPath == cookiePath) return true
+        if (!requestPath.startsWith(cookiePath)) return false
+        return cookiePath.endsWith('/') || requestPath.getOrNull(cookiePath.length) == '/'
+    }
 
     fun authorizationHeader(origin: String = YOUTUBE_ORIGIN, nowSeconds: Long = System.currentTimeMillis() / 1000L): String? {
         val active = cookies.asSequence()

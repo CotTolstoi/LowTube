@@ -120,7 +120,7 @@ internal class YouTubeAccountHistoryRepository(
             .header("X-Youtube-Client-Name", "1")
             .header("X-Youtube-Client-Version", configuration.clientVersion)
             .apply { if (configuration.visitorData.isNotBlank()) header("X-Goog-Visitor-Id", configuration.visitorData) }
-            .header("Cookie", session.cookieHeader())
+            .header("Cookie", session.cookieHeader(path = url.encodedPath))
             .header("Authorization", requireNotNull(session.authorizationHeader()))
             .header("X-Youtube-Bootstrap-Logged-In", "true")
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
@@ -183,7 +183,7 @@ internal class YouTubeAccountHistoryRepository(
                 .header("X-Youtube-Client-Name", "1")
                 .header("X-Youtube-Client-Version", configuration.clientVersion)
                 .apply { if (configuration.visitorData.isNotBlank()) header("X-Goog-Visitor-Id", configuration.visitorData) }
-                .header("Cookie", session.cookieHeader())
+                .header("Cookie", session.cookieHeader(path = url.encodedPath))
                 .header("Authorization", requireNotNull(session.authorizationHeader()))
                 .header("X-Youtube-Bootstrap-Logged-In", "true")
                 .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
@@ -279,7 +279,7 @@ internal class YouTubeAccountHistoryRepository(
             .header("X-Youtube-Client-Name", "1")
             .header("X-Youtube-Client-Version", configuration.clientVersion)
             .apply { if (configuration.visitorData.isNotBlank()) header("X-Goog-Visitor-Id", configuration.visitorData) }
-            .header("Cookie", session.cookieHeader())
+            .header("Cookie", session.cookieHeader(path = url.encodedPath))
             .header("Authorization", requireNotNull(session.authorizationHeader()))
             .header("X-Youtube-Bootstrap-Logged-In", "true")
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
@@ -434,7 +434,7 @@ internal class YouTubeAccountHistoryRepository(
                 .header("X-Youtube-Bootstrap-Logged-In", "true")
         } else {
             val session = requireNotNull(cookieSession)
-            requestBuilder.header("Cookie", session.cookieHeader())
+            requestBuilder.header("Cookie", session.cookieHeader(path = url.encodedPath))
                 .header("Authorization", requireNotNull(session.authorizationHeader()))
                 .header("X-Youtube-Bootstrap-Logged-In", "true")
         }
