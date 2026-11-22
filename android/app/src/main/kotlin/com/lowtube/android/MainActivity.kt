@@ -19,6 +19,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -432,11 +433,10 @@ class MainActivity : ComponentActivity() {
         }
         val credential = GoogleIdTokenCredential.createFrom(response.credential.data)
         val email = credential.id.trim().take(320)
-        val token = credential.idToken
-        if (email.isBlank() || !android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches() || token.isBlank()) {
+        if (email.isBlank() || !android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
           throw IllegalStateException("Google returned an incomplete sign-in credential.")
         }
-        // The token is used only to establish the provider credential result and is never persisted.
+        // Profile UI needs no ID token; only the Google credential's local display fields are retained.
         applyGoogleProfile(
           GoogleAccountProfile(
             subject = email,
@@ -447,6 +447,8 @@ class MainActivity : ComponentActivity() {
         )
       } catch (cancelled: GetCredentialCancellationException) {
         updateGoogleAccountMessage(getString(R.string.account_sign_in_cancelled))
+      } catch (_: NoCredentialException) {
+        updateGoogleAccountMessage(getString(R.string.account_sign_in_no_credential))
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (failure: Exception) {
