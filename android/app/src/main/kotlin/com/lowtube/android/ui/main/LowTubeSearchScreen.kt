@@ -213,6 +213,7 @@ fun LowTubeSearchScreen(
     val language = currentLanguage()
     val emptySearchMessage = stringResource(R.string.search_empty_query)
     val requestFailedMessage = stringResource(R.string.request_failed_retry)
+    val personalizedFallbackMessage = stringResource(R.string.recommendations_general_fallback)
     val homeDiscoveryTopic = when (homeTopicCategory) {
         "music" -> "music"
         "gaming" -> "gaming"
@@ -259,6 +260,7 @@ fun LowTubeSearchScreen(
             pageSize = pageSize,
             cacheNamespace = if (activeHomePageLoader != null) youtubeLibraryAccountKey else "",
             homePageLoader = activeHomePageLoader,
+            personalizedFallbackMessage = personalizedFallbackMessage,
         )
     }
     val paginationStoppedMessage = stringResource(R.string.feed_pagination_stopped)
@@ -432,7 +434,7 @@ fun LowTubeSearchScreen(
         }
         if (autoLoadAttemptedToken == attemptKey) return@LaunchedEffect
         autoLoadAttemptedToken = attemptKey
-        viewModel.loadMore(requestFailedMessage, pageSize, visibleItems.size, paginationStoppedMessage)
+        viewModel.loadMore(requestFailedMessage, pageSize, visibleItems.size, paginationStoppedMessage, personalizedFallbackMessage)
     }
 
     val navigationItemColors = NavigationBarItemDefaults.colors(
@@ -676,6 +678,15 @@ fun LowTubeSearchScreen(
                 }
             }
 
+            if (selectedTab == "home" && !state.homeNotice.isNullOrBlank()) {
+                Text(
+                    state.homeNotice.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+
             if (selectedTab == "search" || selectedTab == "home") {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -845,7 +856,7 @@ fun LowTubeSearchScreen(
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                                 if (visibleItems.isEmpty()) Text(stringResource(R.string.feed_no_matches_yet))
                                 if (state.error != null && !state.homeRefreshFailed) Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                                Button(onClick = { viewModel.loadMore(requestFailedMessage, pageSize, visibleItems.size, paginationStoppedMessage) }, enabled = !state.loading && !state.loadingMore) {
+                                Button(onClick = { viewModel.loadMore(requestFailedMessage, pageSize, visibleItems.size, paginationStoppedMessage, personalizedFallbackMessage) }, enabled = !state.loading && !state.loadingMore) {
                                     if (state.loadingMore) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                                     else Text(stringResource(R.string.load_more))
                                 }

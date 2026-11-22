@@ -63,6 +63,7 @@
     <string name="youtube_sync_failed">Не вдалося синхронізувати підписки YouTube. Спробуйте ще раз.</string>
     <string name="youtube_unsubscribe_not_available">Цей канал підписаний через ваш YouTube-акаунт. Відписка через LowTube ще недоступна.</string>
     <string name="recommendations_empty">Зараз рекомендацій немає. Скористайтеся пошуком.</string>
+    <string name="recommendations_general_fallback">Персональні рекомендації недоступні. Показано загальні добірки.</string>
     <string name="filter_all">Усе</string>
     <string name="filter_videos">Відео</string>
     <string name="filter_shorts">Shorts</string>

@@ -27,6 +27,8 @@ data class SearchUiState(
     val homeTopic: String = "science and technology",
     val discoveryLanguage: String = "any",
     val homeCacheKey: String = "",
+    val homeNotice: String? = null,
+    val homeUsingPersonalizedSource: Boolean = false,
     val error: String? = null,
     val homeRefreshFailed: Boolean = false,
     val continuationPagesLoaded: Int = 0,
@@ -54,6 +56,7 @@ class SearchViewModel(
         pageSize: Int = FeedPagePolicy.DEFAULT_PAGE_SIZE,
         cacheNamespace: String = "",
         homePageLoader: (suspend (String?) -> SearchPage)? = null,
+        personalizedFallbackMessage: String = "Personalized recommendations are unavailable. Showing general picks.",
     ) {
         require(pageSize in FeedPagePolicy.MIN_PAGE_SIZE..FeedPagePolicy.MAX_PAGE_SIZE)
         val cleanTopic = topic.trim().take(200).ifBlank { "science and technology" }
@@ -93,18 +96,31 @@ class SearchViewModel(
                 homeCacheKey = cacheKey,
             )
             try {
-                val page = homePageLoader?.invoke(null)
-                    ?: repository.recommendations(language, cleanTopic, cleanDiscoveryLanguage)
+                var notice: String? = null
+                val page = try {
+                    homePageLoader?.invoke(null)
+                        ?: repository.recommendations(language, cleanTopic, cleanDiscoveryLanguage)
+                } catch (failure: Exception) {
+                    if (failure is kotlinx.coroutines.CancellationException || homePageLoader == null) throw failure
+                    val generalPage = repository.recommendations(language, cleanTopic, cleanDiscoveryLanguage)
+                    notice = personalizedFallbackMessage
+                    generalPage
+                }
                 if (requestGeneration == generation) {
                     val loaded = mutableState.value.copy(
                         items = page.items,
                         continuation = page.continuation,
+                        homeNotice = notice,
+                        homeUsingPersonalizedSource = homePageLoader != null && notice == null,
                         loading = false,
+                        error = null,
+                        homeRefreshFailed = false,
                     )
                     mutableState.value = loaded
                     rememberHomePage(loaded)
                 }
             } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 if (requestGeneration == generation) {
                     val failed = mutableState.value.copy(
                         loading = false,
@@ -181,6 +197,7 @@ class SearchViewModel(
         pageSize: Int = FeedPagePolicy.DEFAULT_PAGE_SIZE,
         availableItemCount: Int = -1,
         paginationStoppedMessage: String = DEFAULT_PAGINATION_STOPPED_MESSAGE,
+        personalizedFallbackMessage: String = "Personalized recommendations are unavailable. Showing general picks.",
     ) {
         require(pageSize in FeedPagePolicy.MIN_PAGE_SIZE..FeedPagePolicy.MAX_PAGE_SIZE)
         val current = mutableState.value
@@ -207,8 +224,15 @@ class SearchViewModel(
         mutableState.value = current.copy(loadingMore = true, error = null, homeRefreshFailed = false)
         searchJob = viewModelScope.launch {
             try {
-                val page = if (current.isHome) activeHomePageLoader?.invoke(token)
-                    ?: repository.recommendations(
+                val page = if (current.isHome && current.homeUsingPersonalizedSource) {
+                    activeHomePageLoader?.invoke(token)
+                        ?: repository.recommendations(
+                            current.requestLanguage,
+                            current.homeTopic,
+                            current.discoveryLanguage,
+                            token,
+                        )
+                } else if (current.isHome) repository.recommendations(
                         current.requestLanguage,
                         current.homeTopic,
                         current.discoveryLanguage,
@@ -239,8 +263,44 @@ class SearchViewModel(
                     if (updated.isHome) rememberHomePage(updated)
                 }
             } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 if (requestGeneration == generation) {
-                    mutableState.value = mutableState.value.copy(loadingMore = false, error = safeMessage(error, requestFailedMessage))
+                    val personalizedLoader = activeHomePageLoader.takeIf { current.isHome && current.homeUsingPersonalizedSource }
+                    if (current.isHome && personalizedLoader != null) {
+                        try {
+                            val fallback = repository.recommendations(
+                                current.requestLanguage,
+                                current.homeTopic,
+                                current.discoveryLanguage,
+                            )
+                            if (requestGeneration == generation) {
+                                val updated = mutableState.value.copy(
+                                    items = fallback.items,
+                                    continuation = fallback.continuation,
+                                    loadingMore = false,
+                                    error = null,
+                                    homeNotice = personalizedFallbackMessage,
+                                    homeUsingPersonalizedSource = false,
+                                    continuationPagesLoaded = 0,
+                                    requestedContinuationFingerprints = emptySet(),
+                                    paginationStopped = false,
+                                    homeRefreshFailed = false,
+                                )
+                                mutableState.value = updated
+                                rememberHomePage(updated)
+                            }
+                        } catch (fallbackError: Exception) {
+                            if (fallbackError is kotlinx.coroutines.CancellationException) throw fallbackError
+                            if (requestGeneration == generation) {
+                                mutableState.value = mutableState.value.copy(
+                                    loadingMore = false,
+                                    error = safeMessage(fallbackError, requestFailedMessage),
+                                )
+                            }
+                        }
+                    } else {
+                        mutableState.value = mutableState.value.copy(loadingMore = false, error = safeMessage(error, requestFailedMessage))
+                    }
                 }
             }
         }

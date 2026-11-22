@@ -63,6 +63,7 @@
     <string name="youtube_sync_failed">Could not sync YouTube subscriptions. Try again.</string>
     <string name="youtube_unsubscribe_not_available">This channel is subscribed through your YouTube account. Remote unsubscribe is not available yet.</string>
     <string name="recommendations_empty">No recommendations are available right now. Try Search.</string>
+    <string name="recommendations_general_fallback">Personalized recommendations are unavailable. Showing general picks.</string>
     <string name="filter_all">All</string>
     <string name="filter_videos">Videos</string>
     <string name="filter_shorts">Shorts</string>
