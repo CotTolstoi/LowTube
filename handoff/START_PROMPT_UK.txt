@@ -1,6 +1,6 @@
-Працюємо над Android-версією LowTube (0.1.136-android-dev, `versionCode 137`) на гілці `android-main` (tracking `origin/android-main`).
+Працюємо над Android-версією LowTube (0.1.137-android-dev, `versionCode 138`) на гілці `android-main` (tracking `origin/android-main`).
 Windows-клієнт ведеться окремо на гілці `lowtube-main`; Windows `src/` на цій гілці не редагувати.
 
 Спочатку прочитай `AGENTS.md`, `GIT_WORKFLOW_UK.md`, `android/ROADMAP_UK.md`, `android/ANDROID_FEATURE_PARITY_UK.md`, `android/ANDROID_RESOURCE_PROFILE_UK.md` та `android/GOOGLE_SIGN_IN_SETUP_UK.md` і перевір `git status --short --branch`.
 
-Обов’язкові обмеження: не використовувати LowForge і зовнішні resolver-и (QuickJS дозволено); еквалайзер на Android не додавати; бренд Google Cloud — `LowStream` (`com.lowtube.android`); відео запускати лише при змінах у плеєрі й ніколи не догравати до кінця (≤ 2 хв, Shorts — на перших секундах); не запускати `connectedDebugAndroidTest` на фізичному пристрої (лише на AVD); не виконувати `git push` без прямого запиту. Спілкуйся українською та розділяй збірку, unit-тести, AVD instrumentation і фізичний пристрій.
+Обов’язкові обмеження: не використовувати LowForge і зовнішні resolver-и (QuickJS дозволено); еквалайзер на Android не додавати; Google Sign-In (`LowStream`, `com.lowtube.android`, Credential Manager + `youtube.readonly`) вмикається через локальні Gradle-властивості без секретів у Git; відео запускати лише при змінах у плеєрі й ніколи не догравати до кінця (≤ 2 хв, Shorts — на перших секундах); не запускати `connectedDebugAndroidTest` на фізичному пристрої (лише на AVD); не виконувати `git push` без прямого запиту. Спілкуйся українською та розділяй збірку, unit-тести, AVD instrumentation і фізичний пристрій.
