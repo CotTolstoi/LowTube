@@ -155,17 +155,22 @@ class InnerTubeSearchRepository(context: Context? = null) {
         }
 
     /** Loads the public watch-next sidebar for a video without changing the active player item. */
-    suspend fun relatedVideosPage(videoId: String, language: String = "en"): SearchPage =
+    suspend fun relatedVideosPage(videoId: String, continuation: String? = null, language: String = "en"): SearchPage =
         withContext(Dispatchers.IO) {
             operationMutex.withLock {
                 require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
+                continuation?.takeIf(String::isNotBlank)?.let {
+                    require(it.length <= MAX_RELATED_CONTINUATION_LENGTH) { "YouTube returned an invalid related-videos continuation." }
+                }
                 throwIfCoolingDown()
                 configure(language)
-                val body = JSONObject().put("context", context(language)).put("videoId", videoId)
-                val root = JSONObject(catalogueRequest(
-                    "/youtubei/v1/next?key=${urlEncode(apiKey)}&prettyPrint=false",
-                    body.toString(),
-                ))
+                val root = if (continuation.isNullOrBlank()) {
+                    val body = JSONObject().put("context", context(language)).put("videoId", videoId)
+                    JSONObject(catalogueRequest(
+                        "/youtubei/v1/next?key=${urlEncode(apiKey)}&prettyPrint=false",
+                        body.toString(),
+                    ))
+                } else requestNextContinuation(language, continuation)
                 root.optJSONObject("responseContext")?.optString("visitorData")
                     ?.takeIf(String::isNotBlank)?.let { visitorData = it }
                 parseSearchPage(root, includeSecondaryContents = true).let { page ->
@@ -2492,6 +2497,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
         private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
         private const val MAX_PAGE_ITEMS = 100
         private const val MAX_RELATED_VIDEO_ITEMS = 20
+        private const val MAX_RELATED_CONTINUATION_LENGTH = 16_384
         private const val MAX_COMMENT_PAGE_ITEMS = 50
         private const val MAX_COMMENT_CONTINUATION_LENGTH = 16_384
         private const val MAX_JSON_DEPTH = 80

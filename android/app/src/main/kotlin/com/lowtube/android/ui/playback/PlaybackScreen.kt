@@ -223,7 +223,9 @@ fun PlaybackScreen(
     var commentsLoaded by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var commentsMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
     var relatedVideos by remember(video.id, playbackRequestId) { mutableStateOf(emptyList<VideoItem>()) }
+    var relatedVideosContinuation by remember(video.id, playbackRequestId) { mutableStateOf<String?>(null) }
     var relatedVideosLoading by remember(video.id, playbackRequestId) { mutableStateOf(false) }
+    var relatedVideosLoaded by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var relatedVideosMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
     var commentDraft by rememberSaveable(video.id, playbackRequestId) { mutableStateOf("") }
     var commentPostBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
@@ -289,19 +291,29 @@ fun PlaybackScreen(
             }
         }
     }
-    LaunchedEffect(video.id, playbackRequestId, localAudioTrack?.uri) {
-        if (localAudioTrack != null || !YOUTUBE_COMMENT_VIDEO_ID.matches(video.id)) return@LaunchedEffect
+    fun loadRelatedVideos(continuation: String? = null) {
+        if (relatedVideosLoading || localAudioTrack != null || !YOUTUBE_COMMENT_VIDEO_ID.matches(video.id)) return
         relatedVideosLoading = true
         relatedVideosMessage = ""
-        try {
-            relatedVideos = repository.relatedVideosPage(video.id, AppLocale.language(context)).items
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            relatedVideosMessage = failure.message ?: context.getString(R.string.related_videos_failed)
-        } finally {
-            relatedVideosLoading = false
+        playbackScope.launch {
+            try {
+                val page = repository.relatedVideosPage(video.id, continuation, AppLocale.language(context))
+                relatedVideos = (if (continuation == null) emptyList() else relatedVideos) + page.items
+                relatedVideos = relatedVideos.distinctBy { it.kind + ":" + it.id }
+                relatedVideosContinuation = page.continuation
+                relatedVideosLoaded = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                relatedVideosMessage = failure.message ?: context.getString(R.string.related_videos_failed)
+            } finally {
+                relatedVideosLoading = false
+            }
         }
+    }
+    LaunchedEffect(video.id, playbackRequestId, localAudioTrack?.uri) {
+        if (localAudioTrack != null || !YOUTUBE_COMMENT_VIDEO_ID.matches(video.id)) return@LaunchedEffect
+        loadRelatedVideos()
     }
     fun loadCommentReplies(comment: com.lowtube.android.model.YouTubeComment, continuation: String? = null) {
         val token = continuation ?: comment.replyContinuation ?: return
@@ -1530,8 +1542,14 @@ fun PlaybackScreen(
                     ) {
                         Text(stringResource(R.string.related_videos), style = MaterialTheme.typography.titleMedium)
                         if (relatedVideosLoading) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if (relatedVideosMessage.isNotBlank() && relatedVideos.isEmpty()) {
+                        if (relatedVideosMessage.isNotBlank()) {
                             Text(relatedVideosMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = { loadRelatedVideos(relatedVideosContinuation) }, enabled = !relatedVideosLoading) {
+                                Text(stringResource(R.string.retry))
+                            }
+                        }
+                        if (relatedVideosLoaded && relatedVideos.isEmpty() && relatedVideosMessage.isBlank()) {
+                            Text(stringResource(R.string.related_videos_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         relatedVideos.forEach { item ->
                             androidx.compose.foundation.layout.Row(
@@ -1558,6 +1576,15 @@ fun PlaybackScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                            }
+                        }
+                        relatedVideosContinuation?.let { continuation ->
+                            TextButton(
+                                onClick = { loadRelatedVideos(continuation) },
+                                enabled = !relatedVideosLoading,
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            ) {
+                                Text(stringResource(if (relatedVideosLoading) R.string.comments_loading else R.string.related_videos_load_more))
                             }
                         }
                     }
