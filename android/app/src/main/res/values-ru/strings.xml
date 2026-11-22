@@ -71,8 +71,9 @@
     <string name="youtube_history_failed">Не удалось загрузить историю YouTube. Проверьте разрешение аккаунта и повторите попытку.</string>
     <string name="youtube_history_authorization_failed">YouTube не принял доступ к экспериментальному endpoint истории. Проверьте согласие на доступ только для чтения и повторите попытку; Google может изменить этот частный endpoint.</string>
     <string name="youtube_history_rate_limited">YouTube временно ограничил запросы истории. Подождите и повторите попытку.</string>
-    <string name="youtube_sync_success">Синхронизировано каналов из аккаунта YouTube: %1$d.</string>
-    <string name="youtube_sync_feed_success">Синхронизировано каналов: %1$d; лент загружено: %2$d. Ожидают обновления: %3$d.</string>
+    <string name="youtube_sync_feed_loading">Синхронизировано каналов: %1$d; загружаю их ленты…</string>
+    <string name="youtube_sync_feed_success">Синхронизировано каналов: %1$d; лент загружено: %2$d, ошибок: %3$d. Ещё не обновлено: %4$d.</string>
+    <string name="youtube_sync_feed_failed">Каналы синхронизированы: %1$d, но загрузить ленты не удалось. Повторите обновление в разделе «Подписки».</string>
     <string name="youtube_sync_failed">Не удалось синхронизировать подписки YouTube. Попробуйте ещё раз.</string>
     <string name="youtube_unsubscribe_not_available">Этот канал добавлен через аккаунт YouTube. Отписка через LowStream пока недоступна.</string>
     <string name="recommendations_empty">Сейчас рекомендаций нет. Воспользуйтесь поиском.</string>

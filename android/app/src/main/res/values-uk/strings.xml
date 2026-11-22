@@ -71,8 +71,9 @@
     <string name="youtube_history_failed">Не вдалося завантажити історію YouTube. Перевірте дозвіл акаунта й повторіть спробу.</string>
     <string name="youtube_history_authorization_failed">YouTube не прийняв доступ до експериментального endpoint історії. Перевірте згоду на доступ лише для читання та повторіть спробу; Google може змінити цей приватний endpoint.</string>
     <string name="youtube_history_rate_limited">YouTube тимчасово обмежив запити історії. Зачекайте й повторіть спробу.</string>
-    <string name="youtube_sync_success">Синхронізовано каналів з акаунта YouTube: %1$d.</string>
-    <string name="youtube_sync_feed_success">Синхронізовано каналів: %1$d; стрічок завантажено: %2$d. Очікують оновлення: %3$d.</string>
+    <string name="youtube_sync_feed_loading">Синхронізовано каналів: %1$d; завантажую їхні стрічки…</string>
+    <string name="youtube_sync_feed_success">Синхронізовано каналів: %1$d; стрічок завантажено: %2$d, помилок: %3$d. Ще не оновлено: %4$d.</string>
+    <string name="youtube_sync_feed_failed">Канали синхронізовано: %1$d, але стрічки завантажити не вдалося. Спробуйте оновити їх у розділі «Підписки».</string>
     <string name="youtube_sync_failed">Не вдалося синхронізувати підписки YouTube. Спробуйте ще раз.</string>
     <string name="youtube_unsubscribe_not_available">Цей канал підписаний через ваш YouTube-акаунт. Відписка через LowStream ще недоступна.</string>
     <string name="recommendations_empty">Зараз рекомендацій немає. Скористайтеся пошуком.</string>

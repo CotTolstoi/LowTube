@@ -699,8 +699,14 @@ fun MainNavigation(
                                 runCatching { library.replaceYouTubeAccountSubscriptions(requestedOwner, subscriptions) }
                                     .onSuccess {
                                         libraryRevision++
-                                        youtubeSyncMessage = context.getString(R.string.youtube_sync_success, subscriptions.size)
+                                        youtubeSyncMessage = context.getString(R.string.youtube_sync_feed_loading, subscriptions.size)
                                         scope.launch {
+                                            val identityStillMatches = {
+                                                if (browserSessionSync) {
+                                                    currentGoogleAccountEmail.isBlank() && currentBrowserSessionConnected &&
+                                                        currentYoutubeLibraryAccountKey == requestedOwner
+                                                } else currentGoogleAccountEmail.equals(requestedOwner, ignoreCase = true)
+                                            }
                                             try {
                                                 val feedRepository = LocalSubscriptionFeedRepository(
                                                     library,
@@ -711,24 +717,25 @@ fun MainNavigation(
                                                     feedRefreshPreset,
                                                     requestedOwner,
                                                 )
-                                                val stillSameIdentity = if (browserSessionSync) {
-                                                    currentGoogleAccountEmail.isBlank() && currentBrowserSessionConnected &&
-                                                        currentYoutubeLibraryAccountKey == requestedOwner
-                                                } else currentGoogleAccountEmail.equals(requestedOwner, ignoreCase = true)
-                                                if (stillSameIdentity) {
+                                                if (identityStillMatches()) {
                                                     libraryRevision++
                                                     youtubeSyncMessage = context.getString(
                                                         R.string.youtube_sync_feed_success,
                                                         subscriptions.size,
                                                         feed.refreshedChannels,
+                                                        feed.failedChannels.size,
                                                         feed.remainingChannels,
                                                     )
                                                 }
                                             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                                 throw cancelled
                                             } catch (_: Exception) {
-                                                // Subscription sync succeeded. Keep that result visible; the user
-                                                // can retry feed loading from the Subscriptions tab.
+                                                if (identityStillMatches()) {
+                                                    youtubeSyncMessage = context.getString(
+                                                        R.string.youtube_sync_feed_failed,
+                                                        subscriptions.size,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
