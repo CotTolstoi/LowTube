@@ -1,5 +1,15 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.42 — 2026-11-22
+
+У розгорнутих коментарях watch-сторінки додано дію **Reply** та inline composer відповіді. Написання відповіді використовує офіційний `comments.insert`; parent ID береться з ID верхнього коментаря, отриманого InnerTube renderer. Для нового коментаря та відповіді запитується окремий `youtube.force-ssl` scope лише після явного натискання кнопки надсилання. Реальний OAuth/API запит не запускався, тому відповідність ID гілки для live-відповіді, політики каналу й оновлення серверної стрічки ще потребують acceptance.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.42-android-dev`, versionCode 43, minSdk 23 встановлено на Xiaomi Pad 6 та Android 6/API23 AVD; MainActivity лишилася top-resumed на Pad 6. Player behavior не змінено, playback не запускався. Foreground point sample Pad 6: CPU 0,1%, PSS 228 704 KiB, RSS 324 712 KiB, SwapPss 148 KiB; точковий знімок, не benchmark.
+
+APK: 24 975 390 bytes, SHA-256 `84025F5045FF117E0C0811559BF8752078BCB4EEBD843B1567C764B07E447229`.
+
+Вихідний код — commit `8b038bd` у `codex/android-shorts-continuation`; APK і release metadata — commit `3c19c3a` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.42.apk). Завантажений із GitHub файл збігається за розміром і SHA-256.
+
 ## Версія 0.1.41 — 2026-11-22
 
 На watch-сторінку додано composer публічного коментаря для підключеного Google-акаунта. Дозвіл YouTube запитується тільки після явного натискання **Коментувати**; без успішної авторизації запит не відправляється. Публікація використовує офіційний `commentThreads.insert`, а відповідь після успіху оновлює список коментарів. Потрібен валідний ID каналу в метаданих відео. Реальне надсилання не перевірялося; воно залежить від налаштованого Google OAuth consent і доступу YouTube Data API проєкту. Google зазначає вартість 50 quota units для цього методу.
