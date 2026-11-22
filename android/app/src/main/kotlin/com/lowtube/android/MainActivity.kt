@@ -288,6 +288,7 @@ class MainActivity : ComponentActivity() {
             onDeleteYouTubePlaylist = ::deleteYouTubePlaylist,
             onRenameYouTubePlaylist = ::renameYouTubePlaylist,
             onSetYouTubePlaylistPrivacy = ::setYouTubePlaylistPrivacy,
+            onRemoveYouTubePlaylistItem = ::removeYouTubePlaylistItem,
             onAddYouTubePlaylistItem = ::addYouTubePlaylistItem,
             onRequestYouTubePlaylistVideos = ::loadYouTubePlaylistVideos,
             onRequestYouTubeHistoryPage = ::loadYouTubeHistoryPage,
@@ -777,6 +778,22 @@ class MainActivity : ComponentActivity() {
     requestYouTubeAuthorizedData(
       YOUTUBE_MANAGE_SCOPE,
       { accessToken -> youtubeDataApi.addVideoToPlaylist(accessToken, playlistId, videoId) },
+      completion,
+    )
+  }
+
+  private fun removeYouTubePlaylistItem(
+    playlistId: String,
+    playlistItemId: String,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before removing an item from a YouTube playlist.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.removePlaylistItem(accessToken, playlistId, playlistItemId) },
       completion,
     )
   }

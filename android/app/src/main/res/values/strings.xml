@@ -188,6 +188,9 @@
     <string name="youtube_visibility_unlisted">Unlisted</string>
     <string name="youtube_visibility_public">Public</string>
     <string name="youtube_playlist_visibility_updated">Playlist visibility updated.</string>
+    <string name="remove_youtube_playlist_item_title">Remove video from YouTube playlist?</string>
+    <string name="remove_youtube_playlist_item_confirmation">Remove “%1$s” from “%2$s”?</string>
+    <string name="youtube_playlist_item_removed">Video removed from YouTube playlist.</string>
     <string name="youtube_playlist_open_failed">Could not open this YouTube playlist. Try again.</string>
     <string name="video_unavailable">Video unavailable</string>
     <string name="youtube_playlist_empty">This playlist has no available videos.</string>

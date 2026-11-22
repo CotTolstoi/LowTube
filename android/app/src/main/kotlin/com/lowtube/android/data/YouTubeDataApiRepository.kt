@@ -374,6 +374,7 @@ class YouTubeDataApiRepository {
                         kind = if (unavailable) "unavailable" else "video",
                         thumbnailUrl = if (unavailable) "" else "https://i.ytimg.com/vi/$playableVideoId/hqdefault.jpg",
                         url = playableVideoId?.let { "https://www.youtube.com/watch?v=$it" }.orEmpty(),
+                        playlistItemId = playlistItemId,
                     )
                     if (result.size > MAX_PLAYLIST_VIDEOS) throw IOException("This playlist has too many items to load in one request.")
                 }
@@ -414,6 +415,40 @@ class YouTubeDataApiRepository {
             if (!response.isSuccessful) {
                 val errorBody = readErrorBody(response)
                 throw IOException(playlistMutationError(response.code, errorBody, "save this video"))
+            }
+        }
+    }
+
+    suspend fun removePlaylistItem(accessToken: String, playlistId: String, playlistItemId: String) = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(PLAYLIST_ID.matches(playlistId) && playlistId.startsWith("PL")) {
+            "Only items in user-created YouTube playlists can be removed."
+        }
+        require(PLAYLIST_ITEM_ID.matches(playlistItemId)) { "This YouTube playlist item has an invalid ID." }
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/playlistItems")
+            .addQueryParameter("id", playlistItemId)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .delete()
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val body = readErrorBody(response)
+                val message = when {
+                    body.contains("playlistItemNotFound") || response.code == 404 -> "This playlist item is no longer available. Reload the playlist."
+                    body.contains("playlistOperationUnsupported") -> "YouTube does not allow removing items from this playlist."
+                    response.code == 401 -> "YouTube authorization expired. Try removing the item again."
+                    response.code == 403 -> "YouTube denied access to remove this playlist item."
+                    else -> "YouTube could not remove this playlist item (HTTP ${response.code}). Try again later."
+                }
+                throw IOException(message)
             }
         }
     }

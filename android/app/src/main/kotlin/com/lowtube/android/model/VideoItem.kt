@@ -15,6 +15,8 @@ data class VideoItem(
     val channelAvatarUrl: String = "",
     val description: String = "",
     val viewCount: Long = 0L,
+    /** Opaque playlistItems resource ID, present only for videos loaded from a YouTube playlist. */
+    val playlistItemId: String = "",
 )
 
 data class SearchPage(

@@ -107,6 +107,9 @@ fun MainNavigation(
     onSetYouTubePlaylistPrivacy: (YouTubePlaylist, String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { _, _, completion ->
         completion(Result.failure(IllegalStateException("YouTube playlist visibility controls are unavailable.")))
     },
+    onRemoveYouTubePlaylistItem: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
+        completion(Result.failure(IllegalStateException("Removing YouTube playlist items is unavailable.")))
+    },
     onAddYouTubePlaylistItem: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
         completion(Result.failure(IllegalStateException("YouTube playlist edits are unavailable.")))
     },
@@ -785,6 +788,35 @@ fun MainNavigation(
             }
         }
     }
+    val removeYouTubePlaylistItem: (String, String, (Result<Unit>) -> Unit) -> Unit = { playlistId, playlistItemId, completion ->
+        if (googleAccountEmail.isBlank() || youtubePlaylistsBusy || youtubeSyncBusy) {
+            completion(Result.failure(IllegalStateException("Sign in with Google and wait for current YouTube account requests to finish.")))
+        } else if (!playlistId.startsWith("PL")) {
+            completion(Result.failure(IllegalArgumentException("Only items in user-created YouTube playlists can be removed.")))
+        } else {
+            val requestedEmail = googleAccountEmail
+            youtubePlaylistsBusy = true
+            youtubePlaylistsMessage = ""
+            onRemoveYouTubePlaylistItem(playlistId, playlistItemId) { result ->
+                youtubePlaylistsBusy = false
+                if (currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)) {
+                    result.onSuccess {
+                        youtubePlaylists = youtubePlaylists.map { playlist ->
+                            if (playlist.id == playlistId && playlist.videoCount >= 0) playlist.copy(videoCount = (playlist.videoCount - 1).coerceAtLeast(0))
+                            else playlist
+                        }
+                        youtubePlaylistsMessage = context.getString(R.string.youtube_playlist_item_removed)
+                        completion(Result.success(Unit))
+                    }.onFailure { failure ->
+                        youtubePlaylistsMessage = failure.message ?: context.getString(R.string.youtube_playlists_failed)
+                        completion(Result.failure(failure))
+                    }
+                } else {
+                    completion(Result.failure(IllegalStateException("The Google account changed before the playlist item was removed.")))
+                }
+            }
+        }
+    }
     val addChannel: (String) -> Unit = { input ->
         scope.launch {
             runCatching { catalogue.resolveChannel(input, AppLocale.language(context)) }
@@ -1114,6 +1146,7 @@ fun MainNavigation(
                     onDeleteYouTubePlaylist = deleteYouTubePlaylist,
                     onRenameYouTubePlaylist = renameYouTubePlaylist,
                     onSetYouTubePlaylistPrivacy = setYouTubePlaylistPrivacy,
+                    onRemoveYouTubePlaylistItem = removeYouTubePlaylistItem,
                     onLoadBrowserWatchLaterPage = { continuation, callback ->
                         if (youtubeSyncBusy) callback(Result.failure(IllegalStateException("Another YouTube account request is already in progress.")))
                         else if (currentGoogleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {
