@@ -13,6 +13,8 @@
 
 ## Перші знімки
 
+22.11.2026 17:37 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowStream `0.1.119` після Google identity sign-in та повторного запуску на екрані першого налаштування: 5-секундний sample — CPU 0% одного ядра, PSS 180,9 MiB, RSS 185,1 MiB, peak RSS 196,7 MiB; системна RAM 5612/1026 MiB total/available. Профіль відновився; параметри майстра не завершені; playback/download не запускалися. Це одиничний короткий знімок, не benchmark.
+
 22.11.2026 17:22 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowStream `0.1.118` після оновлення, first-run setup/foreground: 5-секундний sample через `Measure-ResourceUsage.ps1` — CPU 0% одного ядра, PSS 156,1 MiB, RSS 168,7 MiB, peak RSS 188,0 MiB; системна RAM 5612/1017 MiB total/available. `versionCode=119`, minSdk 23; `MainActivity` лишилася resumed. Відео й завантаження не запускалися. Це одиничний післявстановлювальний знімок, не benchmark.
 
 22.11.2026 16:58 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowTube `0.1.117` після оновлення, first-run setup/foreground: 5-секундний sample через `Measure-ResourceUsage.ps1` — CPU 1,4% одного ядра, PSS 172,6 MiB, RSS 184,2 MiB, peak RSS 185,5 MiB; системна RAM 5612/948 MiB total/available. `versionCode=118`, minSdk 23; `MainActivity` top-resumed. Відео й завантаження не запускалися. Це одиничний післявстановлювальний знімок, не benchmark.
