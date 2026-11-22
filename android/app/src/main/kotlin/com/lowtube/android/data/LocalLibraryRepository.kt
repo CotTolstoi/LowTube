@@ -224,13 +224,13 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         } finally { db.endTransaction() }
     }
 
-    fun clearYouTubeAccountSubscriptions() {
+    fun clearYouTubeAccountSubscriptions(accountEmail: String) {
+        val owner = accountEmail.trim().lowercase()
+        require(owner.isNotBlank() && owner.length <= MAX_ACCOUNT_EMAIL_LENGTH)
         val db = writableDatabase
         db.beginTransaction()
         try {
-            db.execSQL("DELETE FROM channel_feed_items WHERE channel_id IN (SELECT channel_id FROM youtube_account_subscriptions WHERE channel_id NOT IN (SELECT channel_id FROM subscriptions))")
-            db.execSQL("DELETE FROM channel_feed_state WHERE channel_id IN (SELECT channel_id FROM youtube_account_subscriptions WHERE channel_id NOT IN (SELECT channel_id FROM subscriptions))")
-            db.delete("youtube_account_subscriptions", null, null)
+            db.delete("youtube_account_subscriptions", "owner_email=?", arrayOf(owner))
             deleteUnusedSubscriptionFeeds(db)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }

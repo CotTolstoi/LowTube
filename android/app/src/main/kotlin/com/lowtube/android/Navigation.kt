@@ -177,7 +177,6 @@ fun MainNavigation(
     var previousGoogleAccountEmail by remember(library) { mutableStateOf(googleAccountEmail) }
     LaunchedEffect(library, googleAccountEmail) {
         if (!previousGoogleAccountEmail.equals(googleAccountEmail, ignoreCase = true)) {
-            library.clearYouTubeAccountSubscriptions()
             libraryRevision++
         }
         previousGoogleAccountEmail = googleAccountEmail
@@ -670,7 +669,7 @@ fun MainNavigation(
                     onGoogleSignIn = onGoogleSignIn,
                     onImportYouTubeBrowserSession = onImportYouTubeBrowserSession,
                     onGoogleSignOut = {
-                        library.clearYouTubeAccountSubscriptions()
+                        googleAccountEmail.takeIf(String::isNotBlank)?.let(library::clearYouTubeAccountSubscriptions)
                         libraryRevision++
                         youtubeHistoryItems = emptyList()
                         youtubeHistoryContinuation = null
