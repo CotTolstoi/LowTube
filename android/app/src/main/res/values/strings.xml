@@ -80,7 +80,8 @@
     <string name="filter_shorts">Shorts</string>
     <string name="filter_live">Live</string>
     <string name="filter_playlists">Playlists</string>
-    <string name="search_start">Search YouTube videos, Shorts and playlists.</string>
+    <string name="filter_channels">Channels</string>
+    <string name="search_start">Search YouTube videos, channels, Shorts and playlists.</string>
     <string name="search_empty">No results in this view.</string>
     <string name="load_more">Load more</string>
     <string name="settings">Settings</string>

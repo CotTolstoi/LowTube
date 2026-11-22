@@ -80,7 +80,8 @@
     <string name="filter_shorts">Shorts</string>
     <string name="filter_live">Наживо</string>
     <string name="filter_playlists">Плейлисти</string>
-    <string name="search_start">Шукай відео, Shorts і плейлисти YouTube.</string>
+    <string name="filter_channels">Канали</string>
+    <string name="search_start">Шукай відео, канали, Shorts і плейлисти YouTube.</string>
     <string name="search_empty">У цьому фільтрі результатів немає.</string>
     <string name="load_more">Завантажити ще</string>
     <string name="settings">Налаштування</string>

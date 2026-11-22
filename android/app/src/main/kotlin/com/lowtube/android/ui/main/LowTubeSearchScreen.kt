@@ -721,6 +721,7 @@ fun LowTubeSearchScreen(
                         "shorts" to R.string.filter_shorts,
                         "live" to R.string.filter_live,
                         "playlist" to R.string.filter_playlists,
+                        "channel" to R.string.filter_channels,
                     )
                     filters.forEach { (value, label) ->
                         FilterChip(
@@ -738,6 +739,17 @@ fun LowTubeSearchScreen(
                                     }
                                 } else {
                                     searchKind = value
+                                    if (value == "channel" || state.searchFilter == "channel") {
+                                        searchGridState.requestScrollToItem(0)
+                                        viewModel.search(
+                                            state.query,
+                                            language,
+                                            emptySearchMessage,
+                                            requestFailedMessage,
+                                            pageSize,
+                                            searchFilter = if (value == "channel") "channel" else "all",
+                                        )
+                                    }
                                 }
                             },
                             label = { Text(stringResource(label)) },
@@ -769,7 +781,14 @@ fun LowTubeSearchScreen(
                             if (state.isHome) {
                                 loadCurrentHome(true)
                             } else {
-                                viewModel.search(state.query, language, emptySearchMessage, requestFailedMessage, pageSize)
+                                viewModel.search(
+                                    state.query,
+                                    language,
+                                    emptySearchMessage,
+                                    requestFailedMessage,
+                                    pageSize,
+                                    searchFilter = state.searchFilter,
+                                )
                             }
                         }) { Text(stringResource(R.string.retry)) }
                     }
@@ -844,7 +863,17 @@ fun LowTubeSearchScreen(
                                     )
                                 }.onFailure { Toast.makeText(context, R.string.action_failed, Toast.LENGTH_SHORT).show() }
                             },
-                            onClick = if (item.kind == "playlist") {
+                            onClick = if (item.kind == "channel") {
+                            {
+                                val channelUri = Uri.Builder()
+                                    .scheme("https")
+                                    .authority("www.youtube.com")
+                                    .appendPath("channel")
+                                    .appendPath(item.channelId)
+                                    .build()
+                                onBrowseChannel(channelUri.toString())
+                            }
+                            } else if (item.kind == "playlist") {
                             {
                                 query = item.url
                                 submitSearch(item.url)
@@ -1105,6 +1134,7 @@ internal fun VideoCard(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val thumbnailUrl = VideoThumbnailPolicy.resolve(item)
+    val channelResult = item.kind == "channel"
     val unavailable = item.kind == "unavailable"
     var followed by remember(item.channelId) { mutableStateOf(isFollowing) }
     var moreActionsExpanded by remember(item.id) { mutableStateOf(false) }
@@ -1114,7 +1144,7 @@ internal fun VideoCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background),
     ) {
         Column {
-            if (thumbnailUrl.isNotBlank()) {
+            if (thumbnailUrl.isNotBlank() && !channelResult) {
                 Box(
                     modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)),
                 ) {
@@ -1151,7 +1181,7 @@ internal fun VideoCard(
             ) {
                 if (item.channel.isNotBlank()) {
                     Box(
-                        modifier = Modifier.size(40.dp).clip(CircleShape)
+                        modifier = Modifier.size(if (channelResult) 56.dp else 40.dp).clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                             .clickable(enabled = item.channelId.isNotBlank(), onClick = onChannelClick),
                         contentAlignment = Alignment.Center,
@@ -1173,7 +1203,7 @@ internal fun VideoCard(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(item.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
-                    if (item.channel.isNotBlank()) {
+                    if (item.channel.isNotBlank() && !channelResult) {
                         Text(
                             item.channel,
                             modifier = if (item.channelId.isNotBlank()) Modifier.clickable(onClick = onChannelClick) else Modifier,
@@ -1189,6 +1219,7 @@ internal fun VideoCard(
                             "shorts" -> stringResource(R.string.filter_shorts)
                             "live" -> stringResource(R.string.filter_live)
                             "playlist" -> stringResource(R.string.playlist)
+                            "channel" -> stringResource(R.string.filter_channels)
                             else -> item.kind.takeIf { it != "video" }
                         }
                         val viewCountLabel = item.viewCount.takeIf { it > 0L }
@@ -1210,13 +1241,13 @@ internal fun VideoCard(
                         expanded = moreActionsExpanded,
                         onDismissRequest = { moreActionsExpanded = false },
                     ) {
-                        if (!unavailable) {
+                        if (!unavailable && !channelResult) {
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text(stringResource(R.string.add_to_queue)) },
                                 onClick = { moreActionsExpanded = false; onQueue() },
                             )
                         }
-                        if (item.kind != "playlist" && !unavailable) {
+                        if (item.kind != "playlist" && !unavailable && !channelResult) {
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text(stringResource(R.string.download)) },
                                 onClick = { moreActionsExpanded = false; onDownload() },
@@ -1225,12 +1256,12 @@ internal fun VideoCard(
                                 text = { Text(stringResource(R.string.save_for_later)) },
                                 onClick = { moreActionsExpanded = false; onSave() },
                             )
-                            if (item.channelId.isNotBlank()) {
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text(stringResource(if (followed) R.string.followed else R.string.follow)) },
-                                    onClick = { moreActionsExpanded = false; followed = onToggleFollow() },
-                                )
-                            }
+                        }
+                        if (item.channelId.isNotBlank() && !unavailable) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(stringResource(if (followed) R.string.followed else R.string.follow)) },
+                                onClick = { moreActionsExpanded = false; followed = onToggleFollow() },
+                            )
                         }
                         androidx.compose.material3.DropdownMenuItem(
                             text = { Text(stringResource(R.string.open_url)) },

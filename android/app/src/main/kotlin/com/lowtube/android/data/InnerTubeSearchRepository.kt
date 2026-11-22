@@ -67,7 +67,12 @@ class InnerTubeSearchRepository(context: Context? = null) {
     internal var playerClientStreamSummaryObserver: ((PlayerClientStreamSummary) -> Unit)? = null
     internal var playerRequestOverrideForAcceptance: ((String, String, String, String) -> JSONObject)? = null
 
-    suspend fun search(input: String, continuation: String? = null, language: String = "en"): SearchPage =
+    suspend fun search(
+        input: String,
+        continuation: String? = null,
+        language: String = "en",
+        searchFilter: String = "all",
+    ): SearchPage =
         withContext(Dispatchers.IO) {
             operationMutex.withLock {
                 throwIfCoolingDown()
@@ -89,7 +94,10 @@ class InnerTubeSearchRepository(context: Context? = null) {
                             channelBrowseId = browse.optString("browseId")
                             body.put("browse", browse)
                         }
-                        else -> body.put("query", query)
+                        else -> {
+                            body.put("query", query)
+                            if (searchFilter == "channel") body.put("params", CHANNEL_SEARCH_FILTER_PARAMS)
+                        }
                     }
                 } else body.put("continuation", continuation)
                 val requestBody = if (channelUrl && continuation.isNullOrBlank()) {
@@ -128,7 +136,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
                         ?: extractCommentContinuation(initial)
                         ?: return@withLock YouTubeCommentPage(emptyList(), null, countText(initial))
                 }
-                val root = requestNextContinuation(language, token!!)
+                val root = requestNextContinuation(language, token)
                 val comments = (initial?.let(::parseYouTubeComments).orEmpty() + parseYouTubeComments(root))
                     .distinctBy { it.id }
                     .take(MAX_COMMENT_PAGE_ITEMS)
@@ -1786,6 +1794,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
                             }
                             "nextContinuationData" -> continuation = renderer?.optString("continuation")?.takeIf(String::isNotBlank)
                             "videoRenderer", "gridVideoRenderer", "reelItemRenderer" -> add(legacyVideo(renderer, key))
+                            "channelRenderer", "gridChannelRenderer" -> add(channelResult(renderer))
                             "playlistVideoRenderer", "playlistPanelVideoRenderer" -> add(legacyVideo(renderer, key, preserveUnavailable = true))
                             "playlistRenderer", "gridPlaylistRenderer" -> add(playlist(renderer))
                             "lockupViewModel" -> add(lockup(renderer))
@@ -1952,10 +1961,51 @@ class InnerTubeSearchRepository(context: Context? = null) {
         )
     }
 
+    private fun channelResult(renderer: JSONObject?): VideoItem? {
+        renderer ?: return null
+        val id = renderer.optString("channelId")
+            .ifBlank { nestedString(renderer, "navigationEndpoint", "browseEndpoint", "browseId") }
+            .takeIf(CHANNEL_ID::matches) ?: return null
+        val title = text(renderer.opt("title")).trim().take(250)
+        if (title.isBlank()) return null
+        val avatar = channelImageUrl(renderer.opt("thumbnail"))
+            .ifBlank { channelAvatar(renderer) }
+        val description = text(renderer.opt("descriptionSnippet")).take(500)
+        return VideoItem(
+            id = id,
+            title = title,
+            channel = title,
+            channelId = id,
+            kind = "channel",
+            thumbnailUrl = avatar,
+            channelAvatarUrl = avatar,
+            description = description,
+            url = "https://www.youtube.com/channel/$id",
+        )
+    }
+
     private fun lockup(renderer: JSONObject?): VideoItem? {
         renderer ?: return null
         val id = renderer.optString("contentId")
         val type = renderer.optString("contentType")
+        if (type.contains("CHANNEL", true)) {
+            val channelId = id.takeIf(CHANNEL_ID::matches) ?: return null
+            val channelMetadata = renderer.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel")
+            val channelTitle = text(channelMetadata?.opt("title")).trim().take(250)
+            if (channelTitle.isBlank()) return null
+            val avatar = channelImageUrl(renderer.opt("contentImage"))
+                .ifBlank { channelImageUrl(renderer.opt("thumbnail")) }
+            return VideoItem(
+                id = channelId,
+                title = channelTitle,
+                channel = channelTitle,
+                channelId = channelId,
+                kind = "channel",
+                thumbnailUrl = avatar,
+                channelAvatarUrl = avatar,
+                url = "https://www.youtube.com/channel/$channelId",
+            )
+        }
         val isPlaylist = type.contains("PLAYLIST", true) || type.contains("PODCAST", true)
         if (isPlaylist && !isPlaylistId(id)) return null
         val isShortsType = type.contains("SHORTS", true)
@@ -2359,6 +2409,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
         private val VIEW_COUNT_MARKER = Regex("(?i)\\bviews?\\b|перегляд|просмотр|vues?|aufrufe|visuali[sz]ações|visualizzazioni")
         private val VIEW_COUNT_NUMBER = Regex("(?i)(\\d[\\d.,\\s\\u00A0]*)(?:\\s*)(K|M|B|thousand|million|billion|тыс\\.?|тысяч(?:а|и)?|млн|миллион(?:а|ов)?|млрд|миллиард(?:а|ов)?)?")
         private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
+        private const val CHANNEL_SEARCH_FILTER_PARAMS = "EgIQAg=="
         private val HANDLE = Regex("^@[^/?#\\s]{1,100}$")
         private val SUPPORTED_DOWNLOAD_MIME_TYPES = setOf("video/mp4", "video/webm", "audio/mp4", "audio/webm", "audio/mpeg")
         private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024

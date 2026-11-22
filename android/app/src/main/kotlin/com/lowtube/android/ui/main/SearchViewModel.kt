@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 
 data class SearchUiState(
     val query: String = "",
+    val searchFilter: String = "all",
     val requestLanguage: String = "en",
     val items: List<VideoItem> = emptyList(),
     val continuation: String? = null,
@@ -137,7 +138,13 @@ class SearchViewModel(
         if (!mutableState.value.isHome) return
         val previous = savedSearch
         if (previous?.loading == true) {
-            search(previous.query, previous.requestLanguage, requestFailedMessage = requestFailedMessage, pageSize = pageSize)
+            search(
+                previous.query,
+                previous.requestLanguage,
+                requestFailedMessage = requestFailedMessage,
+                pageSize = pageSize,
+                searchFilter = previous.searchFilter,
+            )
             return
         }
         generation++
@@ -159,6 +166,7 @@ class SearchViewModel(
         emptySearchMessage: String = DEFAULT_EMPTY_SEARCH_MESSAGE,
         requestFailedMessage: String = DEFAULT_REQUEST_FAILED_MESSAGE,
         pageSize: Int = FeedPagePolicy.DEFAULT_PAGE_SIZE,
+        searchFilter: String = "all",
     ) {
         require(pageSize in FeedPagePolicy.MIN_PAGE_SIZE..FeedPagePolicy.MAX_PAGE_SIZE)
         val normalized = query.trim()
@@ -171,9 +179,16 @@ class SearchViewModel(
         val requestGeneration = ++generation
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            mutableState.value = SearchUiState(query = normalized, requestLanguage = language, loading = true, searched = true, displayLimit = pageSize)
+            mutableState.value = SearchUiState(
+                query = normalized,
+                searchFilter = searchFilter,
+                requestLanguage = language,
+                loading = true,
+                searched = true,
+                displayLimit = pageSize,
+            )
             try {
-                val page = repository.search(normalized, language = language)
+                val page = repository.search(normalized, language = language, searchFilter = searchFilter)
                 if (requestGeneration == generation) {
                     mutableState.value = mutableState.value.copy(
                         requestLanguage = language,
@@ -238,7 +253,12 @@ class SearchViewModel(
                         current.discoveryLanguage,
                         token,
                     )
-                else repository.search(current.query, continuation = token, language = current.requestLanguage)
+                else repository.search(
+                    current.query,
+                    continuation = token,
+                    language = current.requestLanguage,
+                    searchFilter = current.searchFilter,
+                )
                 if (requestGeneration == generation) {
                     val merged = (current.items + page.items).distinctBy { it.kind + ":" + it.id }.take(5_000)
                     val requestedTokens = current.requestedContinuationFingerprints + tokenFingerprint
