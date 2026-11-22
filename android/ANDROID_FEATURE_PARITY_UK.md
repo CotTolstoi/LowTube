@@ -148,6 +148,8 @@
 
 - [ ] Android-проєкт незалежний від Windows `.exe`, mpv IPC, WinForms/WPF, `System.Drawing` і D3D11VA.
 - [ ] Мінімальний API23 налаштовано; APK збирається/встановлюється та базові search/settings/playback сценарії перевірено на API23 AVD і API33 пристрої. Окремий Downloads screen також відкрився на API23. Повний acceptance і всі функції ще не пройдено на цих рівнях.
+
+22.11.2026, 0.1.50: свіжий APK встановлено на Android 6/API23 x86_64 AVD. MainActivity top-resumed; UI hierarchy показала For you, Search, Subscriptions, Profile, feed categories та картки; playback не запускався. Цей smoke перевіряє сумісність shell/resources на API23, але не закриває повний search/settings/playback acceptance.
 - [ ] Актуальна фізична arm64-перевірка, плюс оцінка armeabi-v7a лише якщо це підтримуватиме обраний runtime/dependencies.
 - [ ] Offline/build перевірки окремі від мережевих/акаунтних, фізичного аудіо, codec/GPU й відновлення після background/process death.
 - [x] EN/UK/RU string resource keys: `android/tools/Verify-LocaleResourceParity.ps1` перевіряє однакові 333 записи в кожному каталозі; API23 instrumentation перевіряє самоназви `English`, `Русский`, `Українська` в усіх трьох локалях. Повна лінгвістична редактура всіх UI рядків і acceptance кожного екрану лишаються окремою роботою.
