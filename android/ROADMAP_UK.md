@@ -1,5 +1,9 @@
 # LowTube Android — ціль і план перенесення
 
+## Діагностика гостьових рекомендацій — 2026-11-22 (не реліз)
+
+На Android 6/API23 перевірив анонімний InnerTube `browseId=FEwhat_to_watch`: відповідь успішна, але `richGridRenderer` містить нуль карток. Додавання web API key і проходження `secondaryContents` не змінили результат; UI показав наявний тематичний fallback. Тому анонімний endpoint не вважається реалізацією домашніх рекомендацій і не залишений у вихідному коді. Авторизований Home через `YouTubeAccountHistoryRepository.home(...)` існує, але лишається неперевіреним наскрізно без активного account token/session. Пріоритет — розблокувати OAuth/client configuration або отримати підтримувану сесію; для гостей лишається локально доступний тематичний каталог.
+
 ## Версія 0.1.104 — 2026-11-22
 
 AutoRecover після двох послідовних HTTP 403 тепер робить не більше двох повторних resolver-запитів: спочатку з WEB-first, потім з IOS-first порядком клієнтів. IOS retry зберігає бажану максимальну якість; наявне відновлення зберігає позицію, швидкість і стан відтворення, а невдача fallback повертається до збереженого MediaItem. HTTP 403 під час самого fallback resolution також може використати наступну спробу; загальний ліміт AutoRecover лишається дві спроби. Точковий `PlaybackRecoveryPolicyTest` пройшов 4/4; `:app:assembleDebug` та `:app:assembleDebugAndroidTest` завершилися успішно. На Android 6/API23 AVD bounded playback acceptance вибрав H.264 720p itag 136 + audio fallback itag 18, змінив медіапозицію з 28 646 до 30 689 ms, `loadErrors=0`, без PlaybackException і нижче 2 хвилин. Цей ролик не відтворив HTTP 403, отже сам WEB→IOS recovery шлях лишається непідтвердженим на живій помилці. Xiaomi Pad 6 не оновлювався; LowTube лишився на `0.1.95` у foreground. Нова збірка має versionCode 105 і мінімум API 23.
