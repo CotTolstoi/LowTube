@@ -1,18 +1,14 @@
 # Git у процесі розробки LowTube
 
-## Гілки та три незв’язані історії на `origin`
+## Гілки та чиста схема на `origin`
 
-Репозиторій використовує окремі гілки (або worktree) для платформ і експериментів:
+Репозиторій `origin` (`https://github.com/CotTolstoi/LowTube.git`) має чисту спільну історію вихідного коду з трьома активними гілками (колишні незв’язані гілки перенесено до архівного репозиторію `LowTube-archive`):
 
-- `lowtube-main` (tracking `origin/lowtube-main`) — стабільний Windows-клієнт `0.12.3`.
-- `android-main` (від `codex/android-shorts-continuation`) — Android-клієнт (`android/`).
-- `experiment/new-ui-0124` — відкладений експеримент docked WinForms UI.
+1. `lowtube-main` ↔ `origin/lowtube-main` — стабільний Windows-клієнт `0.12.3`.
+2. `android-main` ↔ `origin/android-main` — Android-клієнт (`android/`).
+3. `experiment/new-ui-0124` ↔ `origin/experiment/new-ui-0124` — відкладений експеримент docked WinForms UI.
 
-На `origin` (`https://github.com/CotTolstoi/LowTube.git`) є **три окремі кореневі історії**, які не можна зливати між собою:
-
-1. **Вихідний код (корінь `1d6291e`):** `lowtube-main` ↔ `origin/lowtube-main` (Windows) та `android-main` / `codex/android-shorts-continuation` ↔ `origin/codex/android-shorts-continuation` (Android).
-2. **Пакетні Windows-релізи (корінь `cb63a42`):** `origin/main` та `origin/0.12.3` (beta-архіви без `tests/` і `handoff/`). **Не зливати з `lowtube-main`!**
-3. **Публікація Android APK (корінь `e0ecf05`):** `origin/android` (зібрані `.apk` і `ANDROID_APK.md`). **Не зливати з `android-main`!**
+Не змішуйте гілки Windows і Android та не зливайте в код-гілки сторонні чи архівні історії з `LowTube-archive`.
 
 ## Модель роботи
 
@@ -64,7 +60,7 @@ git config user.email "Твоя адреса для Git"
 
 ## Публікація та відновлення
 
-Локальний репозиторій підключено до `origin` (`CotTolstoi/LowTube`) з `push.default = simple`, але **`git push` не виконується без явного запиту користувача**; ніколи не пуште у незв’язані гілки (`origin/main`, `origin/0.12.3`, `origin/android`) автоматично. Перед синхронізацією з `origin` перевірте, що тягнете правильну гілку (`origin/lowtube-main` для Windows або `origin/codex/android-shorts-continuation` для Android).
+Локальний репозиторій підключено до `origin` (`CotTolstoi/LowTube`) з `push.default = simple`, але **`git push` не виконується без явного запиту користувача**; перед синхронізацією з `origin` перевірте, що тягнете правильну гілку (`origin/lowtube-main` для Windows або `origin/android-main` для Android).
 
 ```powershell
 git status --short --branch

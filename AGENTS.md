@@ -1,7 +1,7 @@
 # LowTube — instructions for coding agents (Android branch)
 
-Read `android/ROADMAP_UK.md`, `android/ANDROID_FEATURE_PARITY_UK.md` and `android/ANDROID_RESOURCE_PROFILE_UK.md` before changes.
-The `android-main` branch is dedicated to the **Android** application in `android/` (Kotlin, Jetpack Compose, AndroidX Media3, SQLite, `minSdk 23`, current snapshot `0.1.8-android-dev`).
+Read `android/ROADMAP_UK.md`, `android/ANDROID_FEATURE_PARITY_UK.md`, `android/ANDROID_RESOURCE_PROFILE_UK.md` and `android/GOOGLE_SIGN_IN_SETUP_UK.md` before changes.
+The `android-main` branch is dedicated to the **Android** application in `android/` (Kotlin, Jetpack Compose, AndroidX Media3, SQLite, `minSdk 23`, current snapshot `0.1.136-android-dev`, `versionCode 137`).
 The stable **Windows** WinForms `0.12.3` client lives on the `lowtube-main` branch. **Do not edit Windows `src/` on `android-main`.**
 
 ## User requirements
@@ -10,15 +10,16 @@ The stable **Windows** WinForms `0.12.3` client lives on the `lowtube-main` bran
 - Discuss substantial functional/architectural changes before implementing them.
 - Target Android 6.0+ (`minSdk 23`, one unified feature set with API-appropriate fallbacks) and the user's physical **Xiaomi Pad 6 (`pipa`, `23043RP34G`, API 33)** alongside API 23/33 AVDs.
 - **No equalizer on Android:** the user explicitly decided (2026-11-17) not to port EQ to Android. Do not add Android EQ UI or DSP.
+- **No LowForge / no external resolver:** do not use LowForge or integrate an external resolver; QuickJS is allowed as the isolated JS engine.
 - English is default UI; preserve English/Ukrainian/Russian catalogs (`Verify-LocaleResourceParity.ps1`) and light/dark themes.
-- **Google sign-in & privacy:** never copy Windows browser cookies/sessions automatically, never use embedded WebView sign-in, never bundle microG or third-party OAuth client IDs, and never commit/print tokens, client secrets or user data. Real OAuth/`youtube.readonly` remains blocked until the owner configures their Google Cloud project (`com.lowtube.android` + SHA-1).
+- **Google sign-in & privacy:** the Google Cloud branding name is `LowStream` with package `com.lowtube.android`. Local builds enable OAuth via Gradle properties `-PgoogleSignInConfigured=true` and `-PgoogleWebClientId=<id>` (see `android/GOOGLE_SIGN_IN_SETUP_UK.md`). Never copy Windows/browser cookies automatically, never use embedded WebView sign-in, never bundle microG or third-party OAuth client IDs, and never commit/print client secrets, tokens, cookies or private user data.
 
 ## Git workflow
 
 - Follow `GIT_WORKFLOW_UK.md`. Start by checking `git status --short --branch`; preserve any existing local changes.
 - Use one task branch from `android-main` per Android code or documentation task; merge completed task branches into `android-main` only after review and relevant validation.
-- Never merge unrelated histories (`origin/android`, `origin/main`, `origin/0.12.3`) into `android-main`, and never overwrite Windows files from this branch.
-- Stage explicit reviewed paths, not the whole workspace by default. Never commit `.apk`, `.gradle`, `build/`, user data, local diagnostics or secrets into code branches (`origin/android` holds APK releases separately).
+- Clean `origin` (`CotTolstoi/LowTube`) tracks `origin/lowtube-main`, `origin/android-main`, and `origin/experiment/new-ui-0124` (former unrelated branches moved to `LowTube-archive`). Never merge `origin/lowtube-main` or archive release branches into `android-main`, and never overwrite Windows files from this branch.
+- Stage explicit reviewed paths, not the whole workspace by default. Never commit `.apk`, `.gradle`, `build/`, user data, local diagnostics or secrets into code branches.
 - Do not push changes (`git push`) or modify remote branches without an explicit user request.
 - Use small commits with `<type>: <short description>` messages. Report the commit and validation result when finishing a task.
 
