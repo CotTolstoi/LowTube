@@ -1,0 +1,70 @@
+name: Android Checks
+
+on:
+  push:
+    branches:
+      - android-main
+    paths:
+      - "android/**"
+      - ".github/workflows/android-checks.yml"
+  pull_request:
+    branches:
+      - android-main
+    paths:
+      - "android/**"
+      - ".github/workflows/android-checks.yml"
+
+jobs:
+  unit-tests-and-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify EN/UK/RU string resource parity
+        run: |
+          python3 - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          res_root = Path("app/src/main/res")
+
+          def keys(folder: str) -> set[str]:
+              tree = ET.parse(res_root / folder / "strings.xml")
+              return {
+                  f"{elem.tag}:{elem.attrib['name']}"
+                  for elem in tree.getroot()
+                  if "name" in elem.attrib
+              }
+
+          base = keys("values")
+          failed = False
+          for folder, label in [("values-uk", "UK"), ("values-ru", "RU")]:
+              loc = keys(folder)
+              missing = sorted(base - loc)
+              extra = sorted(loc - base)
+              print(f"{label}: {len(loc)} keys (missing={len(missing)}, extra={len(extra)})")
+              if missing or extra:
+                  failed = True
+                  if missing:
+                      print("  MISSING:", missing)
+                  if extra:
+                      print("  EXTRA:", extra)
+          sys.exit(1 if failed else 0)
+          PY
+
+      - name: Run JVM unit tests and assemble debug APK
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-configuration-cache
