@@ -1,5 +1,11 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.115 — 2026-11-22 (повтор сторінки рекомендацій після мережевої помилки)
+
+У стрічці Search/For you кнопка для continuation тепер показує «Повторити» після невдалого мережевого завантаження, якщо той самий continuation token ще можна повторити. Для вже завантажених і локально буферизованих карток залишається «Завантажити ще»; це не стирає показані результати й не створює новий пошуковий запит. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Автоматизовані тести не запускалися; playback-код не змінювався, відео не запускалося. APK 0.1.115 (versionCode 116, minSdk 23), 26 246 952 bytes, SHA-256 `48F5DBFE0654A05974F0763E25C8A2B59A691073DE54E3628EBF1090DE60286D`; source commit `e370030`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.115.apk).
+
+APK встановлено й MainActivity відкрито на Pad 6 та Android 6/API23 AVD. Pad 6 лишився на незавершеному початковому налаштуванні без зміни виборів. П’ятисекундний idle sample на Pad 6: CPU 0%, PSS 163,2 MiB, RSS 249,9 MiB, RAM 5612/918 MiB total/available. Це одиничний знімок, не benchmark.
+
 ## Версія 0.1.114 — 2026-11-22 (останній fallback resolver-а відтворення)
 
 До шляху звичайного відтворення додано `ANDROID_VR` після Android/WEB/IOS як останній клієнтський fallback перед MWEB, якщо попередні відповіді не містять придатного потоку. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Через зміну resolver-а виконано одну обмежену перевірку на Android 6/API23 AVD: `dQw4w9WgXcQ` відтворювався до позиції 30 164 ms і був поставлений на паузу; `PlaybackState` не містив помилки, HTTP 403 не спостерігався. Обрався звичайний `ANDROID` itag 18, тому саме новий VR fallback цією перевіркою не охоплений і лишається неперевіреним на живій відповіді. Автоматизовані тести не запускалися. APK 0.1.114 (versionCode 115, minSdk 23) розміром 26 246 950 bytes, SHA-256 `D0A541497E5F767C59ABABEBB1BCCAC382BB80B84A6253F722777F28D48CCDBC`; source code commit `1dd3a35`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.114.apk).

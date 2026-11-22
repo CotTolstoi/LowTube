@@ -1,5 +1,7 @@
 # Android-функціональність LowTube — чекліст паритету
 
+22.11.2026: на continuation помилці рекомендацій кнопка змінюється з «Завантажити ще» на «Повторити», якщо токен сторінки лишився доступний; buffered results і поточна стрічка зберігаються. APK 0.1.115 встановлено на Pad 6 та Android6/API23 AVD, MainActivity відкрита; API23 MediaSession зупинена, playback-код не змінювався.
+
 22.11.2026: у playback resolver доданий останній `ANDROID_VR` fallback після Android/WEB/IOS і перед MWEB. Збірка 0.1.114 пройшла; bounded Android6/API23 playback перевірив лише стандартний Android itag 18 до 30,164 ms, без HTTP 403/Media3 error, потім відео поставлено на паузу. VR шлях не був вибраний і потребує окремого живого підтвердження. Pad 6 оновлено на 0.1.114 і залишено на first-run setup; відео на планшеті не запускалось.
 
 22.11.2026: APK 0.1.113 (minSdk 23) встановився й запустив MainActivity на Android 6/API23 x86_64 AVD; package manager підтвердив versionCode 114, Activity лишилася resumed. Це перевірка install/launch на мінімальному API для поточної збірки; повні API23 функціональні сценарії залишаються відкритими.
