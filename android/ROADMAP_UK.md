@@ -1,5 +1,15 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.43 — 2026-11-22
+
+Персональну вкладку **For you** для підключеного Google-акаунта під’єднано до експериментального YouTube InnerTube `FEwhat_to_watch` із OAuth access token та read-only дозволом; для імпортованої browser-сесії вже наявний той самий персональний шлях, а гостьові тематичні рекомендації не змінені. Дозвіл запитується під час відкриття персональної стрічки. Endpoint приватний і може змінитися; live запит із Google-токеном та пагінацію не перевіряв, тож сумісність цього шляху не підтверджена.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.43-android-dev`, versionCode 44, minSdk 23 встановлено на Xiaomi Pad 6 і Android 6/API23 AVD; `MainActivity` лишилася top-resumed на Pad 6. Player behavior не змінено, playback не запускався. Foreground snapshot Pad 6: CPU 0,0%, PSS 257 411 KiB, RSS 346 600 KiB, SwapPss 462 KiB; точковий знімок, не benchmark.
+
+APK: 24 786 203 bytes, SHA-256 `63CB7C6B832218AC61C6011FD7BA6DB9C6E412A55E926EBB02E262AB5E9CAB7B`.
+
+Вихідний код — commit `dc3fca9` у `codex/android-shorts-continuation`; APK і release metadata — commit `fddd54c` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.43.apk). Завантажений APK звірено за розміром і SHA-256.
+
 ## Версія 0.1.42 — 2026-11-22
 
 У розгорнутих коментарях watch-сторінки додано дію **Reply** та inline composer відповіді. Написання відповіді використовує офіційний `comments.insert`; parent ID береться з ID верхнього коментаря, отриманого InnerTube renderer. Для нового коментаря та відповіді запитується окремий `youtube.force-ssl` scope лише після явного натискання кнопки надсилання. Реальний OAuth/API запит не запускався, тому відповідність ID гілки для live-відповіді, політики каналу й оновлення серверної стрічки ще потребують acceptance.
