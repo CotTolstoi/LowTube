@@ -95,6 +95,15 @@ internal object DiagnosticReportFormatter {
             val status = snapshot.playbackFailure.httpStatusCode?.let { ", HTTP $it" }.orEmpty()
             appendLine("Last playback error: ${snapshot.playbackFailure.errorCodeName}$status")
         }
+        snapshot.playbackFailure.mediaLoadFailure?.let { load ->
+            appendLine(
+                "Failed media request: host=${load.host}, path=${load.path.ifBlank { "other" }}, " +
+                    "itag=${load.itag ?: "unknown"}, track=${load.trackType}, mime=${load.sampleMimeType.ifBlank { "unknown" }}, " +
+                    "position=${load.requestPosition}, length=${load.requestLength}, bytes=${load.bytesLoaded}, " +
+                    "duration=${load.loadDurationMs} ms, HTTP=${load.httpStatusCode ?: "unknown"}, " +
+                    "n=${load.hasNParameter}, poToken=${load.hasPoToken}",
+            )
+        }
         val jobs = snapshot.downloadJobs
         if (jobs == null) {
             appendLine("Download jobs: unavailable")
@@ -124,7 +133,7 @@ internal object DiagnosticReportFormatter {
                     "${sample.availableRamEndMiB.coerceAtLeast(0)} MiB of ${sample.totalRamMiB.coerceAtLeast(0)} MiB",
             )
         }
-        appendLine("Privacy: this report excludes account details, video titles/IDs, URLs, search history, cookies, and tokens.")
+        appendLine("Privacy: this report excludes account details, video titles/IDs, full URLs/query values, search history, cookies, and tokens; it may include the canonical CDN host/path and media range metadata.")
     }
 
     private fun hardwareStatus(status: Int): String = when (status) {
