@@ -117,6 +117,9 @@ fun MainNavigation(
     onRateGoogleYouTubeVideo: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
         completion(Result.failure(IllegalStateException("Google account video ratings are unavailable.")))
     },
+    onPostGoogleYouTubeComment: (String, String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, _, completion ->
+        completion(Result.failure(IllegalStateException("Google account comments are unavailable.")))
+    },
     onDarkThemeChanged: (Boolean) -> Unit,
     onLanguageChanged: (String) -> Unit,
     uiScale: Float = UiScaleOptions.DEFAULT,
@@ -1102,6 +1105,9 @@ fun MainNavigation(
                     onRateYouTubeVideo = { videoId, rating, completion ->
                         if (googleAccountEmail.isNotBlank()) onRateGoogleYouTubeVideo(videoId, rating, completion)
                         else onRateBrowserYouTubeVideo(videoId, rating, youtubeLibraryAccountKey, completion)
+                    },
+                    onPostGoogleYouTubeComment = { videoId, channelId, text, completion ->
+                        onPostGoogleYouTubeComment(videoId, channelId, text, completion)
                     },
                     onSaveBrowserYouTubeWatchLater = { videoId, completion ->
                         onEditBrowserYouTubeWatchLater(videoId, youtubeLibraryAccountKey, true, completion)

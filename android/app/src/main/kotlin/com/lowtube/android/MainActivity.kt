@@ -309,6 +309,7 @@ class MainActivity : ComponentActivity() {
             onEditBrowserYouTubeWatchLater = ::editBrowserYouTubeWatchLater,
             onRateBrowserYouTubeVideo = ::rateBrowserYouTubeVideo,
             onRateGoogleYouTubeVideo = ::rateGoogleYouTubeVideo,
+            onPostGoogleYouTubeComment = ::postGoogleYouTubeComment,
             onDarkThemeChanged = { enabled ->
               darkTheme = enabled
               getSharedPreferences("lowtube_settings", MODE_PRIVATE).edit().putBoolean("dark_theme", enabled).apply()
@@ -915,6 +916,23 @@ class MainActivity : ComponentActivity() {
     requestYouTubeAuthorizedData(
       YOUTUBE_MANAGE_SCOPE,
       { accessToken -> youtubeDataApi.rateVideo(accessToken, videoId, requested) },
+      completion,
+    )
+  }
+
+  private fun postGoogleYouTubeComment(
+    videoId: String,
+    channelId: String,
+    text: String,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before commenting.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.postVideoComment(accessToken, videoId, channelId, text) },
       completion,
     )
   }

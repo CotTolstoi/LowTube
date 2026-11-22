@@ -259,6 +259,48 @@ class YouTubeDataApiRepository {
         }
     }
 
+    /** Publishes a top-level video comment after the UI explicitly asks the user to authorize and send it. */
+    suspend fun postVideoComment(accessToken: String, videoId: String, channelId: String, text: String) = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
+        require(CHANNEL_ID.matches(channelId)) { "This video does not have a valid YouTube channel ID." }
+        val commentText = text.trim()
+        require(commentText.isNotEmpty()) { "A comment cannot be empty." }
+        require(commentText.codePointCount(0, commentText.length) <= MAX_COMMENT_CODE_POINTS) {
+            "This comment is too long. Shorten it and try again."
+        }
+        val body = JSONObject()
+            .put("snippet", JSONObject()
+                .put("channelId", channelId)
+                .put("videoId", videoId)
+                .put("topLevelComment", JSONObject()
+                    .put("snippet", JSONObject().put("textOriginal", commentText))))
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/commentThreads")
+            .addQueryParameter("part", "snippet")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .post(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val errorBody = readErrorBody(response)
+                val reason = Regex(""""reason"\s*:\s*"([A-Za-z]+)"""")
+                    .find(errorBody)?.groupValues?.getOrNull(1).orEmpty()
+                throw IOException(commentMutationError(response.code, reason))
+            }
+        }
+    }
+
     private fun currentRating(accessToken: String, videoId: String): String =
         HttpUrl.Builder()
             .scheme("https")
@@ -408,6 +450,17 @@ class YouTubeDataApiRepository {
         }
     }
 
+    private fun commentMutationError(statusCode: Int, reason: String): String = when {
+        reason == "commentTextTooLong" -> "This comment is too long. Shorten it and try again."
+        reason == "commentTextRequired" -> "A comment cannot be empty."
+        reason == "ineligibleAccount" -> "This Google account is not linked to a YouTube channel that can comment."
+        reason == "commentsDisabled" -> "Comments are disabled for this video."
+        statusCode == 401 -> "YouTube authorization expired. Try sending the comment again."
+        statusCode == 403 -> "YouTube denied this comment. Check account eligibility and YouTube API access."
+        statusCode == 404 -> "This video could not be found. Refresh it and try again."
+        else -> "YouTube could not post the comment (HTTP $statusCode). Try again later."
+    }
+
     private fun readErrorBody(response: okhttp3.Response): String = response.body?.let { body ->
         runCatching { readBounded(body.byteStream(), MAX_ERROR_BYTES) }.getOrDefault("")
     }.orEmpty()
@@ -425,6 +478,7 @@ class YouTubeDataApiRepository {
         private const val MAX_NAME_LENGTH = 160
         private const val MAX_TITLE_LENGTH = 250
         private const val MAX_ACCESS_TOKEN_LENGTH = 8192
+        private const val MAX_COMMENT_CODE_POINTS = 10000
         private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
         private val PLAYLIST_ID = Regex("^[A-Za-z0-9_-]{1,256}$")
         private val VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")

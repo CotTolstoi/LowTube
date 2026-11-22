@@ -113,6 +113,11 @@
     <string name="load_more_comments">Загрузить ещё комментарии</string>
     <string name="youtube_comments_empty">Для этого видео нет комментариев.</string>
     <string name="youtube_comments_failed">Не удалось загрузить комментарии. Попробуйте ещё раз.</string>
+    <string name="youtube_comment_write">Добавить комментарий</string>
+    <string name="youtube_comment_placeholder">Напишите публичный комментарий…</string>
+    <string name="youtube_comment_send">Комментировать</string>
+    <string name="youtube_comment_sent">Комментарий отправлен</string>
+    <string name="youtube_comment_failed">Не удалось отправить комментарий. Попробуйте ещё раз.</string>
     <string name="youtube_comment_author">Пользователь YouTube</string>
     <string name="youtube_pinned_comment">Закреплённый комментарий</string>
     <string name="comments_sort_top">Популярные</string>

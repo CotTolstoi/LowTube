@@ -113,6 +113,11 @@
     <string name="load_more_comments">Load more comments</string>
     <string name="youtube_comments_empty">No comments are available for this video.</string>
     <string name="youtube_comments_failed">Could not load comments. Try again.</string>
+    <string name="youtube_comment_write">Add a comment</string>
+    <string name="youtube_comment_placeholder">Write a public comment…</string>
+    <string name="youtube_comment_send">Comment</string>
+    <string name="youtube_comment_sent">Comment sent</string>
+    <string name="youtube_comment_failed">Could not post the comment. Try again.</string>
     <string name="youtube_like">Like</string>
     <string name="youtube_dislike">Dislike</string>
     <string name="youtube_rating_saved">Rating updated on YouTube.</string>

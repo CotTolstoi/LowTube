@@ -121,6 +121,9 @@ fun PlaybackScreen(
     onSaveBrowserYouTubeWatchLater: (String, (Result<Unit>) -> Unit) -> Unit = { _, done ->
         done(Result.failure(IllegalStateException("Import an active YouTube browser session first.")))
     },
+    onPostGoogleYouTubeComment: (String, String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, _, done ->
+        done(Result.failure(IllegalStateException("Sign in with Google before commenting.")))
+    },
     isFollowing: Boolean,
     onToggleFollow: (VideoItem) -> Boolean,
     localAudioTrack: LocalAudioTrack?,
@@ -189,6 +192,9 @@ fun PlaybackScreen(
     var commentsBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var commentsLoaded by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var commentsMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
+    var commentDraft by rememberSaveable(video.id, playbackRequestId) { mutableStateOf("") }
+    var commentPostBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
+    var commentPostMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
     val historyGeneration = remember(library, video.id, playbackRequestId) { library.watchHistoryGeneration }
     var displayedFollowState by remember(video.id, playbackRequestId) { mutableStateOf(isFollowing) }
     var readyNotified by remember(video.id, playbackRequestId) { mutableStateOf(false) }
@@ -1205,6 +1211,56 @@ fun PlaybackScreen(
                             }
                         }
                         if (commentsExpanded) {
+                            if (googleRatingAvailable && watchedVideo.channelId.matches(Regex("^UC[A-Za-z0-9_-]{22}$"))) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = commentDraft,
+                                        onValueChange = { commentDraft = it.take(10000); commentPostMessage = "" },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = !commentPostBusy,
+                                        label = { Text(stringResource(R.string.youtube_comment_write)) },
+                                        placeholder = { Text(stringResource(R.string.youtube_comment_placeholder)) },
+                                        minLines = 2,
+                                        maxLines = 5,
+                                    )
+                                    androidx.compose.foundation.layout.Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (commentPostBusy) CircularProgressIndicator(Modifier.size(20.dp))
+                                        TextButton(
+                                            enabled = commentDraft.isNotBlank() && !commentPostBusy,
+                                            onClick = {
+                                                val submittedText = commentDraft.trim()
+                                                if (submittedText.isBlank() || commentPostBusy) return@TextButton
+                                                commentPostBusy = true
+                                                commentPostMessage = ""
+                                                onPostGoogleYouTubeComment(watchedVideo.id, watchedVideo.channelId, submittedText) { result ->
+                                                    result.onSuccess {
+                                                        commentDraft = ""
+                                                        commentPostMessage = context.getString(R.string.youtube_comment_sent)
+                                                        comments = emptyList()
+                                                        commentsContinuation = null
+                                                        commentsLoaded = false
+                                                        if (!commentsBusy) loadComments()
+                                                    }.onFailure { failure ->
+                                                        commentPostMessage = failure.message ?: context.getString(R.string.youtube_comment_failed)
+                                                    }
+                                                    commentPostBusy = false
+                                                }
+                                            },
+                                        ) { Text(stringResource(R.string.youtube_comment_send)) }
+                                    }
+                                    if (commentPostMessage.isNotBlank()) {
+                                        Text(
+                                            commentPostMessage,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (commentPostMessage == context.getString(R.string.youtube_comment_sent)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+                                }
+                            }
                             androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilterChip(
                                     selected = !commentsNewestFirst,

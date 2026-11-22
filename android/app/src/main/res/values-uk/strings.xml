@@ -113,6 +113,11 @@
     <string name="load_more_comments">Завантажити ще коментарі</string>
     <string name="youtube_comments_empty">Коментарів до цього відео немає.</string>
     <string name="youtube_comments_failed">Не вдалося завантажити коментарі. Спробуйте ще раз.</string>
+    <string name="youtube_comment_write">Додати коментар</string>
+    <string name="youtube_comment_placeholder">Напишіть публічний коментар…</string>
+    <string name="youtube_comment_send">Коментувати</string>
+    <string name="youtube_comment_sent">Коментар надіслано</string>
+    <string name="youtube_comment_failed">Не вдалося надіслати коментар. Спробуйте ще раз.</string>
     <string name="youtube_comment_author">Користувач YouTube</string>
     <string name="youtube_pinned_comment">Закріплений коментар</string>
     <string name="comments_sort_top">Популярні</string>
