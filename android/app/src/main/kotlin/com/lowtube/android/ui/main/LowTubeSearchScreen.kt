@@ -114,6 +114,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,6 +134,9 @@ fun LowTubeSearchScreen(
     youtubeHistoryMessage: String = "",
     youtubeHistoryHasMore: Boolean = false,
     onLoadYouTubeHistory: (Boolean) -> Unit = {},
+    onRequestYouTubeHomePage: (String?, (Result<com.lowtube.android.model.SearchPage>) -> Unit) -> Unit = { _, completion ->
+        completion(Result.failure(IllegalStateException("Google account recommendations are unavailable.")))
+    },
     onGoogleSignIn: () -> Unit,
     onImportYouTubeBrowserSession: () -> Unit = {},
     onGoogleSignOut: () -> Unit,
@@ -222,14 +226,27 @@ fun LowTubeSearchScreen(
         youtubeBrowserSessionConnected,
         youtubeLibraryAccountKey,
         googleAccountEmail,
+        onRequestYouTubeHomePage,
     ) {
-        if (youtubeBrowserSessionConnected && youtubeLibraryAccountKey.isNotBlank() && googleAccountEmail.isBlank()) {
-            { continuation ->
+        when {
+            googleAccountEmail.isNotBlank() -> {
+                { continuation ->
+                    suspendCancellableCoroutine { resultContinuation ->
+                        onRequestYouTubeHomePage(continuation) { result ->
+                            if (resultContinuation.isActive) resultContinuation.resumeWith(result)
+                        }
+                    }
+                }
+            }
+            youtubeBrowserSessionConnected && youtubeLibraryAccountKey.isNotBlank() -> {
+                { continuation ->
                 val session = withContext(Dispatchers.IO) { browserSessionStore.load() }
                     ?: throw IllegalStateException("The imported YouTube browser session has expired. Import it again.")
                 accountFeedRepository.home(session, continuation, AppLocale.language(context))
             }
-        } else null
+            }
+            else -> null
+        }
     }
     val activeHomePageLoader = accountHomePageLoader.takeIf { homeTopicCategory == "for_you" }
     val loadCurrentHome: (Boolean) -> Unit = { force ->

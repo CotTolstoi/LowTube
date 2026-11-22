@@ -95,6 +95,9 @@ fun MainNavigation(
     onRequestYouTubePlaylists: ((Result<List<YouTubePlaylist>>) -> Unit) -> Unit,
     onRequestYouTubePlaylistVideos: (String, (Result<List<VideoItem>>) -> Unit) -> Unit,
     onRequestYouTubeHistoryPage: (String?, (Result<SearchPage>) -> Unit) -> Unit,
+    onRequestYouTubeHomePage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, completion ->
+        completion(Result.failure(IllegalStateException("Google account recommendations are unavailable.")))
+    },
     onRequestYouTubeCookieHistoryPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, completion ->
         completion(Result.failure(IllegalStateException("Browser session history is unavailable.")))
     },
@@ -702,6 +705,7 @@ fun MainNavigation(
                     youtubeHistoryMessage = youtubeHistoryMessage,
                     youtubeHistoryHasMore = youtubeHistoryContinuation != null && youtubeHistoryPageCount < MAX_YOUTUBE_HISTORY_PAGES,
                     onLoadYouTubeHistory = loadYouTubeHistory,
+                    onRequestYouTubeHomePage = onRequestYouTubeHomePage,
                     onOpenSettings = { tab -> returnMainTab = tab; backStack.add(Settings) },
                     onOpenLibrary = { tab -> returnMainTab = tab; backStack.add(Library) },
                     selectedTab = mainTab,

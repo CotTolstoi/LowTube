@@ -301,6 +301,7 @@ class MainActivity : ComponentActivity() {
             onRequestYouTubePlaylists = ::loadYouTubePlaylists,
             onRequestYouTubePlaylistVideos = ::loadYouTubePlaylistVideos,
             onRequestYouTubeHistoryPage = ::loadYouTubeHistoryPage,
+            onRequestYouTubeHomePage = ::loadYouTubeHomePage,
             onRequestYouTubeCookieHistoryPage = ::loadYouTubeCookieHistoryPage,
             onRequestBrowserYouTubeWatchLaterPage = ::loadYouTubeCookieWatchLaterPage,
             onRequestBrowserYouTubeSubscriptions = ::loadYouTubeCookieSubscriptions,
@@ -723,6 +724,16 @@ class MainActivity : ComponentActivity() {
   ) {
     requestYouTubeReadData(
       { accessToken -> youtubeAccountHistoryApi.page(accessToken, continuation, AppLocale.language(this)) },
+      completion,
+    )
+  }
+
+  private fun loadYouTubeHomePage(
+    continuation: String?,
+    completion: (Result<SearchPage>) -> Unit,
+  ) {
+    requestYouTubeReadData(
+      { accessToken -> youtubeAccountHistoryApi.home(accessToken, continuation, AppLocale.language(this)) },
       completion,
     )
   }

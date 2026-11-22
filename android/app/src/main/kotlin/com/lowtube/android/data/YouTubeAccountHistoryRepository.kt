@@ -37,6 +37,10 @@ internal class YouTubeAccountHistoryRepository(
     suspend fun home(session: YouTubeBrowserSession, continuation: String? = null, language: String = "en"):
         com.lowtube.android.model.SearchPage = pageForBrowse(session, HOME_BROWSE_ID, continuation, language)
 
+    /** Experimental, read-only personalized Home feed using a just-in-time Google OAuth token. */
+    suspend fun home(accessToken: String, continuation: String? = null, language: String = "en"):
+        com.lowtube.android.model.SearchPage = pageForBrowse(accessToken, HOME_BROWSE_ID, continuation, language)
+
     /** Experimental, read-only access to the account's server-side Watch later playlist. */
     suspend fun watchLater(session: YouTubeBrowserSession, continuation: String? = null, language: String = "en"):
         com.lowtube.android.model.SearchPage = pageForBrowse(session, WATCH_LATER_BROWSE_ID, continuation, language)
@@ -367,6 +371,29 @@ internal class YouTubeAccountHistoryRepository(
         val configuration = configuration(language, session)
         if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
         val root = browse(session, configuration, browseId, token, language)
+        val page = pageParser.parseSearchPage(root)
+        if (page.items.size > MAX_PAGE_ITEMS) throw IOException("YouTube returned too many account recommendations in one page.")
+        if (page.continuation?.length?.let { it > MAX_CONTINUATION_LENGTH } == true) {
+            throw IOException("YouTube returned an invalid recommendation continuation.")
+        }
+        page
+    }
+
+    private suspend fun pageForBrowse(
+        accessToken: String,
+        browseId: String,
+        continuation: String?,
+        language: String,
+    ): com.lowtube.android.model.SearchPage = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH && accessToken.none { it == '\r' || it == '\n' }) {
+            "Google authorization is missing or invalid. Sign in again."
+        }
+        val token = continuation?.trim()?.takeIf(String::isNotEmpty)
+        require(token == null || token.length <= MAX_CONTINUATION_LENGTH) {
+            "YouTube returned an invalid recommendation continuation. Reload recommendations."
+        }
+        val configuration = configuration(language, null)
+        val root = browse(null, configuration, browseId, token, language, accessToken)
         val page = pageParser.parseSearchPage(root)
         if (page.items.size > MAX_PAGE_ITEMS) throw IOException("YouTube returned too many account recommendations in one page.")
         if (page.continuation?.length?.let { it > MAX_CONTINUATION_LENGTH } == true) {
