@@ -112,12 +112,12 @@
 
 ## Акаунт і приватність
 
-22.11.2026 Profile читає `google_sign_in_configured` (у цьому build він false), тому не показує недоступний Google OAuth action і пояснює браузерний session import як робочу альтернативу. Manual UI acceptance на Android6/API23 AVD підтвердив текст налаштування та відкриття system document picker без читання чи імпорту cookies. Browser session реально зберігається в Android Keystore-encrypted `AtomicFile` і підтримує history, subscriptions, Watch later та ratings; live authenticated requests не виконувалися. Цей шлях вимагає від користувача явного Netscape `cookies.txt` export; app не сканує інші браузери й не переміщує профіль автоматично.
+22.11.2026 Profile читає `google_sign_in_configured` (у release APK він false), тому не показує недоступний Google OAuth action і пояснює явний браузерний session import як альтернативу. Manual UI acceptance на Android6/API23 AVD підтвердив текст налаштування та відкриття system document picker. Browser session зберігається в Android Keystore-encrypted `AtomicFile` і має адаптери для personalized Home, subscriptions, history, Watch later та ratings; live authenticated requests досі не виконувалися. Користувач може вручну імпортувати власний Netscape `cookies.txt` через picker або скористатися `tools/Import-WindowsSavedYouTubeSession.ps1`: скрипт читає Windows LowTube session лише після явного `-TransferConfirmed`, перевіряє debuggable APK, переносить файл у внутрішній `filesDir` і видаляє зовнішній staging file. App не сканує браузери та не копіює профілі автоматично. Наскрізний import і приватні запити потребують acceptance лише з новою дійсною сесією; попередня сесія потрапила в діагностичний вивід і заборонена до повторного використання.
 
-- [ ] Гостьовий режим каталогу.
-- [ ] Доступ до акаунтних рекомендацій, історії, підписок/каналів та sync через окремо погоджений Android sign-in.
-- [ ] Захищене зберігання токенів/сесій і видалення користувачем; секрети не потрапляють у логи/діагностику.
-- [ ] Вхід та consent використовують офіційно допустимий потік; не копіювати Windows браузерний профіль чи cookies автоматично.
+- [x] Гостьовий режим каталогу для публічного пошуку, загальних рекомендацій і локальних підписок.
+- [ ] Адаптери персональної Home, історії, Watch Later, підписок і ratings реалізовані для Google OAuth та браузерної сесії; live account acceptance, синхронізація приватних даних і явна перевірка sign out ще не пройдені.
+- [x] OAuth access token існує лише в пам’яті запиту; browser-session parser дозволяє тільки підтримувані YouTube cookies, зашифроване сховище використовує Android Keystore, а вихід видаляє сесію. Реальне видалення після імпорту ще потребує наскрізного acceptance.
+- [ ] Офіційний Google AuthorizationClient шлях готовий у коді, але недоступний у поточній збірці без owner OAuth configuration. Явний імпорт уже експортованої сесії — дозволений fallback; автоматичне читання Windows/browser профілю не використовується. Див. [інструкцію перенесення](ACCOUNT_SESSION_TRANSFER_UK.md).
 - [ ] Після невалідної/зміненої сесії попередні локальні дані не пошкоджуються; збої видно користувачеві.
 - Код-база: `src/SavedSession.cs`, `BrowserDiscovery.cs`, `InnerTube.cs`, `GoogleAccount.cs`, `GoogleAccountForm.cs`, `AccountWindow.cs` у WPF-гілці як додаткова довідка.
 
