@@ -1,5 +1,7 @@
 # Android-функціональність LowTube — чекліст паритету
 
+22.11.2026: 0.1.131 додає Library-меню керування власними YouTube-плейлистами: `playlists.update` перейменовує й зберігає description/defaultLanguage, `playlists.delete` видаляє після підтвердження. Обидві дії обмежені user-created списками з `PL` ID; system playlists виключені. Build успішний, APK встановлено на Pad 6 та AVD API23/API33; live API mutation не виконувалася.
+
 22.11.2026: 0.1.130 додає видалення власного YouTube-плейлиста в Library з окремим підтвердженням; виклик — `playlists.delete` із just-in-time `youtube` scope. Watch Later виключено. Build успішний, APK встановлено на Pad 6 і AVD API23/API33; live mutation і UI видалення не виконувалися.
 
 22.11.2026: Library 0.1.129 додає створення приватного YouTube-плейлиста через офіційний `playlists.insert` і just-in-time `youtube` scope. Список створюється лише після явної дії; live mutation і UI acceptance не виконувалися. APK встановлено на Pad 6 та API23/API33 AVD.
