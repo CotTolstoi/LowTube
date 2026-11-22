@@ -115,13 +115,20 @@ internal object PlaybackDecoderDiagnostics {
     )
 
     fun clear(context: Context) {
+        clearDecoder(context)
+        preferences(context.applicationContext).edit()
+            .remove(KEY_PLAYBACK_ERROR_CODE)
+            .remove(KEY_PLAYBACK_HTTP_STATUS)
+            .remove(KEY_MEDIA_LOAD_FAILURE)
+            .remove(KEY_PENDING_MEDIA_LOAD_FAILURE)
+            .apply()
+    }
+
+    fun clearDecoder(context: Context) {
         preferences(context.applicationContext).edit()
             .remove(KEY_DECODER_NAME)
             .remove(KEY_INPUT_FORMAT)
             .remove(KEY_HARDWARE_STATUS)
-            .remove(KEY_PLAYBACK_ERROR_CODE)
-            .remove(KEY_PLAYBACK_HTTP_STATUS)
-            .remove(KEY_MEDIA_LOAD_FAILURE)
             .remove(KEY_PENDING_MEDIA_LOAD_FAILURE)
             .apply()
     }

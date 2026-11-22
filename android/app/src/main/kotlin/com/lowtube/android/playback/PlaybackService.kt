@@ -96,7 +96,7 @@ class PlaybackService : MediaSessionService() {
                     activeAudioContentType = contentType
                     player.setAudioAttributes(PlaybackAudioAttributesPolicy.audioAttributes(mediaItem?.localConfiguration?.mimeType), true)
                 }
-                PlaybackDecoderDiagnostics.clear(this@PlaybackService)
+                PlaybackDecoderDiagnostics.clearDecoder(this@PlaybackService)
             }
         })
         val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { changed, key ->
