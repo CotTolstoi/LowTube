@@ -412,7 +412,13 @@ fun PlaybackScreen(
                 watchedVideo = stream.video
                 availableStreamVideoHeights = stream.availableVideoHeights
                 val currentIndex = active.currentMediaItemIndex.coerceAtLeast(0)
-                qualityRollback = QualityPlaybackRollback(
+                qualityRollback = pendingQualityRollback(
+                    existing = qualityRollback,
+                    currentItem = current,
+                    currentRequestId = requestId,
+                    currentPositionMs = resumePosition,
+                    isPlaying = active.isPlaying,
+                ) ?: QualityPlaybackRollback(
                     mediaItem = current,
                     mediaId = current.mediaId,
                     positionMs = resumePosition,
@@ -1890,6 +1896,17 @@ internal fun QualityPlaybackRollback.matches(mediaItem: MediaItem?, currentReque
     val itemQueueRowId = extras?.getLong(PRELOADED_QUEUE_ROW_ID_EXTRA)
         ?.takeIf { extras.containsKey(PRELOADED_QUEUE_ROW_ID_EXTRA) }
     return itemRequestId == playbackRequestId && itemQueueRowId == queueRowId
+}
+
+internal fun pendingQualityRollback(
+    existing: QualityPlaybackRollback?,
+    currentItem: MediaItem?,
+    currentRequestId: Long,
+    currentPositionMs: Long,
+    isPlaying: Boolean,
+): QualityPlaybackRollback? = existing?.takeIf {
+    it.matches(currentItem, currentRequestId) &&
+        (!isPlaying || currentPositionMs < it.positionMs + QUALITY_SWITCH_CONFIRMATION_POSITION_MS)
 }
 
 internal fun videoTrackOptions(tracks: Tracks, genericTrackLabel: String): List<TrackOption> {

@@ -5,6 +5,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +24,20 @@ class PlaybackQualityRollbackAcceptanceTest {
         assertFalse(rollback.matches(item("video-2", 7L, 11L), 7L))
         assertFalse(rollback.matches(item("video-1", 8L, 11L), 8L))
         assertFalse(rollback.matches(item("video-1", 7L, 12L), 7L))
+    }
+
+    @Test
+    fun repeatedPausedQualityChangesKeepTheOriginalRollbackUntilPlaybackAdvances() {
+        val original = QualityPlaybackRollback(
+            mediaItem = item("video-1", 7L, 11L), mediaId = "video-1", positionMs = 10_000L,
+            wasPlaying = false, speed = 1.25f, playbackRequestId = 7L, queueRowId = 11L,
+        )
+        val pendingItem = item("video-1", 7L, 11L)
+
+        assertSame(original, pendingQualityRollback(original, pendingItem, 7L, 10_000L, isPlaying = false))
+        assertSame(original, pendingQualityRollback(original, pendingItem, 7L, 12_999L, isPlaying = true))
+        assertNull(pendingQualityRollback(original, pendingItem, 7L, 13_000L, isPlaying = true))
+        assertNull(pendingQualityRollback(original, item("video-2", 7L, 11L), 7L, 10_000L, isPlaying = false))
     }
 
     private fun item(id: String, requestId: Long, queueRowId: Long): MediaItem = MediaItem.Builder()
