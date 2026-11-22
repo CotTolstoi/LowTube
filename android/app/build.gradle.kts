@@ -4,9 +4,11 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
-val googleSignInConfigured = providers.gradleProperty("googleSignInConfigured")
+val googleSignInRequested = providers.gradleProperty("googleSignInConfigured")
   .map { value -> value.toBooleanStrictOrNull() ?: error("googleSignInConfigured must be true or false") }
   .getOrElse(false)
+val googleWebClientId = providers.gradleProperty("googleWebClientId").orElse("").get().trim()
+val googleSignInConfigured = googleSignInRequested && googleWebClientId.isNotBlank()
 
 android {
   namespace = "com.lowtube.android"
@@ -18,9 +20,10 @@ android {
     targetSdk = 36
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64") }
-    versionCode = 110
-    versionName = "0.1.109-android-dev"
+    versionCode = 111
+    versionName = "0.1.110-android-dev"
     resValue("bool", "google_sign_in_configured", googleSignInConfigured.toString())
+    resValue("string", "google_web_client_id", googleWebClientId)
   }
 
   buildTypes {
@@ -108,4 +111,7 @@ dependencies {
   implementation(libs.quickjs.kt.android)
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.play.services.auth)
+  implementation(libs.androidx.credentials)
+  implementation(libs.androidx.credentials.play.services.auth)
+  implementation(libs.googleid)
 }

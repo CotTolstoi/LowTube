@@ -9,13 +9,18 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.accounts.Account
-import android.accounts.AccountManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
@@ -94,7 +99,6 @@ class MainActivity : ComponentActivity() {
   private var pendingYoutubeSync: ((Result<List<YouTubeSubscription>>) -> Unit)? = null
   private var pendingYoutubeReadAuthorization: ((Result<AuthorizationResult>) -> Unit)? = null
   private var pendingYoutubeSubscriptionChange: YoutubeSubscriptionChange? = null
-  private var pendingGoogleProfileSignIn = false
   private var pendingYoutubeAccountEmail = ""
   private var youtubeSyncGeneration = 0
   private val youtubeDataApi = YouTubeDataApiRepository()
@@ -102,49 +106,7 @@ class MainActivity : ComponentActivity() {
   private val youtubeCookieFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) importYouTubeBrowserSession(uri)
   }
-  private val googleAccountSelectionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-    if (result.resultCode != RESULT_OK) {
-      googleSignInBusy = false
-      updateGoogleAccountMessage(googleAccountSelectionCancelledMessage(result.resultCode))
-      return@registerForActivityResult
-    }
-    val email = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME).orEmpty().trim()
-    if (email.isBlank() || email.length > 320 || !android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
-      googleSignInBusy = false
-      updateGoogleAccountMessage(getString(R.string.account_sign_in_failed))
-      return@registerForActivityResult
-    }
-    requestGoogleProfileAuthorization(email)
-  }
   private val youtubeAuthorizationLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-    if (pendingGoogleProfileSignIn) {
-      pendingGoogleProfileSignIn = false
-      if (result.resultCode != RESULT_OK) {
-        val authorizationFailure = result.data?.let { data ->
-          runCatching { Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data) }
-        }
-        val authorization = authorizationFailure?.getOrNull()
-        if (authorization?.accessToken?.isNotBlank() == true) {
-          useGoogleProfileAuthorization(authorization)
-          return@registerForActivityResult
-        }
-        googleSignInBusy = false
-        val failure = authorizationFailure?.exceptionOrNull()
-        updateGoogleAccountMessage(if (failure != null &&
-          (failure !is ApiException || failure.statusCode != CommonStatusCodes.CANCELED)
-        ) accountAuthorizationError(failure) else googleAuthorizationCancelledMessage(failure))
-        return@registerForActivityResult
-      }
-      try {
-        val data = result.data ?: throw IllegalStateException("Google authorization returned no result.")
-        val authorization = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data)
-        useGoogleProfileAuthorization(authorization)
-      } catch (failure: Exception) {
-        googleSignInBusy = false
-        updateGoogleAccountMessage(accountAuthorizationError(failure))
-      }
-      return@registerForActivityResult
-    }
     val subscriptionChange = pendingYoutubeSubscriptionChange
     if (subscriptionChange != null) {
       pendingYoutubeSubscriptionChange = null
@@ -452,26 +414,50 @@ class MainActivity : ComponentActivity() {
 
     googleSignInBusy = true
     updateGoogleAccountMessage("")
-    if (googleAccountEmail.isBlank()) {
-      requestGoogleProfileAuthorization()
-      return
-    }
-
-    val chooser = AccountManager.newChooseAccountIntent(
-      null,
-      null,
-      arrayOf(GOOGLE_ACCOUNT_TYPE),
-      false,
-      null,
-      null,
-      null,
-      null,
-    )
-    try {
-      googleAccountSelectionLauncher.launch(chooser)
-    } catch (failure: Exception) {
-      googleSignInBusy = false
-      updateGoogleAccountMessage(accountAuthorizationError(failure))
+    lifecycleScope.launch {
+      try {
+        val webClientId = getString(R.string.google_web_client_id).trim()
+        check(webClientId.isNotBlank()) { "Google sign-in is not configured in this build." }
+        val option = GetGoogleIdOption.Builder()
+          .setFilterByAuthorizedAccounts(false)
+          .setServerClientId(webClientId)
+          .setAutoSelectEnabled(false)
+          .build()
+        val request = GetCredentialRequest.Builder()
+          .addCredentialOption(option)
+          .build()
+        val response = CredentialManager.create(this@MainActivity).getCredential(this@MainActivity, request)
+        if (response.credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+          throw IllegalStateException("Google returned an unsupported sign-in credential.")
+        }
+        val credential = GoogleIdTokenCredential.createFrom(response.credential.data)
+        val email = credential.id.trim().take(320)
+        val token = credential.idToken
+        if (email.isBlank() || !android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches() || token.isBlank()) {
+          throw IllegalStateException("Google returned an incomplete sign-in credential.")
+        }
+        // The token is used only to establish the provider credential result and is never persisted.
+        applyGoogleProfile(
+          GoogleAccountProfile(
+            subject = email,
+            email = email,
+            displayName = credential.displayName.orEmpty().trim().take(256).ifBlank { email.substringBefore('@') },
+            pictureUrl = GoogleProfileAvatarPolicy.validate(credential.profilePictureUri?.toString().orEmpty()),
+          ),
+        )
+      } catch (cancelled: GetCredentialCancellationException) {
+        updateGoogleAccountMessage(getString(R.string.account_sign_in_cancelled))
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (failure: Exception) {
+        updateGoogleAccountMessage(if (getString(R.string.google_web_client_id).isBlank()) {
+          getString(R.string.account_oauth_not_configured)
+        } else {
+          accountAuthorizationError(failure)
+        })
+      } finally {
+        googleSignInBusy = false
+      }
     }
   }
 
@@ -549,55 +535,6 @@ class MainActivity : ComponentActivity() {
   /** Removes the app-private one-time transfer file after import or verification failure. */
   private fun deleteWindowsSessionTransfer(file: java.io.File): Boolean =
     runCatching { !file.exists() || file.delete() }.getOrDefault(false)
-
-  private fun requestGoogleProfileAuthorization(email: String? = null) {
-    val requestBuilder = AuthorizationRequest.builder()
-      .setRequestedScopes(listOf(Scope(OPENID_SCOPE), Scope(EMAIL_SCOPE), Scope(PROFILE_SCOPE)))
-    if (!email.isNullOrBlank()) requestBuilder.setAccount(Account(email, GOOGLE_ACCOUNT_TYPE))
-    val request = requestBuilder.build()
-    Identity.getAuthorizationClient(this).authorize(request)
-      .addOnSuccessListener(::useGoogleProfileAuthorization)
-      .addOnFailureListener { failure ->
-        googleSignInBusy = false
-        updateGoogleAccountMessage(accountAuthorizationError(failure))
-      }
-  }
-
-  private fun useGoogleProfileAuthorization(authorization: AuthorizationResult) {
-    if (authorization.hasResolution()) {
-      val pendingIntent = authorization.pendingIntent
-      if (pendingIntent == null) {
-        googleSignInBusy = false
-        updateGoogleAccountMessage(getString(R.string.account_sign_in_failed))
-        return
-      }
-      pendingGoogleProfileSignIn = true
-      try {
-        youtubeAuthorizationLauncher.launch(IntentSenderRequest.Builder(pendingIntent).build())
-      } catch (failure: Exception) {
-        pendingGoogleProfileSignIn = false
-        googleSignInBusy = false
-        updateGoogleAccountMessage(accountAuthorizationError(failure))
-      }
-      return
-    }
-    val accessToken = authorization.accessToken.orEmpty()
-    if (accessToken.isBlank()) {
-      googleSignInBusy = false
-      updateGoogleAccountMessage(getString(R.string.account_sign_in_failed))
-      return
-    }
-    lifecycleScope.launch {
-      try {
-        val profile = withContext(Dispatchers.IO) { youtubeDataApi.userProfile(accessToken) }
-        applyGoogleProfile(profile)
-      } catch (failure: Exception) {
-        updateGoogleAccountMessage(accountAuthorizationError(failure))
-      } finally {
-        googleSignInBusy = false
-      }
-    }
-  }
 
   private fun applyGoogleProfile(profile: GoogleAccountProfile) {
     if (googleAccountEmail.isNotBlank() && !googleAccountEmail.equals(profile.email, ignoreCase = true)) {
@@ -722,6 +659,9 @@ class MainActivity : ComponentActivity() {
       .remove("google_account_avatar_url")
       .apply()
     if (email.isNotBlank()) {
+      lifecycleScope.launch {
+        runCatching { CredentialManager.create(this@MainActivity).clearCredentialState(ClearCredentialStateRequest()) }
+      }
       val request = AuthorizationRequest.builder()
         .setAccount(Account(email, GOOGLE_ACCOUNT_TYPE))
         .setRequestedScopes(listOf(Scope(OPENID_SCOPE), Scope(EMAIL_SCOPE), Scope(PROFILE_SCOPE), Scope(YOUTUBE_READONLY_SCOPE)))

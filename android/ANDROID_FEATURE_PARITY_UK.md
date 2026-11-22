@@ -1,5 +1,7 @@
 # Android-функціональність LowTube — чекліст паритету
 
+22.11.2026: Google profile sign-in перенесено на Android Credential Manager із Google ID credential; окремі YouTube дозволи й надалі запитує Authorization API. У Gradle задаються `-PgoogleSignInConfigured=true -PgoogleWebClientId=<Web OAuth client ID>`; без обох значень UI не показує OAuth-вхід. ID token використовується лише як результат credential picker і не зберігається; локально зберігаються тільки ім’я, email і allowlisted avatar URL. Мінімум лишається Android 6/API23: googleid 1.2.1 має minSdk 24, тому проєкт закріпив сумісну 1.1.1. Збірка пройшла; робочий OAuth Cloud client і живий sign-in ще не налаштовані/перевірені. Попередній опис системного account picker нижче застарів.
+
 База інвентаризації: WinForms `main` (`8c599ab`). Це acceptance checklist, а не твердження про вже реалізовану Android-функціональність. Статуси виставляти лише після Android-перевірки.
 
 ## Каталог і навігація
