@@ -1,5 +1,9 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.137 — 2026-11-23 (виключення спробуваних клієнтів при 403 під час зміни якості)
+
+При HTTP 403 під час перемикання якості в плеєрі `PlaybackScreen` і `InnerTubeSearchRepository` тепер передають список уже спробуваних resolver-клієнтів (`QUALITY_ATTEMPTED_CLIENTS_EXTRA`), щоб повторна спроба не поверталася на той самий клієнт. `:app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --offline --no-configuration-cache` успішна (`suites=30, tests=167, failures=0`). На AVD API 23 (`emulator-5556`) та AVD API 33 (`emulator-5554`) пройшов `PlaybackQualityRollbackAcceptanceTest` (`3/3`). На Xiaomi Pad 6 (`3916235`) встановлено `app-debug.apk` (`versionCode=138`, `MainActivity` top-resumed, дані не очищалися).
+
 ## Версія 0.1.136 — 2026-11-22 (скасування синхронізації підписок при зміні акаунта)
 
 Синхронізація акаунтних підписок і фонове отримання відео тепер скасовуються при виході або зміні акаунта; після повільної мережевої відповіді repository перевіряє скасування перед записом канального feed у SQLite. Ручне оновлення у вкладці Subscriptions також скасовується та очищає повідомлення при зміні власника кешу. Це не змінює YouTube-акаунт або самі підписки. Build успішний; APK встановлено на Pad 6 та AVD API23/API33; `versionCode=137`, `minSdk=23`, MainActivity top-resumed на Pad 6. Автоматизовані тести не запускалися; playback не змінювався й не запускався. П’ятисекундний sample одразу після встановлення/запуску (2026-11-22 20:00:15 UTC): CPU 31,8% одного ядра, PSS 175,5 MiB, RSS 185,8 MiB, peak RSS 187,2 MiB, RAM 5612/743 MiB; CPU-вибірка захопила запуск і не є settled-idle або benchmark. APK 26 367 030 bytes, SHA-256 `286E0BDE8386D84354029503EAB2CD353B7C7DA8564DF9F884E584621A054CC3`; code commit `f7b1622`, release commit `1e02976`; [завантажити LowStream 0.1.136](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.136.apk).

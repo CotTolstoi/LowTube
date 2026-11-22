@@ -1,7 +1,7 @@
 # LowTube — instructions for coding agents (Android branch)
 
 Read `android/ROADMAP_UK.md`, `android/ANDROID_FEATURE_PARITY_UK.md`, `android/ANDROID_RESOURCE_PROFILE_UK.md` and `android/GOOGLE_SIGN_IN_SETUP_UK.md` before changes.
-The `android-main` branch is dedicated to the **Android** application in `android/` (Kotlin, Jetpack Compose, AndroidX Media3, SQLite, `minSdk 23`, current snapshot `0.1.137-android-dev`, `versionCode 138`, including 403 quality-switch client exclusion awaiting bounded <= 2 min acceptance and a roadmap release entry).
+The `android-main` branch is dedicated to the **Android** application in `android/` (Kotlin, Jetpack Compose, AndroidX Media3, SQLite, `minSdk 23`, current snapshot `0.1.137-android-dev`, `versionCode 138`).
 The stable **Windows** WinForms `0.12.3` client lives on the `lowtube-main` branch. **Do not edit Windows `src/` on `android-main`.**
 
 ## User requirements
