@@ -942,6 +942,22 @@ fun PlaybackScreen(
                         library.saveToWatchLater(watchedVideo)
                         android.widget.Toast.makeText(context, R.string.saved_to_watch_later, android.widget.Toast.LENGTH_SHORT).show()
                     }) { Text(stringResource(R.string.shorts_save), color = Color.White) }
+                    if (browserRatingAvailable) {
+                        TextButton(
+                            enabled = !watchLaterBusy,
+                            onClick = {
+                                watchLaterBusy = true
+                                onSaveBrowserYouTubeWatchLater(watchedVideo.id) { result ->
+                                    watchLaterBusy = false
+                                    result.onSuccess {
+                                        android.widget.Toast.makeText(context, R.string.saved_to_youtube_watch_later, android.widget.Toast.LENGTH_SHORT).show()
+                                    }.onFailure { failure ->
+                                        android.widget.Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                        ) { Text(stringResource(R.string.youtube_watch_later), color = Color.White) }
+                    }
                     TextButton(onClick = {
                         val share = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -1039,6 +1055,15 @@ fun PlaybackScreen(
                             )
                             android.widget.Toast.makeText(context, R.string.url_copied, android.widget.Toast.LENGTH_SHORT).show()
                         }) { Text(stringResource(R.string.copy_url)) }
+                        TextButton(onClick = {
+                            runCatching { library.saveToWatchLater(watchedVideo) }
+                                .onSuccess {
+                                    android.widget.Toast.makeText(context, R.string.saved_to_watch_later, android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                                .onFailure { failure ->
+                                    android.widget.Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), android.widget.Toast.LENGTH_LONG).show()
+                                }
+                        }) { Text(stringResource(R.string.shorts_save)) }
                     }
                 }
                 if ((browserRatingAvailable || googleRatingAvailable) && localAudioTrack == null && YOUTUBE_COMMENT_VIDEO_ID.matches(watchedVideo.id)) {

@@ -1,5 +1,15 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.40 — 2026-11-22
+
+На звичайній сторінці YouTube-відео додано локальне **Save to Watch later** поруч із Share/Copy URL. Immersive Shorts тепер також має окрему дію збереження в серверний YouTube Watch later, якщо підключена імпортована browser-сесія; локальне збереження з Shorts лишається окремим. Для кожної дії в UI зрозуміло, який список оновлюється. Результат remote save підтверджується лише після відповіді endpoint; цього разу його не викликав.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.40-android-dev`, versionCode 41, minSdk 23 встановлено й запущено на Xiaomi Pad 6 та Android 6/API23 AVD; MainActivity на Pad 6 лишилася top-resumed. Player behavior не змінено, playback не запускався. Foreground point sample Pad 6: CPU 0%, PSS 246 915 KiB, RSS 338 832 KiB, SwapPss 572 KiB; точковий зріз, не benchmark.
+
+APK: 24 747 486 bytes, SHA-256 `DB2FEC6C5B24B2982390626E4A4D64F623AC8F85485AD9CC2F744AEFF8930FAA`.
+
+GitHub-публікація: у процесі.
+
 ## Версія 0.1.39 — 2026-11-22
 
 На стандартну watch-сторінку додано дії **Share link** та **Copy URL** з локалізацією наявних підписів. URL будується з перевіреного YouTube video ID, системна share sheet отримує canonical `watch?v=` адресу, а копіювання показує коротке підтвердження. Локальні audio source не показують ці дії. UI зміна не змінює playback behavior.
