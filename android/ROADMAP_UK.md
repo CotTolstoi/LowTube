@@ -43,6 +43,8 @@
 
 Збірка `:app:assembleDebug :app:assembleDebugAndroidTest --offline --no-configuration-cache` успішна. На Android 6/API 23 x86_64 AVD виконався тільки `YoutubeResolverPlaybackAcceptanceTest#selected720pAtSavedPositionPlaysWithout403AndStopsWithinTwoMinutes`: 720p itag 136 + audio itag 18, ready з позиції 28,646 ms, зупинено на 30,652 ms, `loadErrors=0`, без `PlaybackException`. Фактичне відтворення близько 2 s, у межах вимоги <2 min. Цей запуск не спровокував TLS збій, тому звичайний playback acceptance пройшов, але повторне TLS-з'єднання не спостерігалось безпосередньо. Окремо запущений Android 13 x86_64 емулятор; після збірки 0.1.81 встановлена й відкрита на обох емуляторах Android 6 та 13, обидва лишилися активні. Pad 6 лишився в Xiaomi Security Center, встановлення/відтворення на ньому не підтверджені.
 
+Після запуску 0.1.81 зроблено три idle-знімки з інтервалом 5 s: API 23 AVD PSS 53,248 KiB у всіх трьох, CPU 0% одного ядра, Swap 0; API 33 AVD PSS 107,742–107,753 KiB, RSS 180,936–181,008 KiB, SwapPss 77 KiB, CPU 0%. Android 6 `dumpsys meminfo` не надав RSS окремо. Це короткі виміри двох емуляторів без playback, не benchmark і не виміри Pad 6.
+
 ## Версія 0.1.75 — 2026-11-22
 
 Перемикання між Google-профілями більше не видаляє кеш підписок усіх акаунтів. Явний вихід очищає тільки записи поточного Google-профілю, а записи інших профілів зберігаються ізольовано за ключем власника; їхні кеші каналів прибираються лише коли на канал не підписаний жоден локальний чи Google-профіль. Це виправляє руйнування кешу при переході між акаунтами, внесене після переходу БД на складені owner/channel ключі.
