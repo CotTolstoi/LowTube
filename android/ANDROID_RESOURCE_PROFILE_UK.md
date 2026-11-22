@@ -515,3 +515,5 @@
 21.11.2026 21:45:14 UTC, Xiaomi Pad 6 (API33), LowTube `0.1.21-android-dev` foreground на For you після послідовного відкриття тематичних категорій; playback не запускався. CPU 5,8%, PSS 282,0 MiB, RSS 370,5 MiB, SwapPss 0,1 MiB; RAM 5611,7/989,9 MiB total/available. Цей знімок зроблено після мережевої активності стрічки, тому він не характеризує idle.
 
 21.11.2026 21:56:19 UTC, Xiaomi Pad 6 (API33), LowTube `0.1.22-android-dev` top-resumed на Search після отримання та вибору автопідказки; playback не запускався. CPU 0,5%, PSS 254,1 MiB, RSS 350,8 MiB, SwapPss 0,2 MiB; RAM 5611,7/1116,0 MiB total/available. Це одиничний знімок після мережевого пошуку, не idle-вимір або benchmark.
+
+22.11.2026, LowTube `0.1.89-android-dev` після bounded player acceptance на емуляторах: API23 LowTube foreground, PSS 52 984 KiB, swap 0; RAM 2 050 340/1 043 340 KiB total/free. API33 LowTube foreground, PSS 127 698 KiB, RSS 207 660 KiB, SwapPss 208 KiB; CPU 0% одного знімка; RAM 2 012 912/719 984 KiB total/available. Одиничні знімки після активності тестового процесу та запуску застосунку, не benchmark; Pad 6 не оновлено через системне підтвердження Xiaomi.

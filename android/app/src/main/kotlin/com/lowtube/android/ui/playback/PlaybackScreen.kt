@@ -403,6 +403,8 @@ fun PlaybackScreen(
                     playbackRequestId = requestId,
                     queueRowId = queueRowId,
                     externalSubtitle = externalSubtitle,
+                    qualitySwitchRequested = true,
+                    requestedVideoHeight = height,
                 )
                 active.trackSelectionParameters = active.trackSelectionParameters.buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
@@ -441,6 +443,16 @@ fun PlaybackScreen(
                 qualityChangeJob = null
             }
         }
+    }
+    fun restoreQualityRollback(activePlayer: Player, rollback: QualityPlaybackRollback) {
+        qualityRollback = null
+        val currentIndex = activePlayer.currentMediaItemIndex.coerceAtLeast(0)
+        activePlayer.replaceMediaItem(currentIndex, rollback.mediaItem)
+        activePlayer.seekTo(currentIndex, rollback.positionMs)
+        activePlayer.prepare()
+        PlaybackSpeedPolicy.apply(activePlayer, rollback.speed)
+        if (rollback.wasPlaying) activePlayer.play() else activePlayer.pause()
+        message = context.getString(R.string.video_quality_switch_failed)
     }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -633,15 +645,76 @@ fun PlaybackScreen(
                 ) == true
                 val switchNotYetConfirmed = failedQualitySwitch != null && activePlayer != null &&
                     activePlayer.currentPosition < failedQualitySwitch.positionMs + QUALITY_SWITCH_CONFIRMATION_POSITION_MS
+                val requestedHeightForAlternateClient = qualitySwitchAlternateClientRetryHeight(
+                    activePlayer?.currentMediaItem,
+                    error,
+                )
+                if (failedQualitySwitch != null && activePlayer != null && failedItemStillActive &&
+                    switchNotYetConfirmed && requestedHeightForAlternateClient != null &&
+                    qualityChangeJob?.isActive != true
+                ) {
+                    val failedItem = activePlayer.currentMediaItem ?: return
+                    val failedVideo = watchedVideo
+                    qualityChangeJob = playbackScope.launch {
+                        loading = true
+                        message = null
+                        try {
+                            val alternateStream = withTimeout(25_000) {
+                                repository.resolvePlayback(
+                                    failedVideo,
+                                    latestPlaybackPreferences,
+                                    preferWebClient = true,
+                                    preferredVideoHeight = requestedHeightForAlternateClient.takeIf { it > 0 },
+                                )
+                            }
+                            if (!failedQualitySwitch.matches(activePlayer.currentMediaItem, latestPlaybackRequestId)) {
+                                return@launch
+                            }
+                            val externalAudio = externalAudioConfiguration(failedItem)
+                            val externalSubtitle = externalSubtitleUri.takeIf(String::isNotBlank)?.let(Uri::parse)
+                                ?.let { externalSubtitleConfiguration(context, it) }
+                            val retryItem = remoteMediaItem(
+                                stream = alternateStream,
+                                externalAudio = externalAudio,
+                                playbackRequestId = failedQualitySwitch.playbackRequestId,
+                                queueRowId = failedQualitySwitch.queueRowId,
+                                externalSubtitle = externalSubtitle,
+                                qualitySwitchRequested = true,
+                                requestedVideoHeight = requestedHeightForAlternateClient.takeIf { it > 0 },
+                                alternateQualityClientAttempted = true,
+                            )
+                            val currentIndex = activePlayer.currentMediaItemIndex.coerceAtLeast(0)
+                            activePlayer.trackSelectionParameters = activePlayer.trackSelectionParameters.buildUpon()
+                                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                                .build()
+                            applyPlaybackStreamPreferences(
+                                activePlayer,
+                                latestPlaybackPreferences,
+                                requestedHeightForAlternateClient.takeIf { it > 0 },
+                            )
+                            watchedVideo = alternateStream.video
+                            availableStreamVideoHeights = alternateStream.availableVideoHeights
+                            activePlayer.replaceMediaItem(currentIndex, retryItem)
+                            activePlayer.seekTo(currentIndex, failedQualitySwitch.positionMs)
+                            activePlayer.prepare()
+                            PlaybackSpeedPolicy.apply(activePlayer, failedQualitySwitch.speed)
+                            if (failedQualitySwitch.wasPlaying) activePlayer.play() else activePlayer.pause()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            if (failedQualitySwitch.matches(activePlayer.currentMediaItem, latestPlaybackRequestId)) {
+                                restoreQualityRollback(activePlayer, failedQualitySwitch)
+                            }
+                        } finally {
+                            loading = false
+                            qualityChangeJob = null
+                        }
+                    }
+                    return
+                }
                 if (failedQualitySwitch != null && activePlayer != null && failedItemStillActive && switchNotYetConfirmed) {
-                    qualityRollback = null
-                    val currentIndex = activePlayer.currentMediaItemIndex.coerceAtLeast(0)
-                    activePlayer.replaceMediaItem(currentIndex, failedQualitySwitch.mediaItem)
-                    activePlayer.seekTo(currentIndex, failedQualitySwitch.positionMs)
-                    activePlayer.prepare()
-                    PlaybackSpeedPolicy.apply(activePlayer, failedQualitySwitch.speed)
-                    if (failedQualitySwitch.wasPlaying) activePlayer.play() else activePlayer.pause()
-                    message = context.getString(R.string.video_quality_switch_failed)
+                    restoreQualityRollback(activePlayer, failedQualitySwitch)
                     return
                 }
                 if (failedQualitySwitch != null) qualityRollback = null
@@ -1888,6 +1961,19 @@ internal data class QualityPlaybackRollback(
     val queueRowId: Long?,
 )
 
+private const val QUALITY_SWITCH_REQUESTED_EXTRA = "com.lowtube.android.playback.quality_switch_requested"
+private const val QUALITY_SWITCH_HEIGHT_EXTRA = "com.lowtube.android.playback.quality_switch_height"
+private const val QUALITY_ALTERNATE_CLIENT_ATTEMPTED_EXTRA = "com.lowtube.android.playback.quality_alternate_client_attempted"
+
+internal fun qualitySwitchAlternateClientRetryHeight(mediaItem: MediaItem?, error: PlaybackException): Int? {
+    if (PlaybackRecoveryPolicy.httpStatusCode(error.cause) != 403) return null
+    val extras = mediaItem?.mediaMetadata?.extras ?: return null
+    if (!extras.getBoolean(QUALITY_SWITCH_REQUESTED_EXTRA) ||
+        extras.getBoolean(QUALITY_ALTERNATE_CLIENT_ATTEMPTED_EXTRA)
+    ) return null
+    return extras.getInt(QUALITY_SWITCH_HEIGHT_EXTRA, -1).takeIf { it >= 0 }
+}
+
 internal fun QualityPlaybackRollback.matches(mediaItem: MediaItem?, currentRequestId: Long): Boolean {
     if (mediaItem == null || mediaItem.mediaId != mediaId) return false
     val extras = mediaItem.mediaMetadata.extras
@@ -1959,6 +2045,9 @@ internal fun remoteMediaItem(
     playbackRequestId: Long? = null,
     queueRowId: Long? = null,
     externalSubtitle: MediaItem.SubtitleConfiguration? = null,
+    qualitySwitchRequested: Boolean = false,
+    requestedVideoHeight: Int? = null,
+    alternateQualityClientAttempted: Boolean = false,
 ): MediaItem {
     val metadataBuilder = MediaMetadata.Builder()
         .setTitle(stream.video.title)
@@ -1967,7 +2056,7 @@ internal fun remoteMediaItem(
     val metadata = metadataBuilder.build()
     val withExternalAudio = if (externalAudio == null) metadata else metadataWithExternalAudio(metadata, externalAudio)
     val identityMetadata = metadataWithQueueIdentity(withExternalAudio, playbackRequestId, queueRowId)
-    val itemMetadata = if (stream.availableVideoHeights.isEmpty() && stream.userAgent.isBlank() && stream.companionAudio == null) identityMetadata else {
+    val itemMetadata = if (stream.availableVideoHeights.isEmpty() && stream.userAgent.isBlank() && stream.companionAudio == null && !qualitySwitchRequested) identityMetadata else {
         val extras = Bundle(identityMetadata.extras ?: Bundle()).apply {
             if (stream.availableVideoHeights.isNotEmpty()) {
                 putString(AVAILABLE_VIDEO_HEIGHTS_EXTRA, stream.availableVideoHeights.joinToString(","))
@@ -1977,6 +2066,11 @@ internal fun remoteMediaItem(
                 putString(COMPANION_AUDIO_URI, audio.uri)
                 putString(COMPANION_AUDIO_MIME_TYPE, audio.mimeType)
                 putString(COMPANION_AUDIO_USER_AGENT, audio.userAgent)
+            }
+            if (qualitySwitchRequested) {
+                putBoolean(QUALITY_SWITCH_REQUESTED_EXTRA, true)
+                putInt(QUALITY_SWITCH_HEIGHT_EXTRA, requestedVideoHeight ?: 0)
+                putBoolean(QUALITY_ALTERNATE_CLIENT_ATTEMPTED_EXTRA, alternateQualityClientAttempted)
             }
         }
         identityMetadata.buildUpon().setExtras(extras).build()
