@@ -747,6 +747,12 @@ fun PlaybackScreen(
                                 )
                             ) break
                             recoveryAttempts = nextAttempt
+                            val failedHttpStatus = PlaybackRecoveryPolicy.httpStatusCode(currentError.cause)
+                            val preferWebClient = PlaybackRecoveryPolicy.shouldPreferWebClientOnRetry(
+                                currentError.errorCode,
+                                failedHttpStatus,
+                                nextAttempt - 1,
+                            )
                             message = context.getString(
                                 R.string.recovering_playback,
                                 nextAttempt,
@@ -755,7 +761,12 @@ fun PlaybackScreen(
                             delay(PlaybackRecoveryPolicy.retryDelayMillis(nextAttempt))
 
                             val stream = try {
-                                repository.resolvePlayback(watchedVideo, latestPlaybackPreferences)
+                                repository.resolvePlayback(
+                                    watchedVideo,
+                                    latestPlaybackPreferences,
+                                    preferWebClient = preferWebClient,
+                                    preferredVideoHeight = latestPlaybackPreferences.maxHeight.takeIf { preferWebClient },
+                                )
                             } catch (failure: Exception) {
                                 if (failure is CancellationException) throw failure
                                 lastFailure = failure

@@ -23,10 +23,17 @@ internal object PlaybackRecoveryPolicy {
     ): Boolean {
         if (!autoRecover || retriesUsed !in 0 until MAX_RETRIES) return false
         return when (errorCode) {
-            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> httpStatusCode?.let(::isTransientHttpStatus) == true
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> httpStatusCode?.let {
+                isTransientHttpStatus(it) || (it == HTTP_FORBIDDEN && retriesUsed == 0)
+            } == true
             else -> errorCode in RETRYABLE_PLAYER_ERRORS
         }
     }
+
+    /** A single 403 may be tied to the original client-bound URL; re-resolve WEB-first once. */
+    fun shouldPreferWebClientOnRetry(errorCode: Int, httpStatusCode: Int?, retriesUsed: Int): Boolean =
+        errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+            httpStatusCode == HTTP_FORBIDDEN && retriesUsed == 0
 
     fun httpStatusCode(failure: Throwable?): Int? {
         var current = failure
@@ -68,4 +75,5 @@ internal object PlaybackRecoveryPolicy {
         "(?i)(?:HTTP\\s+(?:408|5\\d{2})\\b|temporarily unavailable|timed? ?out|connection (?:reset|closed|refused)|network is unreachable)",
     )
     private const val MAX_CAUSE_DEPTH = 12
+    private const val HTTP_FORBIDDEN = 403
 }

@@ -1448,3 +1448,7 @@ APK: 24 616 074 bytes, SHA-256 `D0C7CE894937D54D8B35472E242C4BE24FAD03716D191E73
 
 
 22.11.2026, Android6/API23 live acceptance цієї збірки: Search `lofi music` повернув п’ять рекомендацій; IME Search виконав звичайний запит і показав результати, зокрема `1 A.M Study Session 📚 [lofi hip hop]`. На API23 живий suggest endpoint і наступний catalogue search працюють разом. Playback не запускався; Pad 6 лишився top-resumed.
+## Версія 0.1.90 — 2026-11-22
+
+Звичайне відновлення відтворення тепер робить не більше одного повторного resolve після HTTP 403 і для цього повтору ставить WEB-клієнт першим, зберігаючи обмеження якості користувача. Подальший 403 не створює цикл повторів. Політику перевірено unit-тестом; bounded Android6/API23 acceptance `YoutubeResolverPlaybackAcceptanceTest#resolvedStreamStartsAndAdvancesWithoutReachingTwoMinutes` пройшов за 15,6 s, із 12-секундним clip і приблизно 1 s наступного елемента. Цей acceptance не отримав HTTP 403, отже живий WEB-first fallback потребує окремого відтворюваного 403 сценарію. `:app:testDebugUnitTest --tests ...PlaybackRecoveryPolicyTest`, `:app:assembleDebug` і `:app:assembleDebugAndroidTest` успішні. APK `0.1.90-android-dev` (versionCode 91, minSdk 23) встановлено на API23 та API33 емулятори, LowTube відкрито на обох; Xiaomi Pad 6 лишається обмеженим попередньою системною забороною інсталяції. Одиничні виміри ресурсів після запуску: API23 PSS 53,1 MiB / RSS 87,6 MiB, миттєвий CPU 0%; API33 PSS 121,0 MiB / RSS 199,0 MiB. Це короткі емуляторні знімки, не benchmark.
+

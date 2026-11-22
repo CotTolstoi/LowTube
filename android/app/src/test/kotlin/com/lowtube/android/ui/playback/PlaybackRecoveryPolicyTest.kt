@@ -37,10 +37,18 @@ class PlaybackRecoveryPolicyTest {
                 httpStatusCode = 503,
             ),
         )
-        assertFalse(
+        assertTrue(
             PlaybackRecoveryPolicy.shouldRetryPlayerError(
                 true,
                 0,
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                httpStatusCode = 403,
+            ),
+        )
+        assertFalse(
+            PlaybackRecoveryPolicy.shouldRetryPlayerError(
+                true,
+                1,
                 PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
                 httpStatusCode = 403,
             ),
@@ -69,6 +77,31 @@ class PlaybackRecoveryPolicyTest {
         )
         assertFalse(PlaybackRecoveryPolicy.shouldRetryPlayerError(false, 0, PlaybackException.ERROR_CODE_IO_UNSPECIFIED))
         assertFalse(PlaybackRecoveryPolicy.shouldRetryPlayerError(true, 0, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED))
+    }
+
+    @Test
+    fun prefersWebClientOnlyForTheFirstForbiddenStatusRetry() {
+        assertTrue(
+            PlaybackRecoveryPolicy.shouldPreferWebClientOnRetry(
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                403,
+                retriesUsed = 0,
+            ),
+        )
+        assertFalse(
+            PlaybackRecoveryPolicy.shouldPreferWebClientOnRetry(
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                403,
+                retriesUsed = 1,
+            ),
+        )
+        assertFalse(
+            PlaybackRecoveryPolicy.shouldPreferWebClientOnRetry(
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                404,
+                retriesUsed = 0,
+            ),
+        )
     }
 
     @Test
