@@ -106,6 +106,7 @@
     <string name="show_less">Згорнути</string>
     <string name="video_views_count">%1$s переглядів</string>
     <string name="video_published_date">Опубліковано %1$s</string>
+    <string name="video_chapters">Розділи</string>
     <string name="video_views_and_date">%1$s переглядів • Опубліковано %2$s</string>
     <string name="youtube_comments">Коментарі</string>
     <string name="show_comments">Показати коментарі</string>

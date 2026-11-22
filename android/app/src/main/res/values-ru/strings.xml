@@ -106,6 +106,7 @@
     <string name="show_less">Свернуть</string>
     <string name="video_views_count">%1$s просмотров</string>
     <string name="video_published_date">Опубликовано %1$s</string>
+    <string name="video_chapters">Главы</string>
     <string name="video_views_and_date">%1$s просмотров • Опубликовано %2$s</string>
     <string name="youtube_comments">Комментарии</string>
     <string name="show_comments">Показать комментарии</string>

@@ -106,6 +106,7 @@
     <string name="show_less">Show less</string>
     <string name="video_views_count">%1$s views</string>
     <string name="video_published_date">Published %1$s</string>
+    <string name="video_chapters">Chapters</string>
     <string name="video_views_and_date">%1$s views • Published %2$s</string>
     <string name="youtube_comments">Comments</string>
     <string name="show_comments">View comments</string>

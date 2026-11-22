@@ -26,7 +26,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -186,6 +189,7 @@ fun PlaybackScreen(
     var loading by remember(video.id, playbackRequestId) { mutableStateOf(true) }
     var shouldResumePlayback by rememberSaveable(video.id, playbackRequestId, localAudioTrack?.uri) { mutableStateOf(true) }
     var watchedVideo by remember(video.id, playbackRequestId) { mutableStateOf(video) }
+    val chapters = remember(watchedVideo.description) { YoutubeChapterParser.parse(watchedVideo.description) }
     var descriptionExpanded by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
     var commentsExpanded by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
     var commentsNewestFirst by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
@@ -1193,6 +1197,33 @@ fun PlaybackScreen(
                         if (localAudioTrack == null && watchedVideo.channelId.matches(Regex("UC[a-zA-Z0-9_-]{22}"))) {
                             ChannelFollowControl(isFollowing = displayedFollowState) {
                                 displayedFollowState = onToggleFollow(watchedVideo)
+                            }
+                        }
+                    }
+                }
+                if (localAudioTrack == null && chapters.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(stringResource(R.string.video_chapters), style = MaterialTheme.typography.titleSmall)
+                        androidx.compose.foundation.layout.Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            chapters.forEach { chapter ->
+                                AssistChip(
+                                    onClick = { controller?.seekTo(chapter.positionMs) },
+                                    label = {
+                                        Text(
+                                            "${chapter.timestamp}  ${chapter.title}",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                )
                             }
                         }
                     }
