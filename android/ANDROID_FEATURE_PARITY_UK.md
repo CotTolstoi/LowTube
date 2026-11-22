@@ -1,6 +1,6 @@
 # Android-функціональність LowTube — чекліст паритету
 
-22.11.2026: Library 0.1.129 додає створення приватного YouTube-плейлиста через офіційний `playlists.insert` і just-in-time `youtube` scope. Список створюється лише після явного підтвердження користувачем; live mutation не виконувалася.
+22.11.2026: Library 0.1.129 додає створення приватного YouTube-плейлиста через офіційний `playlists.insert` і just-in-time `youtube` scope. Список створюється лише після явної дії; live mutation і UI acceptance не виконувалися. APK встановлено на Pad 6 та API23/API33 AVD.
 
 22.11.2026: у 0.1.128 додано remote save у власні YouTube-плейлисти через офіційний `playlistItems.insert`, з just-in-time `youtube` scope. Діалог об’єднує локальні й завантажені акаунтні списки; токен лишається в пам’яті. APK встановлено на Pad 6 та Android API23/API33 AVD; UI і remote mutation acceptance ще не проводили.
 

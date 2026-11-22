@@ -2,7 +2,7 @@
 
 ## Версія 0.1.129 — 2026-11-22 (створення власного YouTube-плейлиста)
 
-Library може створити приватний YouTube-плейлист для підключеного Google-акаунта. Явна дія запитує `youtube` scope і викликає офіційний `playlists.insert`; новий список відразу додається до in-memory переліку. Приватність виставляється явно як private і показана у формі; жодної зміни акаунта не робити під час acceptance. Записати build/install, а live create залишити неперевіреним.
+Library може створити приватний YouTube-плейлист для підключеного Google-акаунта. Явна дія запитує `youtube` scope і викликає офіційний `playlists.insert`; новий список відразу додається до in-memory переліку. Форма прямо вказує, що плейлист створюється приватним. `:app:assembleDebug --offline --no-configuration-cache` успішна з Google sign-in. APK встановлено на Pad 6 та API23/API33 AVD; на Pad 6 підтверджено `versionCode=130`, minSdk 23, `MainActivity` top-resumed; first-run wizard не змінювався. UI та live create не перевірялися, remote mutation не виконувалася; автоматизовані тести не запускалися. П’ятисекундний startup/idle sample Pad 6 (2026-11-22 19:00:17 UTC): CPU 1%, PSS 162,9 MiB, RSS 181,1 MiB, peak RSS 188 MiB, RAM 5612/1090 MiB; одиничний знімок, не benchmark. Плеєр не змінювався, відео не запускалося. APK 26 290 895 bytes, SHA-256 `E7E44E34F1165650E7FC674F10518691DBB97C576CDA9CDB074D2CA7535A4D4D`; code commit `dcf9399`, release commit `4b6ec16` у `android-0.1.xxx`; [завантажити LowStream 0.1.129](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.129.apk).
 
 ## Версія 0.1.128 — 2026-11-22 (додавання відео до YouTube-плейлиста)
 
