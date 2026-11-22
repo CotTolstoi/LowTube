@@ -911,7 +911,10 @@ fun LowTubeSearchScreen(
                                 if (state.error != null && !state.homeRefreshFailed) Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
                                 Button(onClick = { viewModel.loadMore(requestFailedMessage, pageSize, visibleItems.size, paginationStoppedMessage, personalizedFallbackMessage) }, enabled = !state.loading && !state.loadingMore) {
                                     if (state.loadingMore) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                                    else Text(stringResource(R.string.load_more))
+                                    else Text(stringResource(
+                                        if (state.error != null && state.continuation != null) R.string.retry
+                                        else R.string.load_more,
+                                    ))
                                 }
                             }
                         }
