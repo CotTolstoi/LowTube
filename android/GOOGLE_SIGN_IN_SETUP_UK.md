@@ -29,6 +29,15 @@ $env:ORG_GRADLE_PROJECT_googleWebClientId = "<web-client-id>.apps.googleusercont
   -PgoogleWebClientId="<web-client-id>.apps.googleusercontent.com"
 ```
 
+Або зберегти в untracked файлі `android/local.properties` (ігнорується `.gitignore`):
+
+```properties
+googleSignInConfigured=true
+googleWebClientId=<web-client-id>.apps.googleusercontent.com
+```
+
+Пріоритет читання у `app/build.gradle.kts`: `CLI/Gradle (-P) -> android/local.properties -> дефолт (false / "")`.
+
 Без обох значень ресурс `google_sign_in_configured` лишається `false`, тому екран профілю не показує недоступну OAuth-дію. Мінімум Android залишається API 23; використовується `googleid:1.1.1`, оскільки `1.2.1` вимагає API 24.
 
 Перед публікацією збірки з увімкненим OAuth перевірити на підписаному цим ключем Android-пристрої: вибір Google акаунта через Credential Manager, локальне відображення профілю, окремий scope prompt перед YouTube API і вихід/очищення Credential Manager state. ID token, access token, пароль і cookie не виводити в logcat чи звіт.
