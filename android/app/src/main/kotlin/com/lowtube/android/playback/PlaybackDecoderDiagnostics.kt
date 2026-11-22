@@ -39,6 +39,7 @@ internal data class PlaybackMediaLoadFailureSnapshot(
     val httpStatusCode: Int? = null,
     val hasNParameter: Boolean = false,
     val hasPoToken: Boolean = false,
+    val responseHint: String = "unknown",
 )
 
 /** Records the decoder Media3 actually initialized. No video ID, URL, or playback history is stored. */
@@ -214,6 +215,7 @@ internal object PlaybackDecoderDiagnostics {
             httpStatusCode = findHttpStatusCode(error),
             hasNParameter = isGoogleVideo && uri.getQueryParameter("n").isNullOrBlank().not(),
             hasPoToken = isGoogleVideo && uri.getQueryParameter("pot").isNullOrBlank().not(),
+            responseHint = classifyResponseHint(error),
         )
         preferences(context).edit()
             .putString(KEY_PENDING_MEDIA_LOAD_FAILURE, encodeMediaLoadFailure(request))
@@ -228,8 +230,8 @@ internal object PlaybackDecoderDiagnostics {
         preferences.getString(key, null)?.let { raw ->
             runCatching {
                 val values = raw.split('|')
-                if (values.size !in setOf(LEGACY_MEDIA_LOAD_FIELD_COUNT, MEDIA_LOAD_FIELD_COUNT)) return@runCatching null
-                val offset = if (values.size == MEDIA_LOAD_FIELD_COUNT) 0 else -1
+                if (values.size !in setOf(LEGACY_MEDIA_LOAD_FIELD_COUNT, PREVIOUS_MEDIA_LOAD_FIELD_COUNT, MEDIA_LOAD_FIELD_COUNT)) return@runCatching null
+                val offset = if (values.size == LEGACY_MEDIA_LOAD_FIELD_COUNT) -1 else 0
                 fun field(index: Int) = values[index + offset]
                 PlaybackMediaLoadFailureSnapshot(
                     resolverClientName = if (offset == 0) field(0).takeIf { it in SAFE_RESOLVER_CLIENTS } ?: "unknown" else "unknown",
@@ -245,6 +247,7 @@ internal object PlaybackDecoderDiagnostics {
                     httpStatusCode = field(10).toIntOrNull()?.takeIf { it in 100..599 },
                     hasNParameter = field(11) == "1",
                     hasPoToken = field(12) == "1",
+                    responseHint = if (values.size == MEDIA_LOAD_FIELD_COUNT) field(13).takeIf { it in SAFE_RESPONSE_HINTS } ?: "unknown" else "unknown",
                 )
             }.getOrNull()
         }
@@ -263,6 +266,7 @@ internal object PlaybackDecoderDiagnostics {
         value.httpStatusCode?.toString().orEmpty(),
         if (value.hasNParameter) "1" else "0",
         if (value.hasPoToken) "1" else "0",
+        value.responseHint.takeIf { it in SAFE_RESPONSE_HINTS } ?: "unknown",
     ).joinToString("|")
 
     internal fun hardwareStatus(androidApi: Int, hardwareAccelerated: Boolean?): Int {
@@ -293,6 +297,35 @@ internal object PlaybackDecoderDiagnostics {
         return null
     }
 
+    /** Keeps only a coarse allowlisted classification of a CDN error body, never its contents. */
+    private fun classifyResponseHint(error: Throwable): String {
+        val visited = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Throwable, Boolean>())
+        var current: Throwable? = error
+        repeat(MAX_CAUSE_DEPTH) {
+            val cause = current ?: return "unknown"
+            if (!visited.add(cause)) return "unknown"
+            if (cause is HttpDataSource.InvalidResponseCodeException) {
+                if (cause.responseCode != 403) return "not_applicable"
+                val body = cause.responseBody
+                    .take(MAX_ERROR_BODY_CLASSIFICATION_BYTES)
+                    .toByteArray()
+                    .toString(Charsets.UTF_8)
+                    .lowercase(Locale.ROOT)
+                if (body.isBlank()) return "empty"
+                return when {
+                    "po_token" in body || "pot required" in body || "proof of origin" in body -> "po_token"
+                    "signature" in body || "cipher" in body || "n parameter" in body -> "url_signature"
+                    "rate limit" in body || "too many requests" in body -> "rate_limited"
+                    "video unavailable" in body || "content unavailable" in body -> "content_unavailable"
+                    "accessdenied" in body || "access denied" in body || "forbidden" in body -> "access_denied"
+                    else -> "unclassified"
+                }
+            }
+            current = cause.cause
+        }
+        return "unknown"
+    }
+
     const val PREFERENCES_NAME = "lowtube_playback_diagnostics"
     private const val KEY_DECODER_NAME = "video_decoder_name"
     private const val KEY_INPUT_FORMAT = "video_input_format"
@@ -304,8 +337,10 @@ internal object PlaybackDecoderDiagnostics {
     private const val KEY_CURRENT_RESOLVER_CLIENT = "current_playback_resolver_client"
     private const val GOOGLEVIDEO_HOST = "googlevideo.com"
     private const val PLAYBACK_PATH = "/videoplayback"
-    private const val MEDIA_LOAD_FIELD_COUNT = 13
+    private const val MEDIA_LOAD_FIELD_COUNT = 14
+    private const val PREVIOUS_MEDIA_LOAD_FIELD_COUNT = 13
     private const val LEGACY_MEDIA_LOAD_FIELD_COUNT = 12
+    private const val MAX_ERROR_BODY_CLASSIFICATION_BYTES = 8 * 1024
     private const val MAX_DIAGNOSTIC_BYTES = 1_000_000_000_000L
     private const val MAX_DIAGNOSTIC_DURATION_MS = 24L * 60L * 60L * 1_000L
     private const val MAX_DECODER_NAME_LENGTH = 256
@@ -313,5 +348,9 @@ internal object PlaybackDecoderDiagnostics {
     private const val MAX_CAUSE_DEPTH = 8
     private val SAFE_MIME_TYPE = Regex("[A-Za-z0-9.+/-]{1,64}")
     private val SAFE_RESOLVER_CLIENTS = setOf("ANDROID", "WEB", "IOS", "MWEB", "ANDROID_VR", "WATCH_PAGE")
+    private val SAFE_RESPONSE_HINTS = setOf(
+        "unknown", "not_applicable", "empty", "po_token", "url_signature", "rate_limited",
+        "content_unavailable", "access_denied", "unclassified",
+    )
     private val SAFE_ERROR_CODE = Regex("[A-Z0-9_]{1,80}")
 }
