@@ -504,9 +504,13 @@ class InnerTubeSearchRepository(context: Context? = null) {
             throw IOException("YouTube did not provide a direct audio-only stream for this video.")
         }
 
-        // Media3's DASH source selects matching separate video and audio representations.
+        // Let Media3 adapt from DASH for normal playback. A user-selected height must resolve
+        // to the transformed direct format URLs instead of reopening the DASH manifest: this
+        // keeps quality switches tied to the exact signed video/audio pair selected here.
         val dashUrl = streaming.optString("dashManifestUrl")
-        if (videoCandidates.any { it.videoOnly } && audioCandidates.isNotEmpty() && isTrustedStreamUrl(dashUrl)) {
+        if (preferredVideoHeight == null && videoCandidates.any { it.videoOnly } &&
+            audioCandidates.isNotEmpty() && isTrustedStreamUrl(dashUrl)
+        ) {
             return ResolvedVideoStream(
                 uri = dashUrl,
                 mimeType = "application/dash+xml",
