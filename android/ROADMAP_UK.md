@@ -1,5 +1,15 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.41 — 2026-11-22
+
+На watch-сторінку додано composer публічного коментаря для підключеного Google-акаунта. Дозвіл YouTube запитується тільки після явного натискання **Коментувати**; без успішної авторизації запит не відправляється. Публікація використовує офіційний `commentThreads.insert`, а відповідь після успіху оновлює список коментарів. Потрібен валідний ID каналу в метаданих відео. Реальне надсилання не перевірялося; воно залежить від налаштованого Google OAuth consent і доступу YouTube Data API проєкту. Google зазначає вартість 50 quota units для цього методу.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.41-android-dev`, versionCode 42, minSdk 23 встановлено на Xiaomi Pad 6 та Android 6/API23 AVD; LowTube лишився top-resumed на Pad 6. Player behavior не змінено, playback не запускався. Foreground point sample Pad 6: CPU 0%, PSS 223 680 KiB, RSS 328 896 KiB, SwapPss 148 KiB; точковий зріз, не benchmark.
+
+APK: 24 766 692 bytes, SHA-256 `A6362A1ED64CCAF1D00ABB2BEA776E9830AF551548913CC1C57A40D3D726EEFC`.
+
+Вихідний код — commit `350dcdb` у `codex/android-shorts-continuation`; APK і release metadata — commit `b3e6d83` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.41.apk).
+
 ## Версія 0.1.40 — 2026-11-22
 
 На звичайній сторінці YouTube-відео додано локальне **Save to Watch later** поруч із Share/Copy URL. Immersive Shorts тепер також має окрему дію збереження в серверний YouTube Watch later, якщо підключена імпортована browser-сесія; локальне збереження з Shorts лишається окремим. Для кожної дії в UI зрозуміло, який список оновлюється. Результат remote save підтверджується лише після відповіді endpoint; цього разу його не викликав.
