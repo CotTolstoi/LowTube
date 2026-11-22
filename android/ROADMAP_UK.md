@@ -1,5 +1,9 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.116 — 2026-11-22 (повторний Google sign-in без зайвого вибору акаунта)
+
+Credential Manager спершу шукає раніше авторизований акаунт і дозволяє auto-select; якщо такого credential немає, показує загальний список акаунтів для першого входу. Цей потік скорочує повторний sign-in, але не читає браузерні cookies, не обходить згоду Google і потребує налаштованого Web OAuth client. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Автоматизовані тести не запускалися. APK встановлено й запущено на Android 6/API23 AVD та Xiaomi Pad 6/API33, `versionCode=117`, MainActivity foreground. Pad 6 лишився на незавершеному first-run setup зі збереженими виборами. Google OAuth sign-in не перевірявся, бо Cloud конфігурація поки відсутня. На Pad 6 один idle sample: CPU 0,0%, PSS 159,8 MiB, RSS 248,3 MiB, RAM 5476/901 MiB; це точковий snapshot, не benchmark. Плеєр не змінювався й playback не запускався. APK hash/link додаються після публікації.
+
 ## Версія 0.1.115 — 2026-11-22 (повтор сторінки рекомендацій після мережевої помилки)
 
 У стрічці Search/For you кнопка для continuation тепер показує «Повторити» після невдалого мережевого завантаження, якщо той самий continuation token ще можна повторити. Для вже завантажених і локально буферизованих карток залишається «Завантажити ще»; це не стирає показані результати й не створює новий пошуковий запит. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Автоматизовані тести не запускалися; playback-код не змінювався, відео не запускалося. APK 0.1.115 (versionCode 116, minSdk 23), 26 246 952 bytes, SHA-256 `48F5DBFE0654A05974F0763E25C8A2B59A691073DE54E3628EBF1090DE60286D`; source commit `e370030`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.115.apk).

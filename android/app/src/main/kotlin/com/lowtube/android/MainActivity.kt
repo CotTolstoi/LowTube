@@ -419,15 +419,32 @@ class MainActivity : ComponentActivity() {
       try {
         val webClientId = getString(R.string.google_web_client_id).trim()
         check(webClientId.isNotBlank()) { "Google sign-in is not configured in this build." }
-        val option = GetGoogleIdOption.Builder()
-          .setFilterByAuthorizedAccounts(false)
-          .setServerClientId(webClientId)
-          .setAutoSelectEnabled(false)
+        val credentialManager = CredentialManager.create(this@MainActivity)
+        val authorizedRequest = GetCredentialRequest.Builder()
+          .addCredentialOption(
+            GetGoogleIdOption.Builder()
+              .setFilterByAuthorizedAccounts(true)
+              .setServerClientId(webClientId)
+              .setAutoSelectEnabled(true)
+              .build(),
+          )
           .build()
-        val request = GetCredentialRequest.Builder()
-          .addCredentialOption(option)
-          .build()
-        val response = CredentialManager.create(this@MainActivity).getCredential(this@MainActivity, request)
+        val response = try {
+          credentialManager.getCredential(this@MainActivity, authorizedRequest)
+        } catch (_: NoCredentialException) {
+          // First-time sign-in still offers any Google account when no previously
+          // authorized credential is available for automatic selection.
+          val allAccountsRequest = GetCredentialRequest.Builder()
+            .addCredentialOption(
+              GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(false)
+                .setServerClientId(webClientId)
+                .setAutoSelectEnabled(false)
+                .build(),
+            )
+            .build()
+          credentialManager.getCredential(this@MainActivity, allAccountsRequest)
+        }
         if (response.credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
           throw IllegalStateException("Google returned an unsupported sign-in credential.")
         }
