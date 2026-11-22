@@ -1926,13 +1926,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
             rendererName == "reelItemRenderer" || endpointUrl.startsWith("/shorts/") -> "shorts"
             else -> "video"
         }
-        val flags = renderer.opt("badges")?.toString().orEmpty() + renderer.opt("thumbnailOverlays")?.toString().orEmpty()
-        val liveStatus = when {
-            renderer.optJSONObject("upcomingEventData") != null -> "is_upcoming"
-            flags.contains("BADGE_STYLE_TYPE_LIVE_NOW") || flags.contains("\"style\":\"LIVE\"") -> "is_live"
-            date.contains("streamed", ignoreCase = true) -> "was_live"
-            else -> ""
-        }
+        val liveStatus = liveStatus(renderer, date)
         if (liveStatus.isNotEmpty() && !unavailable) kind = "live"
         val duration = text(renderer.opt("lengthText")).ifBlank { formatDuration(renderer.optString("lengthSeconds")) }
         val viewCount = parseViewCount(text(renderer.opt("viewCountText")).ifBlank { text(renderer.opt("shortViewCountText")) })
@@ -1964,7 +1958,8 @@ class InnerTubeSearchRepository(context: Context? = null) {
         val type = renderer.optString("contentType")
         val isPlaylist = type.contains("PLAYLIST", true) || type.contains("PODCAST", true)
         if (isPlaylist && !isPlaylistId(id)) return null
-        if (!isPlaylist && type.isNotBlank() && !type.contains("VIDEO", true)) return null
+        val isLiveType = type.contains("LIVE", true) || type.contains("STREAM", true) || type.contains("EVENT", true)
+        if (!isPlaylist && type.isNotBlank() && !type.contains("VIDEO", true) && !isLiveType) return null
         if (!isPlaylist && !isVideoId(id)) return null
         val metadata = renderer.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel")
         val rows = metadata?.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")?.optJSONArray("metadataRows")
@@ -1974,7 +1969,8 @@ class InnerTubeSearchRepository(context: Context? = null) {
         val viewCountText = unownedMetadata.firstOrNull { isViewCountText(it.first) }?.first.orEmpty()
         val date = unownedMetadata.firstOrNull { !isViewCountText(it.first) }?.first.orEmpty()
         val viewCount = parseViewCount(viewCountText)
-        val kind = if (isPlaylist) "playlist" else if (date.contains("streamed", true)) "live" else "video"
+        val liveStatus = liveStatus(renderer, date, type)
+        val kind = if (isPlaylist) "playlist" else if (isLiveType || liveStatus.isNotBlank()) "live" else "video"
         val url = if (isPlaylist) "https://www.youtube.com/playlist?list=$id" else "https://www.youtube.com/watch?v=$id"
         return VideoItem(
             id = id,
@@ -1983,12 +1979,24 @@ class InnerTubeSearchRepository(context: Context? = null) {
             channelId = byline?.second.orEmpty(),
             published = date,
             kind = kind,
-            liveStatus = if (kind == "live") "was_live" else "",
+            liveStatus = liveStatus,
             thumbnailUrl = thumbnail(renderer),
             url = url,
             channelAvatarUrl = channelAvatar(renderer),
             viewCount = viewCount,
         )
+    }
+
+    private fun liveStatus(renderer: JSONObject, date: String, contentType: String = ""): String {
+        val markers = renderer.toString()
+        return when {
+            contentType.contains("UPCOMING", true) || renderer.optJSONObject("upcomingEventData") != null ||
+                markers.contains("\"upcomingEventData\"") ||
+                renderer.optBoolean("isUpcoming") || markers.contains("\"isUpcoming\":true") -> "is_upcoming"
+            markers.contains("BADGE_STYLE_TYPE_LIVE_NOW") || markers.contains("\"style\":\"LIVE\"") -> "is_live"
+            date.contains("streamed", ignoreCase = true) -> "was_live"
+            else -> ""
+        }
     }
 
     private fun isViewCountText(value: String): Boolean = VIEW_COUNT_MARKER.containsMatchIn(value)
