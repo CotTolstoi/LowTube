@@ -5,6 +5,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -38,6 +39,23 @@ class PlaybackQualityRollbackAcceptanceTest {
         assertSame(original, pendingQualityRollback(original, pendingItem, 7L, 12_999L, isPlaying = true))
         assertNull(pendingQualityRollback(original, pendingItem, 7L, 13_000L, isPlaying = true))
         assertNull(pendingQualityRollback(original, item("video-2", 7L, 11L), 7L, 10_000L, isPlaying = false))
+    }
+
+    @Test
+    fun qualitySwitch403RetriesWebThenIosAndStopsAfterTwoFallbacks() {
+        val web = requireNotNull(qualitySwitchAlternateClientRetry(0, 720, 403))
+        assertEquals(true, web.preferWebClient)
+        assertEquals(false, web.preferIosClient)
+        assertEquals(720, web.height)
+        assertEquals(1, web.nextAttempt)
+
+        val ios = requireNotNull(qualitySwitchAlternateClientRetry(web.nextAttempt, web.height, 403))
+        assertEquals(false, ios.preferWebClient)
+        assertEquals(true, ios.preferIosClient)
+        assertEquals(2, ios.nextAttempt)
+
+        assertNull(qualitySwitchAlternateClientRetry(ios.nextAttempt, ios.height, 403))
+        assertNull(qualitySwitchAlternateClientRetry(0, 720, 404))
     }
 
     private fun item(id: String, requestId: Long, queueRowId: Long): MediaItem = MediaItem.Builder()

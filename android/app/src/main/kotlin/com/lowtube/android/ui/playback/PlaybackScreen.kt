@@ -681,12 +681,12 @@ fun PlaybackScreen(
                 ) == true
                 val switchNotYetConfirmed = failedQualitySwitch != null && activePlayer != null &&
                     activePlayer.currentPosition < failedQualitySwitch.positionMs + QUALITY_SWITCH_CONFIRMATION_POSITION_MS
-                val requestedHeightForAlternateClient = qualitySwitchAlternateClientRetryHeight(
+                val qualityClientRetry = qualitySwitchAlternateClientRetry(
                     activePlayer?.currentMediaItem,
                     error,
                 )
                 if (failedQualitySwitch != null && activePlayer != null && failedItemStillActive &&
-                    switchNotYetConfirmed && requestedHeightForAlternateClient != null &&
+                    switchNotYetConfirmed && qualityClientRetry != null &&
                     qualityChangeJob?.isActive != true
                 ) {
                     val failedItem = activePlayer.currentMediaItem ?: return
@@ -699,8 +699,9 @@ fun PlaybackScreen(
                                 repository.resolvePlayback(
                                     failedVideo,
                                     latestPlaybackPreferences,
-                                    preferWebClient = true,
-                                    preferredVideoHeight = requestedHeightForAlternateClient.takeIf { it > 0 },
+                                    preferWebClient = qualityClientRetry.preferWebClient,
+                                    preferIosClient = qualityClientRetry.preferIosClient,
+                                    preferredVideoHeight = qualityClientRetry.height.takeIf { it > 0 },
                                 )
                             }
                             if (!failedQualitySwitch.matches(activePlayer.currentMediaItem, latestPlaybackRequestId)) {
@@ -716,8 +717,8 @@ fun PlaybackScreen(
                                 queueRowId = failedQualitySwitch.queueRowId,
                                 externalSubtitle = externalSubtitle,
                                 qualitySwitchRequested = true,
-                                requestedVideoHeight = requestedHeightForAlternateClient.takeIf { it > 0 },
-                                alternateQualityClientAttempted = true,
+                                requestedVideoHeight = qualityClientRetry.height.takeIf { it > 0 },
+                                qualityAlternateClientRetries = qualityClientRetry.nextAttempt,
                             )
                             val currentIndex = activePlayer.currentMediaItemIndex.coerceAtLeast(0)
                             activePlayer.trackSelectionParameters = activePlayer.trackSelectionParameters.buildUpon()
@@ -727,7 +728,7 @@ fun PlaybackScreen(
                             applyPlaybackStreamPreferences(
                                 activePlayer,
                                 latestPlaybackPreferences,
-                                requestedHeightForAlternateClient.takeIf { it > 0 },
+                                qualityClientRetry.height.takeIf { it > 0 },
                             )
                             watchedVideo = alternateStream.video
                             availableStreamVideoHeights = alternateStream.availableVideoHeights
@@ -2110,15 +2111,36 @@ internal data class QualityPlaybackRollback(
 
 private const val QUALITY_SWITCH_REQUESTED_EXTRA = "com.lowtube.android.playback.quality_switch_requested"
 private const val QUALITY_SWITCH_HEIGHT_EXTRA = "com.lowtube.android.playback.quality_switch_height"
-private const val QUALITY_ALTERNATE_CLIENT_ATTEMPTED_EXTRA = "com.lowtube.android.playback.quality_alternate_client_attempted"
+private const val QUALITY_ALTERNATE_CLIENT_RETRIES_EXTRA = "com.lowtube.android.playback.quality_alternate_client_retries"
 
-internal fun qualitySwitchAlternateClientRetryHeight(mediaItem: MediaItem?, error: PlaybackException): Int? {
+internal data class QualitySwitchClientRetry(
+    val preferWebClient: Boolean,
+    val preferIosClient: Boolean,
+    val height: Int,
+    val nextAttempt: Int,
+)
+
+internal fun qualitySwitchAlternateClientRetry(mediaItem: MediaItem?, error: PlaybackException): QualitySwitchClientRetry? {
     if (PlaybackRecoveryPolicy.httpStatusCode(error.cause) != 403) return null
     val extras = mediaItem?.mediaMetadata?.extras ?: return null
-    if (!extras.getBoolean(QUALITY_SWITCH_REQUESTED_EXTRA) ||
-        extras.getBoolean(QUALITY_ALTERNATE_CLIENT_ATTEMPTED_EXTRA)
-    ) return null
-    return extras.getInt(QUALITY_SWITCH_HEIGHT_EXTRA, -1).takeIf { it >= 0 }
+    if (!extras.getBoolean(QUALITY_SWITCH_REQUESTED_EXTRA)) return null
+    val attemptsUsed = extras.getInt(QUALITY_ALTERNATE_CLIENT_RETRIES_EXTRA, 0)
+    val height = extras.getInt(QUALITY_SWITCH_HEIGHT_EXTRA, -1).takeIf { it >= 0 } ?: return null
+    return qualitySwitchAlternateClientRetry(attemptsUsed, height, 403)
+}
+
+internal fun qualitySwitchAlternateClientRetry(
+    attemptsUsed: Int,
+    height: Int,
+    httpStatusCode: Int?,
+): QualitySwitchClientRetry? {
+    if (httpStatusCode != 403 || attemptsUsed !in 0..1 || height < 0) return null
+    return QualitySwitchClientRetry(
+        preferWebClient = attemptsUsed == 0,
+        preferIosClient = attemptsUsed == 1,
+        height = height,
+        nextAttempt = attemptsUsed + 1,
+    )
 }
 
 internal fun QualityPlaybackRollback.matches(mediaItem: MediaItem?, currentRequestId: Long): Boolean {
@@ -2194,7 +2216,7 @@ internal fun remoteMediaItem(
     externalSubtitle: MediaItem.SubtitleConfiguration? = null,
     qualitySwitchRequested: Boolean = false,
     requestedVideoHeight: Int? = null,
-    alternateQualityClientAttempted: Boolean = false,
+    qualityAlternateClientRetries: Int = 0,
 ): MediaItem {
     val metadataBuilder = MediaMetadata.Builder()
         .setTitle(stream.video.title)
@@ -2220,7 +2242,7 @@ internal fun remoteMediaItem(
             if (qualitySwitchRequested) {
                 putBoolean(QUALITY_SWITCH_REQUESTED_EXTRA, true)
                 putInt(QUALITY_SWITCH_HEIGHT_EXTRA, requestedVideoHeight ?: 0)
-                putBoolean(QUALITY_ALTERNATE_CLIENT_ATTEMPTED_EXTRA, alternateQualityClientAttempted)
+                putInt(QUALITY_ALTERNATE_CLIENT_RETRIES_EXTRA, qualityAlternateClientRetries.coerceIn(0, 2))
             }
         }
         identityMetadata.buildUpon().setExtras(extras).build()
