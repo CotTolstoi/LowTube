@@ -57,6 +57,8 @@ Windows-session helper тепер спершу перевіряє, що на п�
 
 `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64; PowerShell helper пройшов синтаксичний розбір. 0.1.83 встановлено й відкрито на Android 6/API 23 та Android 13/API 33 x86_64 AVD. Фактичний імпорт не перевірявся, бо справжню сесію не передавали. Плеєр не змінювався; playback не запускався.
 
+API23 і API33 `adb shell run-as com.lowtube.android id` повернув UID самого застосунку, тож preflight debug APK проходить на обох емуляторах. Безпечний canary-запис у `filesDir` не виконався: команда передачі була відхилена політикою середовища. Отже, runtime copy/delete helper-а й імпорт сесії лишаються неперевіреними.
+
 ## Версія 0.1.84 — 2026-11-22
 
 Profile → How to connect тепер усіма трьома мовами пояснює два ручні варіанти: імпорт користувацького Netscape `cookies.txt` або Windows LowTube helper з `-Serial` та `-TransferConfirmed`. Інструкція вимагає використати нову сесію після відкликання старої; жодних cookies під час цієї зміни не передавали. Плеєр не змінювався.
