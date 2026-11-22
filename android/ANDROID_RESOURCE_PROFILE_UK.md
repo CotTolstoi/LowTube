@@ -583,3 +583,7 @@
 22.11.2026 18:14 UTC, Xiaomi Pad 6 (`23043RP34G`, API33), LowTube `0.1.122-android-dev` після запуску на передній план, idle sample 5 s: CPU 0,6% одного ядра, PSS 179,0 MiB, RSS 190,4 MiB, peak RSS 190,7 MiB; RAM 5 612/1 016 MiB total/available. Це одиничний startup/idle snapshot, не benchmark; playback на планшеті не запускався.
 
 22.11.2026 18:26 UTC, Xiaomi Pad 6 (`23043RP34G`, API33), LowTube `0.1.123-android-dev` після збережного оновлення і запуску на передній план, idle sample 5 s: CPU 2,4% одного ядра, PSS 157,6 MiB, RSS 177,5 MiB, peak RSS 188,3 MiB; RAM 5 612/1 068 MiB total/available. Це одиничний post-install startup/idle snapshot, не benchmark; періодичний WorkManager fetch не запускався під час виміру, playback також не запускався.
+# Знімок LowStream 0.1.124 — Xiaomi Pad 6 — 2026-11-22
+
+Після встановлення та запуску LowStream на Android 13/API33 виконано 5-секундний startup/idle sample: CPU 0% одного ядра, PSS 157,5 MiB, RSS 173,9 MiB, peak RSS 188,6 MiB; загальна/доступна RAM 5612/957 MiB. Це одиничний короткий знімок одразу після запуску, не benchmark. First-run екран не завершувався, playback і мережеву синхронізацію не запускали.
+
