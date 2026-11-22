@@ -978,7 +978,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
         val acceptedBatchResults = pendingUrlTransforms.mapIndexed { index, item ->
             batchResults.getOrNull(index)?.let { YoutubePlayerUrlTransformer.acceptUrlNTransform(item.url, it) }
         }
-        val unresolvedAlrIndexes = ArrayList<Int>()
+        val unresolvedUrlObjectIndexes = ArrayList<Int>()
         val resolvedNUrls = MutableList<String?>(pendingUrlTransforms.size) { null }
         pendingUrlTransforms.forEachIndexed { index, item ->
             var urlTransformed = acceptedBatchResults.getOrNull(index)
@@ -1003,13 +1003,13 @@ class InnerTubeSearchRepository(context: Context? = null) {
             val updatedUrl = urlTransformed ?: result?.let { YoutubePlayerUrlTransformer.applyN(item.url, it) }
             if (updatedUrl != null && isTrustedStreamUrl(updatedUrl)) {
                 resolvedNUrls[index] = updatedUrl
-            } else if (urlFunction != null && hasAlrYesFallbackMarker(item.url)) {
-                // Run the heuristic only after the located URL n-transform and the generic
-                // n transform both failed, and only for the explicit `alr=yes` URL case.
-                unresolvedAlrIndexes += index
+            } else if (executableFunctions.markerCandidateNames.isNotEmpty()) {
+                // Marker discovery is only a candidate hint. Every output still has to pass
+                // the strict same-host/path, changed-query-n validator below.
+                unresolvedUrlObjectIndexes += index
             }
         }
-        val fallbackIndexes = unresolvedAlrIndexes.take(MAX_MARKER_URL_BATCH)
+        val fallbackIndexes = unresolvedUrlObjectIndexes.take(MAX_MARKER_URL_BATCH)
         if (fallbackIndexes.isNotEmpty() && executableFunctions.markerCandidateNames.isNotEmpty()) {
             val candidates = executableFunctions.markerCandidateNames.take(MAX_MARKER_URL_CANDIDATES)
             val rawResults = try {
@@ -1047,9 +1047,6 @@ class InnerTubeSearchRepository(context: Context? = null) {
         val segments = path.split('/')
         return (0 until segments.lastIndex).any { index -> segments[index] == "n" && segments[index + 1].isNotBlank() }
     }
-
-    private fun hasAlrYesFallbackMarker(url: String): Boolean =
-        runCatching { Uri.parse(url).getQueryParameter("alr") == "yes" }.getOrDefault(false)
 
     private suspend fun executeUrlTransformWithRecovery(
         playerScript: YoutubePlayerScriptCache.PlayerScript,

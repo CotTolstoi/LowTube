@@ -872,12 +872,24 @@ class YoutubePlayerClientComparisonDiagnosticTest {
                 val status = root?.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
                 val streaming = root?.optJSONObject("streamingData")
                 val counts = streaming?.let(::summarizeFormats)
+                val directNFormats = listOf("formats", "adaptiveFormats").flatMap { key ->
+                    val formats = streaming?.optJSONArray(key) ?: return@flatMap emptyList()
+                    (0 until formats.length()).mapNotNull { formats.optJSONObject(it) }
+                        .filter { format ->
+                            val url = format.optString("url")
+                            runCatching { Uri.parse(url).getQueryParameter("n").orEmpty().isNotBlank() }.getOrDefault(false)
+                        }
+                }
+                val alrYesNCount = directNFormats.count { format ->
+                    runCatching { Uri.parse(format.optString("url")).getQueryParameter("alr") == "yes" }.getOrDefault(false)
+                }
                 System.out.println(
                     "playerVariantAggregate; video=$videoId; client=${variant.name}; " +
                         "playability=${status.ifBlank { "NO_RESPONSE" }}; " +
                         "formats=${counts?.get("formats") ?: 0}; direct=${counts?.get("direct") ?: 0}; " +
                         "signatureCipher=${counts?.get("cipher") ?: 0}; obfuscatedS=${counts?.get("obfuscatedS") ?: 0}; " +
                         "plainSig=${counts?.get("plainSig") ?: 0}; directN=${counts?.get("directN") ?: 0}; " +
+                        "directNAlrYes=$alrYesNCount/${directNFormats.size}; " +
                         "dash=${streaming?.optString("dashManifestUrl").orEmpty().isNotBlank()}; " +
                         "hls=${streaming?.optString("hlsManifestUrl").orEmpty().isNotBlank()}; " +
                         "serverAbr=${streaming?.optString("serverAbrStreamingUrl").orEmpty().isNotBlank()}; " +
