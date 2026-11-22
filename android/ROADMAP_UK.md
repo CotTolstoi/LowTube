@@ -101,6 +101,8 @@ Profile → How to connect тепер усіма трьома мовами по�
 
 Idle-знімки після запуску: API23 — PSS 52 984 KiB, swap 0, device MemTotal/MemFree 2 050 340/1 043 340 KiB; API33 — PSS 127 698 KiB, RSS 207 660 KiB, SwapPss 208 KiB, CPU 0% в одному `dumpsys cpuinfo`, device MemTotal/MemAvailable 2 012 912/719 984 KiB. Це одиничні знімки емуляторів, не benchmark і не вимірювання Pad 6.
 
+22.11.2026, API23 live MWEB signature diagnostic без Media3: на `dQw4w9WgXcQ` MWEB повернув 30 `signatureCipher` форматів. Production URL-object transform із відповідного MWEB bundle (`mz`, `g.DH`) підписав itag 18 та 313; обидва bounded CDN Range-запити відповіли HTTP 206 і 65 536 bytes. Паралельний пошук традиційного `s` call-site не знайшов його, а 22 непрямі функціональні кандидати не дали length-preserving signature; production URL-object path є окремим успішним шляхом. `reportsAlternativePublicPlayerClientVariants` пройшов 1/1 за 7,42 s test time; повний діагностичний цикл — CPU 5 233 ms / wall 5 936 ms, PSS 36 680→89 142 KiB. Це один публічний fixture та одна поточна MWEB bundle, не універсальне signature покриття й не оцінка idle runtime. Playback і повне завантаження не запускались.
+
 ## Версія 0.1.75 — 2026-11-22
 
 Перемикання між Google-профілями більше не видаляє кеш підписок усіх акаунтів. Явний вихід очищає тільки записи поточного Google-профілю, а записи інших профілів зберігаються ізольовано за ключем власника; їхні кеші каналів прибираються лише коли на канал не підписаний жоден локальний чи Google-профіль. Це виправляє руйнування кешу при переході між акаунтами, внесене після переходу БД на складені owner/channel ключі.
