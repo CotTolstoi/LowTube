@@ -534,6 +534,7 @@ fun LowTubeSearchScreen(
                         youtubeSyncBusy = youtubeSyncBusy,
                         youtubeSyncMessage = youtubeSyncMessage,
                         onSyncYouTubeSubscriptions = onSyncYouTubeSubscriptions,
+                        onOpenProfile = { onSelectedTabChanged("profile") },
                         onAddChannel = onAddChannel,
                         onBrowseChannel = onBrowseChannel,
                         onPlay = onPlay,

@@ -90,6 +90,7 @@ internal fun SubscriptionsTab(
     youtubeSyncBusy: Boolean,
     youtubeSyncMessage: String,
     onSyncYouTubeSubscriptions: () -> Unit,
+    onOpenProfile: () -> Unit,
     onAddChannel: (String) -> Unit,
     onBrowseChannel: (String) -> Unit,
     onPlay: (VideoItem) -> Unit,
@@ -162,11 +163,11 @@ internal fun SubscriptionsTab(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 modifier = Modifier.weight(1f),
-                enabled = accountEmail.isNotBlank() && !youtubeSyncBusy,
-                onClick = onSyncYouTubeSubscriptions,
+                enabled = !youtubeSyncBusy,
+                onClick = if (accountEmail.isBlank()) onOpenProfile else onSyncYouTubeSubscriptions,
             ) {
                 if (youtubeSyncBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else Text(stringResource(R.string.sync_youtube_subscriptions))
+                else Text(stringResource(if (accountEmail.isBlank()) R.string.connect_youtube_account else R.string.sync_youtube_subscriptions))
             }
             Button(
                 modifier = Modifier.weight(1f),

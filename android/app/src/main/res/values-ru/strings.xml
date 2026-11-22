@@ -56,7 +56,8 @@
     <string name="account_authorization_api_not_detected">не обнаружен</string>
     <string name="account_profile_local_note">Данные аккаунта Google хранятся только на этом устройстве. Доступ к данным YouTube требует отдельного разрешения.</string>
     <string name="sync_youtube_subscriptions">Синхронизировать подписки</string>
-    <string name="youtube_account_required">Войдите через Google, чтобы читать подписки YouTube. Сначала LowTube запросит доступ только для чтения.</string>
+    <string name="connect_youtube_account">Подключить YouTube</string>
+    <string name="youtube_account_required">Подключите YouTube в Профиле: используйте вход Google, если OAuth настроен, или импортируйте сессию браузера.</string>
     <string name="youtube_account_subscription">Из аккаунта YouTube</string>
     <string name="youtube_history_title">История просмотров YouTube</string>
     <string name="youtube_history_experimental">Экспериментальный доступ только для чтения через приватный endpoint YouTube. Результаты остаются в памяти; Google может изменить этот endpoint.</string>

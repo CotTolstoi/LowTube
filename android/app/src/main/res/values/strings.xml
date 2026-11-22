@@ -56,7 +56,8 @@
     <string name="account_authorization_api_not_detected">not detected</string>
     <string name="account_profile_local_note">Google account details are stored only on this device. YouTube data access is a separate permission.</string>
     <string name="sync_youtube_subscriptions">Sync subscriptions</string>
-    <string name="youtube_account_required">Sign in with Google to read your YouTube subscriptions. LowTube will ask for read-only permission first.</string>
+    <string name="connect_youtube_account">Connect YouTube</string>
+    <string name="youtube_account_required">Connect YouTube in Profile: use Google sign-in when OAuth is configured, or import a browser session.</string>
     <string name="youtube_account_subscription">From YouTube account</string>
     <string name="youtube_history_title">YouTube watch history</string>
     <string name="youtube_history_experimental">Experimental read-only access through a private YouTube endpoint. Results stay in memory; Google may change this endpoint.</string>
