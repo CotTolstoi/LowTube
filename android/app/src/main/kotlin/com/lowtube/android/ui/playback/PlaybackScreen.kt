@@ -118,7 +118,6 @@ import kotlin.math.roundToInt
 
 private val YOUTUBE_COMMENT_VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
 private const val QUALITY_SWITCH_CONFIRMATION_POSITION_MS = 3_000L
-private const val QUALITY_SWITCH_ROLLBACK_TIMEOUT_MS = 60_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -198,6 +197,12 @@ fun PlaybackScreen(
     var availableStreamVideoHeights by remember { mutableStateOf(emptyList<Int>()) }
     var availableAudioTracks by remember { mutableStateOf(emptyList<TrackOption>()) }
     var availableSubtitleTracks by remember { mutableStateOf(emptyList<TrackOption>()) }
+    val currentItemVideoHeights = controller?.currentMediaItem?.mediaMetadata?.extras
+        ?.getString(AVAILABLE_VIDEO_HEIGHTS_EXTRA)
+        ?.split(',')
+        ?.mapNotNull(String::toIntOrNull)
+        .orEmpty()
+    val qualityMenuVideoHeights = availableStreamVideoHeights.ifEmpty { currentItemVideoHeights }
     var qualityRollback by remember { mutableStateOf<QualityPlaybackRollback?>(null) }
     var loading by remember(video.id, playbackRequestId) { mutableStateOf(true) }
     var shouldResumePlayback by rememberSaveable(video.id, playbackRequestId, localAudioTrack?.uri) { mutableStateOf(true) }
@@ -240,17 +245,17 @@ fun PlaybackScreen(
     var qualityChangeJob by remember { mutableStateOf<Job?>(null) }
     var resolvingQueueRowId by remember { mutableStateOf<Long?>(null) }
     var lastObservedDurationMs by remember(video.id, playbackRequestId) { mutableStateOf(0L) }
+    val latestPlaybackRequestId by rememberUpdatedState(playbackRequestId)
     val playbackScope = rememberCoroutineScope()
     LaunchedEffect(qualityRollback) {
         val pending = qualityRollback ?: return@LaunchedEffect
         while (qualityRollback == pending) {
             delay(250)
             val active = controller
-            val sameItem = active?.currentMediaItem?.mediaId == pending.mediaId
+            val sameItem = pending.matches(active?.currentMediaItem, latestPlaybackRequestId)
             val playbackConfirmed = active != null && sameItem && active.isPlaying &&
                 active.currentPosition >= pending.positionMs + QUALITY_SWITCH_CONFIRMATION_POSITION_MS
-            val expired = SystemClock.elapsedRealtime() - pending.startedAtElapsedMs >= QUALITY_SWITCH_ROLLBACK_TIMEOUT_MS
-            if (!sameItem || playbackConfirmed || expired) {
+            if (!sameItem || playbackConfirmed) {
                 if (qualityRollback == pending) qualityRollback = null
                 break
             }
@@ -369,7 +374,6 @@ fun PlaybackScreen(
     val latestOnPreloadedStarted by rememberUpdatedState(onPreloadedQueueEntryStarted)
     val latestPlaybackSpeed by rememberUpdatedState(playbackSpeed)
     val latestPlaybackPreferences by rememberUpdatedState(playbackPreferences)
-    val latestPlaybackRequestId by rememberUpdatedState(playbackRequestId)
     val genericTrackLabel = stringResource(R.string.track_generic)
     fun selectRemoteQuality(height: Int?) {
         val active = controller ?: return
@@ -414,7 +418,8 @@ fun PlaybackScreen(
                     positionMs = resumePosition,
                     wasPlaying = wasPlaying,
                     speed = previousSpeed,
-                    startedAtElapsedMs = SystemClock.elapsedRealtime(),
+                    playbackRequestId = requestId,
+                    queueRowId = queueRowId,
                 )
                 active.replaceMediaItem(currentIndex, updated)
                 active.seekTo(currentIndex, resumePosition)
@@ -616,11 +621,12 @@ fun PlaybackScreen(
                 }
                 val failedQualitySwitch = qualityRollback
                 val activePlayer = controller
-                val failedItemStillActive = failedQualitySwitch != null && activePlayer != null &&
-                    activePlayer.currentMediaItem?.mediaId == failedQualitySwitch.mediaId
+                val failedItemStillActive = failedQualitySwitch?.matches(
+                    activePlayer?.currentMediaItem,
+                    latestPlaybackRequestId,
+                ) == true
                 val switchNotYetConfirmed = failedQualitySwitch != null && activePlayer != null &&
-                    activePlayer.currentPosition < failedQualitySwitch.positionMs + QUALITY_SWITCH_CONFIRMATION_POSITION_MS &&
-                    SystemClock.elapsedRealtime() - failedQualitySwitch.startedAtElapsedMs < QUALITY_SWITCH_ROLLBACK_TIMEOUT_MS
+                    activePlayer.currentPosition < failedQualitySwitch.positionMs + QUALITY_SWITCH_CONFIRMATION_POSITION_MS
                 if (failedQualitySwitch != null && activePlayer != null && failedItemStillActive && switchNotYetConfirmed) {
                     qualityRollback = null
                     val currentIndex = activePlayer.currentMediaItemIndex.coerceAtLeast(0)
@@ -801,6 +807,11 @@ fun PlaybackScreen(
                 )
             ) {
                 watchedVideo = video
+                availableStreamVideoHeights = currentMediaItem?.mediaMetadata?.extras
+                    ?.getString(AVAILABLE_VIDEO_HEIGHTS_EXTRA)
+                    ?.split(',')
+                    ?.mapNotNull(String::toIntOrNull)
+                    .orEmpty()
                 PlaybackSpeedPolicy.apply(activeController, playbackSpeed)
                 loading = false
                 readyNotified = true
@@ -1700,7 +1711,7 @@ fun PlaybackScreen(
                                         },
                                     )
                                 }
-                                availableStreamVideoHeights
+                                qualityMenuVideoHeights
                                     .filterNot { height -> availableVideoTracks.any { it.videoHeight == height } }
                                     .forEach { height ->
                                         DropdownMenuItem(
@@ -1861,14 +1872,25 @@ internal data class TrackOption(
     val videoHeight: Int = 0,
 )
 
-private data class QualityPlaybackRollback(
+internal data class QualityPlaybackRollback(
     val mediaItem: MediaItem,
     val mediaId: String,
     val positionMs: Long,
     val wasPlaying: Boolean,
     val speed: Float,
-    val startedAtElapsedMs: Long,
+    val playbackRequestId: Long,
+    val queueRowId: Long?,
 )
+
+internal fun QualityPlaybackRollback.matches(mediaItem: MediaItem?, currentRequestId: Long): Boolean {
+    if (mediaItem == null || mediaItem.mediaId != mediaId) return false
+    val extras = mediaItem.mediaMetadata.extras
+    val itemRequestId = extras?.getLong(PLAYBACK_REQUEST_ID_EXTRA)
+        ?.takeIf { extras.containsKey(PLAYBACK_REQUEST_ID_EXTRA) } ?: currentRequestId
+    val itemQueueRowId = extras?.getLong(PRELOADED_QUEUE_ROW_ID_EXTRA)
+        ?.takeIf { extras.containsKey(PRELOADED_QUEUE_ROW_ID_EXTRA) }
+    return itemRequestId == playbackRequestId && itemQueueRowId == queueRowId
+}
 
 internal fun videoTrackOptions(tracks: Tracks, genericTrackLabel: String): List<TrackOption> {
     data class Candidate(

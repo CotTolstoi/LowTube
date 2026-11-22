@@ -1,0 +1,34 @@
+package com.lowtube.android.ui.playback
+
+import android.os.Bundle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Guards quality rollback from applying to a different video or queue entry. */
+@RunWith(AndroidJUnit4::class)
+class PlaybackQualityRollbackAcceptanceTest {
+    @Test
+    fun rollbackMatchesOnlyItsOriginalMediaRequestAndQueueEntry() {
+        val rollback = QualityPlaybackRollback(
+            mediaItem = item("video-1", 7L, 11L), mediaId = "video-1", positionMs = 1_000L,
+            wasPlaying = false, speed = 1.25f, playbackRequestId = 7L, queueRowId = 11L,
+        )
+        assertTrue(rollback.matches(item("video-1", 7L, 11L), 7L))
+        assertFalse(rollback.matches(item("video-2", 7L, 11L), 7L))
+        assertFalse(rollback.matches(item("video-1", 8L, 11L), 8L))
+        assertFalse(rollback.matches(item("video-1", 7L, 12L), 7L))
+    }
+
+    private fun item(id: String, requestId: Long, queueRowId: Long): MediaItem = MediaItem.Builder()
+        .setMediaId(id)
+        .setMediaMetadata(MediaMetadata.Builder().setExtras(Bundle().apply {
+            putLong(PLAYBACK_REQUEST_ID_EXTRA, requestId)
+            putLong(PRELOADED_QUEUE_ROW_ID_EXTRA, queueRowId)
+        }).build())
+        .build()
+}
