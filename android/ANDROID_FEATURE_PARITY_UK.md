@@ -54,6 +54,8 @@
 
 ## Медіаплеєр
 
+22.11.2026, v0.1.50: YouTube-подібний мініплеєр отримав Close action із локалізованою доступною назвою. На Xiaomi Pad 6 після короткого playback (<2 хв) Close прибрав MediaSession item, metadata й session checkpoint; стрічка лишилася на передньому плані.
+
 22.11.2026: watch description-ів розбирає стандартні YouTube chapter timestamps (`m:ss`, `mm:ss`, `h:mm:ss`, опційні квадратні дужки). Для валідного списку з першого розділу 0:00 та щонайменше трьома інтервалами ≥10 s показуються локалізовані горизонтальні кнопки розділів; їхня дія seek-ає поточний Media3 item. Парсер обмежений 100 розділами. Збірка пройшла; API23 playback sanity check просунув обрізаний 12-секундний кліп і зупинився на наступному item біля 1,05 s (<120 s), але не використовував video description з живими розділами й не підтверджує tap-дію chapter chip. Потрібен окремий bounded UI acceptance на chaptered публічному ролику.
 
 - [ ] Публічні коментарі watch-сторінки: читання першої/continuation сторінок та сортування реалізовані через InnerTube WEB `next`; у 0.1.41 додано top-level composer через `commentThreads.insert`, у 0.1.42 — inline reply через `comments.insert`, у 0.1.45 — згортані reply threads із окремою continuation пагінацією через read-only WEB `next`. Обидва write-flow запитують `youtube.force-ssl` лише після явної дії користувача; поля обмежені 10 000 Unicode code point. Реальні Google OAuth/API запити та live reply response не перевірялися, тому право коментування, thread parent ID, помилки модерації й live continuation ще не прийняті.

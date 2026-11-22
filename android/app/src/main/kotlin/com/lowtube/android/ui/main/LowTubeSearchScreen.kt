@@ -148,6 +148,7 @@ fun LowTubeSearchScreen(
     onSelectedTabChanged: (String) -> Unit,
     miniPlayerVideo: VideoItem?,
     onOpenMiniPlayer: () -> Unit,
+    onDismissMiniPlayer: () -> Unit = {},
     onOpenQueue: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenDecoderBenchmark: () -> Unit = {},
@@ -483,7 +484,7 @@ fun LowTubeSearchScreen(
         bottomBar = {
             Column {
                 miniPlayerVideo?.let { video ->
-                    MiniPlayerBar(video = video, onOpenPlayer = onOpenMiniPlayer)
+                    MiniPlayerBar(video = video, onOpenPlayer = onOpenMiniPlayer, onDismissPlayer = onDismissMiniPlayer)
                 }
                 if (!useNavigationRail) {
                     NavigationBar(modifier = Modifier.testTag(MAIN_TAB_BOTTOM_BAR_TEST_TAG)) {

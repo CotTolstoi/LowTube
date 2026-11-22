@@ -246,6 +246,7 @@
     <string name="mini_player_play">Воспроизвести</string>
     <string name="mini_player_pause">Пауза</string>
     <string name="mini_player_open">Открыть</string>
+    <string name="mini_player_close">Закрыть мини-плеер</string>
     <string name="download_loading_formats">Поиск доступных форматов…</string>
     <string name="download_no_formats">Нет прямых форматов, подходящих под эти параметры. Попробуйте изменить ограничения загрузки.</string>
     <string name="download_video_format">%1$dp · %2$d FPS · %3$s + %4$s · %5$s</string>

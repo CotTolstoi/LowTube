@@ -714,6 +714,13 @@ fun MainNavigation(
                     onSelectedTabChanged = { mainTab = it },
                     miniPlayerVideo = selectedVideo.takeIf { backStack.lastOrNull() == Main },
                     onOpenMiniPlayer = { if (selectedVideo != null) backStack.add(Player) },
+                    onDismissMiniPlayer = {
+                        selectedVideo = null
+                        selectedQueueRowId = null
+                        selectedLocalAudio = null
+                        selectedLocalVideoSource = null
+                        playbackSessionStore.clear()
+                    },
                     onOpenQueue = { backStack.add(Queue) },
                     onOpenDownloads = { backStack.add(Downloads) },
                     onOpenDecoderBenchmark = { backStack.add(DecoderBenchmark) },

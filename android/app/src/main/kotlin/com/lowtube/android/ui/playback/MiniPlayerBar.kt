@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,7 +27,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.LinearProgressIndicator
@@ -41,7 +45,12 @@ import kotlinx.coroutines.delay
 
 /** Compact controls shown above the main navigation while the full player is in the back stack. */
 @Composable
-internal fun MiniPlayerBar(video: VideoItem, onOpenPlayer: () -> Unit, modifier: Modifier = Modifier) {
+internal fun MiniPlayerBar(
+    video: VideoItem,
+    onOpenPlayer: () -> Unit,
+    onDismissPlayer: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -123,6 +132,22 @@ internal fun MiniPlayerBar(video: VideoItem, onOpenPlayer: () -> Unit, modifier:
                     Text(stringResource(if (isPlaying) R.string.mini_player_pause else R.string.mini_player_play))
                 }
                 TextButton(onClick = onOpenPlayer) { Text(stringResource(R.string.mini_player_open)) }
+                IconButton(
+                    onClick = {
+                        controller?.let { active ->
+                            active.pause()
+                            active.stop()
+                            active.clearMediaItems()
+                        }
+                        onDismissPlayer()
+                    },
+                    modifier = Modifier.testTag(MINI_PLAYER_CLOSE_TEST_TAG),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = stringResource(R.string.mini_player_close),
+                    )
+                }
             }
             LinearProgressIndicator(
                 progress = { playbackProgress },
@@ -134,3 +159,4 @@ internal fun MiniPlayerBar(video: VideoItem, onOpenPlayer: () -> Unit, modifier:
 }
 
 private const val PROGRESS_UPDATE_INTERVAL_MS = 500L
+internal const val MINI_PLAYER_CLOSE_TEST_TAG = "lowtube-mini-player-close"
