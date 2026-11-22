@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.compose.foundation.shape.CircleShape
@@ -116,6 +117,8 @@ import kotlinx.coroutines.isActive
 import kotlin.math.roundToInt
 
 private val YOUTUBE_COMMENT_VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
+private const val QUALITY_SWITCH_CONFIRMATION_POSITION_MS = 3_000L
+private const val QUALITY_SWITCH_ROLLBACK_TIMEOUT_MS = 60_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -238,6 +241,21 @@ fun PlaybackScreen(
     var resolvingQueueRowId by remember { mutableStateOf<Long?>(null) }
     var lastObservedDurationMs by remember(video.id, playbackRequestId) { mutableStateOf(0L) }
     val playbackScope = rememberCoroutineScope()
+    LaunchedEffect(qualityRollback) {
+        val pending = qualityRollback ?: return@LaunchedEffect
+        while (qualityRollback == pending) {
+            delay(250)
+            val active = controller
+            val sameItem = active?.currentMediaItem?.mediaId == pending.mediaId
+            val playbackConfirmed = active != null && sameItem && active.isPlaying &&
+                active.currentPosition >= pending.positionMs + QUALITY_SWITCH_CONFIRMATION_POSITION_MS
+            val expired = SystemClock.elapsedRealtime() - pending.startedAtElapsedMs >= QUALITY_SWITCH_ROLLBACK_TIMEOUT_MS
+            if (!sameItem || playbackConfirmed || expired) {
+                if (qualityRollback == pending) qualityRollback = null
+                break
+            }
+        }
+    }
     fun loadComments(continuation: String? = null) {
         if (commentsBusy || localAudioTrack != null || watchedVideo.kind == "local-audio") return
         commentsBusy = true
@@ -390,7 +408,14 @@ fun PlaybackScreen(
                 watchedVideo = stream.video
                 availableStreamVideoHeights = stream.availableVideoHeights
                 val currentIndex = active.currentMediaItemIndex.coerceAtLeast(0)
-                qualityRollback = QualityPlaybackRollback(current, resumePosition, wasPlaying, previousSpeed)
+                qualityRollback = QualityPlaybackRollback(
+                    mediaItem = current,
+                    mediaId = current.mediaId,
+                    positionMs = resumePosition,
+                    wasPlaying = wasPlaying,
+                    speed = previousSpeed,
+                    startedAtElapsedMs = SystemClock.elapsedRealtime(),
+                )
                 active.replaceMediaItem(currentIndex, updated)
                 active.seekTo(currentIndex, resumePosition)
                 active.prepare()
@@ -535,7 +560,6 @@ fun PlaybackScreen(
                 )
                 if (playbackState == Player.STATE_READY) {
                     controller?.duration?.takeIf { it > 0 }?.let { lastObservedDurationMs = it }
-                    qualityRollback = null
                 }
                 if (playbackState == Player.STATE_READY && recoveryInProgress) {
                     recoveryInProgress = false
@@ -592,7 +616,12 @@ fun PlaybackScreen(
                 }
                 val failedQualitySwitch = qualityRollback
                 val activePlayer = controller
-                if (failedQualitySwitch != null && activePlayer != null) {
+                val failedItemStillActive = failedQualitySwitch != null && activePlayer != null &&
+                    activePlayer.currentMediaItem?.mediaId == failedQualitySwitch.mediaId
+                val switchNotYetConfirmed = failedQualitySwitch != null && activePlayer != null &&
+                    activePlayer.currentPosition < failedQualitySwitch.positionMs + QUALITY_SWITCH_CONFIRMATION_POSITION_MS &&
+                    SystemClock.elapsedRealtime() - failedQualitySwitch.startedAtElapsedMs < QUALITY_SWITCH_ROLLBACK_TIMEOUT_MS
+                if (failedQualitySwitch != null && activePlayer != null && failedItemStillActive && switchNotYetConfirmed) {
                     qualityRollback = null
                     val currentIndex = activePlayer.currentMediaItemIndex.coerceAtLeast(0)
                     activePlayer.replaceMediaItem(currentIndex, failedQualitySwitch.mediaItem)
@@ -603,6 +632,7 @@ fun PlaybackScreen(
                     message = context.getString(R.string.video_quality_switch_failed)
                     return
                 }
+                if (failedQualitySwitch != null) qualityRollback = null
                 message = PlaybackFailureMessages.text(context, error)
                 if (!PlaybackRecoveryPolicy.shouldRetryPlayerError(
                         latestAutoRecover,
@@ -1833,9 +1863,11 @@ internal data class TrackOption(
 
 private data class QualityPlaybackRollback(
     val mediaItem: MediaItem,
+    val mediaId: String,
     val positionMs: Long,
     val wasPlaying: Boolean,
     val speed: Float,
+    val startedAtElapsedMs: Long,
 )
 
 internal fun videoTrackOptions(tracks: Tracks, genericTrackLabel: String): List<TrackOption> {

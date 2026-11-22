@@ -82,18 +82,22 @@ class LocalSubscriptionCategoryTest {
         val databaseName = "lowtube-account-category-${System.currentTimeMillis()}.db"
         val repository = LocalLibraryRepository(context, databaseName)
         val channelId = "UC" + "c".repeat(22)
+        val otherChannelId = "UC" + "d".repeat(22)
         val owner = "account@example.com"
+        val otherOwner = "other@example.com"
         try {
             repository.replaceYouTubeAccountSubscriptions(owner, listOf(YouTubeSubscription(channelId, "Original title")))
             repository.setChannelCategory(channelId, "Education", owner)
             repository.replaceYouTubeAccountSubscriptions(owner, listOf(YouTubeSubscription(channelId, "Updated title")))
+            repository.replaceYouTubeAccountSubscriptions(otherOwner, listOf(YouTubeSubscription(otherChannelId, "Other account channel")))
 
             val channel = repository.channels(owner).single()
             assertEquals("Updated title", channel.title)
             assertEquals("Education", channel.category)
 
-            repository.clearYouTubeAccountSubscriptions()
+            repository.clearYouTubeAccountSubscriptions(owner)
             assertEquals(emptyList<com.lowtube.android.model.SavedChannel>(), repository.channels(owner))
+            assertEquals("Other account channel", repository.channels(otherOwner).single().title)
         } finally {
             repository.close()
             context.deleteDatabase(databaseName)
