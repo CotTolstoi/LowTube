@@ -709,7 +709,10 @@ class MainActivity : ComponentActivity() {
       completion(Result.failure(IllegalStateException("Sign in with Google before syncing YouTube subscriptions.")))
       return
     }
-    if (youtubeSyncBusy) return
+    if (youtubeSyncBusy) {
+      completion(Result.failure(IllegalStateException("Another YouTube account request is already in progress.")))
+      return
+    }
     youtubeSyncBusy = true
     val generation = ++youtubeSyncGeneration
     pendingYoutubeAccountEmail = email
