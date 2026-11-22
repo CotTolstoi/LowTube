@@ -1,5 +1,7 @@
 # Android-функціональність LowTube — чекліст паритету
 
+22.11.2026: після успішної синхронізації YouTube-підписок 0.1.124 автоматично запускає початкове bounded-завантаження публічних Atom-стрічок і показує прогрес у підсумку sync; акаунт/браузер identity перевіряється перед оновленням повідомлення. Build успішна, live account-to-feed сценарій ще потрібно перевірити.
+
 22.11.2026: 0.1.123 тепер планує WorkManager feed refresh для локальних і синхронізованих YouTube-підписок. Worker використовує deduped channel IDs і публічні Atom feeds, не передає email чи OAuth token у persistent work; bounded batch sizes й network constraint лишилися. Збірка успішна, runtime background fetch/Doze/reboot acceptance ще не виконували.
 
 22.11.2026: 0.1.121 ізолює `youtubeSyncMessage` за Google/browser identity. При зміні акаунта чи sign out попереднє повідомлення очищається; callback старого sync після зміни identity більше не записує помилку для нового акаунта. Build успішний, APK встановлено/відкрито на Pad 6, API23 та API33 AVD. Основну вкладку Subscriptions не відкривали, бо Pad 6 залишився на незавершеному майстрі першого запуску; live sync UI не прийнятий.

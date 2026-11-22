@@ -51,6 +51,7 @@ import com.lowtube.android.data.DownloadStreamPreferences
 import com.lowtube.android.data.UiScaleOptions
 import com.lowtube.android.data.DownloadRepository
 import com.lowtube.android.data.InnerTubeSearchRepository
+import com.lowtube.android.data.LocalSubscriptionFeedRepository
 import com.lowtube.android.data.YouTubeAccountHistoryHttpException
 import com.lowtube.android.data.SubscriptionFeedRefreshScheduler
 import com.lowtube.android.playback.PlaybackService
@@ -699,6 +700,37 @@ fun MainNavigation(
                                     .onSuccess {
                                         libraryRevision++
                                         youtubeSyncMessage = context.getString(R.string.youtube_sync_success, subscriptions.size)
+                                        scope.launch {
+                                            try {
+                                                val feedRepository = LocalSubscriptionFeedRepository(
+                                                    library,
+                                                    InnerTubeSearchRepository(context.applicationContext),
+                                                )
+                                                val feed = feedRepository.refreshBatch(
+                                                    AppLocale.language(context),
+                                                    feedRefreshPreset,
+                                                    requestedOwner,
+                                                )
+                                                val stillSameIdentity = if (browserSessionSync) {
+                                                    currentGoogleAccountEmail.isBlank() && currentBrowserSessionConnected &&
+                                                        currentYoutubeLibraryAccountKey == requestedOwner
+                                                } else currentGoogleAccountEmail.equals(requestedOwner, ignoreCase = true)
+                                                if (stillSameIdentity) {
+                                                    libraryRevision++
+                                                    youtubeSyncMessage = context.getString(
+                                                        R.string.youtube_sync_feed_success,
+                                                        subscriptions.size,
+                                                        feed.refreshedChannels,
+                                                        feed.remainingChannels,
+                                                    )
+                                                }
+                                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Exception) {
+                                                // Subscription sync succeeded. Keep that result visible; the user
+                                                // can retry feed loading from the Subscriptions tab.
+                                            }
+                                        }
                                     }
                                     .onFailure { youtubeSyncMessage = it.message ?: context.getString(R.string.youtube_sync_failed) }
                             }.onFailure { youtubeSyncMessage = it.message ?: context.getString(R.string.youtube_sync_failed) }
