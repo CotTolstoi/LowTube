@@ -1016,6 +1016,31 @@ fun PlaybackScreen(
                     Text(stringResource(R.string.audio_only_playback), style = MaterialTheme.typography.titleMedium)
                 }
                 Text(watchedVideo.title, style = MaterialTheme.typography.titleLarge)
+                if (localAudioTrack == null && YOUTUBE_COMMENT_VIDEO_ID.matches(watchedVideo.id)) {
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = {
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "https://www.youtube.com/watch?v=${watchedVideo.id}")
+                            }
+                            context.startActivity(Intent.createChooser(share, context.getString(R.string.share_link)))
+                        }) { Text(stringResource(R.string.share_link)) }
+                        TextButton(onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(
+                                android.content.ClipData.newPlainText(
+                                    context.getString(R.string.copy_url),
+                                    "https://www.youtube.com/watch?v=${watchedVideo.id}",
+                                ),
+                            )
+                            android.widget.Toast.makeText(context, R.string.url_copied, android.widget.Toast.LENGTH_SHORT).show()
+                        }) { Text(stringResource(R.string.copy_url)) }
+                    }
+                }
                 if ((browserRatingAvailable || googleRatingAvailable) && localAudioTrack == null && YOUTUBE_COMMENT_VIDEO_ID.matches(watchedVideo.id)) {
                     androidx.compose.foundation.layout.Row(
                         modifier = Modifier.fillMaxWidth(),

@@ -1,5 +1,15 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.39 — 2026-11-22
+
+На стандартну watch-сторінку додано дії **Share link** та **Copy URL** з локалізацією наявних підписів. URL будується з перевіреного YouTube video ID, системна share sheet отримує canonical `watch?v=` адресу, а копіювання показує коротке підтвердження. Локальні audio source не показують ці дії. UI зміна не змінює playback behavior.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.39-android-dev`, versionCode 40, minSdk 23 встановлено й запущено на Xiaomi Pad 6 та Android 6/API23 AVD; MainActivity лишилася top-resumed. Playback не запускався, бо його поведінка не змінювалася. Foreground point sample Pad 6: CPU 0%, PSS 251 007 KiB, RSS 342 740 KiB, SwapPss 578 KiB; точковий зріз, не benchmark.
+
+APK: 24 747 483 bytes, SHA-256 `B17D478D6F00F5FBA2239B733442B9E07065FB4F8631FD946E865B8951DB36CC`.
+
+GitHub-публікація: у процесі.
+
 ## Версія 0.1.38 — 2026-11-22
 
 Для Google-акаунта без імпортованої browser-сесії Like/Dislike тепер використовує YouTube Data API `videos.getRating` та `videos.rate`; повторне натискання такої ж оцінки надсилає `none`. Під час явного натискання запитується наявний manage-your-YouTube scope, що вже потрібен для керування підписками. До підтвердження permission жоден account API виклик не відбувається. Умова Data API: ця дія записує персональну оцінку, але за документацією не змінює офіційний лічильник лайків/дизлайків. Кожен `videos.rate` коштує 50 quota units. У гілці імпортованої browser-сесії залишається web-команда з `next` response. Реального account mutation не робив, тому API scopes/owner Cloud config і прийняття рейтингу не live-verified.
