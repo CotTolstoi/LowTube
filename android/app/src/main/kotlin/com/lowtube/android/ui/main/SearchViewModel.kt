@@ -275,7 +275,12 @@ class SearchViewModel(
                             )
                             if (requestGeneration == generation) {
                                 val updated = mutableState.value.copy(
-                                    items = fallback.items,
+                                    // The fallback starts a different continuation stream. Keep the
+                                    // already visible personalized cards, then append unique general
+                                    // recommendations and continue only with the new stream's token.
+                                    items = (current.items + fallback.items)
+                                        .distinctBy { it.kind + ":" + it.id }
+                                        .take(5_000),
                                     continuation = fallback.continuation,
                                     loadingMore = false,
                                     error = null,
