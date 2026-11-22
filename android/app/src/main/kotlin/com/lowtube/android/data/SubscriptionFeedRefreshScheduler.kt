@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
-/** Keeps one OS-managed periodic refresh, only while local channel subscriptions exist. */
+/** Keeps one OS-managed periodic refresh while local or account subscriptions exist. */
 object SubscriptionFeedRefreshScheduler {
     private const val UNIQUE_WORK_NAME = "lowtube-local-subscription-feed-refresh"
     const val INPUT_PRESET = "feed_refresh_preset"

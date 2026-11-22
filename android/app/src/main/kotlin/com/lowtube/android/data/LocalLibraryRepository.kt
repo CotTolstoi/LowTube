@@ -67,6 +67,7 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
             if (oldVersion >= 2) db.execSQL("ALTER TABLE queue_entries ADD COLUMN channel_avatar_url TEXT NOT NULL DEFAULT ''")
             if (oldVersion >= 3) db.execSQL("ALTER TABLE watch_history ADD COLUMN channel_avatar_url TEXT NOT NULL DEFAULT ''")
         }
+        if (oldVersion < 11) migrateYouTubeSubscriptionsToAccountScopedKeys(db)
     }
 
     fun localAudioTracks(): List<LocalAudioTrack> = readableDatabase.rawQuery(
@@ -113,6 +114,26 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         buildList {
             while (cursor.moveToNext()) add(SavedChannel(cursor.getString(0), cursor.getString(1), cursor.getString(2), category = cursor.getString(3)))
         }
+    }
+
+    fun hasAnySubscriptions(): Boolean = readableDatabase.rawQuery(
+        "SELECT EXISTS(SELECT channel_id FROM subscriptions UNION SELECT channel_id FROM youtube_account_subscriptions)",
+        null,
+    ).use { it.moveToFirst() && it.getInt(0) != 0 }
+
+    /** Public feed refresh needs channel IDs only; account emails and OAuth tokens stay out of WorkManager. */
+    fun allSubscribedChannels(): List<SavedChannel> {
+        val channels = localChannels().associateByTo(LinkedHashMap()) { it.id }
+        readableDatabase.rawQuery(
+            "SELECT channel_id, title, url, category FROM youtube_account_subscriptions ORDER BY synced_at DESC, title COLLATE NOCASE",
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getString(0)
+                if (id !in channels) channels[id] = SavedChannel(id, cursor.getString(1), cursor.getString(2), true, cursor.getString(3))
+            }
+        }
+        return channels.values.sortedBy { it.title.lowercase() }
     }
 
     fun localSubscriptionCategories(): List<String> = readableDatabase.rawQuery(
@@ -165,7 +186,7 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         ).use { cursor -> buildMap { while (cursor.moveToNext()) put(cursor.getString(0), cursor.getString(1)) } }
         db.beginTransaction()
         try {
-            db.delete("youtube_account_subscriptions", null, null)
+            db.delete("youtube_account_subscriptions", "owner_email=?", arrayOf(owner))
             subscriptions.forEach { subscription ->
                 val values = ContentValues().apply {
                     put("owner_email", owner)
@@ -177,8 +198,7 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
                 }
                 check(db.insert("youtube_account_subscriptions", null, values) != -1L) { "Could not save YouTube subscriptions." }
             }
-            db.execSQL("DELETE FROM channel_feed_items WHERE channel_id NOT IN (SELECT channel_id FROM subscriptions) AND channel_id NOT IN (SELECT channel_id FROM youtube_account_subscriptions)")
-            db.execSQL("DELETE FROM channel_feed_state WHERE channel_id NOT IN (SELECT channel_id FROM subscriptions) AND channel_id NOT IN (SELECT channel_id FROM youtube_account_subscriptions)")
+            deleteUnusedSubscriptionFeeds(db)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
@@ -215,7 +235,7 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
                 }
             } else {
                 db.delete("youtube_account_subscriptions", "owner_email=? AND channel_id=?", arrayOf(owner, channelId))
-                if (!isFollowing(channelId)) {
+                if (!isSubscribedAnywhere(db, channelId)) {
                     db.delete("channel_feed_items", "channel_id=?", arrayOf(channelId))
                     db.delete("channel_feed_state", "channel_id=?", arrayOf(channelId))
                 }
@@ -224,27 +244,55 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         } finally { db.endTransaction() }
     }
 
-    fun clearYouTubeAccountSubscriptions() {
+    fun clearYouTubeAccountSubscriptions(accountEmail: String) {
+        val owner = accountEmail.trim().lowercase()
+        require(owner.isNotBlank() && owner.length <= MAX_ACCOUNT_EMAIL_LENGTH)
         val db = writableDatabase
         db.beginTransaction()
         try {
-            db.execSQL("DELETE FROM channel_feed_items WHERE channel_id IN (SELECT channel_id FROM youtube_account_subscriptions WHERE channel_id NOT IN (SELECT channel_id FROM subscriptions))")
-            db.execSQL("DELETE FROM channel_feed_state WHERE channel_id IN (SELECT channel_id FROM youtube_account_subscriptions WHERE channel_id NOT IN (SELECT channel_id FROM subscriptions))")
-            db.delete("youtube_account_subscriptions", null, null)
+            db.delete("youtube_account_subscriptions", "owner_email=?", arrayOf(owner))
+            deleteUnusedSubscriptionFeeds(db)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
 
     private fun createYouTubeSubscriptionTable(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE youtube_account_subscriptions (channel_id TEXT PRIMARY KEY NOT NULL, owner_email TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, synced_at INTEGER NOT NULL, category TEXT NOT NULL DEFAULT '')")
+        db.execSQL("CREATE TABLE youtube_account_subscriptions (channel_id TEXT NOT NULL, owner_email TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, synced_at INTEGER NOT NULL, category TEXT NOT NULL DEFAULT '', PRIMARY KEY(owner_email, channel_id))")
         db.execSQL("CREATE INDEX youtube_account_subscriptions_expiry ON youtube_account_subscriptions(synced_at)")
+    }
+
+    private fun migrateYouTubeSubscriptionsToAccountScopedKeys(db: SQLiteDatabase) {
+        db.execSQL("DROP INDEX IF EXISTS youtube_account_subscriptions_expiry")
+        db.execSQL("ALTER TABLE youtube_account_subscriptions RENAME TO youtube_account_subscriptions_v10")
+        createYouTubeSubscriptionTable(db)
+        db.execSQL(
+            "INSERT OR IGNORE INTO youtube_account_subscriptions (channel_id, owner_email, title, url, synced_at, category) " +
+                "SELECT channel_id, owner_email, title, url, synced_at, category FROM youtube_account_subscriptions_v10",
+        )
+        db.execSQL("DROP TABLE youtube_account_subscriptions_v10")
+    }
+
+    private fun isSubscribedAnywhere(db: SQLiteDatabase, channelId: String): Boolean = db.rawQuery(
+        "SELECT 1 FROM subscriptions WHERE channel_id=? UNION ALL " +
+            "SELECT 1 FROM youtube_account_subscriptions WHERE channel_id=? LIMIT 1",
+        arrayOf(channelId, channelId),
+    ).use { it.moveToFirst() }
+
+    private fun deleteUnusedSubscriptionFeeds(db: SQLiteDatabase) {
+        db.execSQL(
+            "DELETE FROM channel_feed_items WHERE channel_id NOT IN (SELECT channel_id FROM subscriptions) " +
+                "AND channel_id NOT IN (SELECT channel_id FROM youtube_account_subscriptions)",
+        )
+        db.execSQL(
+            "DELETE FROM channel_feed_state WHERE channel_id NOT IN (SELECT channel_id FROM subscriptions) " +
+                "AND channel_id NOT IN (SELECT channel_id FROM youtube_account_subscriptions)",
+        )
     }
 
     private fun pruneExpiredYouTubeSubscriptions(db: SQLiteDatabase) {
         val cutoff = System.currentTimeMillis() - YOUTUBE_SUBSCRIPTION_TTL_MS
-        db.execSQL("DELETE FROM channel_feed_items WHERE channel_id IN (SELECT channel_id FROM youtube_account_subscriptions WHERE synced_at < ? AND channel_id NOT IN (SELECT channel_id FROM subscriptions))", arrayOf<Any>(cutoff))
-        db.execSQL("DELETE FROM channel_feed_state WHERE channel_id IN (SELECT channel_id FROM youtube_account_subscriptions WHERE synced_at < ? AND channel_id NOT IN (SELECT channel_id FROM subscriptions))", arrayOf<Any>(cutoff))
         db.delete("youtube_account_subscriptions", "synced_at < ?", arrayOf(cutoff.toString()))
+        deleteUnusedSubscriptionFeeds(db)
     }
 
     fun isFollowing(channelId: String): Boolean {
@@ -302,6 +350,14 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         arrayOf(accountEmail.trim().lowercase()),
     ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
+    fun allUnattemptedFeedChannelCount(): Int = readableDatabase.rawQuery(
+        """SELECT COUNT(*) FROM (
+               SELECT channel_id FROM subscriptions
+               UNION SELECT channel_id FROM youtube_account_subscriptions
+           ) s WHERE NOT EXISTS (SELECT 1 FROM channel_feed_state f WHERE f.channel_id=s.channel_id)""",
+        null,
+    ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
     fun replaceChannelFeed(channelId: String, videos: List<VideoItem>, updatedAt: Long): Boolean {
         require(CHANNEL_ID.matches(channelId))
         require(videos.size <= MAX_FEED_ITEMS_PER_CHANNEL && videos.all { VIDEO_ID.matches(it.id) && it.channelId == channelId })
@@ -357,6 +413,22 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         }
     }
 
+    fun allAccountSubscriptionFeed(): List<VideoItem> = readableDatabase.rawQuery(
+        """SELECT video_id, title, channel, channel_id, published, duration, kind, thumbnail_url, url, published_at_ms, channel_avatar_url
+           FROM channel_feed_items WHERE channel_id IN (
+               SELECT channel_id FROM subscriptions UNION SELECT channel_id FROM youtube_account_subscriptions
+           ) ORDER BY published_at_ms DESC, video_id LIMIT ?""",
+        arrayOf(MAX_SUBSCRIPTION_FEED_ITEMS.toString()),
+    ).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) add(VideoItem(
+                id = cursor.getString(0), title = cursor.getString(1), channel = cursor.getString(2), channelId = cursor.getString(3),
+                published = cursor.getString(4), duration = cursor.getString(5), kind = cursor.getString(6),
+                thumbnailUrl = cursor.getString(7), url = cursor.getString(8), publishedAtMs = cursor.getLong(9), channelAvatarUrl = cursor.getString(10),
+            ))
+        }
+    }
+
     private fun createSubscriptionFeedTables(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE channel_feed_items (
             row_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -392,9 +464,10 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
             LocalLibraryTransferRepository.PlaylistSnapshot(playlist.id, playlist.name, videos(playlist.id))
         },
         history = watchHistory(),
+        queue = queue(),
     )
 
-    /** Replaces only local channels, local playlists, and watch progress in one SQLite transaction. */
+    /** Replaces the local library and watch queue in one SQLite transaction, preserving account data. */
     internal fun replaceLocalLibrary(snapshot: LocalLibraryTransferRepository.Snapshot) {
         LocalLibraryTransferRepository.validate(snapshot)
         val db = writableDatabase
@@ -403,6 +476,7 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
             db.delete("subscriptions", null, null)
             db.delete("playlists", null, null)
             db.delete("watch_history", null, null)
+            if (snapshot.queue != null) db.delete("queue_entries", null, null)
             val addedAt = System.currentTimeMillis()
             snapshot.channels.forEach { channel ->
                 val values = ContentValues().apply {
@@ -437,6 +511,13 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
                     put("updated_at", entry.updatedAt)
                 }
                 check(db.insert("watch_history", null, values) != -1L) { "Could not import watch history." }
+            }
+            snapshot.queue.orEmpty().forEachIndexed { position, entry ->
+                val values = videoValues(entry.video).apply {
+                    put("position", position)
+                    put("continuation", entry.continuation)
+                }
+                check(db.insert("queue_entries", null, values) != -1L) { "Could not import the watch queue." }
             }
             db.setTransactionSuccessful()
         } finally {
@@ -718,9 +799,8 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         }
     }
 
-    fun removeQueueEntry(rowId: Long) {
-        writableDatabase.delete("queue_entries", "row_id=?", arrayOf(rowId.toString()))
-    }
+    fun removeQueueEntry(rowId: Long): Boolean =
+        writableDatabase.delete("queue_entries", "row_id=?", arrayOf(rowId.toString())) > 0
 
     fun clearQueue() {
         writableDatabase.delete("queue_entries", null, null)
@@ -909,7 +989,7 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         private const val MAX_PAGE_ITEMS = 100
         private const val MAX_QUEUE_CONTINUATION_LENGTH = 16 * 1024
         private const val DATABASE_NAME = "lowtube-library.db"
-        private const val DATABASE_VERSION = 10
+        private const val DATABASE_VERSION = 11
         private const val YOUTUBE_SUBSCRIPTION_TTL_MS = 30L * 24 * 60 * 60 * 1000
         private const val WATCH_LATER_ID = "__lowtube_watch_later__"
         private const val RESUME_THRESHOLD_MS = 5000L

@@ -2,6 +2,10 @@
 
 Збираємо локальні знімки навантаження під час розробки Android-версії та оновлюємо їх для важливих сценаріїв. Це ручне вимірювання через ADB, не фонова телеметрія: дані не передаються назовні й не містять URL, історії перегляду, cookies чи вмісту пошуку.
 
+## Останній знімок
+
+2026-11-22 19:35:36 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowStream `0.1.133` після встановлення, startup/idle 5 s: CPU 0% одного ядра, PSS 162,6 MiB, RSS 183 MiB, peak RSS 191 MiB; системна RAM 5612/923 MiB total/available. `versionCode=134`, minSdk 23; `MainActivity` top-resumed. Відео й завантаження не запускалися. Точковий знімок, не benchmark.
+
 ## Методика
 
 - Команда: `android/tools/Measure-ResourceUsage.ps1 -Serial <adb-serial> -SampleSeconds 5 -State <state>`.
@@ -12,6 +16,42 @@
 - Відтворення запускати лише при зміні функціоналу самого плеєра; для перевірок пошуку, бібліотеки, локалізацій та екранів не запускати відео.
 
 ## Перші знімки
+
+22.11.2026 18:00 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowStream `0.1.121` після оновлення, на незавершеному екрані першого налаштування з підключеним Google профілем: 5-секундний sample — CPU 0% одного ядра, PSS 204,7 MiB, RSS 188,0 MiB, peak RSS 197,7 MiB; системна RAM 5612/880 MiB total/available. Це одиничний idle-знімок, не benchmark; playback/download не запускалися.
+
+22.11.2026 17:54 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowStream `0.1.120` після встановлення остаточної збірки, Google identity профілем і YouTube read-only згодою на незавершеному екрані першого налаштування: 5-секундний sample — CPU 0% одного ядра, PSS 200,4 MiB, RSS 188,9 MiB, peak RSS 196,2 MiB; системна RAM 5612/997 MiB total/available. Це одиничний короткий знімок, не benchmark; відео/завантаження не запускалися.
+
+22.11.2026 17:37 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowStream `0.1.119` після Google identity sign-in та повторного запуску на екрані першого налаштування: 5-секундний sample — CPU 0% одного ядра, PSS 180,9 MiB, RSS 185,1 MiB, peak RSS 196,7 MiB; системна RAM 5612/1026 MiB total/available. Профіль відновився; параметри майстра не завершені; playback/download не запускалися. Це одиничний короткий знімок, не benchmark.
+
+22.11.2026 17:22 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowStream `0.1.118` після оновлення, first-run setup/foreground: 5-секундний sample через `Measure-ResourceUsage.ps1` — CPU 0% одного ядра, PSS 156,1 MiB, RSS 168,7 MiB, peak RSS 188,0 MiB; системна RAM 5612/1017 MiB total/available. `versionCode=119`, minSdk 23; `MainActivity` лишилася resumed. Відео й завантаження не запускалися. Це одиничний післявстановлювальний знімок, не benchmark.
+
+22.11.2026 16:58 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowTube `0.1.117` після оновлення, first-run setup/foreground: 5-секундний sample через `Measure-ResourceUsage.ps1` — CPU 1,4% одного ядра, PSS 172,6 MiB, RSS 184,2 MiB, peak RSS 185,5 MiB; системна RAM 5612/948 MiB total/available. `versionCode=118`, minSdk 23; `MainActivity` top-resumed. Відео й завантаження не запускалися. Це одиничний післявстановлювальний знімок, не benchmark.
+
+22.11.2026 16:48 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowTube `0.1.116` після оновлення, first-run setup/foreground: 5-секундний sample через `Measure-ResourceUsage.ps1` — CPU 0% одного ядра, PSS 161,5 MiB, RSS 175,3 MiB, peak RSS 183,7 MiB; системна RAM 5612/990 MiB total/available. `versionCode=117`, minSdk 23; `MainActivity` top-resumed. Відео й завантаження не запускалися. Це одиничний післявстановлювальний знімок, не benchmark.
+
+22.11.2026 16:10 UTC, LowTube `0.1.113` на Android 6/API23 x86_64 AVD після `adb install -r`, MainActivity foreground: 5-секундний sample — CPU 0% одного ядра, PSS 74,9 MiB, RSS 112,8 MiB, peak RSS 113,8 MiB; системна RAM 2002/975 MiB total/available. `versionCode=114`, minSdk 23; Activity лишилася resumed. Відео й завантаження не запускалися. Це одиничний emulator sample, не benchmark і не пряме порівняння з Pad 6.
+
+22.11.2026 16:07 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowTube `0.1.113` після `adb install -r`, first-run setup/foreground: 5-секундний sample — CPU 1% одного ядра, PSS 164,0 MiB, RSS 181,3 MiB, peak RSS 187,2 MiB; системна RAM 5612/874 MiB total/available. `versionCode=114`, minSdk 23; `MainActivity` підтверджена top-resumed. Відео й завантаження не запускалися. Це одиничний post-install sample, не benchmark і не порівняння з попередньою версією.
+
+22.11.2026 16:03 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowTube `0.1.112` на першому майстрі в портретному двоколонковому layout: 5-секундний sample — CPU 0% одного ядра, PSS 159,3 MiB, RSS 179,7 MiB, peak RSS 185,9 MiB; системна RAM 5612/1100 MiB total/available. `versionCode=113`, minSdk 23; `MainActivity` лишилася top-resumed. Playback/download не запускалися. Це одиничний snapshot, не benchmark.
+
+22.11.2026 15:58 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowTube `0.1.111` після `adb install -r`, Home/foreground: 5-секундний sample — CPU 0,2% одного ядра, PSS 163,7 MiB, RSS 178,6 MiB, peak RSS 183,5 MiB; системна RAM 5612/1051 MiB total/available. `versionCode=112`, minSdk 23; `MainActivity` підтверджена top-resumed. Відео й завантаження не запускалися. Це одиничний post-install idle sample, не benchmark і не пряме порівняння з 0.1.110.
+
+22.11.2026 15:47 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowTube `0.1.110` після `adb install -r`, Home/foreground: 5-секундний sample — CPU 0% одного ядра, PSS 165,7 MiB, RSS 170,3 MiB, peak RSS 185,7 MiB; системна RAM 5612/842 MiB total/available. `MainActivity` підтверджена top-resumed. Відео й завантаження не запускалися. Це одиничний post-install idle sample, не benchmark і не пряме порівняння з попередньою версією.
+
+22.11.2026 15:35 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowTube `0.1.109` після `adb install -r`, Home/foreground: 5-секундний sample — CPU 0,4% одного ядра, PSS 159,6 MiB, RSS 173,1 MiB, peak RSS 177,4 MiB; системна RAM 5612/1033 MiB total/available. `versionCode=110`, minSdk 23; `MainActivity` перевірена top-resumed після sample. Відео й downloads не запускалися. Це одиничний короткий post-install idle sample, не benchmark і не контрольований порівняльний тест з 0.1.108.
+
+22.11.2026 15:31 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowTube `0.1.108` одразу після `adb install -r`, Home/foreground: 5-секундний sample — CPU 0,0% одного ядра, PSS 167,6 MiB, RSS 182,1 MiB, peak RSS 182,5 MiB; системна RAM 5612/1070 MiB total/available. `versionCode=109`, minSdk 23; `MainActivity` підтверджена top-resumed. Це короткий post-install idle sample, не benchmark і не порівняння з попередньою версією через різний стан/час вимірювання. Відео й завантаження не запускалися.
+
+22.11.2026 15:26 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowTube `0.1.95` у Home/foreground: 5-секундний sample — CPU 0,0% одного ядра, PSS 151,3 MiB, RSS 88,9 MiB, peak RSS 200,6 MiB; системна RAM 5612/1006 MiB total/available. `MainActivity` підтверджена як top-resumed до та після вимірювання; відео й завантаження не запускалися. Це одиничний короткий знімок старої встановленої версії, не benchmark і не вимір 0.1.107.
+
+22.11.2026 09:55 UTC, LowTube 0.1.87 Home/idle після bounded playback acceptance на Android 6/API23 x86_64 AVD та Android 13/API33 x86_64 AVD: по одному 5-секундному sample — API23 CPU 0% одного ядра, PSS 51,6 MiB, RSS 87,4 MiB, peak RSS 87,4 MiB, RAM 2002/1019 MiB total/available; API33 emulator CPU 0%, PSS 144,1 MiB, RSS 218,1 MiB, peak RSS 226,6 MiB, RAM 1966/769 MiB. Плеєр на обох пристроях закрито/не відтворює; це idle-знімки після тесту, не вимір active playback і не benchmark. API23 та API33 значення напряму не порівнювати.
+
+22.11.2026 09:45–09:46 UTC, LowTube 0.1.86 Home/idle після завантаження карток на Android 6/API23 x86_64 AVD та Android 13/API33 x86_64 AVD: по одному 5-секундному sample — API23 CPU 0% одного ядра, PSS 74,7 MiB, RSS 111,9 MiB, peak RSS 115,5 MiB, RAM 2002/994 MiB total/available; API33 emulator CPU 0%, PSS 121,4 MiB, RSS 193,1 MiB, peak RSS 224,5 MiB, RAM 1966/752 MiB. Відео й завантаження не запускалися. Це короткі idle-знімки емуляторів, не benchmark; API23 та API33 значення напряму не порівнювати.
+
+22.11.2026 09:37 UTC, LowTube 0.1.85 Home/idle на Android 6/API23 x86_64 AVD та Android 13/API33 x86_64 AVD: по одному 5-секундному sample — API23 CPU 0% одного ядра, PSS 81,7 MiB, RSS 118,6 MiB, peak RSS 119,7 MiB, RAM 2002/988 MiB total/available; API33 emulator CPU 0%, PSS 121,1 MiB, RSS 193,2 MiB, peak RSS 225,1 MiB, RAM 1966/784 MiB. Після встановлення й завантаження стрічки; відео та завантаження не запускалися. Це короткі знімки емуляторів, не benchmark; API23 та API33 цифри напряму не порівнювати.
+
+22.11.2026 09:32 UTC, LowTube 0.1.84 на Android 6/API23 x86_64 AVD та Android 13/API33 x86_64 AVD, Home/idle: по одному 5-секундному sample — API23 CPU 0% одного ядра, PSS 51,9 MiB, RSS 87,2 MiB, peak RSS 87,4 MiB, RAM 2002/1007 MiB total/available; API33 emulator CPU 0%, PSS 106,5 MiB, RSS 177,7 MiB, peak RSS 178,1 MiB, RAM 1966/718 MiB. MainActivity була на передньому плані, відтворення не запускалося. Це короткі знімки емуляторів без playback, не benchmark і не оцінка фізичного Pad 6; API23 та API33 цифри напряму не порівнювати.
 
 21.11.2026 15:59 UTC, LowTube 0.1.8 на Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), після встановлення, головний екран foreground: 5-секундний sample — CPU 0% одного ядра, PSS 229,2 MiB, RSS 209,5 MiB, peak RSS 214,4 MiB, системна RAM 5612/921 MiB total/available. Відео й завантаження не запускалися. Це одиничний post-install idle-знімок, не benchmark і не висновок щодо регресії від 0.1.7.
 
@@ -68,6 +108,12 @@
 - Для кожного нового playback, downloads, settings та background сценарію знімати idle baseline і стан дії однаковим інтервалом.
 - Для відео запускати максимум 60-секундні зрізи на AVD і не довше 2 хвилин медіапозиції на будь-якому пристрої; зупиняти при першому підтвердженні потоку/стану та відразу записувати PSS/RSS/CPU.
 - Зіставити CPU/RAM з вибраною якістю, codec та screen state лише після кількох повторів на одному пристрої; одиночні зрізи не є підставою заявляти оптимізацію.
+
+22.11.2026, API23 x86_64 AVD, гостьова Home endpoint діагностика на експериментальній локальній збірці 0.1.105 (не реліз; відео не запускалося): за 5 с CPU 0% одного ядра, PSS 74,2 MiB, RSS 111,8 MiB, peak RSS 114,1 MiB; системна RAM 2002 MiB / доступно 985 MiB. Це одиночний idle-зріз після запиту й завантаження однієї картки тематичного fallback, не benchmark. Не порівнювати напряму з іншими станами чи пристроями.
+
+22.11.2026, Xiaomi Pad 6 (23043RP34G), Android 13/API33, LowTube `0.1.95-android-dev` у foreground без playback: за 10 с CPU 0,1% одного ядра, PSS 151,8 MiB, process RSS 90,9 MiB, peak RSS 200,6 MiB, SwapPss 62,3 MiB; системна RAM 5612 MiB / доступно 989 MiB. Значення зняті через ADB у спокої; висока частка SwapPss впливає на інтерпретацію PSS/RSS. Одиничний зріз, не benchmark.
+
+22.11.2026, API23 x86_64 AVD, `0.1.105-android-dev` після відкриття гостьового «Для вас» і локального ранжування (без playback): 5 с, CPU 0%, PSS 71,9 MiB, RSS 109,5 MiB, peak RSS 111,6 MiB; системна RAM 2002 MiB / доступно 988 MiB. Емулятор не мав історії переглядів, тому цей зріз вимірює стрічку без історичного профілю; одиночне значення, не benchmark.
 
 15.11.2026, API23 x86_64 AVD, оновлений APK: після холодного запуску PSS 69,8 MiB (69 762 KiB); після пошуку та показу картки — PSS 75,7 MiB (75 710 KiB). `top -n 1` показав миттєвий CPU 0% для процесу; це одиночний snapshot, не інтервальна оцінка. Відтворення не розпочалося (`MediaSession state=null`), тому ці числа описують старт/пошук, не плеєр. Див. попередню примітку roadmap про невдалий перехід з результату пошуку.
 
@@ -481,3 +527,93 @@
 20.11.2026, після встановлення адаптивної ширини Settings/setup, LowTube foreground на Android13/API33 TrebleDroid vanilla; Measure-ResourceUsage.ps1 -SampleSeconds 5 -State settings-wide-install-idle: CPU 0% одного ядра, PSS 105,1 MiB, RSS 191,4 MiB, peak RSS 194,3 MiB, RAM пристрою 3 713/1 656 MiB total/available. Одиничний idle sample, не benchmark; Redmi Note 8 не підтверджено.
 
 20.11.2026 03:49:55 UTC, settled idle після встановлення карток з локалізованим content type на підключеному Android13/API33 TrebleDroid vanilla: 5 s — CPU 0%, PSS 105,2 MiB, RSS 191,9 MiB, peak RSS 192,2 MiB, RAM 3 713/1 680 MiB total/available. Одиничний snapshot, не benchmark; модель Redmi Note 8 не підтверджена.
+
+21.11.2026 16:12:28 UTC, LowTube `0.1.9-android-dev` після встановлення на Xiaomi Pad 6 (`23043RP34G`, API33), MainActivity top-resumed, екран idle, playback не запускався. Пасивна вибірка 5 s: CPU 0% одного ядра, PSS 240,8 MiB, RSS 214,7 MiB, peak RSS 215,7 MiB; RAM пристрою 5612/965 MiB total/available. Одиничний знімок, не benchmark.
+
+21.11.2026 16:13:32 UTC, остаточний знімок після перевстановлення фінального APK 0.1.9 на Xiaomi Pad 6 (`23043RP34G`, API33), MainActivity top-resumed, idle 5 s: CPU 0,2% одного ядра, PSS 236,7 MiB, RSS 217,2 MiB, peak RSS 219,3 MiB; RAM 5612/931 MiB total/available. Цей знімок замінює попередню попередню вибірку для 0.1.9; це не benchmark.
+
+21.11.2026 16:20:19 UTC, після встановлення `0.1.10-android-dev` на Xiaomi Pad 6 (API33), LowTube MainActivity top-resumed, 5 s idle: CPU 0,4%, PSS 238,5 MiB, RSS 215,6 MiB, peak RSS 217,2 MiB; RAM 5612/956 MiB total/available. Одиничний знімок після інсталяції, не benchmark.
+
+21.11.2026 16:28:19 UTC, після встановлення `0.1.12-android-dev` на Xiaomi Pad 6 (API33), MainActivity top-resumed, 5 s idle: CPU 0%, PSS 227,5 MiB, RSS 209,5 MiB, peak RSS 216,8 MiB; RAM 5612/1111 MiB total/available. Одиничний знімок, не benchmark.
+
+21.11.2026 16:35:06 UTC, після встановлення `0.1.13-android-dev` на Xiaomi Pad 6 (API33), MainActivity top-resumed, settled idle 5 s: CPU 0%, PSS 226,6 MiB, RSS 198,3 MiB, peak RSS 222,1 MiB; RAM 5612/920 MiB total/available. Одиничний післяінсталяційний знімок, не benchmark; відтворення не запускалося.
+
+21.11.2026 16:41:29 UTC, після встановлення `0.1.14-android-dev` на Xiaomi Pad 6 (API33), MainActivity top-resumed, settled idle 5 s: CPU 0%, PSS 221,1 MiB, RSS 192,3 MiB, peak RSS 219,2 MiB; RAM 5612/918 MiB total/available. Одиничний знімок післяінсталяційної стабілізації, не benchmark; відтворення не запускалося.
+
+21.11.2026 16:54:04 UTC, після встановлення `0.1.15-android-dev` на Xiaomi Pad 6 (API33), MainActivity top-resumed, settled idle 5 s: CPU 0,2%, PSS 220,5 MiB, RSS 199,7 MiB, peak RSS 223,3 MiB; RAM 5612/1140 MiB total/available. Одиничний знімок післяінсталяційної стабілізації, не benchmark; playback на планшеті не запускався.
+
+21.11.2026 16:59:26 UTC, після встановлення `0.1.16-android-dev` на Xiaomi Pad 6 (API33), MainActivity top-resumed, settled idle 5 s: CPU 0%, PSS 221,9 MiB, RSS 198,8 MiB, peak RSS 220,7 MiB; RAM 5612/1080 MiB total/available. Одиничний знімок післяінсталяційної стабілізації, не benchmark; playback на планшеті не запускався.
+
+21.11.2026 21:24:50 UTC, після встановлення `0.1.18-android-dev` на Xiaomi Pad 6 (API33), MainActivity top-resumed, settled idle 10 s: CPU 0%, PSS 246,4 MiB, RSS 336,4 MiB, SwapPss 0,5 MiB; RAM 5611,7/984,2 MiB total/available. Одиничний післяінсталяційний знімок, не benchmark; playback і downloads не запускалися.
+
+21.11.2026 21:31:52 UTC, після встановлення `0.1.19-android-dev` на Xiaomi Pad 6 (API33), MainActivity top-resumed, settled idle 10 s: CPU 0%, PSS 232,3 MiB, RSS 322,2 MiB, SwapPss 0,4 MiB; RAM 5611,7/914,2 MiB total/available. Одиничний знімок післяінсталяційної стабілізації, не benchmark; search, playback і downloads не запускалися.
+
+21.11.2026 21:38:40 UTC, після встановлення `0.1.20-android-dev` на Xiaomi Pad 6 (API33), MainActivity top-resumed, settled idle 10 s: CPU 0%, PSS 224,7 MiB, RSS 318,0 MiB, SwapPss 0,1 MiB; RAM 5611,7/1104,2 MiB total/available. Одиничний знімок післяінсталяційної стабілізації, не benchmark; playback і downloads не запускалися. Категорії For you було лише виявлено у hierarchy dump, не відкривалися.
+
+21.11.2026 21:45:14 UTC, Xiaomi Pad 6 (API33), LowTube `0.1.21-android-dev` foreground на For you після послідовного відкриття тематичних категорій; playback не запускався. CPU 5,8%, PSS 282,0 MiB, RSS 370,5 MiB, SwapPss 0,1 MiB; RAM 5611,7/989,9 MiB total/available. Цей знімок зроблено після мережевої активності стрічки, тому він не характеризує idle.
+
+21.11.2026 21:56:19 UTC, Xiaomi Pad 6 (API33), LowTube `0.1.22-android-dev` top-resumed на Search після отримання та вибору автопідказки; playback не запускався. CPU 0,5%, PSS 254,1 MiB, RSS 350,8 MiB, SwapPss 0,2 MiB; RAM 5611,7/1116,0 MiB total/available. Це одиничний знімок після мережевого пошуку, не idle-вимір або benchmark.
+
+22.11.2026, LowTube `0.1.89-android-dev` після bounded player acceptance на емуляторах: API23 LowTube foreground, PSS 52 984 KiB, swap 0; RAM 2 050 340/1 043 340 KiB total/free. API33 LowTube foreground, PSS 127 698 KiB, RSS 207 660 KiB, SwapPss 208 KiB; CPU 0% одного знімка; RAM 2 012 912/719 984 KiB total/available. Одиничні знімки після активності тестового процесу та запуску застосунку, не benchmark; Pad 6 не оновлено через системне підтвердження Xiaomi.
+
+22.11.2026, окремий opt-in `reportsAlternativePublicPlayerClientVariants` на API23 перевірив живий MWEB player JS і не створював Media3 player. Загальний test process: CPU 5 233 ms, wall 5 936 ms, PSS 36 680→89 142 KiB; після завершення LowTube знову показав CPU 0% в одному `dumpsys cpuinfo`. Це коротке навантаження resolver/QuickJS, не app idle вимір і не benchmark.
+
+22.11.2026 11:34:35 UTC, після встановлення LowTube `0.1.93-android-dev` на Xiaomi Pad 6 (`23043RP34G`, API33), MainActivity foreground, idle sample 10 s: CPU 0% одного ядра, PSS 120 MiB, RSS 116 MiB, peak RSS 188,5 MiB; RAM пристрою 5612/1053 MiB total/available. Одиничний знімок після інсталяції, не benchmark; playback не запускався.
+22.11.2026 11:52:29 UTC, після встановлення LowTube `0.1.94-android-dev` на Xiaomi Pad 6 (`23043RP34G`, API33), MainActivity foreground, idle sample 10 s: CPU 0% одного ядра, PSS 178,6 MiB, RSS 188,7 MiB, peak RSS 189,1 MiB; RAM пристрою 5612/1192 MiB total/available. Одиничний знімок після інсталяції, не benchmark; пошук/відтворення не запускалися.
+22.11.2026 12:01:07 UTC, після встановлення LowTube `0.1.95-android-dev` на Xiaomi Pad 6 (`23043RP34G`, API33), MainActivity foreground на незавершеному first-run setup, idle sample 10 s: CPU 0,1% одного ядра, PSS 172,8 MiB, RSS 188,8 MiB, peak RSS 189,9 MiB; RAM пристрою 5612/1081 MiB total/available. Налаштування setup не змінювалися; одиничний snapshot, не benchmark; пошук/відтворення не запускалися.
+22.11.2026 12:09:12 UTC, LowTube `0.1.95-android-dev` на Android 6/API23 x86_64 AVD після live пошуку `music` та відкриття Playlist фільтра, sample 10 s: CPU 0,8% одного ядра, PSS 92,2 MiB, RSS 130 MiB, peak RSS 136,1 MiB; RAM пристрою 2002/977 MiB total/available. Це snapshot після мережевої активності, не idle benchmark; playback не запускався.
+22.11.2026 12:19:02 UTC, LowTube `0.1.95-android-dev` на Xiaomi Pad 6 (`23043RP34G`, API33), MainActivity top-resumed на незавершеному first-run setup, idle sample 10 s: CPU 0% одного ядра, PSS 161,8 MiB, RSS 177,7 MiB, peak RSS 200,6 MiB; RAM пристрою 5612/1117 MiB total/available. Setup не змінювався, playback/downloads не запускалися. Це одиничний snapshot і різниця від попереднього знімка показує коливання системного/процесного стану, не доведене зниження споживання.
+22.11.2026 12:26:18 UTC, LowTube `0.1.96-android-dev` на Android 6/API23 x86_64 AVD після bounded 720p acceptance, Media3 призупинений тестом до заміни activity: CPU 0% одного ядра, PSS 73 MiB, RSS 110,8 MiB, peak RSS 114,1 MiB; RAM пристрою 2002/989 MiB total/available. Після виміру MainActivity знову відкрито на AVD. Це одиничний post-test знімок, не benchmark; Pad 6 не перемикався.
+22.11.2026 12:36:27 UTC, LowTube `0.1.97-android-dev` на Android 6/API23 x86_64 AVD після bounded playback + no-playback range діагностики, MainActivity знову top-resumed: CPU 0%, PSS 75,6 MiB, RSS 113,1 MiB, peak RSS 113,7 MiB; RAM пристрою 2002/988 MiB total/available. Це одиничний post-diagnostic знімок, не benchmark; Pad 6 не перемикався.
+
+22.11.2026 12:42 UTC, LowTube `0.1.98-android-dev` на Android 13/API33 x86_64 AVD після no-playback range diagnostic та повернення MainActivity у foreground, sample 5 s: CPU 0% одного ядра, PSS 128,5 MiB, RSS 199,5 MiB, SwapPss 0,19 MiB; RAM пристрою 1965,9/735,7 MiB total/available. Це одиничний post-diagnostic знімок, не benchmark. Плеєр не запускався; Pad 6 та Android 6 AVD не перемикалися.
+
+22.11.2026 15:02 UTC, LowTube `0.1.99-android-dev` на Android 6/API23 x86_64 AVD та Android 13/API33 x86_64 AVD, MainActivity у foreground, idle sample 5 s: API23 CPU 0%, PSS 74,2 MiB, RSS 111,5 MiB, peak RSS 116,0 MiB, swap 0; RAM 2002,3 MiB total / 988,4 MiB free. API33 CPU 0%, PSS 121,9 MiB, RSS 200,5 MiB, SwapPss 0,18 MiB; RAM 1969,6/701,9 MiB total/available. Це одиничні післяінсталяційні знімки, не benchmark; playback не запускався. Періодичний запис watch progress у цій версії перенесено на IO dispatcher.
+
+22.11.2026 13:12 UTC, LowTube `0.1.100-android-dev` на Android 6/API23 x86_64 AVD та Android 13/API33 x86_64 AVD, MainActivity у foreground після встановлення, одиничний знімок приблизно через 5 s: API23 PSS 74,4 MiB, загальний RSS у звіті цього API не наданий, swap 0; API33 PSS 144,9 MiB, RSS 222,9 MiB, SwapPss 0,39 MiB. CPU та доступну системну RAM в цьому вимірі окремо не знято. Значення різняться від попереднього знімка й не є контрольованим порівнянням чи benchmark; playback не запускався.
+
+22.11.2026 13:23 UTC, LowTube `0.1.101-android-dev` на Android 6/API23 x86_64 AVD та Android 13/API33 x86_64 AVD, MainActivity у foreground після встановлення, одиничний знімок приблизно через 5 s: API23 PSS 74,6 MiB, swap 0; API33 PSS 142,9 MiB, RSS 220,1 MiB, SwapPss 0,42 MiB. CPU та доступна системна RAM окремо не знімалися. Це одиничні idle знімки, не benchmark; playback не запускався.
+
+22.11.2026 13:33 UTC, LowTube `0.1.102-android-dev` на Android 6/API23 x86_64 AVD та Android 13/API33 x86_64 AVD, MainActivity у foreground після встановлення, одиничний знімок приблизно через 5 s: API23 PSS 72,8 MiB, swap 0; API33 PSS 145,0 MiB, RSS 221,9 MiB, SwapPss 0,42 MiB. CPU та доступна системна RAM окремо не знімалися. Це одиничні idle знімки, не benchmark; playback не запускався.
+22.11.2026 13:46 UTC, LowTube `0.1.103-android-dev` після встановлення на Android 6/API23 x86_64 та Android 13/API33 x86_64 AVD, MainActivity у foreground, одиничний стабілізаційний знімок: API23 CPU 0%, PSS 74 719 KiB (73,0 MiB), swap 0; RAM 2 050 340/1 011 784 KiB total/free. API33 PSS 126 314 KiB (123,4 MiB), RSS 205 876 KiB (201,1 MiB), SwapPss 192 KiB (0,19 MiB); RAM 2 012 912/731 136 KiB total/available. No playback; Xiaomi Pad 6 не змінювався. Це одиничні емуляторні snapshots, не benchmark.
+
+22.11.2026 14:11 UTC, Xiaomi Pad 6 (`23043RP34G`, API33), LowTube `0.1.95-android-dev`, MainActivity top-resumed, три idle-зрізи з інтервалом 5 s: CPU 0% кожного зрізу; PSS 155 405 KiB (151,8 MiB), RSS 165 812–165 848 KiB (161,9 MiB), SwapPss 63 981–64 021 KiB (62,5 MiB); системна RAM 5 746 340/1 158 404–1 161 268 KiB total/available. Відео та завантаження не запускалися. Це короткий snapshot фізичного планшета, не benchmark; до цього заміру пристрій не оновлювався.
+
+22.11.2026 14:29 UTC, Android 6/API23 x86_64 AVD після bounded playback acceptance `0.1.104-android-dev`, MainActivity повернута у foreground, три idle-зрізи з інтервалом 5 s: PSS 75 045 KiB (73,3 MiB) у всіх трьох; Android 6 `dumpsys meminfo` не надав окремий RSS, а LowTube не потрапив у CPU top-process list; MemFree 1 011 596–1 012 116 KiB (≈988,2 MiB). Це короткий post-acceptance snapshot емулятора, не benchmark і не вимірювання Pad 6.
+# Вимірювання 0.1.122 — bounded Android 6 playback acceptance
+
+22.11.2026 18:09 UTC, Android 6/API23 x86_64 AVD, `YoutubeResolverPlaybackAcceptanceTest#resolvedStreamStartsAndAdvancesWithoutReachingTwoMinutes`: instrumentation процес CPU 5 910 ms / wall 16 201 ms; PSS 29 100→52 917 KiB, RSS 60 452→86 528 KiB. Media3 просунувся 1 070 ms по другому елементу після короткого 12 s clip; тест пройшов, PlaybackException не було, playback зупинений значно раніше 2 хвилин. Це вимір тестового процесу з запуском instrumentation, а не idle footprint самого LowTube чи benchmark. Поруч пройшов логічний fallback acceptance WEB→IOS без запуску відео.
+
+22.11.2026 18:14 UTC, Xiaomi Pad 6 (`23043RP34G`, API33), LowTube `0.1.122-android-dev` після запуску на передній план, idle sample 5 s: CPU 0,6% одного ядра, PSS 179,0 MiB, RSS 190,4 MiB, peak RSS 190,7 MiB; RAM 5 612/1 016 MiB total/available. Це одиничний startup/idle snapshot, не benchmark; playback на планшеті не запускався.
+
+22.11.2026 18:26 UTC, Xiaomi Pad 6 (`23043RP34G`, API33), LowTube `0.1.123-android-dev` після збережного оновлення і запуску на передній план, idle sample 5 s: CPU 2,4% одного ядра, PSS 157,6 MiB, RSS 177,5 MiB, peak RSS 188,3 MiB; RAM 5 612/1 068 MiB total/available. Це одиничний post-install startup/idle snapshot, не benchmark; періодичний WorkManager fetch не запускався під час виміру, playback також не запускався.
+# Знімок LowStream 0.1.124 — Xiaomi Pad 6 — 2026-11-22
+
+Після встановлення та запуску LowStream на Android 13/API33 виконано 5-секундний startup/idle sample: CPU 0% одного ядра, PSS 157,5 MiB, RSS 173,9 MiB, peak RSS 188,6 MiB; загальна/доступна RAM 5612/957 MiB. Це одиничний короткий знімок одразу після запуску, не benchmark. First-run екран не завершувався, playback і мережеву синхронізацію не запускали.
+# Знімок LowStream 0.1.125 — Xiaomi Pad 6 — 2026-11-22
+
+Після встановлення й запуску Android 13/API33: п’ятисекундний startup/idle sample — CPU 0,2% одного ядра, PSS 167,1 MiB, RSS 182,1 MiB, peak RSS 186,2 MiB; RAM пристрою 5612/964 MiB total/available. Одиничний знімок, не benchmark. Майстер першого запуску не завершувався; синхронізація та playback не запускалися.
+# Знімок LowStream 0.1.126 — Xiaomi Pad 6 — 2026-11-22
+
+Startup/idle sample 5 s після встановлення на Android 13/API33: CPU 0%, PSS 167,2 MiB, RSS 183 MiB, peak RSS 183,7 MiB; RAM 5612/1000 MiB total/available. Одиничний знімок, не benchmark. First-run wizard залишився незавершеним, account sync і playback не запускалися.
+# Знімок LowStream 0.1.127 — Xiaomi Pad 6 — 2026-11-22
+
+Після встановлення та запуску на API33 виконано startup/idle sample 5 s: CPU 0%, PSS 164,3 MiB, RSS 179,3 MiB, peak RSS 187,3 MiB; системна RAM 5612/993 MiB total/available. Одиничне коротке вимірювання, не benchmark. First-run лишився незавершеним; Home UI і playback не відкривалися.
+# Знімок LowStream 0.1.128 — Xiaomi Pad 6 — 2026-11-22
+
+Після встановлення й запуску на API33, 5 s startup/idle: CPU 0,6% одного ядра, PSS 166,2 MiB, RSS 182,7 MiB, peak RSS 191,7 MiB; RAM 5612/886 MiB total/available. Це точковий знімок, не benchmark. Майстер не завершувався, екран плейлиста не відкривався, відео не відтворювалося.
+# Знімок LowStream 0.1.129 — Xiaomi Pad 6 — 2026-11-22
+
+Після встановлення/запуску на API33, startup/idle 5 s: CPU 1% одного ядра, PSS 162,9 MiB, RSS 181,1 MiB, peak RSS 188 MiB; системна RAM 5612/1090 MiB total/available. Одиничний знімок, не benchmark. Library UI не відкривався; майстер першого запуску не змінено, YouTube API mutation і playback не запускалися.
+
+# Знімок LowStream 0.1.134 — Xiaomi Pad 6 — 2026-11-22
+
+Після встановлення та запуску на Android 13/API33 виконано 5-секундний startup/idle sample: CPU 0%, PSS 170,9 MiB, RSS 188,5 MiB, peak RSS 189,1 MiB; RAM 5612/847 MiB total/available. Це одиничний короткий знімок, не benchmark. MainActivity залишена на передньому плані; first-run стан, YouTube API та playback не змінювалися.
+
+# Знімок LowStream 0.1.135 — Xiaomi Pad 6 — 2026-11-22
+
+Після встановлення та запуску на Android 13/API33 виконано 5-секундний sample: CPU 30,2% одного ядра, PSS 175 MiB, RSS 185,1 MiB, peak RSS 186 MiB; RAM 5612/792 MiB total/available. Зріз одразу після старту потрапив на завантаження процесу, тому CPU не є idle-виміром; одиничний sample не є benchmark. MainActivity top-resumed; плеєр не змінювався й відео не запускалося.
+
+# Знімок LowStream 0.1.136 — Xiaomi Pad 6 — 2026-11-22
+
+Після встановлення та запуску на Android 13/API33 виконано 5-секундний sample: CPU 31,8% одного ядра, PSS 175,5 MiB, RSS 185,8 MiB, peak RSS 187,2 MiB; RAM 5612/743 MiB total/available. Зріз одразу після старту захопив активність запуску процесу, тому CPU не є settled-idle; це одиничний sample, не benchmark. MainActivity top-resumed; плеєр не змінювався й відео не запускалося.

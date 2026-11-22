@@ -73,7 +73,7 @@ class PlaybackService : MediaSessionService() {
             androidx.media3.exoplayer.DefaultRenderersFactory(this)
                 .setMediaCodecSelector(PlaybackDecoderSelector.forMode(decoderMode)),
         )
-            .setMediaSourceFactory(ExternalAudioMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory)))
+            .setMediaSourceFactory(ExternalAudioMediaSourceFactory(this, dataSourceFactory))
             .setLoadControl(createPlaybackLoadControl(this))
             .build().apply {
             configurePlaybackPreload(this, preloadEnabled)
@@ -96,7 +96,11 @@ class PlaybackService : MediaSessionService() {
                     activeAudioContentType = contentType
                     player.setAudioAttributes(PlaybackAudioAttributesPolicy.audioAttributes(mediaItem?.localConfiguration?.mimeType), true)
                 }
-                PlaybackDecoderDiagnostics.clear(this@PlaybackService)
+                PlaybackDecoderDiagnostics.setCurrentResolverClient(
+                    this@PlaybackService,
+                    mediaItem?.mediaMetadata?.extras?.getString(PLAYBACK_RESOLVER_CLIENT_EXTRA),
+                )
+                PlaybackDecoderDiagnostics.clearDecoder(this@PlaybackService)
             }
         })
         val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { changed, key ->
@@ -229,6 +233,22 @@ class PlaybackService : MediaSessionService() {
             .setTitle(audioTrack?.title ?: video.title)
             .setArtist(video.channel)
             .apply {
+                stream?.userAgent?.takeIf(String::isNotBlank)?.let { userAgent ->
+                    setExtras(Bundle().apply {
+                        putString(PLAYBACK_USER_AGENT_EXTRA, userAgent)
+                        stream.resolverClientName.takeIf(String::isNotBlank)?.let {
+                            putString(PLAYBACK_RESOLVER_CLIENT_EXTRA, it)
+                        }
+                        if (stream.availableVideoHeights.isNotEmpty()) {
+                            putString(AVAILABLE_VIDEO_HEIGHTS_EXTRA, stream.availableVideoHeights.joinToString(","))
+                        }
+                        stream.companionAudio?.let { audio ->
+                            putString(COMPANION_AUDIO_URI, audio.uri)
+                            putString(COMPANION_AUDIO_MIME_TYPE, audio.mimeType)
+                            putString(COMPANION_AUDIO_USER_AGENT, audio.userAgent)
+                        }
+                    })
+                }
                 if (includeArtwork) PlaybackArtworkPolicy.resolve(video)?.let { setArtworkUri(Uri.parse(it)) }
             }
             .build()
@@ -267,33 +287,53 @@ class PlaybackService : MediaSessionService() {
 
 /** Merges a user-selected local audio file into the video item while keeping source resolution local. */
 internal class ExternalAudioMediaSourceFactory(
-    private val delegate: DefaultMediaSourceFactory,
+    private val context: Context,
+    private val defaultDataSourceFactory: DataSource.Factory,
 ) : MediaSource.Factory {
+    private val defaultDelegate = DefaultMediaSourceFactory(defaultDataSourceFactory)
+    private var drmSessionManagerProvider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider? = null
+    private var loadErrorHandlingPolicy: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy? = null
+
     override fun setDrmSessionManagerProvider(
         drmSessionManagerProvider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider,
     ): MediaSource.Factory {
-        delegate.setDrmSessionManagerProvider(drmSessionManagerProvider)
+        this.drmSessionManagerProvider = drmSessionManagerProvider
+        defaultDelegate.setDrmSessionManagerProvider(drmSessionManagerProvider)
         return this
     }
 
     override fun setLoadErrorHandlingPolicy(
         loadErrorHandlingPolicy: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy,
     ): MediaSource.Factory {
-        delegate.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+        this.loadErrorHandlingPolicy = loadErrorHandlingPolicy
+        defaultDelegate.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
         return this
     }
 
-    override fun getSupportedTypes(): IntArray = delegate.supportedTypes
+    override fun getSupportedTypes(): IntArray = defaultDelegate.supportedTypes
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
-        val extras = mediaItem.mediaMetadata.extras ?: return delegate.createMediaSource(mediaItem)
-        val audioUri = extras.getString(EXTERNAL_AUDIO_URI).orEmpty()
+        val extras = mediaItem.mediaMetadata.extras
+        val requestedUserAgent = extras?.getString(PLAYBACK_USER_AGENT_EXTRA)?.takeIf(String::isNotBlank)
+        val delegate = if (requestedUserAgent == null) defaultDelegate else {
+            DefaultMediaSourceFactory(createPlaybackDataSourceFactory(context, requestedUserAgent)).apply {
+                drmSessionManagerProvider?.let(::setDrmSessionManagerProvider)
+                loadErrorHandlingPolicy?.let(::setLoadErrorHandlingPolicy)
+            }
+        }
+        if (extras == null) return delegate.createMediaSource(mediaItem)
+        val localAudioUri = extras.getString(EXTERNAL_AUDIO_URI).orEmpty()
+        val companionAudioUri = extras.getString(COMPANION_AUDIO_URI).orEmpty()
+        val audioUri = localAudioUri.ifBlank { companionAudioUri }
         if (audioUri.isBlank()) return delegate.createMediaSource(mediaItem)
 
         val videoExtras = Bundle(extras).apply {
             remove(EXTERNAL_AUDIO_URI)
             remove(EXTERNAL_AUDIO_MIME_TYPE)
             remove(EXTERNAL_AUDIO_LABEL)
+            remove(COMPANION_AUDIO_URI)
+            remove(COMPANION_AUDIO_MIME_TYPE)
+            remove(COMPANION_AUDIO_USER_AGENT)
         }
         val videoMetadata = mediaItem.mediaMetadata.buildUpon().setExtras(videoExtras).build()
         val videoItem = mediaItem.buildUpon().setMediaMetadata(videoMetadata).build()
@@ -302,7 +342,19 @@ internal class ExternalAudioMediaSourceFactory(
             setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_TEXT),
         )
         val audioBuilder = MediaItem.Builder().setUri(Uri.parse(audioUri))
-        extras.getString(EXTERNAL_AUDIO_MIME_TYPE)?.takeIf(String::isNotBlank)?.let(audioBuilder::setMimeType)
+        val audioMimeType = if (localAudioUri.isNotBlank()) {
+            extras.getString(EXTERNAL_AUDIO_MIME_TYPE)
+        } else {
+            extras.getString(COMPANION_AUDIO_MIME_TYPE)
+        }
+        audioMimeType?.takeIf(String::isNotBlank)?.let(audioBuilder::setMimeType)
+        if (localAudioUri.isBlank()) {
+            extras.getString(COMPANION_AUDIO_USER_AGENT)?.takeIf(String::isNotBlank)?.let { userAgent ->
+                audioBuilder.setMediaMetadata(MediaMetadata.Builder().setExtras(Bundle().apply {
+                    putString(PLAYBACK_USER_AGENT_EXTRA, userAgent)
+                }).build())
+            }
+        }
         val audioSource = FilteringMediaSource(
             delegate.createMediaSource(audioBuilder.build()),
             setOf(C.TRACK_TYPE_AUDIO),
@@ -314,6 +366,12 @@ internal class ExternalAudioMediaSourceFactory(
 internal const val EXTERNAL_AUDIO_URI = "com.lowtube.android.external_audio.uri"
 internal const val EXTERNAL_AUDIO_MIME_TYPE = "com.lowtube.android.external_audio.mime_type"
 internal const val EXTERNAL_AUDIO_LABEL = "com.lowtube.android.external_audio.label"
+internal const val PLAYBACK_USER_AGENT_EXTRA = "com.lowtube.android.playback.user_agent"
+internal const val PLAYBACK_RESOLVER_CLIENT_EXTRA = "com.lowtube.android.playback.resolver_client"
+internal const val AVAILABLE_VIDEO_HEIGHTS_EXTRA = "com.lowtube.android.playback.AVAILABLE_VIDEO_HEIGHTS"
+internal const val COMPANION_AUDIO_URI = "com.lowtube.android.playback.companion_audio.uri"
+internal const val COMPANION_AUDIO_MIME_TYPE = "com.lowtube.android.playback.companion_audio.mime_type"
+internal const val COMPANION_AUDIO_USER_AGENT = "com.lowtube.android.playback.companion_audio.user_agent"
 
 internal fun configurePlaybackPreload(player: ExoPlayer, enabled: Boolean) {
     player.setPreloadConfiguration(
@@ -355,9 +413,10 @@ internal fun createPlaybackLoadControl(context: Context): DefaultLoadControl {
         .build()
 }
 
-internal fun createPlaybackDataSourceFactory(context: Context): DataSource.Factory {
+internal fun createPlaybackDataSourceFactory(context: Context, userAgent: String? = null): DataSource.Factory {
     val httpDataSourceFactory = DefaultHttpDataSource.Factory().setUserAgent(
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+        userAgent?.takeIf(String::isNotBlank)
+            ?: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
     )
-    return DefaultDataSource.Factory(context, httpDataSourceFactory)
+    return DefaultDataSource.Factory(context, GoogleVideoRangeDataSource.Factory(httpDataSourceFactory))
 }

@@ -241,7 +241,7 @@ internal fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { libraryImport.pendingBackup = null },
             title = { Text(stringResource(R.string.local_library_import_title)) },
-            text = { Text(stringResource(R.string.local_library_import_confirmation, pendingImport.channels.size, pendingImport.playlists.size, pendingImport.history.size)) },
+            text = { Text(stringResource(R.string.local_library_import_confirmation, pendingImport.channels.size, pendingImport.playlists.size, pendingImport.history.size, pendingImport.queue?.size ?: 0)) },
             confirmButton = {
                 TextButton(onClick = {
                     libraryImport.pendingBackup = null
@@ -267,13 +267,14 @@ internal fun SettingsScreen(
         val configuration = LocalConfiguration.current
         val density = LocalDensity.current
         val availableWidthDp = maxWidth.value * density.density / (configuration.densityDpi / 160f)
+        val useWideLayout = availableWidthDp >= SETTINGS_WIDE_LAYOUT_MIN_DP
         SettingsAdaptiveColumns(
-            modifier = if (availableWidthDp >= 800f) {
+            modifier = if (useWideLayout) {
                 Modifier.widthIn(max = 1280.dp).fillMaxWidth().fillMaxHeight()
             } else {
                 Modifier.fillMaxSize()
             },
-            useTwoColumns = availableWidthDp >= 800f,
+            useTwoColumns = useWideLayout,
             leftContent = {
             Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleMedium)
             Row(
@@ -705,6 +706,7 @@ private fun SettingsAdaptiveColumns(
 internal const val SETTINGS_LEFT_PANE_TEST_TAG = "lowtube-settings-left-pane"
 internal const val SETTINGS_RIGHT_PANE_TEST_TAG = "lowtube-settings-right-pane"
 internal const val SETTINGS_SINGLE_COLUMN_TEST_TAG = "lowtube-settings-single-column"
+private const val SETTINGS_WIDE_LAYOUT_MIN_DP = 680f
 
 private suspend fun createDiagnosticReport(
     context: Context,

@@ -58,6 +58,8 @@ class SubscriptionCategoryUiTest {
                         youtubeSyncMessage = "",
                         onSyncYouTubeSubscriptions = {},
                         onAddChannel = {},
+                        onOpenProfile = {},
+                        onOpenSearch = {},
                         onBrowseChannel = {},
                         onPlay = {},
                     )
@@ -117,6 +119,8 @@ class SubscriptionCategoryUiTest {
                         youtubeSyncMessage = "",
                         onSyncYouTubeSubscriptions = {},
                         onAddChannel = {},
+                        onOpenProfile = {},
+                        onOpenSearch = {},
                         onBrowseChannel = {},
                         onPlay = {},
                     )
@@ -176,6 +180,8 @@ class SubscriptionCategoryUiTest {
                         youtubeSyncMessage = "",
                         onSyncYouTubeSubscriptions = {},
                         onAddChannel = {},
+                        onOpenProfile = {},
+                        onOpenSearch = {},
                         onBrowseChannel = {},
                         onPlay = {},
                     )

@@ -9,13 +9,19 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.accounts.Account
-import android.accounts.AccountManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
@@ -30,7 +36,11 @@ import com.lowtube.android.data.DownloadStreamPreferences
 import com.lowtube.android.data.FirstRunSetupPreferences
 import com.lowtube.android.data.YouTubeDataApiRepository
 import com.lowtube.android.data.YouTubeAccountHistoryRepository
+import com.lowtube.android.data.YouTubeBrowserSession
+import com.lowtube.android.data.YouTubeBrowserSessionStore
+import com.lowtube.android.data.YouTubeBrowserSessionExpiredException
 import com.lowtube.android.model.SearchPage
+import com.lowtube.android.model.VideoItem
 import com.lowtube.android.model.YouTubeSubscription
 import com.lowtube.android.model.YouTubePlaylist
 import com.lowtube.android.data.PlaybackStreamPreferences
@@ -79,7 +89,11 @@ class MainActivity : ComponentActivity() {
   private var googleAccountEmail by mutableStateOf("")
   private var googleAccountAvatarUrl by mutableStateOf("")
   private var googleAccountMessage by mutableStateOf("")
+  private var firstRunYouTubeMessage by mutableStateOf("")
   private var googleAccountMessageStore: GoogleAccountMessageStore? = null
+  private var youtubeBrowserSessionStore: YouTubeBrowserSessionStore? = null
+  private var youtubeBrowserSessionConnected by mutableStateOf(false)
+  private var youtubeBrowserLibraryKey by mutableStateOf("")
   private var googleSignInBusy by mutableStateOf(false)
   private var youtubeSyncBusy by mutableStateOf(false)
   private var pictureInPictureEligible = false
@@ -87,54 +101,14 @@ class MainActivity : ComponentActivity() {
   private var pendingYoutubeSync: ((Result<List<YouTubeSubscription>>) -> Unit)? = null
   private var pendingYoutubeReadAuthorization: ((Result<AuthorizationResult>) -> Unit)? = null
   private var pendingYoutubeSubscriptionChange: YoutubeSubscriptionChange? = null
-  private var pendingGoogleProfileSignIn = false
   private var pendingYoutubeAccountEmail = ""
   private var youtubeSyncGeneration = 0
   private val youtubeDataApi = YouTubeDataApiRepository()
   private val youtubeAccountHistoryApi = YouTubeAccountHistoryRepository()
-  private val googleAccountSelectionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-    if (result.resultCode != RESULT_OK) {
-      googleSignInBusy = false
-      updateGoogleAccountMessage(googleAccountSelectionCancelledMessage(result.resultCode))
-      return@registerForActivityResult
-    }
-    val email = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME).orEmpty().trim()
-    if (email.isBlank() || email.length > 320 || !android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
-      googleSignInBusy = false
-      updateGoogleAccountMessage(getString(R.string.account_sign_in_failed))
-      return@registerForActivityResult
-    }
-    requestGoogleProfileAuthorization(email)
+  private val youtubeCookieFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) importYouTubeBrowserSession(uri)
   }
   private val youtubeAuthorizationLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-    if (pendingGoogleProfileSignIn) {
-      pendingGoogleProfileSignIn = false
-      if (result.resultCode != RESULT_OK) {
-        val authorizationFailure = result.data?.let { data ->
-          runCatching { Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data) }
-        }
-        val authorization = authorizationFailure?.getOrNull()
-        if (authorization?.accessToken?.isNotBlank() == true) {
-          useGoogleProfileAuthorization(authorization)
-          return@registerForActivityResult
-        }
-        googleSignInBusy = false
-        val failure = authorizationFailure?.exceptionOrNull()
-        updateGoogleAccountMessage(if (failure != null &&
-          (failure !is ApiException || failure.statusCode != CommonStatusCodes.CANCELED)
-        ) accountAuthorizationError(failure) else googleAuthorizationCancelledMessage(failure))
-        return@registerForActivityResult
-      }
-      try {
-        val data = result.data ?: throw IllegalStateException("Google authorization returned no result.")
-        val authorization = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data)
-        useGoogleProfileAuthorization(authorization)
-      } catch (failure: Exception) {
-        googleSignInBusy = false
-        updateGoogleAccountMessage(accountAuthorizationError(failure))
-      }
-      return@registerForActivityResult
-    }
     val subscriptionChange = pendingYoutubeSubscriptionChange
     if (subscriptionChange != null) {
       pendingYoutubeSubscriptionChange = null
@@ -196,6 +170,10 @@ class MainActivity : ComponentActivity() {
     openDownloadsRequested = intent?.action == ACTION_OPEN_DOWNLOADS
     val preferences = getSharedPreferences("lowtube_settings", MODE_PRIVATE)
     googleAccountMessageStore = GoogleAccountMessageStore(this)
+    youtubeBrowserSessionStore = YouTubeBrowserSessionStore(this)
+    val restoredBrowserSession = youtubeBrowserSessionStore?.load()
+    youtubeBrowserSessionConnected = restoredBrowserSession != null
+    youtubeBrowserLibraryKey = restoredBrowserSession?.libraryKey().orEmpty()
     googleAccountMessage = googleAccountMessageStore?.load().orEmpty()
     darkTheme = preferences.getBoolean("dark_theme", true)
     uiScale = UiScaleOptions.normalize(preferences.getFloat("ui_scale", UiScaleOptions.DEFAULT))
@@ -256,6 +234,24 @@ class MainActivity : ComponentActivity() {
                     DownloadStreamPreferences.DEFAULT_AUDIO_BITRATE_KBPS,
                   ),
                 ),
+                googleAccountName = googleAccountName,
+                googleAccountEmail = googleAccountEmail,
+                googleAccountMessage = googleAccountMessage,
+                googleSignInConfigured = resources.getBoolean(R.bool.google_sign_in_configured),
+                googleSignInBusy = googleSignInBusy,
+                youtubeSyncBusy = youtubeSyncBusy,
+                youtubeMessage = firstRunYouTubeMessage,
+                onGoogleSignIn = ::signInWithGoogle,
+                onGoogleSignOut = ::signOutGoogle,
+                onConnectYouTube = {
+                  firstRunYouTubeMessage = ""
+                  syncYouTubeSubscriptions { result ->
+                    firstRunYouTubeMessage = result.fold(
+                      onSuccess = { subscriptions -> getString(R.string.onboarding_youtube_connected, subscriptions.size) },
+                      onFailure = { getString(R.string.onboarding_youtube_connect_failed) },
+                    )
+                  }
+                },
                 onPreviewUiScale = { uiScale = it },
                 onApply = { selection ->
                   FirstRunSetupPreferences.save(preferences, selection)
@@ -278,15 +274,39 @@ class MainActivity : ComponentActivity() {
             googleAccountEmail = googleAccountEmail,
             googleAccountAvatarUrl = googleAccountAvatarUrl,
             googleAccountMessage = googleAccountMessage,
+            youtubeBrowserSessionConnected = youtubeBrowserSessionConnected,
+            googleSignInConfigured = resources.getBoolean(R.bool.google_sign_in_configured),
+            youtubeBrowserLibraryKey = youtubeBrowserLibraryKey,
             googleSignInBusy = googleSignInBusy,
             youtubeSyncBusy = youtubeSyncBusy,
             onGoogleSignIn = ::signInWithGoogle,
+            onImportYouTubeBrowserSession = ::selectYouTubeBrowserSession,
             onGoogleSignOut = ::signOutGoogle,
             onRequestYouTubeSync = ::syncYouTubeSubscriptions,
             onRequestYouTubePlaylists = ::loadYouTubePlaylists,
+            onCreateYouTubePlaylist = ::createYouTubePlaylist,
+            onDeleteYouTubePlaylist = ::deleteYouTubePlaylist,
+            onRenameYouTubePlaylist = ::renameYouTubePlaylist,
+            onSetYouTubePlaylistPrivacy = ::setYouTubePlaylistPrivacy,
+            onRemoveYouTubePlaylistItem = ::removeYouTubePlaylistItem,
+            onMoveYouTubePlaylistItem = ::moveYouTubePlaylistItem,
+            onAddYouTubePlaylistItem = ::addYouTubePlaylistItem,
             onRequestYouTubePlaylistVideos = ::loadYouTubePlaylistVideos,
             onRequestYouTubeHistoryPage = ::loadYouTubeHistoryPage,
+            onRequestYouTubeHomePage = ::loadYouTubeHomePage,
+            onBrowserSessionExpired = { expectedLibraryKey ->
+              expireBrowserSessionIfRejected(expectedLibraryKey, YouTubeBrowserSessionExpiredException())
+            },
+            onRequestYouTubeCookieHistoryPage = ::loadYouTubeCookieHistoryPage,
+            onRequestBrowserYouTubeWatchLaterPage = ::loadYouTubeCookieWatchLaterPage,
+            onRequestBrowserYouTubeSubscriptions = ::loadYouTubeCookieSubscriptions,
             onChangeYouTubeSubscription = ::changeYouTubeSubscription,
+            onChangeBrowserYouTubeSubscription = ::changeBrowserYouTubeSubscription,
+            onEditBrowserYouTubeWatchLater = ::editBrowserYouTubeWatchLater,
+            onRateBrowserYouTubeVideo = ::rateBrowserYouTubeVideo,
+            onRateGoogleYouTubeVideo = ::rateGoogleYouTubeVideo,
+            onPostGoogleYouTubeComment = ::postGoogleYouTubeComment,
+            onReplyGoogleYouTubeComment = ::replyGoogleYouTubeComment,
             onDarkThemeChanged = { enabled ->
               darkTheme = enabled
               getSharedPreferences("lowtube_settings", MODE_PRIVATE).edit().putBoolean("dark_theme", enabled).apply()
@@ -421,80 +441,149 @@ class MainActivity : ComponentActivity() {
 
     googleSignInBusy = true
     updateGoogleAccountMessage("")
-    if (googleAccountEmail.isBlank()) {
-      requestGoogleProfileAuthorization()
-      return
-    }
-
-    val chooser = AccountManager.newChooseAccountIntent(
-      null,
-      null,
-      arrayOf(GOOGLE_ACCOUNT_TYPE),
-      false,
-      null,
-      null,
-      null,
-      null,
-    )
-    try {
-      googleAccountSelectionLauncher.launch(chooser)
-    } catch (failure: Exception) {
-      googleSignInBusy = false
-      updateGoogleAccountMessage(accountAuthorizationError(failure))
-    }
-  }
-
-  private fun requestGoogleProfileAuthorization(email: String? = null) {
-    val requestBuilder = AuthorizationRequest.builder()
-      .setRequestedScopes(listOf(Scope(OPENID_SCOPE), Scope(EMAIL_SCOPE), Scope(PROFILE_SCOPE)))
-    if (!email.isNullOrBlank()) requestBuilder.setAccount(Account(email, GOOGLE_ACCOUNT_TYPE))
-    val request = requestBuilder.build()
-    Identity.getAuthorizationClient(this).authorize(request)
-      .addOnSuccessListener(::useGoogleProfileAuthorization)
-      .addOnFailureListener { failure ->
-        googleSignInBusy = false
-        updateGoogleAccountMessage(accountAuthorizationError(failure))
-      }
-  }
-
-  private fun useGoogleProfileAuthorization(authorization: AuthorizationResult) {
-    if (authorization.hasResolution()) {
-      val pendingIntent = authorization.pendingIntent
-      if (pendingIntent == null) {
-        googleSignInBusy = false
-        updateGoogleAccountMessage(getString(R.string.account_sign_in_failed))
-        return
-      }
-      pendingGoogleProfileSignIn = true
-      try {
-        youtubeAuthorizationLauncher.launch(IntentSenderRequest.Builder(pendingIntent).build())
-      } catch (failure: Exception) {
-        pendingGoogleProfileSignIn = false
-        googleSignInBusy = false
-        updateGoogleAccountMessage(accountAuthorizationError(failure))
-      }
-      return
-    }
-    val accessToken = authorization.accessToken.orEmpty()
-    if (accessToken.isBlank()) {
-      googleSignInBusy = false
-      updateGoogleAccountMessage(getString(R.string.account_sign_in_failed))
-      return
-    }
     lifecycleScope.launch {
       try {
-        val profile = withContext(Dispatchers.IO) { youtubeDataApi.userProfile(accessToken) }
-        applyGoogleProfile(profile)
+        val webClientId = getString(R.string.google_web_client_id).trim()
+        check(webClientId.isNotBlank()) { "Google sign-in is not configured in this build." }
+        val credentialManager = CredentialManager.create(this@MainActivity)
+        val authorizedRequest = GetCredentialRequest.Builder()
+          .addCredentialOption(
+            GetGoogleIdOption.Builder()
+              .setFilterByAuthorizedAccounts(true)
+              .setServerClientId(webClientId)
+              .setAutoSelectEnabled(true)
+              .build(),
+          )
+          .build()
+        val response = try {
+          credentialManager.getCredential(this@MainActivity, authorizedRequest)
+        } catch (_: NoCredentialException) {
+          // First-time sign-in still offers any Google account when no previously
+          // authorized credential is available for automatic selection.
+          val allAccountsRequest = GetCredentialRequest.Builder()
+            .addCredentialOption(
+              GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(false)
+                .setServerClientId(webClientId)
+                .setAutoSelectEnabled(false)
+                .build(),
+            )
+            .build()
+          credentialManager.getCredential(this@MainActivity, allAccountsRequest)
+        }
+        if (response.credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+          throw IllegalStateException("Google returned an unsupported sign-in credential.")
+        }
+        val credential = GoogleIdTokenCredential.createFrom(response.credential.data)
+        val email = credential.id.trim().take(320)
+        if (email.isBlank() || !android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+          throw IllegalStateException("Google returned an incomplete sign-in credential.")
+        }
+        // Profile UI needs no ID token; only the Google credential's local display fields are retained.
+        applyGoogleProfile(
+          GoogleAccountProfile(
+            subject = email,
+            email = email,
+            displayName = credential.displayName.orEmpty().trim().take(256).ifBlank { email.substringBefore('@') },
+            pictureUrl = GoogleProfileAvatarPolicy.validate(credential.profilePictureUri?.toString().orEmpty()),
+          ),
+        )
+      } catch (cancelled: GetCredentialCancellationException) {
+        updateGoogleAccountMessage(getString(R.string.account_sign_in_cancelled))
+      } catch (_: NoCredentialException) {
+        updateGoogleAccountMessage(getString(R.string.account_sign_in_no_credential))
+      } catch (cancelled: CancellationException) {
+        throw cancelled
       } catch (failure: Exception) {
-        updateGoogleAccountMessage(accountAuthorizationError(failure))
+        updateGoogleAccountMessage(if (getString(R.string.google_web_client_id).isBlank()) {
+          getString(R.string.account_oauth_not_configured)
+        } else {
+          accountAuthorizationError(failure)
+        })
       } finally {
         googleSignInBusy = false
       }
     }
   }
 
+  private fun selectYouTubeBrowserSession() {
+    if (googleSignInBusy) return
+    val transferFile = windowsSessionTransferFile()
+    if (transferFile.isFile) {
+      importWindowsSessionTransfer(transferFile)
+      return
+    }
+    try {
+      youtubeCookieFileLauncher.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
+    } catch (_: Exception) {
+      updateGoogleAccountMessage(getString(R.string.account_browser_session_import_failed))
+    }
+  }
+
+  private fun windowsSessionTransferFile(): java.io.File = java.io.File(filesDir, WINDOWS_SESSION_TRANSFER_FILE_NAME)
+
+  private fun importWindowsSessionTransfer(file: java.io.File) = importYouTubeBrowserSession(uri = null, transferFile = file)
+
+  private fun importYouTubeBrowserSession(uri: Uri) = importYouTubeBrowserSession(uri, transferFile = null)
+
+  private fun importYouTubeBrowserSession(uri: Uri?, transferFile: java.io.File?) {
+    if (uri == null && transferFile == null) return
+    if (googleSignInBusy) return
+    googleSignInBusy = true
+    updateGoogleAccountMessage("")
+    lifecycleScope.launch {
+      var failureMessage = R.string.account_browser_session_file_failed
+      var transferFileRemoved = transferFile == null
+      var importSucceeded = false
+      try {
+        val store = youtubeBrowserSessionStore ?: throw IllegalStateException("Session storage is unavailable.")
+        val session = withContext(Dispatchers.IO) {
+          transferFile?.let(store::read) ?: store.read(requireNotNull(uri))
+        }
+        failureMessage = R.string.account_browser_session_verify_failed
+        val accepted = youtubeAccountHistoryApi.verify(session)
+        if (!accepted) throw IllegalStateException("YouTube did not confirm a signed-in browser session.")
+        failureMessage = R.string.account_browser_session_store_failed
+        withContext(Dispatchers.IO) { store.save(session) }
+        val importedLibraryKey = session.libraryKey()
+        if (googleAccountEmail.isBlank() && importedLibraryKey != youtubeBrowserLibraryKey) {
+          youtubeSyncGeneration++
+          youtubeSyncBusy = false
+        }
+        youtubeBrowserSessionConnected = true
+        youtubeBrowserLibraryKey = importedLibraryKey
+        if (googleAccountEmail.isBlank()) googleAccountName = getString(R.string.account_browser_session_name)
+        transferFileRemoved = transferFile?.let(::deleteWindowsSessionTransfer) ?: true
+        importSucceeded = true
+        updateGoogleAccountMessage(getString(
+          if (transferFileRemoved) R.string.account_browser_session_connected
+          else R.string.account_browser_session_connected_transfer_file_remains,
+        ))
+      } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        updateGoogleAccountMessage(getString(failureMessage))
+      } finally {
+        if (transferFile != null && !importSucceeded) {
+          transferFileRemoved = deleteWindowsSessionTransfer(transferFile)
+          if (!transferFileRemoved) {
+            updateGoogleAccountMessage(
+              "${googleAccountMessage}\n${getString(R.string.account_browser_session_transfer_file_warning)}",
+            )
+          }
+        }
+        googleSignInBusy = false
+      }
+    }
+  }
+
+  /** Removes the app-private one-time transfer file after import or verification failure. */
+  private fun deleteWindowsSessionTransfer(file: java.io.File): Boolean =
+    runCatching { !file.exists() || file.delete() }.getOrDefault(false)
+
   private fun applyGoogleProfile(profile: GoogleAccountProfile) {
     if (googleAccountEmail.isNotBlank() && !googleAccountEmail.equals(profile.email, ignoreCase = true)) {
+      firstRunYouTubeMessage = ""
       youtubeSyncGeneration++
       pendingYoutubeSync = null
       pendingYoutubeReadAuthorization = null
@@ -518,17 +607,41 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun accountAuthorizationError(failure: Throwable): String {
-    val apiFailure = failure as? ApiException
+    val apiFailure = findAuthorizationApiException(failure)
     return when (apiFailure?.statusCode) {
       CommonStatusCodes.DEVELOPER_ERROR -> getString(R.string.account_oauth_not_configured)
       CommonStatusCodes.CANCELED -> googleAuthorizationCancelledMessage(failure)
-      else -> getString(R.string.account_sign_in_failed)
+      else -> if (apiFailure != null) {
+        val details = GoogleAuthorizationDiagnostics.collect(this)
+        getString(
+          R.string.account_sign_in_status_failed,
+          CommonStatusCodes.getStatusCodeString(apiFailure.statusCode),
+          apiFailure.statusCode,
+          details.provider,
+          details.providerVersion.ifBlank { "unknown" },
+          getString(if (details.authorizationApiAvailable) R.string.account_authorization_api_available else R.string.account_authorization_api_not_detected),
+        )
+      } else {
+        getString(R.string.account_sign_in_failed)
+      }
     }
+  }
+
+  private fun findAuthorizationApiException(failure: Throwable?): ApiException? {
+    var current = failure
+    val seen = HashSet<Throwable>()
+    repeat(MAX_AUTHORIZATION_CAUSE_DEPTH) {
+      val cause = current ?: return null
+      if (!seen.add(cause)) return null
+      if (cause is ApiException) return cause
+      current = cause.cause
+    }
+    return null
   }
 
   private fun googleAuthorizationCancelledMessage(failure: Throwable?): String {
     val details = GoogleAuthorizationDiagnostics.collect(this)
-    val result = (failure as? ApiException)?.let { "ApiException ${it.statusCode}" } ?: "RESULT_CANCELED"
+    val result = findAuthorizationApiException(failure)?.let { "ApiException ${it.statusCode}" } ?: "RESULT_CANCELED"
     val message = if (details.provider.equals("microG", ignoreCase = true)) {
       R.string.account_authorization_cancelled_microg_diagnostic
     } else {
@@ -556,11 +669,28 @@ class MainActivity : ComponentActivity() {
     )
   }
 
+  private fun expireBrowserSessionIfRejected(expectedLibraryKey: String, failure: Throwable?) {
+    if (failure !is YouTubeBrowserSessionExpiredException ||
+      !youtubeBrowserSessionConnected || googleAccountEmail.isNotBlank() ||
+      youtubeBrowserLibraryKey != expectedLibraryKey
+    ) return
+
+    youtubeBrowserSessionStore?.clear()
+    youtubeBrowserSessionConnected = false
+    youtubeBrowserLibraryKey = ""
+    googleAccountName = ""
+    updateGoogleAccountMessage(getString(R.string.account_browser_session_expired))
+  }
+
   private fun signOutGoogle() {
     val email = googleAccountEmail
     googleAccountName = ""
     googleAccountEmail = ""
     googleAccountAvatarUrl = ""
+    firstRunYouTubeMessage = ""
+    youtubeBrowserSessionConnected = false
+    youtubeBrowserLibraryKey = ""
+    youtubeBrowserSessionStore?.clear()
     updateGoogleAccountMessage("")
     youtubeSyncBusy = false
     youtubeSyncGeneration++
@@ -576,6 +706,9 @@ class MainActivity : ComponentActivity() {
       .remove("google_account_avatar_url")
       .apply()
     if (email.isNotBlank()) {
+      lifecycleScope.launch {
+        runCatching { CredentialManager.create(this@MainActivity).clearCredentialState(ClearCredentialStateRequest()) }
+      }
       val request = AuthorizationRequest.builder()
         .setAccount(Account(email, GOOGLE_ACCOUNT_TYPE))
         .setRequestedScopes(listOf(Scope(OPENID_SCOPE), Scope(EMAIL_SCOPE), Scope(PROFILE_SCOPE), Scope(YOUTUBE_READONLY_SCOPE)))
@@ -596,7 +729,10 @@ class MainActivity : ComponentActivity() {
       completion(Result.failure(IllegalStateException("Sign in with Google before syncing YouTube subscriptions.")))
       return
     }
-    if (youtubeSyncBusy) return
+    if (youtubeSyncBusy) {
+      completion(Result.failure(IllegalStateException("Another YouTube account request is already in progress.")))
+      return
+    }
     youtubeSyncBusy = true
     val generation = ++youtubeSyncGeneration
     pendingYoutubeAccountEmail = email
@@ -624,14 +760,195 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun loadYouTubePlaylists(completion: (Result<List<YouTubePlaylist>>) -> Unit) {
-    requestYouTubeReadData(youtubeDataApi::userPlaylists, completion)
+    if (googleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {
+      loadYouTubeCookiePlaylists(completion)
+    } else {
+      requestYouTubeReadData(youtubeDataApi::userPlaylists, completion)
+    }
+  }
+
+  private fun addYouTubePlaylistItem(
+    playlistId: String,
+    videoId: String,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before changing a YouTube playlist.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.addVideoToPlaylist(accessToken, playlistId, videoId) },
+      completion,
+    )
+  }
+
+  private fun removeYouTubePlaylistItem(
+    playlistId: String,
+    playlistItemId: String,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before removing an item from a YouTube playlist.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.removePlaylistItem(accessToken, playlistId, playlistItemId) },
+      completion,
+    )
+  }
+
+  private fun moveYouTubePlaylistItem(
+    playlistId: String,
+    playlistItemId: String,
+    videoId: String,
+    newPosition: Int,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before reordering a YouTube playlist.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.movePlaylistItem(accessToken, playlistId, playlistItemId, videoId, newPosition) },
+      completion,
+    )
+  }
+
+  private fun createYouTubePlaylist(
+    title: String,
+    completion: (Result<YouTubePlaylist>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before creating a YouTube playlist.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.createPrivatePlaylist(accessToken, title) },
+      completion,
+    )
+  }
+
+  private fun deleteYouTubePlaylist(
+    playlistId: String,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before deleting a YouTube playlist.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.deletePlaylist(accessToken, playlistId) },
+      completion,
+    )
+  }
+
+  private fun renameYouTubePlaylist(
+    playlist: YouTubePlaylist,
+    title: String,
+    completion: (Result<YouTubePlaylist>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before renaming a YouTube playlist.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.renamePlaylist(accessToken, playlist, title) },
+      completion,
+    )
+  }
+
+  private fun setYouTubePlaylistPrivacy(
+    playlist: YouTubePlaylist,
+    privacyStatus: String,
+    completion: (Result<YouTubePlaylist>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before changing a YouTube playlist's visibility.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.setPlaylistPrivacy(accessToken, playlist, privacyStatus) },
+      completion,
+    )
   }
 
   private fun loadYouTubePlaylistVideos(
     playlistId: String,
-    completion: (Result<List<com.lowtube.android.model.VideoItem>>) -> Unit,
+    completion: (Result<List<VideoItem>>) -> Unit,
   ) {
-    requestYouTubeReadData({ accessToken -> youtubeDataApi.playlistVideos(accessToken, playlistId) }, completion)
+    if (googleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {
+      loadYouTubeCookiePlaylistVideos(playlistId, completion)
+    } else {
+      requestYouTubeReadData({ accessToken -> youtubeDataApi.playlistVideos(accessToken, playlistId) }, completion)
+    }
+  }
+
+  private fun loadYouTubeCookiePlaylists(completion: (Result<List<YouTubePlaylist>>) -> Unit) {
+    val store = youtubeBrowserSessionStore
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy || googleAccountEmail.isNotBlank()) {
+      completion(Result.failure(IllegalStateException("Import an active YouTube browser session to read playlists.")))
+      return
+    }
+    val expectedLibraryKey = youtubeBrowserLibraryKey
+    youtubeSyncBusy = true
+    val generation = ++youtubeSyncGeneration
+    lifecycleScope.launch {
+      val result = runCatching {
+        val session = withContext(Dispatchers.IO) { store.load() }
+            ?: throw YouTubeBrowserSessionExpiredException()
+        if (session.libraryKey() != expectedLibraryKey) {
+          throw IllegalStateException("The imported YouTube session changed. Try again.")
+        }
+        youtubeAccountHistoryApi.playlists(session, AppLocale.language(this@MainActivity))
+      }
+      if (generation != youtubeSyncGeneration) return@launch
+      expireBrowserSessionIfRejected(expectedLibraryKey, result.exceptionOrNull())
+      youtubeSyncBusy = false
+      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank() && youtubeBrowserLibraryKey == expectedLibraryKey) {
+        completion(result)
+      } else {
+        completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+      }
+    }
+  }
+
+  private fun loadYouTubeCookiePlaylistVideos(
+    playlistId: String,
+    completion: (Result<List<VideoItem>>) -> Unit,
+  ) {
+    val store = youtubeBrowserSessionStore
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy || googleAccountEmail.isNotBlank()) {
+      completion(Result.failure(IllegalStateException("Import an active YouTube browser session to read playlists.")))
+      return
+    }
+    val expectedLibraryKey = youtubeBrowserLibraryKey
+    youtubeSyncBusy = true
+    val generation = ++youtubeSyncGeneration
+    lifecycleScope.launch {
+      val result = runCatching {
+        val session = withContext(Dispatchers.IO) { store.load() }
+            ?: throw YouTubeBrowserSessionExpiredException()
+        if (session.libraryKey() != expectedLibraryKey) {
+          throw IllegalStateException("The imported YouTube session changed. Try again.")
+        }
+        youtubeAccountHistoryApi.playlistVideos(session, playlistId, AppLocale.language(this@MainActivity))
+      }
+      if (generation != youtubeSyncGeneration) return@launch
+      expireBrowserSessionIfRejected(expectedLibraryKey, result.exceptionOrNull())
+      youtubeSyncBusy = false
+      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank() && youtubeBrowserLibraryKey == expectedLibraryKey) {
+        completion(result)
+      } else {
+        completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+      }
+    }
   }
 
   private fun loadYouTubeHistoryPage(
@@ -644,7 +961,269 @@ class MainActivity : ComponentActivity() {
     )
   }
 
+  private fun loadYouTubeHomePage(
+    continuation: String?,
+    completion: (Result<SearchPage>) -> Unit,
+  ) {
+    requestYouTubeReadData(
+      { accessToken -> youtubeAccountHistoryApi.home(accessToken, continuation, AppLocale.language(this)) },
+      completion,
+    )
+  }
+
+  private fun loadYouTubeCookieHistoryPage(
+    continuation: String?,
+    completion: (Result<SearchPage>) -> Unit,
+  ) {
+    val store = youtubeBrowserSessionStore
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy || googleAccountEmail.isNotBlank()) {
+      completion(Result.failure(IllegalStateException("Import an active YouTube browser session to read account history.")))
+      return
+    }
+    val expectedLibraryKey = youtubeBrowserLibraryKey
+    youtubeSyncBusy = true
+    val generation = ++youtubeSyncGeneration
+    lifecycleScope.launch {
+      val result = runCatching {
+        val session = withContext(Dispatchers.IO) { store.load() }
+            ?: throw YouTubeBrowserSessionExpiredException()
+        if (session.libraryKey() != expectedLibraryKey) {
+          throw IllegalStateException("The imported YouTube session changed. Try again.")
+        }
+        youtubeAccountHistoryApi.page(session, continuation, AppLocale.language(this@MainActivity))
+      }
+      if (generation != youtubeSyncGeneration) return@launch
+      expireBrowserSessionIfRejected(expectedLibraryKey, result.exceptionOrNull())
+      youtubeSyncBusy = false
+      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank() && youtubeBrowserLibraryKey == expectedLibraryKey) {
+        completion(result)
+      } else {
+        completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+      }
+    }
+  }
+
+  private fun loadYouTubeCookieWatchLaterPage(
+    continuation: String?,
+    completion: (Result<SearchPage>) -> Unit,
+  ) {
+    val store = youtubeBrowserSessionStore
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy || googleAccountEmail.isNotBlank()) {
+      completion(Result.failure(IllegalStateException("Import an active YouTube browser session to read Watch later.")))
+      return
+    }
+    val expectedLibraryKey = youtubeBrowserLibraryKey
+    youtubeSyncBusy = true
+    val generation = ++youtubeSyncGeneration
+    lifecycleScope.launch {
+      val result = runCatching {
+        val session = withContext(Dispatchers.IO) { store.load() }
+            ?: throw YouTubeBrowserSessionExpiredException()
+        if (session.libraryKey() != expectedLibraryKey) {
+          throw IllegalStateException("The imported YouTube session changed. Try again.")
+        }
+        youtubeAccountHistoryApi.watchLater(session, continuation, AppLocale.language(this@MainActivity))
+      }
+      if (generation != youtubeSyncGeneration) return@launch
+      expireBrowserSessionIfRejected(expectedLibraryKey, result.exceptionOrNull())
+      youtubeSyncBusy = false
+      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank() && youtubeBrowserLibraryKey == expectedLibraryKey) {
+        completion(result)
+      } else {
+        completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+      }
+    }
+  }
+
+  private fun loadYouTubeCookieSubscriptions(
+    completion: (Result<List<YouTubeSubscription>>) -> Unit,
+  ) {
+    val store = youtubeBrowserSessionStore
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy || googleAccountEmail.isNotBlank()) {
+      completion(Result.failure(IllegalStateException("Import an active YouTube browser session to sync subscriptions.")))
+      return
+    }
+    val expectedLibraryKey = youtubeBrowserLibraryKey
+    youtubeSyncBusy = true
+    val generation = ++youtubeSyncGeneration
+    lifecycleScope.launch {
+      val result = runCatching {
+        val session = withContext(Dispatchers.IO) { store.load() }
+            ?: throw YouTubeBrowserSessionExpiredException()
+        if (session.libraryKey() != expectedLibraryKey) {
+          throw IllegalStateException("The imported YouTube session changed. Try again.")
+        }
+        youtubeAccountHistoryApi.subscriptions(session, AppLocale.language(this@MainActivity))
+      }
+      if (generation == youtubeSyncGeneration) youtubeSyncBusy = false
+      if (generation != youtubeSyncGeneration) return@launch
+      expireBrowserSessionIfRejected(expectedLibraryKey, result.exceptionOrNull())
+      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank() && youtubeBrowserLibraryKey == expectedLibraryKey) completion(result)
+      else completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+    }
+  }
+
+  private fun changeBrowserYouTubeSubscription(
+    channelId: String,
+    subscribed: Boolean,
+    expectedLibraryKey: String,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    val store = youtubeBrowserSessionStore
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy ||
+      googleAccountEmail.isNotBlank() || youtubeBrowserLibraryKey != expectedLibraryKey
+    ) {
+      completion(Result.failure(IllegalStateException("The imported YouTube session changed or is busy. Try again.")))
+      return
+    }
+    youtubeSyncBusy = true
+    val generation = ++youtubeSyncGeneration
+    lifecycleScope.launch {
+      val result = runCatching {
+        val session = withContext(Dispatchers.IO) { store.load() }
+            ?: throw YouTubeBrowserSessionExpiredException()
+        if (session.libraryKey() != expectedLibraryKey) {
+          throw IllegalStateException("The imported YouTube session changed. Try again.")
+        }
+        youtubeAccountHistoryApi.changeSubscription(session, channelId, subscribed, AppLocale.language(this@MainActivity))
+      }
+      if (generation != youtubeSyncGeneration) return@launch
+      expireBrowserSessionIfRejected(expectedLibraryKey, result.exceptionOrNull())
+      youtubeSyncBusy = false
+      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank() && youtubeBrowserLibraryKey == expectedLibraryKey) {
+        completion(result)
+      } else {
+        completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+      }
+    }
+  }
+
+  private fun editBrowserYouTubeWatchLater(
+    videoId: String,
+    expectedLibraryKey: String,
+    add: Boolean,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    val store = youtubeBrowserSessionStore
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy ||
+      googleAccountEmail.isNotBlank() || youtubeBrowserLibraryKey != expectedLibraryKey
+    ) {
+      completion(Result.failure(IllegalStateException("The imported YouTube session changed or is busy. Try again.")))
+      return
+    }
+    youtubeSyncBusy = true
+    val generation = ++youtubeSyncGeneration
+    lifecycleScope.launch {
+      val result = runCatching {
+        val session = withContext(Dispatchers.IO) { store.load() }
+            ?: throw YouTubeBrowserSessionExpiredException()
+        if (session.libraryKey() != expectedLibraryKey) {
+          throw IllegalStateException("The imported YouTube session changed. Try again.")
+        }
+        youtubeAccountHistoryApi.editWatchLater(session, videoId, add, AppLocale.language(this@MainActivity))
+      }
+      if (generation != youtubeSyncGeneration) return@launch
+      expireBrowserSessionIfRejected(expectedLibraryKey, result.exceptionOrNull())
+      youtubeSyncBusy = false
+      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank() && youtubeBrowserLibraryKey == expectedLibraryKey) {
+        completion(result)
+      } else {
+        completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+      }
+    }
+  }
+
+  private fun rateBrowserYouTubeVideo(
+    videoId: String,
+    requested: String,
+    expectedLibraryKey: String,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    val store = youtubeBrowserSessionStore
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy ||
+      googleAccountEmail.isNotBlank() || youtubeBrowserLibraryKey != expectedLibraryKey
+    ) {
+      completion(Result.failure(IllegalStateException("Import an active YouTube browser session before rating videos.")))
+      return
+    }
+    youtubeSyncBusy = true
+    val generation = ++youtubeSyncGeneration
+    lifecycleScope.launch {
+      val result = runCatching {
+        val session = withContext(Dispatchers.IO) { store.load() }
+            ?: throw YouTubeBrowserSessionExpiredException()
+        if (session.libraryKey() != expectedLibraryKey) {
+          throw IllegalStateException("The imported YouTube session changed. Try again.")
+        }
+        youtubeAccountHistoryApi.rateVideo(session, videoId, requested, AppLocale.language(this@MainActivity))
+      }
+      if (generation != youtubeSyncGeneration) return@launch
+      expireBrowserSessionIfRejected(expectedLibraryKey, result.exceptionOrNull())
+      youtubeSyncBusy = false
+      if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank() && youtubeBrowserLibraryKey == expectedLibraryKey) {
+        completion(result)
+      } else {
+        completion(Result.failure(IllegalStateException("The YouTube browser session was disconnected.")))
+      }
+    }
+  }
+
+  private fun rateGoogleYouTubeVideo(
+    videoId: String,
+    requested: String,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before rating videos.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.rateVideo(accessToken, videoId, requested) },
+      completion,
+    )
+  }
+
+  private fun postGoogleYouTubeComment(
+    videoId: String,
+    channelId: String,
+    text: String,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before commenting.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_COMMENT_SCOPE,
+      { accessToken -> youtubeDataApi.postVideoComment(accessToken, videoId, channelId, text) },
+      completion,
+    )
+  }
+
+  private fun replyGoogleYouTubeComment(
+    parentId: String,
+    text: String,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before replying.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_COMMENT_SCOPE,
+      { accessToken -> youtubeDataApi.postCommentReply(accessToken, parentId, text) },
+      completion,
+    )
+  }
+
   private fun <T> requestYouTubeReadData(
+    fetch: suspend (String) -> T,
+    completion: (Result<T>) -> Unit,
+  ) = requestYouTubeAuthorizedData(YOUTUBE_READONLY_SCOPE, fetch, completion)
+
+  private fun <T> requestYouTubeAuthorizedData(
+    scope: String,
     fetch: suspend (String) -> T,
     completion: (Result<T>) -> Unit,
   ) {
@@ -709,7 +1288,7 @@ class MainActivity : ComponentActivity() {
 
     val request = AuthorizationRequest.builder()
       .setAccount(Account(email, GOOGLE_ACCOUNT_TYPE))
-      .setRequestedScopes(listOf(Scope(YOUTUBE_READONLY_SCOPE)))
+      .setRequestedScopes(listOf(Scope(scope)))
       .build()
     Identity.getAuthorizationClient(this).authorize(request)
       .addOnSuccessListener(::useAuthorization)
@@ -859,6 +1438,7 @@ class MainActivity : ComponentActivity() {
     private const val PROFILE_SCOPE = "profile"
     private const val YOUTUBE_READONLY_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
     private const val YOUTUBE_MANAGE_SCOPE = "https://www.googleapis.com/auth/youtube"
+    private const val YOUTUBE_COMMENT_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
     private const val GOOGLE_ACCOUNT_TYPE = "com.google"
     private val YOUTUBE_LINK_HOSTS = setOf("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be")
     private val VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
@@ -867,5 +1447,7 @@ class MainActivity : ComponentActivity() {
     private val SHARED_URL = Regex("""https?://[^\s<>\"']{1,2048}""", RegexOption.IGNORE_CASE)
     private const val MAX_SHARED_TEXT_LENGTH = 16 * 1024
     private const val MAX_SHARED_URLS = 8
+    private const val MAX_AUTHORIZATION_CAUSE_DEPTH = 8
+    private const val WINDOWS_SESSION_TRANSFER_FILE_NAME = "LowTube-session-import.cookies.txt"
   }
 }

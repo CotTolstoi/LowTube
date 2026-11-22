@@ -131,7 +131,7 @@ class YouTubeDataApiRepository {
                 .scheme("https")
                 .host("www.googleapis.com")
                 .addPathSegments("youtube/v3/playlists")
-                .addQueryParameter("part", "snippet,contentDetails")
+                .addQueryParameter("part", "snippet,contentDetails,status")
                 .addQueryParameter("mine", "true")
                 .addQueryParameter("maxResults", PAGE_SIZE.toString())
                 .apply { if (!pageToken.isNullOrBlank()) addQueryParameter("pageToken", pageToken) }
@@ -155,13 +155,174 @@ class YouTubeDataApiRepository {
                     val title = snippet.optString("title").trim().take(MAX_TITLE_LENGTH)
                     val videoCount = item.optJSONObject("contentDetails")?.optInt("itemCount", 0)?.coerceAtLeast(0) ?: 0
                     if (!PLAYLIST_ID.matches(id) || title.isBlank()) throw IOException("YouTube returned an invalid playlist entry.")
-                    result[id] = YouTubePlaylist(id, title, videoCount)
+                    result[id] = YouTubePlaylist(
+                        id = id,
+                        title = title,
+                        videoCount = videoCount,
+                        description = snippet.optString("description").take(MAX_PLAYLIST_DESCRIPTION_LENGTH),
+                        defaultLanguage = snippet.optString("defaultLanguage").take(MAX_LANGUAGE_CODE_LENGTH),
+                        privacyStatus = item.optJSONObject("status")?.optString("privacyStatus").orEmpty(),
+                        podcastStatus = item.optJSONObject("status")?.optString("podcastStatus").orEmpty(),
+                    )
                     if (result.size > MAX_PLAYLISTS) throw IOException("This account has too many playlists to load.")
                 }
                 pageToken = json.optString("nextPageToken").takeIf(String::isNotBlank)
             }
         } while (pageToken != null)
         result.values.toList()
+    }
+
+    /** Creates a private playlist owned by the signed-in user. */
+    suspend fun createPrivatePlaylist(accessToken: String, title: String): YouTubePlaylist = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        val cleanTitle = title.trim()
+        require(cleanTitle.isNotEmpty() && cleanTitle.codePointCount(0, cleanTitle.length) <= MAX_PLAYLIST_TITLE_CODE_POINTS) {
+            "Enter a playlist name up to $MAX_PLAYLIST_TITLE_CODE_POINTS characters long."
+        }
+        val body = JSONObject()
+            .put("snippet", JSONObject().put("title", cleanTitle))
+            .put("status", JSONObject().put("privacyStatus", "private"))
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/playlists")
+            .addQueryParameter("part", "snippet,status,contentDetails")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .post(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException(playlistMutationError(response.code, readErrorBody(response), "create this playlist"))
+            val responseBody = response.body ?: throw IOException("YouTube returned an empty playlist response.")
+            if (responseBody.contentLength() > MAX_PAGE_BYTES) throw IOException("YouTube returned an oversized playlist response.")
+            val item = JSONObject(readBounded(responseBody.byteStream(), MAX_PAGE_BYTES))
+            val id = item.optString("id")
+            val savedTitle = item.optJSONObject("snippet")?.optString("title")?.trim().orEmpty()
+            if (!PLAYLIST_ID.matches(id) || savedTitle.isBlank()) throw IOException("YouTube returned an invalid created playlist.")
+            YouTubePlaylist(
+                id = id,
+                title = savedTitle.take(MAX_TITLE_LENGTH),
+                videoCount = item.optJSONObject("contentDetails")?.optInt("itemCount", 0)?.coerceAtLeast(0) ?: 0,
+                privacyStatus = item.optJSONObject("status")?.optString("privacyStatus").orEmpty().ifBlank { "private" },
+            )
+        }
+    }
+
+    suspend fun deletePlaylist(accessToken: String, playlistId: String) = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(PLAYLIST_ID.matches(playlistId) && playlistId.startsWith("PL")) {
+            "Only user-created YouTube playlists can be deleted."
+        }
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/playlists")
+            .addQueryParameter("id", playlistId)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .delete()
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException(playlistMutationError(response.code, readErrorBody(response), "delete this playlist"))
+        }
+    }
+
+    /** Renames one user-created playlist while preserving its existing description. */
+    suspend fun renamePlaylist(
+        accessToken: String,
+        playlist: YouTubePlaylist,
+        title: String,
+    ): YouTubePlaylist = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(PLAYLIST_ID.matches(playlist.id) && playlist.id.startsWith("PL")) {
+            "Only user-created YouTube playlists can be renamed."
+        }
+        val cleanTitle = title.trim()
+        require(cleanTitle.isNotEmpty() && cleanTitle.codePointCount(0, cleanTitle.length) <= MAX_PLAYLIST_TITLE_CODE_POINTS) {
+            "Enter a playlist name up to $MAX_PLAYLIST_TITLE_CODE_POINTS characters long."
+        }
+        val description = playlist.description.take(MAX_PLAYLIST_DESCRIPTION_LENGTH)
+        val body = JSONObject()
+            .put("id", playlist.id)
+            .put("snippet", JSONObject().apply {
+                put("title", cleanTitle)
+                put("description", description)
+                playlist.defaultLanguage.take(MAX_LANGUAGE_CODE_LENGTH).takeIf(String::isNotBlank)?.let { put("defaultLanguage", it) }
+            })
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/playlists")
+            .addQueryParameter("part", "snippet")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .put(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException(playlistMutationError(response.code, readErrorBody(response), "rename this playlist"))
+        }
+        playlist.copy(title = cleanTitle.take(MAX_TITLE_LENGTH), description = description)
+    }
+
+    /** Changes visibility of a user-created playlist while preserving its mutable snippet/status fields. */
+    suspend fun setPlaylistPrivacy(
+        accessToken: String,
+        playlist: YouTubePlaylist,
+        privacyStatus: String,
+    ): YouTubePlaylist = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(PLAYLIST_ID.matches(playlist.id) && playlist.id.startsWith("PL")) {
+            "Only user-created YouTube playlists can change visibility."
+        }
+        require(privacyStatus in ALLOWED_PLAYLIST_PRIVACY_STATUSES) { "Choose a valid YouTube playlist visibility." }
+        val snippet = JSONObject()
+            .put("title", playlist.title)
+            .put("description", playlist.description.take(MAX_PLAYLIST_DESCRIPTION_LENGTH))
+        playlist.defaultLanguage.take(MAX_LANGUAGE_CODE_LENGTH).takeIf(String::isNotBlank)?.let { snippet.put("defaultLanguage", it) }
+        val status = JSONObject().put("privacyStatus", privacyStatus)
+        playlist.podcastStatus.take(MAX_PODCAST_STATUS_LENGTH).takeIf(String::isNotBlank)?.let { status.put("podcastStatus", it) }
+        val body = JSONObject()
+            .put("id", playlist.id)
+            .put("snippet", snippet)
+            .put("status", status)
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/playlists")
+            .addQueryParameter("part", "snippet,status")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .put(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException(playlistMutationError(response.code, readErrorBody(response), "change this playlist's visibility"))
+        }
+        playlist.copy(privacyStatus = privacyStatus)
     }
 
     /** Reads one authenticated playlist, including private playlists owned by the signed-in user. */
@@ -213,6 +374,8 @@ class YouTubeDataApiRepository {
                         kind = if (unavailable) "unavailable" else "video",
                         thumbnailUrl = if (unavailable) "" else "https://i.ytimg.com/vi/$playableVideoId/hqdefault.jpg",
                         url = playableVideoId?.let { "https://www.youtube.com/watch?v=$it" }.orEmpty(),
+                        playlistItemId = playlistItemId,
+                        playlistPosition = snippet?.optInt("position", -1)?.takeIf { it >= 0 } ?: -1,
                     )
                     if (result.size > MAX_PLAYLIST_VIDEOS) throw IOException("This playlist has too many items to load in one request.")
                 }
@@ -222,6 +385,127 @@ class YouTubeDataApiRepository {
         result.toList()
     }
 
+    /** Adds one public video to a playlist owned by the signed-in account. */
+    suspend fun addVideoToPlaylist(accessToken: String, playlistId: String, videoId: String) = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(PLAYLIST_ID.matches(playlistId)) { "This YouTube playlist has an invalid ID." }
+        require(VIDEO_ID.matches(videoId)) { "This item is not a supported YouTube video." }
+        val body = JSONObject()
+            .put("snippet", JSONObject()
+                .put("playlistId", playlistId)
+                .put("resourceId", JSONObject()
+                    .put("kind", "youtube#video")
+                    .put("videoId", videoId)))
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/playlistItems")
+            .addQueryParameter("part", "snippet")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .post(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val errorBody = readErrorBody(response)
+                throw IOException(playlistMutationError(response.code, errorBody, "save this video"))
+            }
+        }
+    }
+
+    suspend fun removePlaylistItem(accessToken: String, playlistId: String, playlistItemId: String) = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(PLAYLIST_ID.matches(playlistId) && playlistId.startsWith("PL")) {
+            "Only items in user-created YouTube playlists can be removed."
+        }
+        require(PLAYLIST_ITEM_ID.matches(playlistItemId)) { "This YouTube playlist item has an invalid ID." }
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/playlistItems")
+            .addQueryParameter("id", playlistItemId)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .delete()
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val body = readErrorBody(response)
+                val message = when {
+                    body.contains("playlistItemNotFound") || response.code == 404 -> "This playlist item is no longer available. Reload the playlist."
+                    body.contains("playlistOperationUnsupported") -> "YouTube does not allow removing items from this playlist."
+                    response.code == 401 -> "YouTube authorization expired. Try removing the item again."
+                    response.code == 403 -> "YouTube denied access to remove this playlist item."
+                    else -> "YouTube could not remove this playlist item (HTTP ${response.code}). Try again later."
+                }
+                throw IOException(message)
+            }
+        }
+    }
+
+    suspend fun movePlaylistItem(
+        accessToken: String,
+        playlistId: String,
+        playlistItemId: String,
+        videoId: String,
+        newPosition: Int,
+    ) = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(PLAYLIST_ID.matches(playlistId) && playlistId.startsWith("PL")) {
+            "Only items in user-created YouTube playlists can be reordered."
+        }
+        require(PLAYLIST_ITEM_ID.matches(playlistItemId)) { "This YouTube playlist item has an invalid ID." }
+        require(VIDEO_ID.matches(videoId)) { "This playlist item has no movable video." }
+        require(newPosition in 0 until MAX_PLAYLIST_VIDEOS) { "Choose a valid playlist position." }
+        val body = JSONObject()
+            .put("id", playlistItemId)
+            .put("snippet", JSONObject()
+                .put("playlistId", playlistId)
+                .put("resourceId", JSONObject().put("kind", "youtube#video").put("videoId", videoId))
+                .put("position", newPosition))
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/playlistItems")
+            .addQueryParameter("part", "snippet")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .put(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val errorBody = readErrorBody(response)
+                val message = when {
+                    errorBody.contains("manualSortRequired") -> "Change this playlist's ordering to Manual on YouTube before moving videos."
+                    errorBody.contains("playlistItemNotFound") || response.code == 404 -> "This playlist item is no longer available. Reload the playlist."
+                    errorBody.contains("playlistOperationUnsupported") -> "YouTube does not allow reordering items in this playlist."
+                    response.code == 401 -> "YouTube authorization expired. Try moving the item again."
+                    response.code == 403 -> "YouTube denied access to reorder this playlist item."
+                    else -> "YouTube could not reorder this playlist item (HTTP ${response.code}). Try again later."
+                }
+                throw IOException(message)
+            }
+        }
+    }
+
     suspend fun setSubscription(accessToken: String, channelId: String, subscribe: Boolean) = withContext(Dispatchers.IO) {
         require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
             "Google authorization is missing. Try again."
@@ -229,6 +513,145 @@ class YouTubeDataApiRepository {
         require(CHANNEL_ID.matches(channelId)) { "This channel does not have a valid YouTube channel ID." }
         if (subscribe) subscribe(accessToken, channelId) else unsubscribe(accessToken, channelId)
     }
+
+    /** Applies/toggles the current user's personal video rating through the official YouTube Data API. */
+    suspend fun rateVideo(accessToken: String, videoId: String, requested: String) = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
+        require(requested == "LIKE" || requested == "DISLIKE") { "Choose Like or Dislike." }
+        val current = currentRating(accessToken, videoId)
+        val rating = if (current.equals(requested, ignoreCase = true)) "none" else requested.lowercase()
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/videos/rate")
+            .addQueryParameter("id", videoId)
+            .addQueryParameter("rating", rating)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .post(ByteArray(0).toRequestBody(null))
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (response.code != 204 && !response.isSuccessful) {
+                throw IOException(subscriptionMutationError(response.code, readErrorBody(response)))
+            }
+        }
+    }
+
+    /** Publishes a top-level video comment after the UI explicitly asks the user to authorize and send it. */
+    suspend fun postVideoComment(accessToken: String, videoId: String, channelId: String, text: String) = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
+        require(CHANNEL_ID.matches(channelId)) { "This video does not have a valid YouTube channel ID." }
+        val commentText = text.trim()
+        require(commentText.isNotEmpty()) { "A comment cannot be empty." }
+        require(commentText.codePointCount(0, commentText.length) <= MAX_COMMENT_CODE_POINTS) {
+            "This comment is too long. Shorten it and try again."
+        }
+        val body = JSONObject()
+            .put("snippet", JSONObject()
+                .put("channelId", channelId)
+                .put("videoId", videoId)
+                .put("topLevelComment", JSONObject()
+                    .put("snippet", JSONObject().put("textOriginal", commentText))))
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/commentThreads")
+            .addQueryParameter("part", "snippet")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .post(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val errorBody = readErrorBody(response)
+                val reason = Regex(""""reason"\s*:\s*"([A-Za-z]+)"""")
+                    .find(errorBody)?.groupValues?.getOrNull(1).orEmpty()
+                throw IOException(commentMutationError(response.code, reason))
+            }
+        }
+    }
+
+    /** Publishes a reply to a top-level comment; parentId is the comment thread ID. */
+    suspend fun postCommentReply(accessToken: String, parentId: String, text: String) = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(COMMENT_THREAD_ID.matches(parentId)) { "This comment has an invalid thread ID." }
+        val replyText = text.trim()
+        require(replyText.isNotEmpty()) { "A reply cannot be empty." }
+        require(replyText.codePointCount(0, replyText.length) <= MAX_COMMENT_CODE_POINTS) {
+            "This reply is too long. Shorten it and try again."
+        }
+        val body = JSONObject()
+            .put("snippet", JSONObject()
+                .put("parentId", parentId)
+                .put("textOriginal", replyText))
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/comments")
+            .addQueryParameter("part", "snippet")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .post(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val errorBody = readErrorBody(response)
+                val reason = Regex(""""reason"\s*:\s*"([A-Za-z]+)"""")
+                    .find(errorBody)?.groupValues?.getOrNull(1).orEmpty()
+                throw IOException(commentMutationError(response.code, reason))
+            }
+        }
+    }
+
+    private fun currentRating(accessToken: String, videoId: String): String =
+        HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/videos/getRating")
+            .addQueryParameter("id", videoId)
+            .build()
+            .let { url ->
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $accessToken")
+                    .header("Accept", "application/json")
+                    .get()
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException(subscriptionMutationError(response.code, readErrorBody(response)))
+                    val body = response.body ?: throw IOException("YouTube returned an empty rating response.")
+                    if (body.contentLength() > MAX_PAGE_BYTES) throw IOException("YouTube returned an oversized rating response.")
+                    val items = JSONObject(readBounded(body.byteStream(), MAX_PAGE_BYTES)).optJSONArray("items")
+                        ?: throw IOException("YouTube returned an invalid rating response.")
+                    (0 until items.length()).asSequence()
+                        .mapNotNull(items::optJSONObject)
+                        .firstOrNull { it.optString("videoId") == videoId }
+                        ?.optString("rating")
+                        ?.takeIf { it in setOf("like", "dislike", "none") }
+                        ?: "none"
+                }
+            }
 
     private fun subscribe(accessToken: String, channelId: String) {
         val body = JSONObject()
@@ -350,6 +773,26 @@ class YouTubeDataApiRepository {
         }
     }
 
+    private fun playlistMutationError(statusCode: Int, body: String, action: String): String = when {
+        body.contains("videoAlreadyInPlaylist") -> "This video is already in that YouTube playlist."
+        body.contains("playlistItemLimitExceeded") -> "This YouTube playlist has reached its item limit."
+        body.contains("playlistNotFound") || statusCode == 404 -> "This YouTube playlist is no longer available. Reload the playlist list."
+        statusCode == 401 -> "YouTube authorization expired. Try to $action again."
+        statusCode == 403 -> "YouTube denied access to change this playlist. Check account permission and YouTube API access."
+        else -> "YouTube could not $action (HTTP $statusCode). Try again later."
+    }
+
+    private fun commentMutationError(statusCode: Int, reason: String): String = when {
+        reason == "commentTextTooLong" -> "This comment is too long. Shorten it and try again."
+        reason == "commentTextRequired" -> "A comment cannot be empty."
+        reason == "ineligibleAccount" -> "This Google account is not linked to a YouTube channel that can comment."
+        reason == "commentsDisabled" -> "Comments are disabled for this video."
+        statusCode == 401 -> "YouTube authorization expired. Try sending the comment again."
+        statusCode == 403 -> "YouTube denied this comment. Check account eligibility and YouTube API access."
+        statusCode == 404 -> "This video could not be found. Refresh it and try again."
+        else -> "YouTube could not post the comment (HTTP $statusCode). Try again later."
+    }
+
     private fun readErrorBody(response: okhttp3.Response): String = response.body?.let { body ->
         runCatching { readBounded(body.byteStream(), MAX_ERROR_BYTES) }.getOrDefault("")
     }.orEmpty()
@@ -366,10 +809,17 @@ class YouTubeDataApiRepository {
         private const val MAX_EMAIL_LENGTH = 320
         private const val MAX_NAME_LENGTH = 160
         private const val MAX_TITLE_LENGTH = 250
+        private const val MAX_PLAYLIST_TITLE_CODE_POINTS = 150
+        private const val MAX_PLAYLIST_DESCRIPTION_LENGTH = 5000
+        private const val MAX_LANGUAGE_CODE_LENGTH = 32
+        private const val MAX_PODCAST_STATUS_LENGTH = 32
+        private val ALLOWED_PLAYLIST_PRIVACY_STATUSES = setOf("private", "unlisted", "public")
         private const val MAX_ACCESS_TOKEN_LENGTH = 8192
+        private const val MAX_COMMENT_CODE_POINTS = 10000
         private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
         private val PLAYLIST_ID = Regex("^[A-Za-z0-9_-]{1,256}$")
         private val VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
+        private val COMMENT_THREAD_ID = Regex("^[A-Za-z0-9_-]{1,256}$")
         private val PLAYLIST_ITEM_ID = Regex("^[A-Za-z0-9_-]{1,128}$")
         private const val MAX_PLAYLIST_PAGES = 100
         private const val MAX_PLAYLISTS = PAGE_SIZE * MAX_PLAYLIST_PAGES

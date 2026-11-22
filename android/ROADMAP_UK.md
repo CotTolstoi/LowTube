@@ -1,5 +1,752 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.136 — 2026-11-22 (скасування синхронізації підписок при зміні акаунта)
+
+Синхронізація акаунтних підписок і фонове отримання відео тепер скасовуються при виході або зміні акаунта; після повільної мережевої відповіді repository перевіряє скасування перед записом канального feed у SQLite. Ручне оновлення у вкладці Subscriptions також скасовується та очищає повідомлення при зміні власника кешу. Це не змінює YouTube-акаунт або самі підписки. Build успішний; APK встановлено на Pad 6 та AVD API23/API33; `versionCode=137`, `minSdk=23`, MainActivity top-resumed на Pad 6. Автоматизовані тести не запускалися; playback не змінювався й не запускався. П’ятисекундний sample одразу після встановлення/запуску (2026-11-22 20:00:15 UTC): CPU 31,8% одного ядра, PSS 175,5 MiB, RSS 185,8 MiB, peak RSS 187,2 MiB, RAM 5612/743 MiB; CPU-вибірка захопила запуск і не є settled-idle або benchmark. APK 26 367 030 bytes, SHA-256 `286E0BDE8386D84354029503EAB2CD353B7C7DA8564DF9F884E584621A054CC3`; code commit `f7b1622`, release commit `1e02976`; [завантажити LowStream 0.1.136](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.136.apk).
+
+## Версія 0.1.135 — 2026-11-22 (локальна персоналізація fallback-рекомендацій)
+
+Коли авторизована персональна стрічка недоступна або повертає порожню сторінку, LowStream переходить до загальної теми. Раніше в цій fallback-стрічці не використовувалася локальна історія перегляду користувача з Google-акаунтом. Тепер `ForYouMixer` ранжує загальні рекомендації за історією, якщо активне джерело вже не персональне; успішну персональну YouTube-видачу це не змінює. Build успішний; APK встановлено на Pad 6 та AVD API23/API33. Перевірено `versionCode=136`, `minSdk=23`, MainActivity top-resumed на Pad 6. Автоматизовані тести не запускалися; playback не змінювався й не запускався. П’ятисекундний sample одразу після встановлення/запуску (2026-11-22 19:54:06 UTC): CPU 30,2% одного ядра, PSS 175 MiB, RSS 185,1 MiB, peak RSS 186 MiB, RAM 5612/792 MiB. CPU-вибірка захопила запуск і не є settled-idle або benchmark. APK 26 367 031 bytes, SHA-256 `5C53CA25787316785EFD7A2F7C12125CE3BD3E53254962AD03A798ED2F880097`; code commit `ccc3069`, release commit `b0dfde5`; [завантажити LowStream 0.1.135](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.135.apk).
+
+## Версія 0.1.134 — 2026-11-22 (порядок відео у власному YouTube-плейлисті)
+
+У деталях власного YouTube-плейлиста з’явилися дії переміщення відео на одну позицію вище або нижче. Позиція береться з `playlistItems.list`; після відповіді API локальний список одразу перебудовується. Зміна викликає офіційний [`playlistItems.update`](https://developers.google.com/youtube/v3/docs/playlistItems/update) з `snippet.position`, playlist-item ID та resource ID відео й запитує `youtube` scope лише для цієї дії. Якщо сортування не ручне, показується відповідь API з підказкою змінити сортування у YouTube. Build успішний. APK встановлено на Pad 6 (Android 13), AVD API23 та AVD API33; перевірено `versionCode=135`, `minSdk=23`, MainActivity top-resumed на Pad 6. Плейлист не змінювався, UI дії та live mutation не запускалися. Автоматизовані тести не запускалися. Плеєр не змінювався й відео не запускалося. 5-секундний Pad 6 startup/idle sample (2026-11-22 19:45:05 UTC): CPU 0%, PSS 170,9 MiB, RSS 188,5 MiB, peak RSS 189,1 MiB, RAM 5612/847 MiB; одиничний знімок, не benchmark. APK 26 367 036 bytes, SHA-256 `D2C9BA70334E2F2CE67547CCEF359657A68ED199F7B423859844330D6CBD4DAF`; code commit `1d1ae4d`, release commit `4dae87e`; [завантажити LowStream 0.1.134](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.134.apk).
+
+## Версія 0.1.133 — 2026-11-22 (вилучення відео з власного YouTube-плейлиста)
+
+У деталях власного YouTube-плейлиста з’явилася дія вилучення окремого відео з назвою плейлиста та підтвердженням. `playlistItems.list` тепер тримає playlist-item ID окремо від video ID; після підтвердження викликається офіційний [`playlistItems.delete`](https://developers.google.com/youtube/data/reference/rest/v3/playlistItems/delete), який приймає саме ID елемента. Після успіху оновлюються лише екран і лічильник власного плейлиста; локальна бібліотека не зачіпається. Дія доступна тільки для власних списків, ID яких починається з `PL`. `:app:assembleDebug --offline --no-configuration-cache` успішна з Google sign-in. APK встановлено на Pad 6 та AVD API23/API33; перевірено `versionCode=134`, `minSdk=23`, MainActivity top-resumed. Діалог та live mutation не відкривалися; акаунт не змінювався. Автоматизовані тести не запускалися. Плеєр не змінювався й відео не запускалося. П’ятисекундний startup/idle sample Pad 6 (2026-11-22 19:35:36 UTC): CPU 0%, PSS 162,6 MiB, RSS 183 MiB, peak RSS 191 MiB, RAM 5612/923 MiB; одиничний знімок, не benchmark. APK 26 349 159 bytes, SHA-256 `13DD2909AE4386B99FCD7883A117B1A6624398E7669124FA835FBBEA3ED2F217`; code commit `bc4caf3`, release commit `2e6374a`; [завантажити LowStream 0.1.133](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.133.apk).
+
+## Версія 0.1.132 — 2026-11-22 (видимість власного YouTube-плейлиста)
+
+У Library власний плейлист тепер можна зробити приватним, доступним за посиланням або публічним; діалог пояснює, що публічний список бачать усі. Зміна викликає офіційний `playlists.update` із just-in-time `youtube` scope та передає збережені title, description, defaultLanguage і podcastStatus, щоб оновлення `snippet/status` не скидало інші змінні поля. `:app:assembleDebug --offline --no-configuration-cache` успішна з Google sign-in. APK встановлено на Pad 6 і AVD API23/API33; підтверджено `versionCode=133`, `minSdk=23`, `MainActivity` top-resumed. UI та живу зміну видимості не запускали; жоден плейлист чи акаунт не змінювався. Автоматизовані тести не запускалися. Плеєр не змінювався, відео не запускалося. П’ятисекундний Pad 6 startup/idle sample (2026-11-22 19:26:47 UTC): CPU 0%, PSS 160,9 MiB, RSS 184,4 MiB, peak RSS 187,5 MiB, RAM 5612/1028 MiB; одиничний знімок, не benchmark. APK 26 347 378 bytes, SHA-256 `32C0ECADC35925A341E2EA95DF4BC41E3B149DC3F29C33ED6576796CDEED4470`; code commit `a31d82a`, release commit `4d68858`; [завантажити LowStream 0.1.132](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.132.apk).
+
+## Версія 0.1.131 — 2026-11-22 (керування власними YouTube-плейлистами)
+
+У Library додано меню дій для власних списків: перейменування та видалення; системні списки YouTube не отримують цих дій, а repository додатково відхиляє ID поза префіксом `PL`. Для `playlists.update` передається попередній опис і мова за замовчуванням разом із новою назвою, щоб часткове оновлення `snippet` не очищало значення. Використано just-in-time `youtube` scope і [офіційний playlists.update](https://developers.google.com/youtube/data/reference/rest/v3/playlists/update). `:app:assembleDebug --offline --no-configuration-cache` успішна з Google sign-in. APK встановлено на Pad 6 та AVD API23/API33; підтверджено `versionCode=132`, `minSdk=23`, MainActivity top-resumed. UI меню/rename та remote mutation не запускалися; акаунт не змінювався. Автоматизовані тести не запускалися. Плеєр не змінювався й відео не запускалося. П’ятисекундний Pad 6 startup/idle sample (2026-11-22 19:20:49 UTC): CPU 0%, PSS 165,1 MiB, RSS 181,7 MiB, peak RSS 184,5 MiB, RAM 5612/1105 MiB; одиничний знімок, не benchmark. APK 26 863 505 bytes, SHA-256 `0C48945216E52819A83F12CADD1482C635BA0F35E5E9D1BFFC5D85011FF7B05D`; code commit `8331b8b`, release commit `5df016a`; [завантажити LowStream 0.1.131](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.131.apk).
+
+## Версія 0.1.130 — 2026-11-22 (видалення власного YouTube-плейлиста)
+
+Library тепер пропонує видалити власний YouTube-плейлист після окремого підтвердження з його назвою та попередженням про незворотність. Виконується офіційний `playlists.delete` із just-in-time `youtube` scope; Watch Later не можна видалити з цього меню. `:app:assembleDebug --offline --no-configuration-cache` успішна з Google sign-in. APK встановлено на Pad 6 та AVD API23/API33; на планшеті перевірено `versionCode=131`, `minSdk=23`, `MainActivity` top-resumed. Діалог видалення і remote mutation не запускалися; Google-акаунт не змінювався. Автоматизовані тести не запускалися. П’ятисекундний startup/idle sample Pad 6 (2026-11-22 19:09:07 UTC): CPU 0%, PSS 170,3 MiB, RSS 192,8 MiB, peak RSS 193,1 MiB, RAM 5612/1010 MiB; одиничний знімок, не benchmark. Плеєр не змінювався й відео не запускалося. APK 26 309 108 bytes, SHA-256 `D013C1911B026509BA9E171328515728D44276C5F3A44BE8BFA2C7BA09353579`; code commit `716f8e5`, release commit `50d939f`; [завантажити LowStream 0.1.130](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.130.apk).
+
+## Версія 0.1.129 — 2026-11-22 (створення власного YouTube-плейлиста)
+
+Library може створити приватний YouTube-плейлист для підключеного Google-акаунта. Явна дія запитує `youtube` scope і викликає офіційний `playlists.insert`; новий список відразу додається до in-memory переліку. Форма прямо вказує, що плейлист створюється приватним. `:app:assembleDebug --offline --no-configuration-cache` успішна з Google sign-in. APK встановлено на Pad 6 та API23/API33 AVD; на Pad 6 підтверджено `versionCode=130`, minSdk 23, `MainActivity` top-resumed; first-run wizard не змінювався. UI та live create не перевірялися, remote mutation не виконувалася; автоматизовані тести не запускалися. П’ятисекундний startup/idle sample Pad 6 (2026-11-22 19:00:17 UTC): CPU 1%, PSS 162,9 MiB, RSS 181,1 MiB, peak RSS 188 MiB, RAM 5612/1090 MiB; одиничний знімок, не benchmark. Плеєр не змінювався, відео не запускалося. APK 26 290 895 bytes, SHA-256 `E7E44E34F1165650E7FC674F10518691DBB97C576CDA9CDB074D2CA7535A4D4D`; code commit `dcf9399`, release commit `4b6ec16` у `android-0.1.xxx`; [завантажити LowStream 0.1.129](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.129.apk).
+
+## Версія 0.1.128 — 2026-11-22 (додавання відео до YouTube-плейлиста)
+
+У діалозі збереження відео показуються локальні та, за наявності Google-акаунта, його YouTube-плейлисти; список можна завантажити звідти ж. Вибір YouTube-плейлиста надсилає `playlistItems.insert` через офіційний YouTube Data API, запитує `youtube` scope лише після явної дії та не зберігає access token. `:app:assembleDebug --offline --no-configuration-cache` успішна з Google sign-in. APK встановлено на Pad 6 і AVD API23/API33; на Pad 6 підтверджено `versionCode=129`, minSdk 23, `MainActivity` top-resumed. Збереження відео до акаунтного плейлиста не натискалося, remote mutation не виконувалася; UI acceptance не проводився. Автоматизовані тести не запускалися. П’ятисекундний startup/idle sample Pad 6 (2026-11-22 18:55:04 UTC): CPU 0,6%, PSS 166,2 MiB, RSS 182,7 MiB, peak RSS 191,7 MiB, RAM 5612/886 MiB; одиничний вимір, не benchmark. Плеєр не змінювався, відео не запускалося. APK 26 288 449 bytes, SHA-256 `69C767984EC0ED9B5946003F18CEF0F7D932C94C8BBF89E23291FF4A58DBE83A`; code commit `6ccb945`, release commit `cf7b591` у `android-0.1.xxx`; [завантажити LowStream 0.1.128](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.128.apk).
+
+## Версія 0.1.127 — 2026-11-22 (пріоритет персональних рекомендацій)
+
+Коли YouTube account Home повертає персональні рекомендації, головна стрічка показує три рекомендації між відео з підписок. Для загальної/гостьової тематичної стрічки попередній баланс рекомендацій і підписок збережений. Якщо персональна перша сторінка повернула порожній список, застосунок переходить до загальних рекомендацій із помітним fallback повідомленням замість порожнього Home. `:app:assembleDebug --offline --no-configuration-cache` успішна з Google sign-in; APK встановлено на Pad 6 та API23/API33 AVD. На планшеті перевірено `versionCode=128`, minSdk 23, `MainActivity` top-resumed; незавершений wizard не змінено. UI/Home та fallback сценарій на пристрої не перевірявся, автоматизовані тести не запускалися. П’ятисекундний Pad 6 startup/idle sample (2026-11-22 18:48:50 UTC): CPU 0%, PSS 164,3 MiB, RSS 179,3 MiB, peak RSS 187,3 MiB, RAM 5612/993 MiB; одиничний знімок, не benchmark. Плеєр не змінювався й відео не запускалося. APK 26 271 511 bytes, SHA-256 `6285D8CF64BE73E68A18A9AF635578FE67B2048AD591C2B113E208C1707CDC44`; code commit `a09c2a0`, release commit `a8f1b4f` у `android-0.1.xxx`; [завантажити LowStream 0.1.127](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.127.apk).
+
+## Версія 0.1.126 — 2026-11-22 (захист повторної синхронізації під час завантаження стрічки)
+
+Екран Subscriptions зберігає стан зайнятості до завершення автоматичної початкової партії feed-запитів. Це не дозволяє повторно запускати account sync, поки перший пакет ще обробляється; після успіху чи помилки кнопка знову активна. `:app:assembleDebug --offline --no-configuration-cache` успішна з Google sign-in. APK встановлено на Pad 6/API33, API23 та API33 AVD; на планшеті підтверджено `versionCode=127`, minSdk 23, `MainActivity` top-resumed. First-run wizard не змінювався, UI sync сценарій не відкривався. Автоматизовані тести не запускалися. П’ятисекундний idle sample Pad 6 (2026-11-22 18:43:55 UTC): CPU 0%, PSS 167,2 MiB, RSS 183 MiB, peak RSS 183,7 MiB, RAM 5612/1000 MiB; одиничний startup snapshot, не benchmark. Плеєр не змінювався й відео не запускалося. APK 26 271 495 bytes, SHA-256 `DFC16611A81223F1D8B9BC512C197514F56DD4A4A38546702D0EEC5AF8B32D3C`; code commit `7eb4ff2`, release commit `e9e92a4` у `android-0.1.xxx`; [завантажити LowStream 0.1.126](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.126.apk).
+
+## Версія 0.1.125 — 2026-11-22 (точний статус першого оновлення підписок)
+
+Після синхронізації облікового запису Subscriptions тепер показує стан початкового завантаження стрічок, а в результаті окремо звітує успішні та невдалі канали й кількість ще не спробуваних. Якщо вся мережева партія завершується помилкою, повідомлення пояснює, що сам список підписок синхронізовано, і пропонує повторити завантаження з вкладки. Статус оновлюється лише для того самого Google/browser identity. `:app:assembleDebug --offline --no-configuration-cache` успішна із Google sign-in. APK встановлено на Pad 6/API33 та API23/API33 AVD; на Pad 6 підтверджено `versionCode=126`, minSdk 23, `MainActivity` top-resumed. Незавершений wizard не змінювався; live sync→feed UI сценарій лишився неперевіреним. Автоматизовані тести не запускалися. П’ятисекундний idle sample Pad 6 (2026-11-22 18:40:07 UTC): CPU 0,2%, PSS 167,1 MiB, RSS 182,1 MiB, peak RSS 186,2 MiB, RAM 5612/964 MiB; одиничний startup snapshot, не benchmark. Плеєр не змінювався, відео не запускалося. APK 26 271 502 bytes, SHA-256 `0DC05D8CA23FACB0F01E86A16A804BA23DF0FB41C1EAA002BCA0D0EE74F0E2AE`; code commit `f32795a`, release commit `df109a0` у `android-0.1.xxx`; [завантажити LowStream 0.1.125](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.125.apk).
+
+## Версія 0.1.124 — 2026-11-22 (перше завантаження стрічки підписок після синхронізації)
+
+Після успішного збереження YouTube-підписок застосунок автоматично завантажує першу bounded-партію каналів у кеш стрічки. Показує кількість синхронізованих каналів, завантажених стрічок і каналів, які ще чекають наступного пакетного оновлення. Оновлення відбувається у coroutine без блокування UI; повідомлення і оновлення екрана відкидаються, якщо під час запитів змінився Google/browser identity. Повне ручне оновлення лишається доступним. `:app:assembleDebug --offline --no-configuration-cache` успішна з Google sign-in увімкненим; версія `0.1.124` (`versionCode=125`, minSdk 23) встановлена на Pad 6/API33 та API23/API33 AVD. На планшеті `MainActivity` top-resumed. Не відкривав Subscriptions і не змінював незавершений first-run wizard; реальний sync→feed і UI acceptance залишаються потрібними. Автоматизовані тести не запускалися; плеєр не змінювався, відео не запускалося. П’ятисекундний idle sample Pad 6 (2026-11-22 18:35:21 UTC): CPU 0%, PSS 157,5 MiB, RSS 173,9 MiB, peak RSS 188,6 MiB, RAM 5612/957 MiB; одиничний знімок, не benchmark. APK 26 270 509 bytes, SHA-256 `5FCFCFFD79102D47A758A7844C8383CC2250F4A3C366C35826ADAE7433FFC6BC`; код функції source commit `af69a9b`, release commit `adebe1d` у `android-0.1.xxx`; [завантажити LowStream 0.1.124](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.124.apk).
+
+## Версія 0.1.123 — 2026-11-22 (фонове оновлення каналів з Google-підписок)
+
+WorkManager тепер запускається, коли є локальні або синхронізовані Google-підписки. Фонове завдання бере дедуплікований список публічних ID каналів з усіх локально збережених акаунтів і оновлює bounded-пакет Atom-стрічок за обраним профілем; email та OAuth-токени не кладуться у WorkManager і не потрібні для публічних каналів. Main tab зберігає попереднє ручне оновлення каналів поточного акаунта. `:app:assembleDebug --offline --no-configuration-cache` успішна для трьох ABI. APK (`versionCode=124`, minSdk 23, Google sign-in увімкнено) встановлено на Xiaomi Pad 6 та API23/API33 AVD; Pad 6 MainActivity top-resumed. Автоматизовані тести не запускалися, фоновий fetch/Doze/reboot acceptance ще потрібен; плеєр не змінювався й відтворення не запускалося. П’ятисекундний Pad 6 snapshot: CPU 2,4%, PSS 157,6 MiB, RSS 177,5 MiB, peak RSS 188,3 MiB, RAM 5612/1068 MiB total/available; одиничний startup/idle знімок, не benchmark. APK 27 923 405 bytes, SHA-256 `ECF805EEAE05E7424A130AED8CA0F0831FB39C256CB191989463A0437FB33B17`; source commit `82bc133`, release commit `5fba595` у `android-0.1.xxx`; [завантажити LowStream 0.1.123](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.123.apk).
+
+## Версія 0.1.122 — 2026-11-22 (другий fallback клієнта при 403 під час зміни якості)
+
+Якість плеєра після HTTP 403 тепер повторно запитується через WEB, а якщо й він повернув 403 — через IOS. Обидві bounded-спроби зберігають вибрану висоту, позицію, швидкість і стан play/pause; при невдачі IOS плеєр відновлює початкове джерело. Основний звичайний recovery залишається з окремим обмеженням повторів. `:app:assembleDebug` і `:app:assembleDebugAndroidTest --offline --no-configuration-cache` успішні для armeabi-v7a, arm64-v8a та x86_64. На Android 6/API23 AVD пройшов один bounded playback acceptance `YoutubeResolverPlaybackAcceptanceTest#resolvedStreamStartsAndAdvancesWithoutReachingTwoMinutes`: 12 s clip і 1,07 s media time наступного елемента, загалом 16,2 s wall time, без PlaybackException та до межі 2 хвилин. `PlaybackQualityRollbackAcceptanceTest#qualitySwitch403RetriesWebThenIosAndStopsAfterTwoFallbacks` пройшов на тому самому AVD. Реальна відповідь 403 під час перемикання якості не була відтворена, тож WEB→IOS мережевий fallback підтверджено логічним acceptance, але не живою 403-відповіддю. Інші автоматизовані тести не запускалися. Фінальний APK 0.1.122 (versionCode 123, minSdk 23, Google sign-in увімкнено) встановлено на Xiaomi Pad 6 і API23/API33 AVD; Pad 6 залишено з LowTube у foreground. Розмір 28 191 433 bytes, SHA-256 `B60879E91021C436D9AF0FB6E4CCB495048F44580A00D851B80FF97F367AFBA8`; source commit `c83b612`, release commit `040c770` у `android-0.1.xxx`; [завантажити LowStream 0.1.122](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.122.apk).
+
+## Версія 0.1.121 — 2026-11-22 (ізоляція результату синхронізації підписок за акаунтом)
+
+Вкладка Subscriptions тепер очищає повідомлення синхронізації під час зміни Google/browser identity, а завершення запиту для попереднього акаунта відкидається без показу помилки в новому. Це запобігає перенесенню приватного статусу синхронізації між акаунтами. `versionCode=122`, version `0.1.121-android-dev`, minSdk 23; `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK встановлено поверх попередньої версії на Xiaomi Pad 6/API33, Android 6/API23 та Android 13/API33 AVD; Pad 6 MainActivity top-resumed і лишається на майстрі першого запуску з профілем Google, вибори не збережені. Основну вкладку Subscriptions не відкривав; автоматизовані тести не запускалися. Плеєр не змінювався, відео не запускалося. П’ятисекундний Pad 6 sample: CPU 0%, PSS 204,7 MiB, RSS 188,0 MiB, peak RSS 197,7 MiB, RAM 5612/880 MiB total/available; одиничний знімок, не benchmark. APK 26 269 723 bytes, SHA-256 `E49DD2685283E2308479A68462FD949B2420A1F6745F9EFF7C97DDAE9E7C0986`; source commit `1beeebf`, release commit `5457ae8` у `android-0.1.xxx`; [завантажити LowStream 0.1.121](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.121.apk).
+
+## Версія 0.1.120 — 2026-11-22 (перевірка YouTube read-only API під час першого налаштування)
+
+У майстер першого запуску додано окрему необов’язкову дію «Підключити YouTube» після входу в Google. Вона запитує лише `youtube.readonly`, виконує наявну посторінкову `subscriptions.list?mine=true`, показує кількість каналів і відкидає список після перевірки; access token лишається тільки в пам’яті поточного запиту. Write scope не запитувався, жодна підписка не змінювалася. На Xiaomi Pad 6 з налаштованим тестовим Google акаунтом API повернув 60 каналів підписки. Після цього майстер залишився відкритим, налаштування не збережені.
+
+`versionCode=121`, version `0.1.120-android-dev`, minSdk 23; `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Фінальний APK встановлено поверх попередньої версії на Pad 6/API33, Android 6/API23 та Android 13/API33 AVD; package manager підтвердив `versionCode=121`, на Pad 6 MainActivity top-resumed. Автоматизовані тести не запускалися; playback-код не змінювався і відео не запускалося. П’ятисекундний Pad 6 sample після встановлення фінальної збірки: CPU 0%, PSS 200,4 MiB, RSS 188,9 MiB, peak RSS 196,2 MiB, RAM 5612/997 MiB total/available; одиничний знімок, не benchmark. APK 26 422 197 bytes, SHA-256 `6709D2D464C5AC3602E7AC27E8984CD6EFAC6F2B28669CB31BF7B9D2F2A18440`; source commit `a93194d`, release commit `7fc99b2` у `android-0.1.xxx`; [завантажити LowStream 0.1.120](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.120.apk).
+
+## Версія 0.1.119 — 2026-11-22 (Google-вхід доступний до завершення першого налаштування)
+
+У майстер першого запуску додано необов’язковий вхід через той самий Credential Manager, що й у Profile. До завершення майстра він показує стан Google-профілю та дає вийти; це не зберігає вибрані мову, масштаб, тему, відтворення чи завантаження. На Xiaomi Pad 6 з Google-входом у Cloud Testing (`2/100` тестерів) перший акаунт зі списку успішно повернув профіль. Після перезапуску LowStream профіль відновився, а екран майстра й налаштування залишилися незавершеними. Це підтверджує Google identity sign-in, але YouTube API access token та окремий запит YouTube permissions не запускалися; приватні дані й підписки ще не перевірені.
+
+`versionCode=120`, version `0.1.119-android-dev`, minSdk 23; `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK встановлено поверх попередньої версії на Xiaomi Pad 6/API33 та Android 6/API23 і Android 13/API33 AVD; усюди `versionCode=120`, без очищення даних. Pad 6 залишено на майстрі, MainActivity top-resumed; відео не запускалося. П’ятисекундний sample Pad 6 одразу після Google-входу: CPU 0% одного ядра, PSS 180,9 MiB, RSS 185,1 MiB, peak RSS 196,7 MiB, RAM 5612/1026 MiB total/available; одиничний вимір, не benchmark. APK 26 249 935 bytes, SHA-256 `BDE0613EF353BF5F974E4E60EE769232D73E1E0CA94688D79575C4840997CD6D`; source commit `46c4ebd`, release commit `67a5e5b` у `android-0.1.xxx`; [завантажити LowStream 0.1.119](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.119.apk).
+
+## Версія 0.1.118 — 2026-11-22 (налаштований Google OAuth та назва LowStream)
+
+Google Cloud відхилив OAuth-брендинг `LowTube` як назву, що може асоціюватися з YouTube. За вибором користувача Android-застосунок тепер показується як **LowStream** у EN/UK/RU; `applicationId=com.lowtube.android`, внутрішні ідентифікатори та папка `Downloads/LowTube` збережені для сумісності з даними й посиланнями. Для Cloud-проєкту власника створено брендинг LowStream у режимі External/Testing, Android client для package `com.lowtube.android` і поточного debug signer SHA-1 `0e5d8781937036108fc498b132740827c7057916`, Web client для Credential Manager; YouTube Data API v3 увімкнено. У Data Access записано шість запитуваних scopes: `openid`, `userinfo.email`, `userinfo.profile`, `youtube.readonly`, `youtube` і `youtube.force-ssl`. У Test users зараз є два акаунти з ліміту 100; другий доданий на прохання користувача 2026-11-22. Публічну документацію не заповнюємо адресами акаунтів. APK містить тільки public Web Client ID, не client secret; Client ID передається Gradle локально через `googleWebClientId` і не записується у вихідний Git.
+
+`versionCode=119`, version `0.1.118-android-dev`, minSdk 23; `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK встановлено й MainActivity запущена на Xiaomi Pad 6/API33 та Android 13/API33 і Android 6/API23 AVD; на Pad 6 процес лишився foreground. Після оновлення короткий Pad 6 sample (2026-11-22 17:22:03 UTC, first-run) — CPU 0% одного ядра, PSS 156,1 MiB, RSS 168,7 MiB, peak RSS 188,0 MiB, RAM 5612/1017 MiB total/available; це одиничний знімок, не benchmark. Живий sign-in acceptance ще не виконано; first-run вибори користувача не змінювалися. Плеєр не змінювався, відео не запускалося. APK 26 247 676 bytes, SHA-256 `D79A50D742B41E1057C3A252FC2A5B2E6E928355919BE2465CF398B670888BC2`; source commit `42a3a61`, опубліковано в `android-0.1.xxx` release commit `bfaf2f9`, [завантажити LowStream 0.1.118](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.118.apk).
+
+## Версія 0.1.117 — 2026-11-22 (перехід від порожніх підписок до пошуку каналів)
+
+У порожньому стані Subscriptions додано основну дію «Знайти канали», яка перемикає на Search; ручне додавання каналу URL/@handle лишилося другорядною дією. Це замикає базовий шлях нового користувача Search → канал → Subscribe → Subscriptions без OAuth і не змінює стан першого налаштування. Тексти локалізовані EN/UK/RU. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Автоматизовані тести не запускалися. APK встановлено й запущено на Android 6/API23 AVD та Xiaomi Pad 6/API33; `versionCode=118`, minSdk 23, MainActivity foreground на обох. Pad 6 лишився на first-run setup з попередніми виборами. П’ятисекундний sample Pad 6: CPU 1,4%, PSS 172,6 MiB, RSS 184,2 MiB, peak RSS 185,5 MiB, RAM 5612/948 MiB total/available; одиничний snapshot, не benchmark. Плеєр не змінювався й playback не запускався. APK `LowTube-Android-debug-0.1.117.apk`, 26 247 463 bytes, SHA-256 `0852F2A50BC511154FF6B5DDCA823689E3A37BCC6686201A9CD53036A697682A`; source commit `3294dc0`, опубліковано в GitHub `android` commit `4a7a247`, [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.117.apk).
+
+## Версія 0.1.116 — 2026-11-22 (повторний Google sign-in без зайвого вибору акаунта)
+
+Credential Manager спершу шукає раніше авторизований акаунт і дозволяє auto-select; якщо такого credential немає, показує загальний список акаунтів для першого входу. Цей потік скорочує повторний sign-in, але не читає браузерні cookies, не обходить згоду Google і потребує налаштованого Web OAuth client. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Автоматизовані тести не запускалися. APK встановлено й запущено на Android 6/API23 AVD та Xiaomi Pad 6/API33, `versionCode=117`, MainActivity foreground. Pad 6 лишився на незавершеному first-run setup зі збереженими виборами. Google OAuth sign-in не перевірявся, бо Cloud конфігурація поки відсутня. На Pad 6 5-секундний idle sample: CPU 0%, PSS 161,5 MiB, RSS 175,3 MiB, peak RSS 183,7 MiB, RAM 5612/990 MiB total/available; це одиничний snapshot, не benchmark. Плеєр не змінювався й playback не запускався. APK `LowTube-Android-debug-0.1.116.apk`, 26 246 957 bytes, SHA-256 `2F4CAB18AF171FCEB7A7CE2308329570FDB36E174FB5834F200E38482ADDABB6`; source commit `7ce896a`, опубліковано в `android` commit `9602fc1`, [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.116.apk).
+
+## Версія 0.1.115 — 2026-11-22 (повтор сторінки рекомендацій після мережевої помилки)
+
+У стрічці Search/For you кнопка для continuation тепер показує «Повторити» після невдалого мережевого завантаження, якщо той самий continuation token ще можна повторити. Для вже завантажених і локально буферизованих карток залишається «Завантажити ще»; це не стирає показані результати й не створює новий пошуковий запит. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Автоматизовані тести не запускалися; playback-код не змінювався, відео не запускалося. APK 0.1.115 (versionCode 116, minSdk 23), 26 246 952 bytes, SHA-256 `48F5DBFE0654A05974F0763E25C8A2B59A691073DE54E3628EBF1090DE60286D`; source commit `e370030`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.115.apk).
+
+APK встановлено й MainActivity відкрито на Pad 6 та Android 6/API23 AVD. Pad 6 лишився на незавершеному початковому налаштуванні без зміни виборів. П’ятисекундний idle sample на Pad 6: CPU 0%, PSS 163,2 MiB, RSS 249,9 MiB, RAM 5612/918 MiB total/available. Це одиничний знімок, не benchmark.
+
+## Версія 0.1.114 — 2026-11-22 (останній fallback resolver-а відтворення)
+
+До шляху звичайного відтворення додано `ANDROID_VR` після Android/WEB/IOS як останній клієнтський fallback перед MWEB, якщо попередні відповіді не містять придатного потоку. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Через зміну resolver-а виконано одну обмежену перевірку на Android 6/API23 AVD: `dQw4w9WgXcQ` відтворювався до позиції 30 164 ms і був поставлений на паузу; `PlaybackState` не містив помилки, HTTP 403 не спостерігався. Обрався звичайний `ANDROID` itag 18, тому саме новий VR fallback цією перевіркою не охоплений і лишається неперевіреним на живій відповіді. Автоматизовані тести не запускалися. APK 0.1.114 (versionCode 115, minSdk 23) розміром 26 246 950 bytes, SHA-256 `D0A541497E5F767C59ABABEBB1BCCAC382BB80B84A6253F722777F28D48CCDBC`; source code commit `1dd3a35`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.114.apk).
+
+Після оновлення LowTube лишився у foreground на Pad 6 у незавершеному першому налаштуванні; вибори не змінювалися. П’ятисекундний snapshot на Pad 6: CPU 0%, PSS 162,3 MiB, RSS 251,0 MiB, RAM 5612/806 MiB total/available. На API23 AVD після короткого playback та паузи: CPU 0%, PSS 125,9 MiB, RSS 167,4 MiB, RAM 2002 MiB total, 925 MiB free. Це одиничні виміри, не benchmark. Playback не тривав понад 30,2 секунди.
+
+## Версія 0.1.113 — 2026-11-22 (двоколонкові основні Settings на планшеті)
+
+Звичайний Settings переходить у дві незалежно прокручувані колонки від 680 dp — той самий поріг, що у first-run setup; Xiaomi Pad 6 має 720 dp у портреті. Максимальна ширина лишилася 1280 dp. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Екран Settings візуально переглянуто на Android 13 AVD з тимчасовою планшетною шириною 800 dp: обидві колонки, перемикачі, мова/масштаб, завантаження та перенесення даних помістилися без обрізання; це емуляторна перевірка, фізичний Pad 6 залишився на незавершеному first-run setup без змін. Той самий APK встановився й MainActivity відкрилася на Android 6/API23 x86_64 AVD (`versionCode=114`). 5-секундний sample на Pad 6 setup: CPU 1%, PSS 164,0 MiB, RSS 181,3 MiB, peak RSS 187,2 MiB, RAM 5612/874 MiB; на API23: CPU 0%, PSS 74,9 MiB, RSS 112,8 MiB, peak RSS 113,8 MiB, RAM 2002/975 MiB. Це короткі одиничні знімки, не benchmark. Playback не змінювався й не запускався. APK опубліковано на `android`, release commit `e98c0bb`, source commit `1939532`, [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.113.apk), SHA-256 `D8529B63F99170BFFDDDBC27A93749DEC1B935DCDD56CC69EBA676018F560AFB`.
+
+## Версія 0.1.112 — 2026-11-22 (планшетний first-run setup)
+
+Поріг широкого layout першого налаштування знижено з 800 до 680 dp: це вмикає дві незалежно прокручувані колонки на Xiaomi Pad 6 у портреті (720 dp), зберігає центральне обмеження ширини та фіксовані кнопки внизу. Після `adb install -r` майстер лишився відкритим, вибрані мова/масштаб/тема та playback/download параметри збережено; скриншот підтвердив дві колонки й видимі кнопки. Збірка `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. 5-секундний sample на Pad 6 (`23043RP34G`, API33), first-run setup: CPU 0%, PSS 159,3 MiB, RSS 179,7 MiB, peak RSS 185,9 MiB, RAM 5612/1100 MiB. Одиничний snapshot, не benchmark. Відео не запускалося. APK готується до публікації.
+
+## Версія 0.1.111 — 2026-11-22 (діагностика відсутнього Google credential)
+
+Credential Manager тепер окремо повідомляє, коли на пристрої немає Google credential, і пропонує додати акаунт у системних налаштуваннях або скористатися імпортом сесії YouTube. Локалізовано EN/UK/RU. ID token не копіюється з credential у змінну профільного коду; зберігаються тільки display name, email і allowlisted avatar URL. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.111` встановлено на Xiaomi Pad 6 (`23043RP34G`, API33) зі збереженням даних і відкрито у foreground. 5-секундний idle sample: CPU 0,2%, PSS 163,7 MiB, RSS 178,6 MiB, peak RSS 183,5 MiB, RAM 5612/1051 MiB; це одиничний знімок, не benchmark. Cloud OAuth і живий sign-in ще не налаштовані; відео не запускалося. APK готується до публікації.
+
+## Версія 0.1.110 — 2026-11-22 (Credential Manager для входу)
+
+Профільний Google sign-in переведено із системного `AccountManager` picker + запиту профільних scopes через Authorization API на Android Credential Manager із Google ID credential; доступ до YouTube Data API лишився окремою авторизацією Authorization API, що не змішує вхід із дозволами YouTube. У runtime не зберігається ID token; у локальних налаштуваннях лишаються тільки email, ім’я та перевірене посилання на аватар. Додано `googleWebClientId` Gradle property; дія входу позначається налаштованою лише разом із `googleSignInConfigured=true` і непорожнім Web client ID. Для збереження Android 6/API23 використовується `googleid:1.1.1` (1.2.1 вимагає API24). `:app:assembleDebug` успішна для armeabi-v7a, arm64-v8a, x86_64. Результат sign-in на пристрої та Cloud OAuth налаштування ще не перевірені; браузерну авторизаційну сесію це не імпортує автоматично. Playback не змінювався й не перевірявся. APK 0.1.110 опубліковано на гілці `android` у release commit `848a42a`; source commit `d276059`. Розмір 26 245 827 bytes; SHA-256 `40F4503D04BB4A7EDF8C4DCA11793BDCEB73B723B0BB9482F0C734A0E7C31F6F`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.110.apk). На Xiaomi Pad 6 встановлено збережним оновленням і залишено відкритим; `MainActivity` підтверджено top-resumed.
+
+## Версія 0.1.109 — 2026-11-22 (bounded watch-next cache)
+
+Watch-next сторінки кешуються в процесі за відео, мовою та continuation token на 15 хвилин; LRU обмежено 12 сторінками по максимум 20 карток. Термін життя використовує monotonic elapsed time. Кешовані дані лишаються лише в RAM, не записуються в акаунтний або дисковий кеш і доступні навіть під час тимчасового cooldown мережевих запитів. Це зменшує повторні HTTP запити під час повернення до переглянутого відео; фактичну економію запитів ще не виміряно. Збірка `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.109` установлено на Xiaomi Pad 6 (`23043RP34G`, API33) збережним `adb install -r`; `MainActivity` top-resumed. 5-секундний Home sample: CPU 0,4%, PSS 159,6 MiB, RSS 173,1 MiB, peak RSS 177,4 MiB, RAM 5612/1033 MiB. Одиничний post-install idle sample, не benchmark. Watch-next API та UI ще не перевірені наживо; playback не запускався.
+
+## Версія 0.1.108 — 2026-11-22 (дії на схожих відео)
+
+Картки блока схожих відео тепер мають швидкі дії «У чергу» та «Переглянути пізніше». Обидві використовують локальну SQLite-бібліотеку LowTube, оновлюють revision відповідного списку й показують результат користувачу; відтворення запускається лише натисканням на саму картку. Збірка `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.108` установлено на Xiaomi Pad 6 (`23043RP34G`, API33) через `adb install -r`, дані збережені; після запуску `MainActivity` підтверджено top-resumed. 5-секундний Home idle sample: CPU 0%, PSS 167,6 MiB, RSS 182,1 MiB, peak RSS 182,5 MiB, RAM 5612/1070 MiB. Це одиничний post-install sample, не benchmark. Watch-next UI та live endpoint response ще не перевірені; playback не запускався.
+
+## Версія 0.1.107 — 2026-11-22 (watch-next continuation)
+
+Секція схожих відео тепер читає continuation з наступної сторінки YouTube `next`, перевіряє його довжину, прибирає дублікати, має кнопку повтору після мережевої помилки та локалізований порожній стан. Кожне підвантаження обмежене 20 картками. Збірка `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Реальні continuation-відповіді й інтерфейс ще не перевірено; playback не запускався. MinSdk — API 23.
+
+## Версія 0.1.106 — 2026-11-22 (watch-next, початковий зріз)
+
+У перегляді додано секцію «Схожі відео»: LowTube запитує публічну watch-next відповідь YouTube, обмежує результат 20 відео, вилучає поточний ролик і відкриває вибрану картку в тому самому PlaybackScreen. Список розбирає compact video renderer-и, що використовуються бічною панеллю YouTube. Це окремий каталоговий запит і не змінює resolver чи Media3 playback. Збірка `:app:assembleDebug --offline --no-configuration-cache` пройшла; live відповідь watch-next та UI ще не перевірені. Відтворення не запускалось. Треба перевірити реальну структуру відповіді на API23/API33, continuation-пагінацію та локалізацію; поточний зріз показує першу сторінку. MinSdk лишається 23.
+
+## Діагностика гостьових рекомендацій — 2026-11-22 (не реліз)
+
+На Android 6/API23 перевірив анонімний InnerTube `browseId=FEwhat_to_watch`: відповідь успішна, але `richGridRenderer` містить нуль карток. Додавання web API key і проходження `secondaryContents` не змінили результат; UI показав наявний тематичний fallback. Тому анонімний endpoint не вважається реалізацією домашніх рекомендацій і не залишений у вихідному коді. Авторизований Home через `YouTubeAccountHistoryRepository.home(...)` існує, але лишається неперевіреним наскрізно без активного account token/session. Пріоритет — розблокувати OAuth/client configuration або отримати підтримувану сесію; для гостей лишається локально доступний тематичний каталог.
+
+## Перевірка доступності історичного 403 звіту — 2026-11-22 (не реліз)
+
+На підключеному Xiaomi Pad 6 LowTube досі відкритий у foreground на `0.1.95-android-dev` (Android 13/API33). Ця версія передує безпечному `PlaybackFailureSnapshot` у `0.1.100+`; у приватних SharedPreferences наявні лише `lowtube_settings.xml` і `lowtube_search_history.xml`, а у доступному logcat-зрізі немає запису про HTTP 403. Тому джерело попереднього збою неможливо відновити з поточного стану пристрою. Нова діагностика вже включена в опублікований APK `0.1.104`, але Pad 6 не оновлювався; для точного root-cause потрібен звіт з цієї версії після повторення помилки. Відео для цього аудиту не запускалося.
+
+## Версія 0.1.105 — 2026-11-22
+
+Гостьове «Для вас» тепер м’яко ранжує тематичну видачу за останніми 100 локальними переглядами: близькі назви/канали піднімаються, вже переглянуті ролики отримують невеликий штраф, а нові тематичні результати зберігають початковий порядок при однаковій релевантності. Відео каналів, на які підписаний користувач, і далі чергуються з тематичними картками. Обчислення історії виконується на IO; історія не надсилається мережею. Авторизована серверна Home-видача не переранжується локально. Це локальна персоналізація гостьового каталогу, не еквівалент серверним рекомендаціям YouTube. `:app:assembleDebug --offline --no-configuration-cache` зібрався для armeabi-v7a, arm64-v8a та x86_64. UI smoke на Android 6/API23 пройшов: `0.1.105-android-dev` відкрив Home, показав чипи категорій і картку тематичної видачі; `FATAL EXCEPTION` не з’явився. Історія на цьому емуляторі порожня, тож персональне переранжування саме на даних переглядів не підтверджене. Playback не запускався. Xiaomi Pad 6 не оновлювався.
+
+## Версія 0.1.104 — 2026-11-22
+
+AutoRecover після двох послідовних HTTP 403 тепер робить не більше двох повторних resolver-запитів: спочатку з WEB-first, потім з IOS-first порядком клієнтів. IOS retry зберігає бажану максимальну якість; наявне відновлення зберігає позицію, швидкість і стан відтворення, а невдача fallback повертається до збереженого MediaItem. HTTP 403 під час самого fallback resolution також може використати наступну спробу; загальний ліміт AutoRecover лишається дві спроби. Точковий `PlaybackRecoveryPolicyTest` пройшов 4/4; `:app:assembleDebug` та `:app:assembleDebugAndroidTest` завершилися успішно. На Android 6/API23 AVD bounded playback acceptance вибрав H.264 720p itag 136 + audio fallback itag 18, змінив медіапозицію з 28 646 до 30 689 ms, `loadErrors=0`, без PlaybackException і нижче 2 хвилин. Цей ролик не відтворив HTTP 403, отже сам WEB→IOS recovery шлях лишається непідтвердженим на живій помилці. Xiaomi Pad 6 не оновлювався; LowTube лишився на `0.1.95` у foreground. Нова збірка має versionCode 105 і мінімум API 23.
+
+## Версія 0.1.103 — 2026-11-22
+
+Безпечний звіт про помилку CDN тепер додає лише allowlisted класифікацію обмеженого (до 8 KiB) тіла HTTP 403: `po_token`, `url_signature`, `rate_limited`, `content_unavailable`, `access_denied`, `unclassified` або `empty`. Сире тіло відповіді, URL, заголовки й токени не зберігаються; попередні 12- та 13-польові діагностичні записи залишаються читабельними. Зміни лише діагностичні й не змінюють плеєр. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64; versionCode 104, minSdk 23. APK встановлено на Android 6/API23 та Android 13/API33 x86_64 AVD, LowTube відкрито на обох. Playback та тести не запускалися. Xiaomi Pad 6 залишено на встановленій `0.1.95` і передньому плані.
+
+Автоматичне використання вже авторизованого браузера лишається обов'язковим і незавершеним. Auth Tab може розділити Chrome cookie/session state для підтримуваного web sign-in flow, але не повертає cookie-значення застосунку; нативний Google доступ також потребує зареєстрованої конфігурації OAuth та необхідних YouTube дозволів. Поточний ручний cookie-file імпорт не зараховується як виконання вимоги. Gradle-прапорець `googleSignInConfigured` тепер створює app resource; за замовчуванням він `false`, а після реєстрації Android OAuth-клієнта його можна явно ввімкнути через `-PgoogleSignInConfigured=true`. Це лише керує доступністю UI; саме по собі не створює Cloud-клієнт, не підтверджує доступ до YouTube API і не завершує автоматичний браузерний handoff.
+
+## Версія 0.1.102 — 2026-11-22
+
+У звіт останньої помилки Google Video Server додано безпечну назву resolver-клієнта (`ANDROID`, `WEB`, `IOS`, `MWEB`, `ANDROID_VR` або `WATCH_PAGE`). Значення проходить allowlist; інші поля запиту таємниці не відкривають. Це дозволить зіставити 403 із джерелом stream URL. Збірка `:app:assembleDebug --offline --no-configuration-cache` успішна; версію 0.1.102 встановлено на API23 і API33 емулятори, MainActivity залишено на передньому плані. Playback не запускався, бо зміна лише діагностична.
+
+## Версія 0.1.101 — 2026-11-22
+
+Діагностичний звіт тепер зберігає останню помилку медіазапиту під час переходу плеєра до попереднього/наступного MediaItem, зокрема коли quality rollback відновлює старе посилання після HTTP 403. Перехід очищає лише спостереження про декодер; відкриття іншого PlaybackScreen, як і раніше, очищає звіт попереднього сеансу. Це виправляє втрату даних діагностики, а поведінку плеєра не змінює. `:app:assembleDebug --offline --no-configuration-cache` успішно завершився; APK `0.1.101-android-dev` встановлений на API23 та API33 емулятори й MainActivity залишено на передньому плані. Перевірив версію пакета та стан activity; playback не запускався, бо зміна лише діагностична.
+
+## Версія 0.1.100 — 2026-11-22
+
+Додано безпечний контекст останньої помилки медіазапиту в явний звіт діагностики: канонічний домен `googlevideo.com`, шлях `/videoplayback`, itag, тип/формат потоку, позиція та довжина Range, передані байти, час запиту, HTTP-код і лише наявність `n`/PO Token. Підписані URL, query-значення, ідентифікатори відео та заголовки не записуються. `:app:assembleDebug --offline --no-configuration-cache` успішно зібрав debug APK для armeabi-v7a, arm64-v8a та x86_64. APK встановлено на API23 і API33 емулятори, MainActivity залишено на передньому плані; відео не запускалося, бо зміна лише діагностична.
+
+Вимога входу уточнена: якщо на телефоні вже є авторизований браузер, LowTube має автоматично повторно використати цю сесію без ручного експорту/вставлення cookies. Android ізолює app-private files інших застосунків. Auth Tab може повторно використати Chrome-сесію лише всередині стандартного OAuth/OIDC flow, але не передає cookies самому застосунку й не дає імпортувати її напряму; Google для такого OAuth вимагає зареєстрований клієнт. Є й обмеження сумісності: поточний Chrome для Android підтримується від Android 10, тоді як LowTube має працювати від Android 6; на старих браузерах Auth Tab відсутній і можливий лише fallback Custom Tab, який теж не експортує cookies. Отже, універсального Android API для безшовного перенесення довільної Chrome/Firefox-сесії в LowTube не виявлено. Прямий автоматичний імпорт лишається нерозв'язаною вимогою; не видавати SSO, відновлення вже збереженої LowTube-сесії чи ручний cookie-import за її виконання. Джерела: [Android app-specific storage](https://developer.android.com/training/data-storage/app-specific), [Android Auth Tab](https://developer.android.com/identity/passkeys/architecture), [Google OAuth policies](https://developers.google.com/identity/protocols/oauth2/policies), [current Chrome Android support](https://support.google.com/chrome/answer/95346?co=GENIE.Platform%3DAndroid&hl=en-GB).
+
+## Версія 0.1.99 — 2026-11-22
+
+Періодичне збереження позиції перегляду раз на три секунди перенесено з головної UI-корутини на `Dispatchers.IO`; читання позиції Media3 та швидка фінальна фіксація при закритті екрана залишилися без змін. Це прибирає синхронний SQLite-запис із регулярного циклу інтерфейсу, але поки не є виміряним доказом плавності. `:app:assembleDebug --offline --no-configuration-cache` успішно зібрав 0.1.99 для armeabi-v7a, arm64-v8a і x86_64. APK установлено й MainActivity повернуто на API23 та API33 емуляторах; Xiaomi Pad 6 залишився без змін. Відео не запускалося, бо зміна не стосується декодування/мережевого відтворення; якщо далі змінюватиметься сама поведінка плеєра, перевірка буде обмежена фрагментом до 2 хвилин.
+
+## Версія 0.1.98 — 2026-11-22
+
+Для діагностики різниці між Android emulator API33 і системним Android-плеєром у resolver додано безпечний локальний лог `androidPlayerClientVersion`; він записує лише версію офіційного YouTube app, без URL чи токенів. На емуляторі Android 13 встановлений YouTube `19.17.42`, і resolver фактично використав та залогував цю версію. Запущено один opt-in no-playback range diagnostic для раніше проблемного відео: `qualityChangeRangeDiagnosticForPreviouslyFailingVideo` — 1/1 пройшов; перевірено HTTP range запити, Media3 player не створювався та відео не відтворювалося. Це підтверджує динамічне визначення клієнта на цьому емуляторі, але не доводить усунення 403 на інших відео/пристроях і не замінює перевірку якості у плеєрі. APK збирається для `armeabi-v7a`, `arm64-v8a` та `x86_64`, minSdk 23. Android 13 emulator повернуто на MainActivity; API23 AVD і Xiaomi Pad 6 не змінювали.
+
+## Порядок робіт за пріоритетом — 2026-11-22
+
+Порядок визначений за тим, що заважає користувачу виконати основні сценарії YouTube-клієнта. Косметичні фільтри та категорії не мають випереджати функції нижче.
+
+1. **P0 — Надійне відтворення.** У 0.1.122 додано bounded WEB→IOS fallback при HTTP 403 під час зміни якості та перевірено послідовність окремим acceptance. Живу 403 при зміні якості й саме перемикання між двома доступними потоками ще треба прийняти; перевірити підпис/`n` і потрібні client parameters на реальних URL, зберегти позицію, швидкість, чергу та стан після помилки. Критерій: звичайний ролик запускається, перемикання між якостями завершується без 403 або безпечним rollback, а Android 6 лишається підтриманим. Playback перевіряти лише після змін плеєра та не довше 2 хвилин.
+2. **P0 — Працюючий доступ до акаунта.** Cloud OAuth External/Testing має 2/100 тестерів; Google profile sign-in і окремий read-only `youtube.readonly` запит пройшли на Pad 6, а `subscriptions.list?mine=true` повернув 60 каналів. Перевірка була з майстра першого запуску; наскрізну синхронізацію в основному екрані Subscriptions ще не прийнято. Далі — основна вкладка, playlists/history, write-scope just-in-time, зміна та вихід з акаунта. Write дії перевіряти лише з явно вибраною тестовою ціллю, не змінюючи підписки без потреби. Автоматичне отримання Chrome/Firefox cookies як значень лишається окремою невирішеною вимогою: Android/Auth Tab повертає OAuth redirect, не cookie-файл. Не вбудовувати Google login у WebView і не читати приватні cookie-бази.
+3. **P1 — Завершити основну навігацію та каталоги.** Перевірити наскрізно пошук → відео/канал → плеєр; стрічку рекомендацій; підписки; профіль і стани гостьового/підключеного акаунта. Головні вкладки мають залишатися пошук, рекомендації, підписки й профіль; розширене меню — для решти функцій LowTube.
+4. **P1 — Відеосценарії навколо плеєра.** Закрити чергу, відновлення, субтитри/аудіодоріжки, канал/плейлист і переходи між відео, спираючись на вже реалізовані компоненти; тестувати лише змінені ділянки.
+5. **P2 — Перенесення решти функцій Windows.** Довести завантаження й керування файлами, локальні історію/бібліотеку/плейлисти, перенесення налаштувань, діагностику та вимірювання ресурсів. Підтримувати поведінку API 23 окремо від новіших Android там, де системні API різняться.
+6. **P3 — Візуальне наближення й адаптація.** Після функціональних блокерів полірувати YouTube-подібний вигляд, планшетні макети та категорії/фільтри контенту. Ці елементи не повинні відкладати пошук, акаунт або стабільне відтворення.
+
+**Наступний технічний milestone:** у 0.1.123 WorkManager розширено на синхронізовані Google-підписки, але періодичний fetch і його поведінка в Doze/reboot ще не прийняті. Далі — прийняти YouTube subscription sync саме в основній вкладці з уже дозволеним read-only доступом і перевірити реальне перемикання якості на потоках; живої 403 при перемиканні ще не було. Не виконувати write-дій до наявності явної тестової цілі. Автоматичне отримання Chrome/Firefox cookies як значень лишається обов'язковою окремою вимогою, але Auth Tab повертає OAuth redirect і не експортує cookies; ручний cookie-import не зараховувати як виконання. На Xiaomi Pad 6 `adb shell su -c id` повертає `su: inaccessible or not found`, тому root-читання браузерного сховища на цільовому пристрої недоступне і не є переносимим Android-рішенням. Resolver досі не генерує GVS PO Token, а причина HTTP 403 при зміні якості не доведена для всіх відео. Playback перевіряти лише після змін самого плеєра й зупиняти до 2 хвилин.
+
+Ідею прихованого вбудованого браузера для Google-входу розглянуто й відхилено: Google забороняє авторизаційні запити у вбудованому user-agent та окремо вказує на ризик доступу застосунку до його session cookies; такий WebView також може повертати `disallowed_useragent`. WebView технічно має власний CookieManager, але це не робить цей спосіб підтримуваним. Перевірено AndroidX [Auth Tab](https://developer.android.com/identity/passkeys/architecture): від Chrome 137 та AndroidX Browser 1.9 він може повторно використати Chrome cookies для сторінки авторизації, але передає застосунку тільки завершення redirect-flow й не надає значення cookie. Сам Auth Tab не замінює OAuth: нативний Google flow все одно потребує зареєстрований client ID, PKCE та перевірку state. Firefox та браузери без Auth Tab переходять на звичайний Custom Tab. Поточний Chrome для Android підтримується від Android 10, тож Auth Tab не може бути загальним шляхом для всіх пристроїв LowTube, зокрема API23. У проєкті вже зареєстровані Android і Web OAuth-клієнти; релізи з `google_sign_in_configured=true` доступні тестерам. Google identity sign-in прийнято на Pad 6 у 0.1.119, окремий запит YouTube read-only scope та читання 60 підписок — у 0.1.120. Це не надає застосунку значення cookie і не завершує автоматичний імпорт Chrome/Firefox-сесії. Джерела: [Google OAuth policies](https://developers.google.com/identity/protocols/oauth2/policies), [Google OAuth for installed apps](https://developers.google.com/identity/protocols/oauth2/native-app), [Android Auth Tab and cookie sharing](https://developer.android.com/identity/passkeys/architecture), [Android app-specific storage](https://developer.android.com/training/data-storage/app-specific), [current Chrome Android support](https://support.google.com/chrome/answer/95346?co=GENIE.Platform%3DAndroid&hl=en-GB).
+
+Вимога користувача (обов'язкова): після входу в уже встановлений на телефоні Chrome/Firefox LowTube має автоматично імпортувати цю сесію — без ручного експорту cookie-файла. Критерій приймання: користувач входить у браузері один раз, а LowTube сам отримує підтримуваний токен/сесію й відображає персональні дані акаунта. У штатному Android API немає доступу до приватного cookie-сховища іншого застосунку; sandbox навмисно ізолює такі файли. Root-читання браузерної БД не можна вважати переносимим механізмом для звичайного APK. Auth Tab повторно використовує Chrome session лише всередині авторизаційного браузерного flow та повертає redirect, а не cookies; для Google вона все одно вимагає client ID. Тому автоматичний import за нинішніх обмежень залишається блокером; поточний SAF/helper імпорт — лише ручний тимчасовий fallback і не зараховується як виконання вимоги. Джерела: [Android security best practices](https://developer.android.com/privacy-and-security/security-best-practices), [Android 11 storage restrictions](https://developer.android.com/about/versions/11/privacy/storage), [Android Auth Tab](https://developer.android.com/identity/passkeys/architecture).
+
+## Версія 0.1.97 — 2026-11-22
+
+Resolver diagnostics тепер рахують лише кількість прямих stream URL з query-параметром `pot` та записують boolean `poTokenPresent` для вибраного відео/аудіо. Значення токенів, повні URL і query-value не журналюються. На API23 AVD обидва opt-in сценарії пройшли 1/1: bounded playback до 2 секунд (720p itag 136, audio fallback itag 18, позиція старту ~28,6 s) та no-playback Range-діагностика для раніше проблемного публічного `Glbx9ANeFRU`.
+
+У цьому Range-сценарії resolver вибрав `ANDROID` itag 136/720p без `pot` і `n`, аудіо itag 18 також без `pot`; direct HTTP і Media3 отримали успішні відповіді для початку, seek приблизно на 28,6 s, 1 MiB і 1,5 MB (HTTP 206 / bounded read). WEB-preferred повернув такий самий 720p і ті самі успішні діапазони. Отже, відсутність видимого `pot` сама по собі не відтворила 403 на цьому відео; причина історичної помилки для інших відео/URL/послідовності Range лишається невстановленою. Не заявляти, що загальний 403 виправлено.
+
+Після діагностики на API23 AVD: CPU 0%, PSS 75,6 MiB, RSS 113,1 MiB, peak RSS 113,7 MiB; RAM 2002/988 MiB total/available. Це одиничний post-diagnostic знімок, не benchmark. На Pad 6 залишено попередню `0.1.95` на незміненому first-run setup.
+
+## Версія 0.1.96 — 2026-11-22
+
+Resolver тепер бере `clientVersion` Android player client із `versionName` встановленого офіційного YouTube package, якщо значення має очікуваний числовий формат; manifest оголошує точний package query для Android 11+. Якщо YouTube відсутній або версію не вдалося прочитати, залишається попередній fallback `20.13.41`. На Pad 6 через ADB встановлено YouTube `20.51.39`, тоді як попередній resolver відправляв `20.13.41`; це конкретна невідповідність, яку виправляє зміна ідентичності клієнта, але вона сама по собі не генерує GVS PO Token і не доводить усунення всіх 403.
+
+`:app:assembleDebug --offline --no-configuration-cache` і `:app:assembleDebugAndroidTest` успішні. На Android 6/API23 AVD (де офіційний YouTube package відсутній, отже використано fallback) bounded `selected720pAtSavedPositionPlaysWithout403AndStopsWithinTwoMinutes` пройшов 1/1: H.264 `itag 136` 720p з muxed audio fallback `itag 18`, старт біля 28,6 s, позиція просунулася щонайменше на 2 s і лишилася нижче 2 хв. Pad 6 залишився на попередньому APK `0.1.95` і незміненому first-run setup; динамічне читання `20.51.39` у новому APK на фізичному пристрої не прийнято окремо. Точкові CPU/PSS/RSS дані після acceptance — у [ANDROID_RESOURCE_PROFILE_UK.md](ANDROID_RESOURCE_PROFILE_UK.md); це не benchmark.
+
+## Версія 0.1.78 — 2026-11-22
+
+Власний Media3 `DataSource` надсилає до `googlevideo.com` тільки обмежені HTTP Range-запити по 1 MiB і перевідкриває джерело окремо для кожного наступного діапазону. Це виправляє 403 на відкритому GET для прямого 720p потоку й підтримує seek та довге послідовне читання. Коли окремий audio URL не має GVS PO Token, resolver прив’язує відео до аудіодоріжки з muxed формату того самого YouTube response; Media3 фільтрує muxed-відео й залишає лише audio. Тест на Android 6 підтвердив 720p itag 136 із audio itag 18, підготовку, старт з 28,646 ms, просування до 30,660 ms та паузу без PlaybackException.
+
+Збірка `:app:assembleDebug :app:assembleDebugAndroidTest --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Окремо пройшов лише `YoutubeResolverPlaybackAcceptanceTest#selected720pAtSavedPositionPlaysWithout403AndStopsWithinTwoMinutes` на емуляторі API 23: 720p itag 136 з audio itag 18 відтворився від 28,646 до 30,691 ms (<2 хв). Media3 зареєстрував один відновлений `SSLProtocolException` (`Cipher functions:aead_aes_gc`) на наступному Range-запиті аудіо; повторна спроба відновила читання, позиція просунулась, а PlaybackException не виник. Отже, acceptance пройшов, але стійкість довгого читання ще слід перевірити до оголошення проблеми остаточно вирішеною. Перевірка фізичного Pad 6 ще потрібна після системного підтвердження встановлення.
+
+Після запуску головного екрана 0.1.78 на Android 6/API 23 x86_64 AVD зроблено три idle-виміри з інтервалом 5 s: PSS 53,136–53,140 KiB, RSS 89,280–89,496 KiB, CPU 0.6–0.8% одного ядра. Це лише короткий знімок після запуску на емуляторі, не вимірювання Pad 6 і не benchmark.
+
+## Версія 0.1.79 — 2026-11-22
+
+Для перенесення вже збереженої Windows LowTube browser-session додано одноразовий PowerShell helper: він перевіряє наявність не прострочених YouTube sign-in cookies у поточному Windows-профілі та передає їх через ADB на Android під сталим ім'ям. Android імпортер запитує read/write доступ до вибраного документа, спершу перевіряє сесію на YouTube й шифрує її Android Keystore; потім видаляє лише файл з точним ім'ям helper-а та показує попередження, якщо видалення не вдалося. Це шлях перенесення browser-session, а не Google OAuth.
+
+Збірка `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Звичайне встановлення 0.1.79 на Xiaomi Pad 6 повертає `INSTALL_FAILED_USER_RESTRICTED`; пристрій лишається на Xiaomi Security Center, його не можна розблокувати через ADB без локального підтвердження. Повне імпортування та серверна перевірка на емуляторі/Pad 6 ще не підтверджені. Плеєр не змінювався, повторного playback acceptance не запускав.
+
+0.1.79 вручну встановлено й відкрито лише на Android 6/API 23 x86_64 AVD. Три виміри головного екрана з інтервалом 5 s: PSS 53,189–53,284 KiB, RSS 89,784–89,844 KiB, CPU 0.0% одного ядра. Це idle snapshot емулятора без playback, не вимірювання Pad 6 і не benchmark.
+
+## Версія 0.1.80 — 2026-11-22
+
+Одноразовий Windows-session transfer більше не кладе cookie-файл у спільну папку Downloads. Helper передає його до внутрішнього приватного каталогу LowTube, а дія імпорту в профілі виявляє й читає його напряму без системного вибору файла. Після серверної перевірки Android шифрує сесію в Keystore та видаляє тимчасовий файл; після невдалої перевірки також намагається прибрати його. Ручний імпорт звичайного `cookies.txt` лишився через стандартний системний picker.
+
+Збірка `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Реальний переніс або приватний запит не виконувався: для перевірки потрібна нова дійсна Windows-сесія. Xiaomi Pad 6 досі зупиняє встановлення до локального підтвердження в Xiaomi Security Center. Плеєр не змінювався, playback не запускався.
+
+0.1.80 вручну встановлено й відкрито лише на Android 6/API 23 x86_64 AVD; `MainActivity` була на передньому плані, а тимчасового файла перенесення у сховищі застосунку не було. Це підтверджує запуск пакета на API 23, але не імпорт акаунта, фізичний Pad 6 чи приватні запити. Під час попередньої невдалої спроби передавання вміст сесійного файла потрапив у локальний діагностичний вивід; сам файл до пристроїв не доставлено. Цю Windows-сесію слід вважати скомпрометованою, відкликати її в Google та не використовувати повторно. Перевірка імпорту можлива лише з новою сесією після її ротації. Скрипт не запускався з цією сесією.
+
+## Версія 0.1.81 — 2026-11-22
+
+`GoogleVideoRangeDataSource` тепер після `SSLProtocolException` під час відкриття/читання Google Video обмеженого Range-запиту повторює той самий діапазон від поточної позиції один раз із `Connection: close`. Це уникає повторного використання потенційно пошкодженого TLS keep-alive з'єднання; URL, позиція й залишок Range лишаються незмінними. Інші помилки не повторюються.
+
+Збірка `:app:assembleDebug :app:assembleDebugAndroidTest --offline --no-configuration-cache` успішна. На Android 6/API 23 x86_64 AVD виконався тільки `YoutubeResolverPlaybackAcceptanceTest#selected720pAtSavedPositionPlaysWithout403AndStopsWithinTwoMinutes`: 720p itag 136 + audio itag 18, ready з позиції 28,646 ms, зупинено на 30,652 ms, `loadErrors=0`, без `PlaybackException`. Фактичне відтворення близько 2 s, у межах вимоги <2 min. Цей запуск не спровокував TLS збій, тому звичайний playback acceptance пройшов, але повторне TLS-з'єднання не спостерігалось безпосередньо. Окремо запущений Android 13 x86_64 емулятор; після збірки 0.1.81 встановлена й відкрита на обох емуляторах Android 6 та 13, обидва лишилися активні. Pad 6 лишився в Xiaomi Security Center, встановлення/відтворення на ньому не підтверджені.
+
+Після запуску 0.1.81 зроблено три idle-знімки з інтервалом 5 s: API 23 AVD PSS 53,248 KiB у всіх трьох, CPU 0% одного ядра, Swap 0; API 33 AVD PSS 107,742–107,753 KiB, RSS 180,936–181,008 KiB, SwapPss 77 KiB, CPU 0%. Android 6 `dumpsys meminfo` не надав RSS окремо. Це короткі виміри двох емуляторів без playback, не benchmark і не виміри Pad 6.
+
+## Версія 0.1.82 — 2026-11-22
+
+Виправлено підказку на екрані історії в EN/UK/RU: тепер вона веде до Profile і пояснює обидва доступні шляхи — Google authorization або активну YouTube browser-session. Раніше текст згадував лише OAuth, хоча історія вже підтримує імпортовану браузерну сесію. Плеєр не змінювався; playback не запускався.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для трьох ABI. 0.1.82 встановлено й відкрито на Android 6/API 23 та Android 13/API 33 x86_64 емуляторах; обидва лишилися активні. Playback не перевірявся, оскільки зміни стосувалися лише текстів локалізації.
+
+## Версія 0.1.83 — 2026-11-22
+
+Windows-session helper тепер спершу перевіряє, що на пристрої встановлено debug APK із доступним `run-as`. Він передає файл у `/data/local/tmp`, копіює його командою з `stdout`, спрямованим безпосередньо в `files/LowTube-session-import.cookies.txt` під UID застосунку, і видаляє зовнішній staging-файл у `finally`. MainActivity шукає transfer-файл лише у внутрішньому приватному `filesDir`; імпорт у профілі як і раніше перевіряє сесію, шифрує її в Android Keystore та видаляє тимчасову копію. Справжні cookies не передавалися та helper не запускався з реальною сесією.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64; PowerShell helper пройшов синтаксичний розбір. 0.1.83 встановлено й відкрито на Android 6/API 23 та Android 13/API 33 x86_64 AVD. Фактичний імпорт не перевірявся, бо справжню сесію не передавали. Плеєр не змінювався; playback не запускався.
+
+API23 і API33 `adb shell run-as com.lowtube.android id` повернув UID самого застосунку, тож preflight debug APK проходить на обох емуляторах. Безпечний canary-запис у `filesDir` не виконався: команда передачі була відхилена політикою середовища. Отже, runtime copy/delete helper-а й імпорт сесії лишаються неперевіреними.
+
+## Версія 0.1.84 — 2026-11-22
+
+Profile → How to connect тепер усіма трьома мовами пояснює два ручні варіанти: імпорт користувацького Netscape `cookies.txt` або Windows LowTube helper з `-Serial` та `-TransferConfirmed`. Інструкція вимагає використати нову сесію після відкликання старої; жодних cookies під час цієї зміни не передавали. Плеєр не змінювався.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для трьох ABI. 0.1.84 встановлена й відкрита на Android 6/API 23 та Android 13/API 33 AVD. Зміна лише localized setup copy; playback не запускався.
+
+## Версія 0.1.85 — 2026-11-22
+
+На мініатюрі картки тепер показується компактний бейдж тривалості; для Shorts і трансляцій бейдж відображає тип контенту. Це наближає основну стрічку до YouTube-патерну та дозволяє швидше відрізняти короткі відео й live-картки без відкриття плеєра.
+
+Збірка `:app:assembleDebug --offline --no-configuration-cache` успішна. 0.1.85 встановлена й відкрита на Android 6/API 23 x86_64 та Android 13/API 33 x86_64 емуляторах. На обох скриншотах бейдж 5:52 видно поверх thumbnail; API23 Home також відкритий українською. Відео не запускалося.
+
+## Версія 0.1.86 — 2026-11-22
+
+Публічні відеокартки тепер переносять count з `viewCountText`/`shortViewCountText` legacy-renderer-ів та metadata rows сучасних lockup-карток у вже наявну модель `VideoItem.viewCount`. Компактні `K/M/B` і локалізовані тисячі/мільйони/мільярди розбираються без додаткового запиту на кожне відео. У стрічці view count показується поруч із датою; тривалість уже винесена на thumbnail badge з 0.1.85.
+
+Збірка `:app:assembleDebug --offline --no-configuration-cache` успішна. Реальна For you картка з `22,173` переглядами показала кількість на Android 13/API33 та її український формат `22 173 переглядів` на Android 6/API23. Обидва AVD лишилися у foreground. Плеєр не змінювався й відео не запускалося.
+
+## Версія 0.1.87 — 2026-11-22
+
+Повторна зміна якості тепер зберігає останній підтверджений MediaItem як rollback baseline, якщо попередній quality switch ще не просунувся на 3 s. Раніше дві швидкі зміни на паузі могли замінити робочий baseline неперевіреним потоком; після 403 другий відкат тоді повертався до першої, теж непідтвердженої якості. Baseline замінюється після прогресу або коли змінюється відео/черга.
+
+`PlaybackQualityRollbackAcceptanceTest` пройшов 2/2 на Android 6/API23. Оскільки змінена поведінка плеєра, виконано один playback acceptance: 720p itag 136 з audio fallback itag 18 на API23 стартував з 28 646 ms і був зупинений на 30 739 ms (2,093 s), `loadErrors=0`, без PlaybackException; тест має жорсткий ліміт <2 хв. 0.1.87 після тесту встановлена й відкрита на Android 6/API23 та Android 13/API33 AVD. Повторне відтворення не виконувалося.
+
+## Версія 0.1.88 — 2026-11-22
+
+Імпорт сесійних cookies тепер очищає тимчасові raw-byte масиви одразу після розбору: нульовими заповнюються і повернута копія даних, і внутрішній буфер читання, також при перевищенні ліміту чи помилці парсингу. Зашифрована Android Keystore-сесія та cookie objects, потрібні для верифікації/роботи акаунта, не змінені. Плеєр не змінювався; playback не запускався.
+
+Після запуску 0.1.88 зроблено три idle-знімки на кожному AVD з інтервалом 5 s. Android 6/API23: PSS 53 064–53 096 KiB, swap 0; в одному `top`-знімку RSS 89 780 KiB і CPU 0%; системна RAM 2 050 340 KiB total / 1 615 435 KiB free (один знімок). Android 13/API33: PSS 121 860–121 930 KiB, RSS 201 916–201 980 KiB, SwapPss 212 KiB, CPU 0.1% за `dumpsys cpuinfo` / 0.0% в одному `top`-знімку; RAM 2 012 912 KiB total / 760 984–762 496 KiB available. Це точкові idle-виміри емуляторів, не benchmark і не вимірювання Xiaomi Pad 6.
+
+## Версія 0.1.89 — 2026-11-22
+
+Після невдалого перемикання якості з HTTP 403 плеєр один раз повторює розв'язання потоку через WEB-first InnerTube-клієнт для тієї самої висоти, зберігаючи позицію, швидкість, pause/play і зовнішні аудіо/субтитри. Повтор позначається як виконаний, щоб не утворити цикл; якщо альтернативний resolve також не спрацьовує, відновлюється збережений MediaItem. Це обмежене відновлення і не генерує GVS PO Token.
+
+Збірка `:app:assembleDebug :app:assembleDebugAndroidTest --offline --no-configuration-cache` успішна; APK має minSdk 23 і ABI armeabi-v7a, arm64-v8a та x86_64. Один адресний `selected720pAtSavedPositionPlaysWithout403AndStopsWithinTwoMinutes` на API23 пройшов за 5,24 s: вибраний 720p itag 136 просунувся з 28 646 до 30 655 ms без PlaybackException і зупинився далеко до двох хвилин. Він перевірив bounded playback path, але не змусив сервер повернути 403, тому нова WEB-first recovery-гілка ще не спостерігалася безпосередньо. APK встановлено й LowTube відкрито на API23/API33 емуляторах. Pad 6 лишився на Xiaomi Security Center `AdbInstallActivity`; нова версія на планшеті не підтверджена.
+
+Idle-знімки після запуску: API23 — PSS 52 984 KiB, swap 0, device MemTotal/MemFree 2 050 340/1 043 340 KiB; API33 — PSS 127 698 KiB, RSS 207 660 KiB, SwapPss 208 KiB, CPU 0% в одному `dumpsys cpuinfo`, device MemTotal/MemAvailable 2 012 912/719 984 KiB. Це одиничні знімки емуляторів, не benchmark і не вимірювання Pad 6.
+
+22.11.2026, API23 live MWEB signature diagnostic без Media3: на `dQw4w9WgXcQ` MWEB повернув 30 `signatureCipher` форматів. Production URL-object transform із відповідного MWEB bundle (`mz`, `g.DH`) підписав itag 18 та 313; обидва bounded CDN Range-запити відповіли HTTP 206 і 65 536 bytes. Паралельний пошук традиційного `s` call-site не знайшов його, а 22 непрямі функціональні кандидати не дали length-preserving signature; production URL-object path є окремим успішним шляхом. `reportsAlternativePublicPlayerClientVariants` пройшов 1/1 за 7,42 s test time; повний діагностичний цикл — CPU 5 233 ms / wall 5 936 ms, PSS 36 680→89 142 KiB. Це один публічний fixture та одна поточна MWEB bundle, не універсальне signature покриття й не оцінка idle runtime. Playback і повне завантаження не запускались.
+
+## Версія 0.1.75 — 2026-11-22
+
+Перемикання між Google-профілями більше не видаляє кеш підписок усіх акаунтів. Явний вихід очищає тільки записи поточного Google-профілю, а записи інших профілів зберігаються ізольовано за ключем власника; їхні кеші каналів прибираються лише коли на канал не підписаний жоден локальний чи Google-профіль. Це виправляє руйнування кешу при переході між акаунтами, внесене після переходу БД на складені owner/channel ключі.
+
+Пристрій Xiaomi Pad 6 на час змін лишався в LowTube; MediaSession була на паузі з позицією 0. Інтеракцій із відтворенням не було. Runtime-перевірка перемикання двох реальних профілів потребує доступу до другого акаунта і ще не виконана.
+
+## Версія 0.1.77 — 2026-11-22
+
+Resolver більше не вимагає `alr=yes`, щоб перевірити обмежені URL-object candidates для query `n`. Поточний MWEB fixture повертає `n`, але без цього marker; діагностика на Android 6 показала candidate, що змінює `n` зі збереженням host/path. Кожен результат і далі проходить `acceptUrlNTransform` (той самий HTTPS host/path, змінився лише `n`); неперевірені/сторонні URL відкидаються. Раніше умова `alr=yes` пропускала цей candidate і залишала resolver без придатної URL.
+
+На Android 6/API 23 bounded live acceptance пройшов: клієнти `ANDROID,WEB,IOS,MWEB`, вибрано itag 18/360p, query-`n` URL пройшов CDN HTTP 206 для рівно 65 536 bytes (без Media3). Після resolver-зміни `resolvedStreamStartsAndAdvancesWithoutReachingTwoMinutes` пройшов 1/1: тест обрізав перший item до 12 секунд, перейшов до наступного й зупинився приблизно на 13,0 s; стартова позиція була 0, збережені 15 s навмисно не відновлювалися. CPU 3 551 ms / wall 14 931 ms, PSS 26 477→51 317 KiB, RSS 57 308→84 848 KiB; це точковий acceptance sample, не benchmark. Xiaomi Pad 6 оновлено до 0.1.77, MainActivity лишилася top-resumed, MediaSession зупинена на позиції 0. Idle PSS 226 939 KiB, RSS 315 968 KiB, SwapPss 395 KiB; CPU не вимірювався, одиничний знімок.
+
+Додано безпечний лічильник `alr=yes` у resolver instrumentation output, щоб відрізняти marker coverage від кількості `n`-URL. MWEB `s` challenge перевірено через production `resolveDownloadOptions` та обмежені CDN Range-запити на Android 6/API 23 для `dQw4w9WgXcQ` і `9bZkp7q19f0`: обидва fixtures повернули obfuscated `s`, resolver створив 2 варіанти, обидва Range-запити отримали HTTP 206/65 536 bytes. У діагностиці повного player bundle точний signature call-site не знайдено, але marker candidate `mz` дав змінений вихід, що пройшов trusted URL validation і Range. Додатково `resolvesObfuscatedMwebSignatureAndPlaysOnlyFirstTwelveSeconds` пройшов для `dQw4w9WgXcQ`: Media3 відтворив 2 001 ms, decoder `OMX.google.h264.decoder`, Range HTTP 206/65 536 bytes, тестовий MediaItem обрізаний на 12 s (CPU 3 515 ms / wall 6 335 ms). Це підтверджує MWEB playback лише на одному fixture; універсальність challenge та вибір якості лишаються відкритими.
+
+Поточний наступний крок P0 — перевірити вибір двох якостей і rollback після відмови нового потоку на обмеженому fixture. Логін до приватних даних лишається окремим P0 і потребує активної імпортованої browser-session; офіційний Google OAuth client досі не налаштований.
+
+## Версія 0.1.76 — 2026-11-22
+
+Rollback при перемиканні якості тепер зберігається після початкового `STATE_READY`: попередній item, позиція, швидкість і стан відтворення лишаються доступними, поки новий потік реально не просунувся на 3 секунди. Якщо потік падає раніше, відновлюється попередня якість; якщо інший item уже активний, застарілий rollback не застосовується. Захист автоматично завершується після 60 секунд, щоб старий item не підміняв робочий потік під час пізнішої помилки.
+
+Оскільки змінено роботу player, bounded `miniPlayerPausesAndResumesTheCurrentMediaSessionItem` пройшов на Android 6/API 23 AVD (1/1); тестова позиція мала жорстку умову `<120 s`. Він підтверджує звичайний запуск та pause/resume, але не ін'єктує окремо HTTP 403 у новому quality stream, тому сам rollback після 403 ще потребує живого підтвердження. Окремий `accountCategoriesSurviveSyncAndAreRemovedOnSignOut` пройшов 1/1 на тому ж API23 AVD і перевірив, що sign-out одного власника зберігає підписки другого. Xiaomi Pad 6 не використовувався для playback і залишився на паузі.
+
+## Версія 0.1.75 — 2026-11-22
+
+У вкладці «Підписки» гостьовий стан більше не показує неактивну синхронізацію, яка пропускала шлях підключення. Кнопка `Connect YouTube` відкриває головну вкладку «Профіль», де доступний налаштований Google Sign-In або імпорт browser-session; copy уточнює обидва можливі методи. Після підключення та сама кнопка синхронізує YouTube-підписки.
+
+## Версія 0.1.73 — 2026-11-22
+
+Імпорт Netscape cookies більше не втрачає записи з однаковими доменом і назвою, але різними шляхами. `Cookie` та `SAPISIDHASH` тепер використовують cookies, що відповідають конкретному URL, а найспецифічніший шлях має пріоритет; ключ локальної бібліотеки детермінований відносно порядку рядків у файлі. Це робить browser-session суміснішим із коректними export-ами, де значення однакової назви scoped різними шляхами. Реальну сесію наразі не імпортовано, тому мережеве підтвердження лишається відкритим.
+
+## Версія 0.1.72 — 2026-11-22
+
+Попередня перевірка browser-session вимагала успішного читання `FEhistory`, тож зміна експериментального endpoint-а могла блокувати підключення профілю навіть тоді, коли приватні підписки доступні. Session preflight тепер перевіряє logged-in стан і робить запит до того самого `FEsubscriptions`, який живить вкладку підписок; історія лишається окремим експериментальним сценарієм. У цій збірці немає активних імпортованих cookies для мережевого підтвердження зміни.
+
+Після публікації на Pad 6/API33 перевірено живий пошук `dQw4w9WgXcQ`: картка `Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)` з’явилася. Під час спроби ручного відкриття налаштувань плеєр відновив локальну позицію близько 1:13 і несподівано продовжив відтворення; зупинено на 2:32. Це перевищило вказану межу 2 хвилини, тому тест якості на Pad 6 не зараховано; ролик не дограв до кінця, плеєр залишено на паузі, MainActivity повернуто на передній план. Наступний ручний тест на пристрої має починати з нульової позиції та мати жорстке обмеження тривалості.
+
+## Версія 0.1.71 — 2026-11-22
+
+Звичайне автоматичне відтворення й надалі використовує DASH адаптацію Media3. При явному виборі висоти resolver тепер передає плеєру конкретний перетворений video/audio формат замість повторного відкриття DASH manifest. Це усуває різницю між вибраною прямою парою потоків і representation URL-ами manifest при перемиканні якості. `separateAudioAnd720pVideoStartWithoutReachingTwoMinutes` пройшов на Android 6/API 23 (720p, Media3 вибрав відео та companion audio й відтворив 5 s у 15-секундному кліпі; весь тест ~9 s). На Pad 6/API 33 звичайний APK встановлено й відкрито; встановлення instrumentation APK відхилене системою як `INSTALL_FAILED_USER_RESTRICTED`, тому цей bounded test на Pad 6 не завершився. Idle snapshot після відкриття: PSS 221 336 KiB, RSS 320 948 KiB, SwapPss 445 KiB; CPU не вимірювався, це один знімок, не benchmark.
+
+## Версія 0.1.70 — 2026-11-22
+
+Backend читання приватних підписок через browser-session тепер так само відхиляє запит, якщо активний профіль підключено через окремий Google OAuth. Це захищає від застарілого UI callback, який інакше міг би прочитати дані з іншого збереженого джерела сесії; навігація вже маршрутизувала нові запити за активною ідентичністю, тепер перевірку дубльовано на межі даних.
+
+## Версія 0.1.69 — 2026-11-22
+
+Повторний виклик синхронізації підписок під час іншого запиту акаунта більше не завершується мовчки: completion отримує явну помилку зайнятого акаунтного запиту, тож екран може прибрати індикатор завантаження й запропонувати повторити дію. Раніше саме цей callback міг зависнути, хоча інші точки доступу вже повертали стан busy.
+
+## Версія 0.1.68 — 2026-11-22
+
+Персональна стрічка рекомендацій, завантажена через browser-session, тепер також передає помилку завершеної сесії до MainActivity. Раніше цей окремий Compose-шлях оминав центральний обробник 401/`LOGGED_IN=false`: він переходив на загальні рекомендації, але міг залишити профіль позначеним підключеним. Тепер застарілі credentials очищаються, стан профілю оновлюється, а покоління Home-запитів відкидає результат старої сесії. Мережевий endpoint не запускався через відсутність імпортованої сесії.
+
+## Версія 0.1.67 — 2026-11-22
+
+Відео підписок, що домішуються до стрічки «Для вас», тепер оновлюються та скидаються за поточним ключем YouTube library/account, а не лише за Google email. Browser-session профілі мають email порожнім, тому раніше перемикання між двома cookie-сесіями не запускало повторне читання кешу й могло залишити в рекомендаціях матеріали попереднього профілю. Після виходу цей кеш очищається зі стану стрічки, а завантаження читає записи лише власника поточної сесії з БД.
+
+## Версія 0.1.66 — 2026-11-22
+
+Якщо YouTube повертає чітку ознаку завершеної браузерної сесії (`LOGGED_IN=false` у конфігурації, HTTP 401 або локально прострочені cookies), LowTube тепер очищає зашифровану сесію й Keystore key та переводить профіль у стан відключеного акаунта з підказкою імпортувати свіжий `cookies.txt`. HTTP 403 не відкликає локальну сесію автоматично, оскільки він може означати обмеження endpoint-а, а не невалідні credentials. Відповіді застарілих запитів і далі не застосовуються до зміненої сесії.
+
+Мережева перевірка відкликання потребує активної browser-session, якої немає на тестовому пристрої; зміна скомпільована й встановлена без запуску playback.
+
+## Версія 0.1.65 — 2026-11-22
+
+`YouTubeBrowserSessionStore.load()` після запуску більше не залишає пошкоджену, непридатну до відновлення або локально прострочену зашифровану сесію на пристрої: непридатні credentials та їхній Keystore key очищаються разом. Читання лишається через `AtomicFile.openRead()`, щоб система могла відновити резервну копію після незавершеного атомарного запису. Валідну сесію код не змінює. Серверне відкликання cookies без запиту до YouTube під час роботи акаунта все ще потребує окремої runtime-перевірки.
+
+## Версія 0.1.64 — 2026-11-22
+## Версія 0.1.64 — 2026-11-22
+
+Локальний кеш YouTube-підписок тепер має складений ключ з власника сесії та ID каналу. До цього `channel_id` був єдиним первинним ключем, а оновлення списку одного акаунта видаляло рядки всіх акаунтів; канали, на які підписані кілька акаунтів, не могли зберігатися окремо. Оновлення й відписка тепер змінюють лише відповідного власника, а спільний кеш відео каналу зберігається, поки на канал підписаний хоча б один акаунт або локальний профіль. Міграція БД з v10 переносить наявні рядки без втрати категорій та часу синхронізації.
+
+Зміна закриває локальну ізоляцію та збереження кешованих підписок різних акаунтів на рівні схеми й запитів. Віддалене завантаження приватних списків усе ще потребує runtime-перевірки з імпортованою YouTube browser-session; playback не змінювався.
+
+## Версія 0.1.63 — 2026-11-22
+
+Імпорт YouTube browser-session тепер показує локалізовану причину за етапом, де виникла помилка: читання/формат cookies.txt, серверна перевірка сесії або її зашифроване збереження. Для серверної перевірки підказка просить перевірити мережу або вибрати свіжий експорт. Текст винятку не виводиться, щоб не показати чутливу URL/авторизаційні дані. Скасування coroutine тепер поширюється штатно, а не показується як помилка імпорту. Реальний cookie import не перевірявся через відсутність імпортованої сесії на пристрої.
+
+У наступному account milestone залишаються runtime-перевірки приватних підписок, історії, Watch later і очищення сесії після виходу. Авторизація через офіційний Google OAuth і далі не налаштована; браузерна сесія лишається альтернативним шляхом.
+
+Збірка `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. `0.1.63-android-dev` (versionCode 64, minSdk 23) встановлено на Xiaomi Pad 6; MainActivity відкрита, playback не запускався. Знімок після відкриття: PSS 220 454 KiB, RSS 311 892 KiB, SwapPss 449 KiB; CPU окремо не вимірювався, це одиничний знімок, не benchmark.
+
+## Версія 0.1.62 — 2026-11-22
+
+У `PlaybackScreen` під час підключення MediaController тепер одразу зчитуються його поточні `Tracks` і метадані item-а; раніше екран очікував наступний `onTracksChanged`, який міг не повторитися для вже підготовленої MediaSession. Це повертало порожній список якості після відкриття активного міні-плеєра навіть тоді, коли роздільності вже були в metadata.
+
+На Xiaomi Pad 6 після оновлення з відновленим елементом меню показало Auto, 360p, 720p, 480p, 240p і 144p. Вибір 720p змусив resolver узяти Android `itag 136` H.264 720p та companion AAC `itag 140`; Media3 буферизував і продовжив відтворення з 23,1 до 52,5 s без HTTP/Media3 error (`PlaybackState.error=null`). Це bounded test <2 хв, але лише один публічний fixture; старий 403 на Pad повторно не виник, його загальне усунення для різних кліпів і клієнтів ще потребує подальшої перевірки.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. `0.1.62-android-dev` (versionCode 63, minSdk 23) встановлено на Xiaomi Pad 6; MainActivity top-resumed, item залишено на паузі. Три 5-секундні post-playback зразки: CPU 0,0% кожен; PSS 255 896–258 108 KiB, RSS 359 308–360 968 KiB, SwapPss 132–207 KiB. Це точкові idle samples після короткого playback, не benchmark.
+
+## Версія 0.1.61 — 2026-11-22
+
+Почато P0-діагностику HTTP 403 при виборі якості. Знайдено розбіжність: запит InnerTube використовував `clientName=ANDROID`, але віддавав Windows/Chrome User-Agent; той самий desktop UA потім передавався Media3 для CDN URL, отриманих Android-клієнтом. Тепер Android UA формує client version і фактичні Android release/model/build поля; однаковий UA передається у JSON-контексті player API, HTTP-заголовку player-запиту та Media3 metadata. Додатково виправлено передачу списку доступних роздільностей у MediaSession-resumption metadata, інакше UI відновленого відео показував лише «Автоматично». Це виправляє узгодженість клієнтської ідентичності й відкриває вибір якості після відновлення, але ще не доводить усунення 403: наявність/відсутність потрібного YouTube PO token для вибраного потоку треба відрізнити за короткою перевіркою.
+
+Збірку 0.1.61 успішно зібрано для armeabi-v7a, arm64-v8a й x86_64. На Pad 6 bounded програвання публічного відео стартувало на 360p з Android UA без Media3 error і було поставлене на паузу на 100,15 s (<2 хв). Перший UI-прогін показав лише «Автоматично» через втрату списку роздільностей під час MediaSession resumption; передача metadata виправлена, але quality menu після виправлення на Pad ще не підтверджене.
+
+На Android 6/API23 AVD цільовий `separateAudioAnd720pVideoStartWithoutReachingTwoMinutes` пройшов 1/1: resolver обрав H.264 `itag 136` 720p та AAC `itag 140`; Media3 підготував обидві доріжки, програв 5 029 ms і завершився без помилки. Сукупний `connectedAndroidTest` повернув помилку через `INSTALL_FAILED_USER_RESTRICTED` на фізичному Pad під час встановлення instrumentation APK; саме API23 testcase успішний за його JUnit XML/logcat. Після Gradle cleanup APK 0.1.61 повернуто на Pad через системний інсталятор; Play Protect перевірив і позначив його безпечним, зайвий дозвіл невідомих інсталяторів відкликано, MainActivity знову top-resumed. Збіжність формату 720p підтверджена на API23, але саме перемикання якості з UI та повторення колишнього 403 на Pad лишаються відкритими P0.
+
+## Версія 0.1.60 — 2026-11-22
+
+Під час заміни імпортованої browser-сесії тепер скасовуються застарілі account-request покоління, очищається UI-стан профілю/історії/плейлистів за зміненим ідентифікатором сесії, а результати історії та списку плейлистів застосовуються тільки якщо сесія досі та сама. Cookie-session history/subscription loaders також перевіряють очікуваний library key до й після запиту. Це запобігає показу приватної історії чи плейлистів попереднього акаунта після перемикання сесії. Реальне перемикання двох акаунтів на Pad не перевірялося; зміна скомпільована без playback-тесту.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. `0.1.60-android-dev` (versionCode 61, minSdk 23) встановлено на Xiaomi Pad 6; `MainActivity` top-resumed, MediaSession `IDLE`, playback не запускався. Після 10 s idle: CPU 0.0% одного ядра, PSS 237 201 KiB (231,6 MiB), RSS 328 816 KiB (321,1 MiB), SwapPss 573 KiB; системна RAM 5 746 340/899 472 KiB total/available. Це одиничний знімок, не benchmark.
+
+## Версія 0.1.59 — 2026-11-22
+
+Browser-session акаунти тепер можуть завантажувати власний список YouTube-плейлистів і вміст вибраного приватного плейлиста, з continuation-пагінацією й обмеженнями кількості сторінок/елементів. Запити маршрутизуються через уже зашифровану browser-сесію; Google OAuth шлях лишився окремим. Watch later продовжує показуватися як системний плейлист. Приватний `FEplaylist_aggregation` endpoint і дані реального акаунта на Pad 6 цього разу не перевірялися через відсутність імпортованої сесії; функція скомпільована, але runtime acceptance залишається відкритим.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. `0.1.59-android-dev` (versionCode 60, minSdk 23) встановлено на Xiaomi Pad 6; `MainActivity` top-resumed, MediaSession `IDLE`, playback не запускався. Після 10 s idle: CPU 0.0% одного ядра, PSS 237 858 KiB (232,3 MiB), RSS 328 492 KiB (320,8 MiB), SwapPss 575 KiB; системна RAM 5 746 340/997 180 KiB total/available. Це одиничний знімок, не benchmark.
+
+## Версія 0.1.58 — 2026-11-22
+
+Імпорт `cookies.txt` тепер підтверджує сесію не тільки за `LOGGED_IN` у homepage bootstrap, а й за успішною відповіддю приватної сторінки YouTube History з перевіркою структури browse-відповіді. Це read-only preflight, який виявляє сесію, що виглядає дійсною у cookies, але не дає доступу до приватних даних, до запису її на пристрій. Реальну сесію не імпортовано на Pad 6, тому account acceptance очікує користувацький cookie-файл.
+
+## Версія 0.1.57 — 2026-11-22
+
+Cookie-заголовок приватних account-запитів тепер відбирає cookies за фактичним URL-шляхом (`/youtubei/...`) і застосовує межову перевірку шляху, а не простий префікс. Це дозволяє browser-export cookies зі шляхом `/youtubei` працювати на InnerTube browse/edit запитах і не надсилати їх на схожий, але інший шлях. Cookie для початкового HTML bootstrap як і раніше відбираються для `/`. Код побудовано для перевірки компіляції; реальна cookie-сесія на Pad 6 відсутня, тому мережевий account acceptance лишається незавершеним.
+
+## Версія 0.1.56 — 2026-11-22
+
+Виправлено доступ до історії в Profile для альтернативної YouTube browser-session авторизації: кнопка оновлення раніше перевіряла лише Google email, хоча Navigation вже підтримував завантаження з імпортованою cookie-сесією. Тепер підключена Google- або browser-сесія може запускати читання історії; для гостьового профілю кнопку лишено вимкненою. Сам приватний endpoint не викликався, бо на цьому пристрої не імпортовано користувацький `cookies.txt`; реальне читання даних і sign-out acceptance залишаються P0.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. `0.1.56-android-dev` (versionCode 57, minSdk 23) встановлено на Xiaomi Pad 6; `MainActivity` top-resumed, MediaSession `IDLE`, playback не запускався. Після 5 s idle: CPU 0% одного ядра, PSS 239 629 KiB (234,0 MiB), RSS 330 312 KiB (322,6 MiB), SwapPss 362 KiB; системна RAM 5 746 340/889 560 KiB total/available. Це одиничний післяінсталяційний знімок, не benchmark.
+
+## Версія 0.1.55 — 2026-11-22
+
+Плеєр тепер додає сумісний прямий аудіопотік до video-only MP4/WebM формату та зливає доріжки через Media3. Для MP4 вибирається AAC, для WebM — Opus на Android 10+ або Vorbis на старіших рівнях. Якщо окрему доріжку підібрати не вдалося, resolver використовує доступний muxed формат, а не запускає відео без звуку. User-selected external audio зберігає пріоритет. Companion audio metadata передається і при відновленні playback-сесії. Вибір відео-only 720p не змінено й поки не підтверджено.
+
+Обмежена мережева діагностика на Android emulator підтвердила для `dQw4w9WgXcQ` 720p H.264 `itag 136` і парний AAC `itag 140`: обидва прямі URL прийняли `Range: bytes=0-65535` з HTTP 206, `video/mp4` / `audio/mp4` і передали по 65 536 bytes. `playbackStarted=false`; Media3 не запускався. Це підтверджує доступність початку обох потоків, але не повне декодування чи причину попереднього 403. Test APK інстальовано на емулятор; встановлення instrumentation APK на Pad 6 було відхилене пристроєм (`INSTALL_FAILED_USER_RESTRICTED`), тому діагностика виконана лише на емуляторі. LowTube на Pad 6 лишився відкритим на MainActivity.
+
+Після цієї перевірки вузький Media3 acceptance на Android 6/API23 AVD використав ту саму пару: декодер підготував відео та аудіо доріжки, обидві були selected, помилок не виникло; кліп обрізаний на 15 s і плеєр зупинено на 5,064 s (<2 хв). Логи: video `itag 136`, 720p H.264 `avc1.4D401F`; audio `itag 140`, AAC `mp4a.40.2`; `playbackStarted=true`. Злитий adaptive формат тепер підтверджений на Android 6 емуляторі; попередній 403 не відтворювався ні двома короткими Range-запитами, ні цією 5-секундною сесією. Плеєр приймав лише тестовий процес на AVD; LowTube лишився top-resumed та paused на Pad 6.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64; APK встановлено на Xiaomi Pad 6 і Android 6/API23 x86_64 AVD. На Pad 6 один playback-перезапуск після зміни плеєра відновив `dQw4w9WgXcQ` з попередньої позиції 67,1 s; Auto залишився на muxed 360p `itag 18`. Сесію поставлено на паузу нижче 2 хв. Перемикання 720p не було активоване, тож запуск пари 720p-відео+аудіо й попередній CDN HTTP 403 залишаються неперевіреними. MainActivity лишилася top-resumed на Pad 6 та відкрилась на API23 AVD.
+
+5-секундний зріз після паузи: CPU 4,2% одного ядра, PSS 227,0 MiB, RSS 157,6 MiB, peak RSS 233,8 MiB, системна RAM 5 612/676 MiB total/available. Це короткий point sample, не benchmark.
+
+## Версія 0.1.54 — 2026-11-22
+
+Додано безпечний resolver-лог: клієнт YouTube, кількість і короткий перелік форматів, `itag`, висота, кодек, muxed/adaptive та лише прапорець присутності `n`; після резолву окремо видно вибраний формат. URL, query values, cookies і токени не логуются. Це діагностична зміна, не виправлення 403.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK встановлено на Xiaomi Pad 6 та Android 6/API23 x86_64 AVD; MainActivity відкрито на обох. Один bounded playback-перезапуск зроблено через зміну діагностики resolver-а: на публічному Rick Astley (`dQw4w9WgXcQ`) Android client повернув 30 прямих форматів; Auto вибрав muxed H.264 `itag 18` 360p. У переліку був H.264 `itag 136` 720p як окремий video-only формат, URL не мав `n`; DASH manifest відсутній. Медіапозиція зупинена на 67,1 s (<2 хв). Меню 720p цього разу не активовано, тому HTTP 403 не відтворено і його причина не встановлена. LowTube повернуто на передній план Pad 6, MediaSession лишено PAUSED.
+
+Після короткого playback, у 5-секундному sample: CPU 4,6% одного ядра, PSS 233,7 MiB, RSS 159,9 MiB, peak RSS 231,1 MiB, системна RAM 5 612/785 MiB total/available. Це одиночний післятестовий зріз, не benchmark.
+
+## Версія 0.1.53 — 2026-11-22
+
+У Profile додано зрозумілу інструкцію альтернативного підключення акаунта, коли Google OAuth для збірки не налаштований: увійти в YouTube у контрольованому браузері, експортувати Netscape `cookies.txt`, передати на пристрій і імпортувати. Інструкція попереджає, що файл є обліковими даними, просить видалити його копію після імпорту та описує перевірку, шифрування Android Keystore і видалення сесії при виході. Кнопка відкриває системний імпорт після ознайомлення. Це робить наявний browser-session шлях зрозумілішим, але не є вбудованим Google Sign-In; реальний OAuth/client configuration та acceptance залишаються P0.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. `0.1.53-android-dev` (versionCode 54, minSdk 23) встановлено на Xiaomi Pad 6 і Android 6/API23 x86_64 AVD; MainActivity на обох відкрита. На планшеті вручну відкрито Profile та guide dialog у російській локалі; текст пояснював Netscape export, USB-перенесення, поводження з експортом як паролем і шифрування сесії. Сам cookie-файл не вибирався, сесія не імпортувалася і приватні account запити не надсилалися. MediaSession лишилася `IDLE`; плеєр не запускався. Післястартові три point samples Pad 6: CPU 0,0% у кожному, PSS 214,8–216,8 MiB, RSS 311,8–313,0 MiB, SwapPss 0,16 MiB. RAM системи: 5 611,7/1 031,1 MiB total/available (один зріз). Це короткі післястартові виміри, не benchmark.
+
+APK опубліковано у GitHub `android` commit `19f6b19`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.53.apk). Віддалений APK збігається з локальним: 24 846 461 bytes, SHA-256 `80DD02E642E96F2F50BD5C7C20BDC09643125110F55D89EB1D23172AF1F5A151`.
+
+## Версія 0.1.52 — 2026-11-22
+
+Виправлено передачу HTTP User-Agent: раніше resolver визначав його для клієнта потоку, але PlaybackService завжди застосовував фіксований Windows Chrome User-Agent. Тепер User-Agent зберігається в metadata media item і використовується окремою MediaSource/DataSource фабрикою для відповідного потоку. Це усуває неузгодженість клієнтських заголовків, але не прибрало 403 конкретного direct `720p` формату.
+
+Додано fallback для невдалого перемикання якості: якщо новий item дає player error, LowTube відновлює попередній media item, позицію та play/pause/speed і показує локалізоване повідомлення. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. `0.1.52-android-dev` (versionCode 53, minSdk 23) встановлено на Xiaomi Pad 6 та Android 6/API23 x86_64 AVD; AVD відкрив MainActivity без відтворення й fatal exception. На Pad 6 повторний bounded playback стартував близько 93 s із раніше збереженої позиції; вибір 720p знову отримав HTTP 403, після чого попередній потік відновився, MediaSession лишилася PAUSED на 113,1 s з `error=null`. Увесь програний media-time залишався нижче двох хвилин. Тому quality rollback прийнято, а успішне cross-resolution playback ще ні.
+
+Три післятестові зразки на Pad 6: CPU 3,7%, 0,0%, 0,0%; PSS 248,5–248,8 MiB, RSS 349,6–350,0 MiB, SwapPss 0,13 MiB. RAM системи: 5 611,7/778–778,2 MiB total/available. Це короткі point samples після player/network activity, не benchmark.
+
+APK опубліковано у GitHub `android` commit `ded9ce8`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.52.apk). Віддалений APK звірено з локальним: 26 142 444 bytes, SHA-256 `8645F1D80876E12CDCCF54E7762718F14C9E33C6DE2DA53E3E5B1239B14C128C`.
+
+## Версія 0.1.51 — 2026-11-22
+
+Розширено меню якості: окрім Media3 video tracks, воно показує прямі роздільності, які повернув власний resolver, але яких немає як окремих Media3 tracks. Вибір такої роздільності повторно резолвить відео на вибрану висоту; `Auto` резолвить найкращий доступний формат. Перемикання зберігає позицію, швидкість, Play/Pause, зовнішні аудіо/субтитри та queue playlist; глобальні height/FPS/H.264 обмеження застосовуються й далі. Перевірка переходу між двома доступними якостями ще очікує live fixture з кількома форматами; відтворення цієї версії перевіряти тільки для зміни плеєра й не довше 2 хвилин.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. `0.1.51-android-dev` (versionCode 52, minSdk 23) встановлено на Xiaomi Pad 6 та Android 6/API23 x86_64 AVD; обидва MainActivity відкрилися, AVD не починав playback. На Pad 6 відкрито публічний ролик Discovery; quality menu показало `Auto`, `360p`, `720p`, `144p`. Перемикання на `720p` зберегло playhead приблизно на 60,3 s, але CDN відповів HTTP 403 і Media3 перейшла в Source error. Відтворення припинене до 2 хвилин, причина означає, що multi-resolution switch ще не прийнятий на цьому fixture. MainActivity лишилася top-resumed; FATAL EXCEPTION не знайдено. Після зупинки: три виміри PSS 230,8–231,9 MiB, RSS 337,5–338,6 MiB, SwapPss 0,14 MiB; `top` показав 0,0% CPU в одному idle-зразку; системна RAM 5 611,7/1 020,1 MiB total/available. Це точкові післятестові виміри, не benchmark.
+
+APK опубліковано в GitHub `android` commit `b8fc640`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.51.apk). Віддалений APK звірено з локальним: 24 825 974 bytes, SHA-256 `3CB8DE9DCEE25F9C519DD688476B7D1B9F23B00F52EE9DD1F15DFE00AB008205`.
+
+## Версія 0.1.50 — 2026-11-22
+
+У мініплеєрі додано компактну дію закриття з доступною локалізованою назвою. Вона зупиняє та очищає поточний MediaSession item, прибирає мініплеєр і видаляє його checkpoint; локальна історія перегляду та черга не очищаються. Рядок мініплеєра лишається переходом у повний плеєр, окремі Pause/Play продовжують керувати відтворенням. Локалізація EN/UK/RU.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64; APK 0.1.50 встановлено через ADB на Xiaomi Pad 6. Після force-stop застосунок відновив відкладену MediaSession без autoplay. Натиснув Play у мініплеєрі: MediaSession перейшла у PLAYING на позиції 75,9 s; натиснув Close — стан став `NONE`, позиція обнулилася, metadata очистилася. `lowtube_playback_session.xml` після закриття містив порожній `<map />`, а мініплеєр зник зі стрічки. Відео лишалося нижче 2 хв; MainActivity підтверджена top-resumed. Ту саму збірку окремо встановлено на Android 6/API23 x86_64 AVD: MainActivity відновилася у foreground, у доступному UI були вкладки For you/Search/Subscriptions/Profile, категорії фіду та картки рекомендацій; playback не запускався й аварійного завершення не зафіксовано.
+
+Після закриття — три idle point samples: CPU 0,0%, PSS 224,4–238,9 MiB, RSS 325,3–338,2 MiB, SwapPss 0,14–0,22 MiB. Перший зразок містив короткий перехідний вищий PSS; це точкові виміри, не benchmark.
+
+APK опубліковано у GitHub `android` commit `e7f0ebb`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.50.apk). Віддалений APK звірено з локальним: 24 825 973 bytes, SHA-256 `7187CFF717E774F6C461D7E4A9CFC5B52187897FC86EE7B4C167AE7AD459E74E`.
+
+## Версія 0.1.49 — 2026-11-22
+
+## Версія 0.1.49 — 2026-11-22
+
+На watch-сторінці додано меню **Якість**. Воно відображає підтримувані Media3 video tracks за роздільністю та частотою кадрів (наприклад, `1080p` або `720p60`), розрізняє однакову якість різними кодеками та позначає вибраний трек. Ручний override застосовується до поточної Media3 сесії; **Автоматично** прибирає override і повертає адаптивний вибір. Глобальні max-height, FPS і H.264-переваги лишаються обмеженнями й не обходяться меню якості. Локалізація EN/UK/RU.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64; APK 0.1.49 встановлено через ADB на Xiaomi Pad 6. На публічному `aqz-KE-bpKQ` меню показало `Автоматично` та єдиний доступний трек `360p`; його вибір не зламав MediaSession. Відтворення тривало лише фрагментами й було призупинене на 72,9 s (<2 хв). Тест підтверджує меню та доступний трек цього ролика, але не перемикання між кількома якостями: альтернативного треку resolver/Media3 для цього сеансу не надав.
+
+Після повернення на головний екран три короткі idle-зразки: CPU 0,0%, PSS 228,1–229,1 MiB, RSS 329,7–330,6 MiB, SwapPss 0,13 MiB. Це точкові виміри, не benchmark. MainActivity лишилася top-resumed; попередня MediaSession лишилася paused.
+
+APK опубліковано у GitHub `android` commit `2bb3ba4`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.49.apk). Віддалений файл звірено з локальним: 24 824 779 bytes, SHA-256 `7BC083763671D5D0AC3824AC1B4EA45A88B0C4FAA25D3A742CEEF640B0C85BE9`.
+
+## Версія 0.1.48 — 2026-11-22
+
+## Версія 0.1.48 — 2026-11-22
+
+У resolver-і YouTube MWEB URL-object `n` fallback тепер обмежений URL, що мають точний query marker `alr=yes`. Кандидатний fallback запускається тільки після того, як звичайна функція URL `n`-transform і generic `n` transform не дали безпечного результату; успішний вихід проходить наявну перевірку незмінності HTTPS host/path та фактичної зміни `n`. Евристичні функції з player bundle більше не пробуються для довільних `n` URL.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK встановлено через ADB на Xiaomi Pad 6. Короткий live sanity check `Big Buck Bunny` показав MediaSession `PLAYING` на позиції 2,9 s; playback призупинено біля 11,9 s, значно раніше за межу 2 хв. Цей fixture підтверджує, що звичайний playback лишився працездатним, але не запускає спеціально MWEB `alr=yes` fallback; його live acceptance залишається відкритим. MainActivity лишилася top-resumed, playback — paused.
+
+Після паузи зроблено чотири короткі виміри процесу в Player UI: PSS 229,9–231,1 MiB, RSS 328,2–329,3 MiB, SwapPss 0,13 MiB; CPU був 0% у трьох зразках, один перехідний зразок показав 11,1%, а наступний settled sample — 0%. Це точкові виміри після короткого playback, не benchmark.
+
+APK 0.1.48 опубліковано в GitHub `android` commit `a09821e`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.48.apk). SHA-256 віддаленого APK звірено з локальним: `039A198F1ED20E8A3500932AFA1C6CCBB79FF352BD93B32CBB7B5389644127D2`.
+
+## Версія 0.1.47 — 2026-11-22
+
+## Версія 0.1.47 — 2026-11-22
+
+У Profile тепер явно показується, що в цій збірці Google OAuth не налаштований: кнопка входу не запускається й не завершується хибним повідомленням про скасування. Основним доступним шляхом є явний імпорт YouTube `cookies.txt` у Netscape форматі; копіювання браузерного профілю автоматично не виконується. Довідка пояснює шифрування імпортованих YouTube cookies на пристрої та доступні дії сесії: історія (експериментальний endpoint), підписки, Watch later та оцінки. Локалізацію оновлено EN/UK/RU.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. На Android 6/API23 AVD вручну відкрито Profile і перевірено повідомлення про недоступний OAuth, відсутність кнопки Sign in та перехід кнопки імпорту до системного вибору файлу. Сесію не імпортували; приватні API та авторизовані дії не викликалися. Player не змінювався, відтворення не перевірялося. Після початкової відмови ADB (`INSTALL_FAILED_USER_RESTRICTED`) APK 0.1.47 встановлено на Xiaomi Pad 6 через Download → Package Installer; Play Protect перевірив його та показав «Цей додаток безпечний». MainActivity лишилася top-resumed.
+
+APK: 24 807 930 bytes, SHA-256 `3F0B203D23CF996BAC9A715C7965410AD960B5E18CD9820C2629168A182F01FB`.
+
+Вихідний код — commit `05b066e` у `codex/android-shorts-continuation`; APK опубліковано в commit `ca9bd16`, оновлений результат фізичного встановлення задокументовано commit `bfe5730` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.47.apk). Віддалений файл перевірено: розмір і SHA-256 збігаються з локальною збіркою.
+
+## Версія 0.1.46 — 2026-11-22
+
+На сторінці перегляду відео додано розділи YouTube, розпізнані зі стандартних часових міток у description. Горизонтальні локалізовані chips показують час і назву; натискання переходить до відповідної позиції в поточному Media3 item. Парсер відхиляє неповний список, якщо немає старту 0:00, менше трьох розділів або інтервали коротші за 10 секунд; обмежує список сотнею розділів. Підтримуються формати `m:ss`, `mm:ss`, `h:mm:ss` і timestamp у квадратних дужках.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. На Android 6/API23 bounded playback acceptance пройшов: перший item був обрізаний до 12 s, наступний item просунувся до 1 050 ms, відтворення зупинене до 2 хв. Тест перевіряє стабільність stream/player, але не розміщення chapter chips на живому chaptered ролику. Xiaomi Pad 6 відхилив оновлення APK через `INSTALL_FAILED_USER_RESTRICTED`; фізичне встановлення 0.1.46 ще не підтверджено. Стара app UI після відмови не підтверджена активною.
+
+APK: 25 028 635 bytes, SHA-256 `02EF39E840CDDB1E08205B6E580671AA63F7B106F98974A878F70F2F6754CCE7`.
+
+Вихідний код — commit `4b94ad3` у `codex/android-shorts-continuation`; APK і release metadata — commit `9c0341b` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.46.apk). Віддалений APK перевірено: розмір і SHA-256 збігаються з локальною збіркою.
+
+## Версія 0.1.45 — 2026-11-22
+## Моніторинг ресурсів на Xiaomi Pad 6
+
+22.11.2026: після запуску LowTube у передньому плані знято три `top`/`dumpsys meminfo` вибірки з інтервалом 5 секунд: CPU процесу — 0,0% у кожній, PSS — 231 473–231 666 KiB, RSS — 329 092–329 328 KiB, SwapPss — 150 KiB. Пристрій ідентифікувався через ADB як `pipa` / `23043RP34G`; LowTube лишився відкритим. Це короткий idle snapshot поточної збірки 0.1.45, не benchmark і не вимір активного пошуку чи відтворення.
+
+22.11.2026: після встановлення та запуску 0.1.47 на тому самому Pad 6 знято три короткі foreground вибірки з інтервалом 5 секунд, без активної взаємодії: CPU процесу — 0,0% у всіх трьох, PSS — 175 374–175 656 KiB, RSS — 263 504–263 680 KiB, SwapPss — 151 KiB. Це початковий snapshot після оновлення, не benchmark і не вимір активного відтворення.
+
+## Версія 0.1.45 — 2026-11-22
+
+У секції коментарів додано розгортання відповідей: якщо thread renderer має reply continuation, кнопка завантажує окрему сторінку й показує автора, текст і лайки; подальші сторінки мають власний continuation, який не змішується з пагінацією верхніх коментарів. Стани завантаження та помилки локалізовані EN/UK/RU. Реальну структуру live reply response і роботу continuation цього разу не перевіряв.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.45-android-dev`, versionCode 46, minSdk 23 встановлено на Xiaomi Pad 6 і Android 6/API23 AVD; MainActivity лишилася top-resumed на Pad 6. Player behavior не змінено, playback не запускався. Foreground startup snapshot Pad 6: CPU 3,7%, PSS 253 730 KiB, RSS 347 028 KiB, SwapPss 577 KiB; CPU знятий одразу після запуску, не idle benchmark.
+
+APK: 24 789 226 bytes, SHA-256 `B2F77EA8738555F4CA7BAA4CFB07AA1E663838FE8F0D6EE7160443408B632713`.
+
+Вихідний код — commit `b672b8e` у `codex/android-shorts-continuation`; APK і release metadata — commit `0630352` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.45.apk). Віддалений файл збігається з локальною збіркою за розміром і SHA-256.
+
+## Версія 0.1.44 — 2026-11-22
+
+Персональна стрічка тепер має явний fallback: якщо OAuth або приватний `FEwhat_to_watch` не відповідає, For you завантажує загальні тематичні рекомендації та позначає їх у UI як неперсональні. Якщо збій трапляється під час персональної пагінації, стрічка перезапускається з першої загальної сторінки та надалі використовує її continuation, без змішування токенів різних джерел. Це зберігає доступ до рекомендацій навіть без налаштованого OAuth. Runtime fallback не інжектувався, тому поведінка підтверджена збіркою, а не живим збоєм сервера.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.44-android-dev`, versionCode 45, minSdk 23 встановлено на Xiaomi Pad 6 та Android 6/API23 AVD; MainActivity лишилася top-resumed на Pad 6. Player behavior не змінено, playback не запускався. Foreground snapshot Pad 6: CPU 0,0%, PSS 251 477 KiB, RSS 347 984 KiB, SwapPss 460 KiB; одиничний знімок, не benchmark.
+
+APK: 24 786 956 bytes, SHA-256 `E19DF85BF1597B93B56BF76EAB3F74BB87D41BBBC6FD70959A063A69B531504B`.
+
+Вихідний код — commit `bfabb93` у `codex/android-shorts-continuation`; APK і release metadata — commit `5b5843b` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.44.apk). Віддалений APK звірено за розміром і SHA-256.
+
+## Версія 0.1.43 — 2026-11-22
+
+Персональну вкладку **For you** для підключеного Google-акаунта під’єднано до експериментального YouTube InnerTube `FEwhat_to_watch` із OAuth access token та read-only дозволом; для імпортованої browser-сесії вже наявний той самий персональний шлях, а гостьові тематичні рекомендації не змінені. Дозвіл запитується під час відкриття персональної стрічки. Endpoint приватний і може змінитися; live запит із Google-токеном та пагінацію не перевіряв, тож сумісність цього шляху не підтверджена.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.43-android-dev`, versionCode 44, minSdk 23 встановлено на Xiaomi Pad 6 і Android 6/API23 AVD; `MainActivity` лишилася top-resumed на Pad 6. Player behavior не змінено, playback не запускався. Foreground snapshot Pad 6: CPU 0,0%, PSS 257 411 KiB, RSS 346 600 KiB, SwapPss 462 KiB; точковий знімок, не benchmark.
+
+APK: 24 786 203 bytes, SHA-256 `63CB7C6B832218AC61C6011FD7BA6DB9C6E412A55E926EBB02E262AB5E9CAB7B`.
+
+Вихідний код — commit `dc3fca9` у `codex/android-shorts-continuation`; APK і release metadata — commit `fddd54c` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.43.apk). Завантажений APK звірено за розміром і SHA-256.
+
+## Версія 0.1.42 — 2026-11-22
+
+У розгорнутих коментарях watch-сторінки додано дію **Reply** та inline composer відповіді. Написання відповіді використовує офіційний `comments.insert`; parent ID береться з ID верхнього коментаря, отриманого InnerTube renderer. Для нового коментаря та відповіді запитується окремий `youtube.force-ssl` scope лише після явного натискання кнопки надсилання. Реальний OAuth/API запит не запускався, тому відповідність ID гілки для live-відповіді, політики каналу й оновлення серверної стрічки ще потребують acceptance.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.42-android-dev`, versionCode 43, minSdk 23 встановлено на Xiaomi Pad 6 та Android 6/API23 AVD; MainActivity лишилася top-resumed на Pad 6. Player behavior не змінено, playback не запускався. Foreground point sample Pad 6: CPU 0,1%, PSS 228 704 KiB, RSS 324 712 KiB, SwapPss 148 KiB; точковий знімок, не benchmark.
+
+APK: 24 975 390 bytes, SHA-256 `84025F5045FF117E0C0811559BF8752078BCB4EEBD843B1567C764B07E447229`.
+
+Вихідний код — commit `8b038bd` у `codex/android-shorts-continuation`; APK і release metadata — commit `3c19c3a` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.42.apk). Завантажений із GitHub файл збігається за розміром і SHA-256.
+
+## Версія 0.1.41 — 2026-11-22
+
+На watch-сторінку додано composer публічного коментаря для підключеного Google-акаунта. Дозвіл YouTube запитується тільки після явного натискання **Коментувати**; без успішної авторизації запит не відправляється. Публікація використовує офіційний `commentThreads.insert`, а відповідь після успіху оновлює список коментарів. Потрібен валідний ID каналу в метаданих відео. Реальне надсилання не перевірялося; воно залежить від налаштованого Google OAuth consent і доступу YouTube Data API проєкту. Google зазначає вартість 50 quota units для цього методу.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.41-android-dev`, versionCode 42, minSdk 23 встановлено на Xiaomi Pad 6 та Android 6/API23 AVD; LowTube лишився top-resumed на Pad 6. Player behavior не змінено, playback не запускався. Foreground point sample Pad 6: CPU 0%, PSS 223 680 KiB, RSS 328 896 KiB, SwapPss 148 KiB; точковий зріз, не benchmark.
+
+APK: 24 766 692 bytes, SHA-256 `A6362A1ED64CCAF1D00ABB2BEA776E9830AF551548913CC1C57A40D3D726EEFC`.
+
+Вихідний код — commit `350dcdb` у `codex/android-shorts-continuation`; APK і release metadata — commit `b3e6d83` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.41.apk).
+
+## Версія 0.1.40 — 2026-11-22
+
+На звичайній сторінці YouTube-відео додано локальне **Save to Watch later** поруч із Share/Copy URL. Immersive Shorts тепер також має окрему дію збереження в серверний YouTube Watch later, якщо підключена імпортована browser-сесія; локальне збереження з Shorts лишається окремим. Для кожної дії в UI зрозуміло, який список оновлюється. Результат remote save підтверджується лише після відповіді endpoint; цього разу його не викликав.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.40-android-dev`, versionCode 41, minSdk 23 встановлено й запущено на Xiaomi Pad 6 та Android 6/API23 AVD; MainActivity на Pad 6 лишилася top-resumed. Player behavior не змінено, playback не запускався. Foreground point sample Pad 6: CPU 0%, PSS 246 915 KiB, RSS 338 832 KiB, SwapPss 572 KiB; точковий зріз, не benchmark.
+
+APK: 24 747 486 bytes, SHA-256 `DB2FEC6C5B24B2982390626E4A4D64F623AC8F85485AD9CC2F744AEFF8930FAA`.
+
+Вихідний код — commit `c8e59f5` у `codex/android-shorts-continuation`; APK і release metadata — commit `1c74008` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.40.apk). GitHub download перевірено за розміром і SHA-256.
+
+## Версія 0.1.39 — 2026-11-22
+
+На стандартну watch-сторінку додано дії **Share link** та **Copy URL** з локалізацією наявних підписів. URL будується з перевіреного YouTube video ID, системна share sheet отримує canonical `watch?v=` адресу, а копіювання показує коротке підтвердження. Локальні audio source не показують ці дії. UI зміна не змінює playback behavior.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.39-android-dev`, versionCode 40, minSdk 23 встановлено й запущено на Xiaomi Pad 6 та Android 6/API23 AVD; MainActivity лишилася top-resumed. Playback не запускався, бо його поведінка не змінювалася. Foreground point sample Pad 6: CPU 0%, PSS 251 007 KiB, RSS 342 740 KiB, SwapPss 578 KiB; точковий зріз, не benchmark.
+
+APK: 24 747 483 bytes, SHA-256 `B17D478D6F00F5FBA2239B733442B9E07065FB4F8631FD946E865B8951DB36CC`.
+
+Вихідний код — commit `621a4db` у `codex/android-shorts-continuation`; APK і release metadata — commit `7f4e475` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.39.apk). GitHub download звірено: розмір і SHA-256 збігаються.
+
+## Версія 0.1.38 — 2026-11-22
+
+Для Google-акаунта без імпортованої browser-сесії Like/Dislike тепер використовує YouTube Data API `videos.getRating` та `videos.rate`; повторне натискання такої ж оцінки надсилає `none`. Під час явного натискання запитується наявний manage-your-YouTube scope, що вже потрібен для керування підписками. До підтвердження permission жоден account API виклик не відбувається. Умова Data API: ця дія записує персональну оцінку, але за документацією не змінює офіційний лічильник лайків/дизлайків. Кожен `videos.rate` коштує 50 quota units. У гілці імпортованої browser-сесії залишається web-команда з `next` response. Реального account mutation не робив, тому API scopes/owner Cloud config і прийняття рейтингу не live-verified.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.38-android-dev`, versionCode 39, minSdk 23 встановлено й запущено на Xiaomi Pad 6 та Android 6/API23 AVD; MainActivity на Pad 6 лишилася top-resumed. Це змінює тільки account-rating transport/UI; Media3 playback behavior не чіпав і playback не запускав. Foreground point sample Pad 6: CPU 0%, PSS 258 198 KiB, RSS 345 316 KiB, SwapPss 574 KiB; не benchmark.
+
+APK: 24 747 487 bytes, SHA-256 `63C3A736428FABA03A7249F74E93D4448DDA0C9B679F05840E65A329D3886D5E`.
+
+Вихідний код — commit `d834f45` у `codex/android-shorts-continuation`; APK та release metadata — commit `3d65540` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.38.apk). Завантажений файл збігається з локальним за розміром і SHA-256.
+
+## Версія 0.1.37 — 2026-11-22
+
+На watch-сторінці додано окрему дію **Save to YouTube Watch later** для активної імпортованої browser-сесії. Вона повторно використовує явний `browse/edit_playlist` шлях уже наявної карткової дії; локальний список Watch later лишився окремим. Під час очікування запиту кнопки оцінювання та збереження блокуються, щоб не запустити паралельні зміни цієї YouTube-сесії. Відповідь приватного endpoint цього разу не викликав — реальне збереження не перевірене.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.37-android-dev`, versionCode 38, minSdk 23 встановлено й запущено на Xiaomi Pad 6 та Android 6/API23 AVD; MainActivity на Pad 6 лишилася top-resumed. Playback не запускався: player behavior не змінювалася. Коротка foreground-вибірка Pad 6: CPU 0%, PSS 261 929 KiB, RSS 350 112 KiB, SwapPss 572 KiB; точковий зріз, не benchmark.
+
+APK: 24 747 484 bytes, SHA-256 `9C4BE4B834650ED40747304DFA0F5158E01C994E90EF0B495A6B721CD17C696F`.
+
+Вихідний код — commit `c36213c` у `codex/android-shorts-continuation`; APK і metadata — commit `8ac0dbf` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.37.apk). Файл з GitHub перевірений: розмір і SHA-256 збігаються.
+
+## Версія 0.1.36 — 2026-11-22
+
+На watch-сторінці додано Like/Dislike для активної імпортованої YouTube browser-сесії. Клієнт спершу читає авторизований `next` response, знаходить відповідний `likeEndpoint` для цього відео та надсилає його payload на YouTube; повторне натискання поточної оцінки використовує надану YouTube команду `removelike`. Додано локалізацію EN/UK/RU, стан запиту та повідомлення про результат. Дії виконуються тільки після натискання користувача. OAuth-акаунт без імпортованої browser-сесії поки не має цієї можливості. InnerTube endpoint приватний і змінний; реальний account mutation не запускався, тому прийняття запиту YouTube не підтверджене.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.36-android-dev`, versionCode 37, minSdk 23 встановлено й запущено на Xiaomi Pad 6 і Android 6/API23 AVD; MainActivity на Pad 6 лишилася top-resumed. Playback не запускався: зміни стосуються account action controls, не поведінки плеєра. Коротка foreground-вибірка Pad 6: CPU 0%, PSS 234 810 KiB, RSS 331 432 KiB, SwapPss 155 KiB; точковий зріз, не benchmark.
+
+APK: 25 228 621 bytes, SHA-256 `F6C92ADDD867BC5A060BFC3FAB46A7C4EE2C549C6E57FAF538F09704753403AD`.
+
+Вихідний код — commit `c1f1e5c` у `codex/android-shorts-continuation`; APK і release metadata — commit `0ceb7da` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.36.apk). Завантажений з GitHub файл збігається з локальним за розміром і SHA-256.
+
+## Версія 0.1.35 — 2026-11-22
+
+У секції коментарів додано перемикач сортування **Популярні / Найновіші**. При перемиканні попередній список і continuation очищуються, а перша сторінка запитується заново з відповідним sort continuation із comment header. Подальші сторінки продовжують обране сортування. Зовнішній endpoint і реакцію YouTube не перевіряв наживо.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.35-android-dev`, versionCode 36, minSdk 23 встановлено на Xiaomi Pad 6 і Android 6/API23 AVD; MainActivity на Pad 6 лишилася top-resumed. Playback не запускалося, оскільки поведінка плеєра не змінювалася. Коротка foreground-вибірка Pad 6: CPU 0%, PSS 254 574 KiB, RSS 343 628 KiB, SwapPss 574 KiB; точковий зріз, не benchmark.
+
+APK: 24 728 988 bytes, SHA-256 `4A8FF2504FE7BD7FDBA6FF1DDE226DBEB1879BBB2E0B62599FB2E80562DDC949`.
+
+Вихідний код — commit `2ec8611` у `codex/android-shorts-continuation`; APK і metadata — commit `acea276` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.35.apk). Файл повторно завантажено з GitHub; розмір і SHA-256 збігаються.
+
+## Версія 0.1.34 — 2026-11-22
+
+На watch-сторінці додано окремо розгортану секцію публічних YouTube-коментарів. Дані завантажуються лише після явного натискання, відображають автора, аватар, текст, відносну дату, кількість лайків і позначку закріплення; першу сторінку та наступні continuation-сторінки завантажує внутрішній read-only WEB `next` endpoint. Парсер підтримує старі `commentRenderer` і сучасні entity-backed `commentViewModel`, обмежує кожну сторінку 50 записами, текст одного коментаря — 8000 символами, а тіло відповіді загальним лімітом каталогу. Endpoint приватний і може змінитися; цього разу коментарі реально не запитували, тому HTTP прийняття, парсинг живої відповіді та пагінація ще не підтверджені.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.34-android-dev`, versionCode 35, minSdk 23 встановлено на Xiaomi Pad 6 і Android 6/API23 AVD; MainActivity на Pad 6 лишилася top-resumed. Playback не запускався: змінено лише секцію метаданих/коментарів, поведінку плеєра не чіпав. Коротка foreground-вибірка Pad 6: CPU 0%, PSS 259 027 KiB, RSS 346 044 KiB, SwapPss 574 KiB; точковий зріз, не benchmark.
+
+APK: 24 728 006 bytes, SHA-256 `3DD1C8E8E227C592D522710EC156BA1809EAB11C3D75EB6F70A2A7F58BC87744`.
+
+Вихідний код — commit `460af1c` у `codex/android-shorts-continuation`; APK та metadata — commit `b63bcae` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.34.apk). Файл повторно завантажено з GitHub; розмір і SHA-256 збігаються.
+
+## Версія 0.1.33 — 2026-11-22
+
+Watch screen тепер показує кількість переглядів і дату публікації з player `videoDetails`/`microformat`; число локалізовано для поточного locale, ISO-дату відображено системним форматом дати. Значення лишаються порожніми, коли YouTube не повернув їх. Зміни стосуються метаданих і їх відображення; поведінку плеєра не змінював, тому playback повторно не запускав.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.33-android-dev`, versionCode 34, minSdk 23 встановлено й відкрито на Xiaomi Pad 6; MainActivity top-resumed. Playback не запускався, бо його поведінку не змінювали. Коротка foreground-вибірка: CPU 0%, PSS 247 842 KiB, RSS 341 432 KiB, SwapPss 574 KiB; точковий зріз, не benchmark.
+
+APK: 24 690 321 bytes, SHA-256 `52A1FF03AE6295B40D30D4494A95835FE20C673352D09C4BE923D12B462A2A41`.
+
+Вихідний код — commit `0ebe521` у `codex/android-shorts-continuation`; APK та metadata — commit `690d8fe` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.33.apk). Файл повторно завантажено з GitHub; розмір і SHA-256 збігаються.
+
+## Версія 0.1.32 — 2026-11-22
+
+На сторінці перегляду додано блок опису відео зі згортанням/розгортанням і локалізацією EN/UK/RU. Метадані `shortDescription` беруться з відповіді player і обмежені 20 000 символів; короткі прямі запити метаданих теж повертають опис. Для зміни player UI запущено наявний opt-in `YoutubeResolverPlaybackAcceptanceTest#resolvedStreamStartsAndAdvancesWithoutReachingTwoMinutes` на Android 6/API23 AVD: 1 тест, 0 failures, 0 skipped, 15,348 s; перший елемент обрізаний на 12 s, наступний програвався щонайменше 1 s, assertion не допускає media position понад 120 s. Це не є acceptance опису на реальному відео чи інших Android версіях.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.32-android-dev`, versionCode 33, minSdk 23 встановлено та відкрито на Xiaomi Pad 6; MainActivity top-resumed. На фізичному планшеті playback не запускався. Коротка foreground-вибірка після запуску: CPU 0%, PSS 239 179 KiB, RSS 334 652 KiB, SwapPss 462 KiB; точковий зріз, не benchmark.
+
+APK: 24 688 712 bytes, SHA-256 `8B1B25FD4144D90E06CF80045E6D88CE00EBBA016E8BE3CC0C8376019046FD93`.
+
+Вихідний код — commit `94ec3bd` у `codex/android-shorts-continuation`; APK і metadata — commit `653a8be` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.32.apk). Файл повторно завантажено з GitHub; розмір і SHA-256 збігаються.
+
+## Версія 0.1.30 — 2026-11-22
+
+Список YouTube **Переглянути пізніше** через імпортовану сесію тепер завантажує наступні сторінки за continuation-токеном; уже показані відео дедуплікуються за ID. Вміст відкритого списку та continuation очищаються при зміні ідентичності сесії. Pagination використовує приватний InnerTube endpoint і не перевірена наживо через відсутність імпортованої браузерної сесії.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.30-android-dev`, versionCode 31, minSdk 23 встановлено на Xiaomi Pad 6 і Android 6/API23 AVD; MainActivity лишилась top-resumed на планшеті. Плеєр не змінювався, тому відтворення не запускалося. Коротка foreground-вибірка Pad 6: CPU 0%, PSS 243 061 KiB, RSS 342 980 KiB, SwapPss 574 KiB; точковий зріз, не benchmark.
+
+APK: 24 687 738 bytes, SHA-256 `1DF6785B687305648E585F3253C61C7E21E39B5ACBE12FA24EE141AFB027C0E9`.
+
+Вихідний код — commit `dd62907` у `codex/android-shorts-continuation`; APK і metadata — commit `4685feb` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.30.apk). Файл повторно завантажено з GitHub; розмір і SHA-256 збігаються.
+
+## Версія 0.1.29 — 2026-11-22
+
+До бібліотеки додано окремий серверний список **Переглянути пізніше на YouTube** для активної імпортованої browser session. Він відкриває першу сторінку `VLWL` через експериментальний InnerTube browse endpoint; локальний Watch later і YouTube playlist зберігаються окремо. Доступ обмежено активною cookie-сесією, перевіряється її fingerprint. Continuation у списку поки не показується, а через відсутність імпортованої сесії в цій перевірці відповідь YouTube для `VLWL` не підтверджена.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.29-android-dev`, versionCode 30, minSdk 23 встановлено на Xiaomi Pad 6 та Android 6/API23 AVD; MainActivity на планшеті top-resumed. Відтворення не перевірялося, бо код плеєра не змінювався. Коротка foreground-вибірка Pad 6 після запуску: CPU 0%, PSS 257 703 KiB, RSS 345 460 KiB, SwapPss 577 KiB; це точковий зріз, не idle benchmark.
+
+APK: 24 671 330 bytes, SHA-256 `A33C7A69385DC4E85D837C5677C92090110FF9C427BC67156D1AA227174D9F84`.
+
+Вихідний код — commit `fcc5808` у `codex/android-shorts-continuation`; APK та metadata — commit `e656fb6` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.29.apk). Файл повторно завантажено з GitHub; розмір і SHA-256 збігаються.
+
+## Версія 0.1.28 — 2026-11-22
+
+У меню збереження картки додано окрему дію **Save to YouTube Watch later** для активної імпортованої browser session; вона змінює серверний `WL` список через `browse/edit_playlist` після явного натискання, тоді як наявна дія Watch later лишається локальною. Доступ до віддаленої дії обмежений підключеною cookie-сесією; запит перевіряє незмінність її відбитка й не записує cookies у логи. Endpoint недокументований; жодного реального save/remove запиту не надсилали, тому серверне прийняття і синхронізацію результату ще треба перевірити.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.28-android-dev`, versionCode 29, minSdk 23 установлено й відкрито на Xiaomi Pad 6 та Android 6/API23 AVD. MainActivity лишилася top-resumed на планшеті; playback і віддалені account changes не запускалися. Коротка післястартова foreground-вибірка Pad 6: CPU 0,6%, PSS 238 210 KiB, RSS 337 948 KiB, SwapPss 468 KiB; system RAM 5 746 340/1 124 608 KiB total/available. Це короткий зріз після запуску, не idle benchmark.
+
+APK: 24 670 790 bytes, SHA-256 `3A27EB1A9DAA50E98E89E70D4E08BEC8A6BB030E3C82017320B8E27753422F02`.
+
+Публікація 0.1.28: вихідний код — commit `4672f1d` у `codex/android-shorts-continuation`; APK і release metadata — commit `b8b4f74` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.28.apk). Віддалений файл повторно завантажено; розмір і SHA-256 збігаються.
+
+## Версія 0.1.27 — 2026-11-22
+
+Додано явне керування YouTube-підпискою через імпортовану браузерну сесію: дії Subscribe/Unsubscribe надсилають відповідний InnerTube endpoint лише після натискання, звіряють локальний відбиток сесії до/після запиту й оновлюють локальну бібліотеку після успішної HTTP/API відповіді. Використано endpoint і `params` WEB Subscribe/Unsubscribe; вони не є публічним API. Реальна зміна підписки не запускалася — відсутня імпортована активна сесія, тож acceptance YouTube лишається відкритим. Google OAuth/Data API шлях не змінювався.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.27-android-dev`, versionCode 28, minSdk 23 установлено й відкрито на Xiaomi Pad 6 та Android 6/API23 AVD. На планшеті `MainActivity` top-resumed; підписку віддалено не змінював і playback не запускав. Foreground point sample Pad 6 після 8 секунд: CPU 0%, PSS 230 520 KiB, RSS 322 192 KiB, SwapPss 150 KiB; system RAM 5 746 340/948 828 KiB total/available. Це точкова вибірка, не benchmark.
+
+APK: 24 669 565 bytes, SHA-256 `BE725EA44EA9179766A6FB9688A8DE155626A9CACCD0E079179D78A3AD0B1B70`.
+
+Публікація 0.1.27: вихідний код — commit `1746447` у `codex/android-shorts-continuation`; APK і release metadata — commit `86f9b59` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.27.apk). Файл повторно завантажено з GitHub; розмір і SHA-256 збігаються.
+
+## Версія 0.1.26 — 2026-11-22
+
+Для категорії рекомендацій **For you** додано read-only персональну стрічку `FEwhat_to_watch` через імпортовану YouTube browser session; вона має окремий локальний кеш за відбитком сесії й підтримує стандартну continuation-пагінацію/повтор запиту. Для Music/Gaming/News/Sports та гостьового режиму лишається тематичний discovery feed. Авторизований endpoint недокументований і може змінюватися; цього разу cookies не імпортувалися, тож серверна сумісність, персоналізація та пагінація не підтверджені.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.26-android-dev`, versionCode 27, minSdk 23 установлено й запущено на Xiaomi Pad 6 та Android 6/API23 AVD. На планшеті `MainActivity` top-resumed; FATAL EXCEPTION/VerifyError у короткому logcat зрізі не виявлено. Плеєр не змінювався й не запускався. Foreground point sample Pad 6 після встановлення: CPU 0%, PSS 219 052 KiB, RSS 312 940 KiB, SwapPss 233 KiB; system RAM 5 746 340/777 208 KiB total/available. Це точкова вибірка, не benchmark.
+
+APK: 24 669 564 bytes, SHA-256 `A8AA6A1C4FDC79AB01BB98F651B2AEC6B5DA61C93E07320C587EDAD6A8FF92F7`.
+
+Публікація 0.1.26: вихідний код — commit `bb8f6b8` у `codex/android-shorts-continuation`; APK і release metadata — commit `feee311` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.26.apk). Віддалений файл повторно завантажено; розмір і SHA-256 збігаються.
+
+## Версія 0.1.25 — 2026-11-22
+
+Імпортована браузерна YouTube-сесія тепер може читати список каналів із приватної сторінки InnerTube `FEchannels` і синхронізувати його у вкладку Підписки. Дані прив’язуються до локального SHA-256 відбитка auth-cookie, а не зберігають адресу чи саме значення cookies; запит лише читає підписки й не виконує subscribe/unsubscribe. Оригінальний YouTube Data API/OAuth маршрут лишився. `FEchannels` — недокументований endpoint; сумісність і реальна синхронізація не підтверджені, бо цього разу активний cookie-файл не імпортувався. До 50 сторінок і 5000 каналів обмежено на клієнті; незавершене/відхилене завантаження не замінює наявний локальний список.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.25-android-dev`, versionCode 26, minSdk 23 установлено та відкрито на Xiaomi Pad 6 і Android 6/API23 AVD. На планшеті `MainActivity` top-resumed; мережевий sync, авторизаційний запит і playback не запускалися. Коротка foreground-вибірка Pad 6 після встановлення: CPU 0%, PSS 245 296 KiB, RSS 337 512 KiB, SwapPss 585 KiB; системна RAM 5 746 340/913 756 KiB total/available. Це точкова вибірка, не benchmark.
+
+APK: 24 840 150 bytes, SHA-256 `E57A87C21EEF1EF28EAE1D09F213414BEE3BABA0F360E224C5231783C3E54E08`.
+
+Публікація 0.1.25: вихідний код — commit `175c7bb` у `codex/android-shorts-continuation`; APK і release metadata — commit `fc143e2` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.25.apk). Файл повторно завантажено з GitHub; розмір і SHA-256 збігаються.
+
+## Версія 0.1.24 — 2026-11-22
+
+Додано альтернативний шлях для читання історії YouTube без OAuth client configuration: у Profile можна вибрати експортований Netscape `cookies.txt`; імпортер читає не більше 2 MiB і залишає лише allowlist login-cookie для `youtube.com`. До збереження LowTube перевіряє `LOGGED_IN` через HTTPS homepage request. Cookie-значення не журналюються, не передаються на сторонні хости та зберігаються лише зашифрованими AES-GCM файлом у `noBackupFilesDir`, ключ — у Android Keystore. Імпортована сесія наразі використовується лише для експериментального read-only FEhistory; підписки й зміни акаунта як і раніше потребують штатної Google Authorization. Реальний `cookies.txt` цього разу не імпортувався, тому прийняття YouTube, FEhistory та поведінка після ротації cookie ще не перевірені; акаунт не вважається підтвердженим до такого acceptance.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.24-android-dev`, versionCode 25, minSdk 23 встановлено на Xiaomi Pad 6: Profile показав кнопку імпорту, MainActivity лишився top-resumed. Та сама APK встановилась і відкрила MainActivity на Android 6/API23 AVD. Без вибору cookie-файлу, доступу до історії, playback або завантажень. Знімок на Pad 6 у Profile: CPU 0%, PSS 201 636 KiB, RSS 296 312 KiB, SwapPss 148 KiB; RAM 5 746 340/897 012 KiB total/available. Це короткий foreground sample, не benchmark.
+
+APK: 24 653 176 bytes, SHA-256 `E081F1BF3F777A8AF2B71D60AF93371244155189EF366BE25B71080BC8E13734`.
+
+Публікація 0.1.24: вихідний код — commit `2b9ffcc` у `codex/android-shorts-continuation`; APK і release metadata — commit `17cfe28` у `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.24.apk). Файл повторно завантажено з GitHub; розмір і SHA-256 збігаються з локальною збіркою.
+
+## Версія 0.1.23 — 2026-11-22
+
+Пошукову панель наближено до YouTube: локалізований короткий placeholder, компактна кругла кнопка пошуку й нейтральний вигляд живих підказок із піктограмою. Після вибору підказки введений запит відправляється, підказки ховаються, клавіатура закривається; додано відкладене очищення Compose-фокуса, оскільки API23 відновлював фокус під час оновлення списку. На Android 6/API23 AVD вручну введено `lofi music`, вибрано `lofi music for studying` і підтверджено перехід до фільтрів/результатів зі схованою клавіатурою. На Xiaomi Pad 6 встановлена та відкрита MainActivity; її top-resumed стан підтверджено. Відео й плеєр не запускалися. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Після пошуку на Pad 6: CPU 3,5%, PSS 223 102 KiB, RSS 319 148 KiB, SwapPss 157 KiB; система повідомила 5 746 340/1 061 556 KiB total/available RAM. Це короткий знімок під час foreground/network activity, не idle-вимір і не benchmark.
+
+APK `0.1.23-android-dev`, versionCode 24, minSdk 23: 24 955 011 bytes, SHA-256 `A0D34F35D88BFD4502A9126E9FD7F9FFC83BA55C9E3DE3F6175E62431136617F`.
+
+Публікація 0.1.23: вихідний код — commit `d4382bd` у `codex/android-shorts-continuation`; APK і release metadata — commit `c65fddf` у `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.23.apk). Віддалений файл повторно завантажено з GitHub; розмір і SHA-256 збігаються з локальною збіркою.
+
+22.11.2026, фізичний планшетний acceptance версії 0.1.23: на Xiaomi Pad 6 (1800×2880, 400 dpi; альбомна ширина 1152 dp) відкрито Settings. Ієрархія UI підтвердила дві одночасно видимі панелі: Appearance/Discovery зліва та Downloads/Settings transfer справа; EN/UK/RU, масштаб, папка і перенесення налаштувань лишаються доступними. Після перевірки орієнтацію повернуто до системного автообертання, LowTube MainActivity повернуто у foreground. Плеєр і завантаження не запускалися. Короткий знімок після Settings: CPU 3,4%, PSS 223 347 KiB, RSS 316 592 KiB, SwapPss 146 KiB; RAM 5 746 340/1 024 052 KiB total/available. Знімок після взаємодії з UI, не idle і не benchmark.
+
 20.11.2026: Додано потоковий Matroska/MKV remux без перекодування для AVC/AAC-LC, VP8/Vorbis, VP9/Vorbis (API24+), VP8/Opus та VP9/Opus (API29+). Вибір MKV формує окрему download option та `.mkv` файл; API23 Vorbis бере повний `CodecPrivate` із WebM, бо Android 6 віддає неповний CSD. 8 `MediaTrackMuxerTest` пройшли на Android 6/API23 і Android 13/API33 AVD. Opt-in `progressiveMkvDownloadRemuxesAndPublishesMatroska` пройшов 1/1 на кожному AVD: 35 727-byte synthetic MP4 fixture передано через foreground service, remuxовано, опубліковано у Downloads/MediaStore; Media3 підтвердив AVC/AAC tracks і samples. `separateAvcAacTracksResumeAndPublishAsMatroska` також пройшов 1/1 на кожному AVD: 26 617-byte відео й 9 168-byte аудіо fixtures завантажено окремими Range запитами з resume, з'єднано в MKV, опубліковано та перевірено Media3; track partials/sidecars видалені після успіху. Окремі джерельні файли виявили й допомогли виправити дубльований Matroska TrackNumber; video/audio тепер явно нумеруються 1/2. На API23 legacy READ/WRITE permissions були тимчасово надані лише AVD і відкликані після тесту. Live YouTube resolution і playback не перевірялись.
 
 20.11.2026: планшетні acceptance перевірки тепер визначають режим за фактичною шириною вікна (Library 800 dp, main navigation 600 dp), а не не переданими instrumentation arguments. На Android 6/API23 AVD при 360 dp `AdaptiveLibraryLayoutTest` і `AdaptiveMainNavigationTest` пройшли: одноколонна бібліотека й нижня навігація. На Android13/API33 AVD при 1280 dp обидва тести пройшли: detail pane бібліотеки та navigation rail. Перший-run прапорець у main-navigation тесті відновлюється до початкового значення. Емулятори повернені до стандартних розмірів і вимкнені; фізичний телефон у цих тестах не використовувався.
@@ -119,12 +866,12 @@
 
 ## Google-акаунт і межі YouTube API
 
-- Профільний Google sign-in та доступ до приватних YouTube-даних — різні потоки: Profile показує системний Google account picker, потім використовує Google AuthorizationClient зі scopes `openid/email/profile` і bounded OpenID UserInfo запит. YouTube subscriptions окремо запитують `youtube.readonly`; зміни remote subscription запитують `youtube` scope лише після натискання Subscribe/Unsubscribe. Не збирати пароль і не імпортувати cookies; access token живе лише в пам’яті запиту, не зберігається й не логується. Profile поля зберігаються локально; це не серверна перевірка ID token.
+- Профільний Google sign-in та доступ до приватних YouTube-даних — різні потоки: Profile показує системний Google account picker, потім використовує Google AuthorizationClient зі scopes `openid/email/profile` і bounded OpenID UserInfo запит. YouTube subscriptions окремо запитують `youtube.readonly`; зміни remote subscription запитують `youtube` scope лише після натискання Subscribe/Unsubscribe. Коли власна OAuth-конфігурація відсутня або її провайдер відмовляє, доступний окремий, явний імпорт YouTube browser-session із Netscape `cookies.txt`: застосунок відбирає allowlist cookies, перевіряє сесію в YouTube й шифрує її Android Keystore. Паролі не збираються, cookies не витягуються автоматично з browser profile; токени та cookies не логуються. Access token OAuth живе лише в пам’яті запиту.
 - Поточний Profile/AuthorizationClient flow і YouTube AuthorizationClient consent реалізовані окремо. Для роботи власник LowTube має зареєструвати Android OAuth client для `com.lowtube.android` із SHA-1 відповідного debug/release сертифіката та ввімкнути YouTube Data API в Cloud project. Web client ID у profile flow більше не використовується. Runtime OAuth/API acceptance чекає developer-owned configuration; кінцевому користувачеві не потрібно створювати власний Cloud project.
 - 19.11.2026: коли `AuthorizationClient` повертає `ApiException.CANCELED`, Profile тепер показує діагностику провайдера замість загального sign-in failure. На підключеному API33 встановлено microG 0.3.18 і його Identity `AuthorizationService`; наявність service не засвідчує успішний OAuth. Оновлений APK зібрано та встановлено; sign-in повторно не запускався, тому точна причина попереднього короткого повідомлення лишається непідтвердженою. Потрібен користувацький retry з повним результатом на екрані.
 - Обраний напрям, щоб кінцевому користувачу не довелося створювати Google Cloud project: LowTube має використовувати OAuth-конфігурацію власника застосунку, підготовлену один раз для release-збірки; користувачеві залишаються звичайний Google sign-in і явна згода на YouTube scope. Це переносить налаштування на власника/оператора LowTube, але не скасовує реєстрацію Android package+signing certificate, OAuth client та YouTube Data API. Client ID не є секретом; client secret не можна вбудовувати в APK. Див. [YouTube API authorization](https://developers.google.com/youtube/data/guides/authentication) та [Google Sign-In best practices](https://developers.google.com/identity/siwg/best-practices).
 - MicroG не вбудовувати в LowTube: GmsCore є системною заміною Google Play Services, для повної роботи очікує підтримку signature spoofing у ROM/системі та встановлюється як системний сервіс. Він не створює OAuth client для LowTube і не вмикає YouTube Data API, тож не знімає поточну зовнішню вимогу. Див. [microG overview](https://github.com/microg/GmsCore/wiki) та [microG installation](https://github.com/microg/GmsCore/wiki/Installation).
-- Не підміняти офіційний flow входом через вбудований WebView, OAuth client ID іншого застосунку чи автоматичним вилученням браузерних cookies. Без власної LowTube OAuth-конфігурації Profile має показувати зрозумілий setup state, а гостьові можливості залишаються доступними. Офіційного варіанта без зареєстрованого OAuth client немає: API key покриває лише public-data requests, а приватні дані та зміни потребують OAuth 2.0. `GoogleAuthUtil` застарів, і Google прямо спрямовує нову авторизацію до AuthorizationClient/Credential Manager; його додавання не зніме реєстрацію client/API. Див. [YouTube API authorization](https://developers.google.com/youtube/data/guides/authentication), [GoogleAuthUtil reference](https://developers.google.com/android/reference/com/google/android/gms/auth/GoogleAuthUtil), [Google client authentication](https://developers.google.com/android/guides/client-auth).
+- Не підміняти Google OAuth входом через вбудований WebView чи OAuth client ID іншого застосунку; автоматичне вилучення cookies з browser profile також заборонене. За відсутності LowTube OAuth-конфігурації Profile пропонує користувачеві явний імпорт уже експортованої YouTube browser-session або гостьовий режим. Імпорт сесії не є OAuth і може втратити чинність; серверна сумісність приватних endpoint потребує acceptance. Офіційного API-варіанта для приватних даних без зареєстрованого OAuth client немає: API key покриває лише public-data requests, а приватні дані та зміни потребують OAuth 2.0. `GoogleAuthUtil` застарів, і Google спрямовує нову авторизацію до AuthorizationClient/Credential Manager; його додавання не зніме реєстрацію client/API. Див. [YouTube API authorization](https://developers.google.com/youtube/data/guides/authentication), [GoogleAuthUtil reference](https://developers.google.com/android/reference/com/google/android/gms/auth/GoogleAuthUtil), [Google client authentication](https://developers.google.com/android/guides/client-auth).
 - YouTube Data API v3 `subscriptions.list?part=snippet&mine=true` з bounded пагінацією та `subscriptions.insert/delete` реалізовані. Read-only scope запитує синхронізація; write scope `youtube` запитується лише для явної дії Subscribe/Unsubscribe. Runtime потребує ввімкненого API в Cloud project, відповідного Android OAuth client та користувацької згоди. Access token використовується тільки в пам’яті запиту. Список email-scoped, очищається після 30 днів і при sign out; sign out видаляє локальні Profile поля і намагається відкликати grant через Google revoke endpoint, коли доступний token.
 - 19.11.2026: Library отримала явне завантаження власних YouTube плейлистів через `playlists.list(mine=true)` та посторінкове відкриття їхніх відео через `playlistItems.list`. Список і вміст лишаються лише у пам’яті; порядок і повтори відео зберігаються; користувач може програти послідовність або додати її до локальної черги. Обидва endpoint використовують наявний just-in-time `youtube.readonly` scope, без збереження access token. `:app:assembleDebug --no-configuration-cache` пройшла; APK встановлено й запущено на підключеному Android, MainActivity лишилася foreground. API/runtime acceptance не проводився, бо відсутня developer-owned OAuth configuration. Settled idle sample після встановлення: CPU 0%, PSS 115,6 MiB, RSS 212,5 MiB, swap PSS 0,43 MiB; точковий вимір, не benchmark. Google API не надає через `playlistItems.list` watch history та Watch Later; особисті системні плейлисти потребуватимуть окремого сумісного шляху. Документація: [playlists.list](https://developers.google.com/youtube/data/reference/rest/v3/playlists/list), [playlistItems.list](https://developers.google.com/youtube/data/reference/rest/v3/playlistItems/list).
 - Офіційний YouTube Data API v3 не повертає список відео, персонально рекомендованих поточному користувачу; гостьова тематична стрічка та локальні підписки не є її еквівалентом. Див. [YouTube Data API revision history](https://developers.google.com/youtube/data/revision_history).
@@ -770,6 +1517,8 @@ Final verification follow-up — 2026-11-20: після остаточного r
 
 21.11.2026, збірка ce69107: APK застосунку та APK тестів зібрано офлайн. На Android 6/API 23 AVD пройшли 6/6 перевірок категорій підписок, міграції SQLite, очищення даних після виходу, адаптивної сітки й планування WorkManager. Реальний фоновий запит, оновлення між екранами й авторизація Google лишаються окремими сценаріями. Pad 6 лишився на передньому плані, відео не запускалося.
 
+21.11.2026, після попередньої системної відмови встановлення USB: APK `0.1.17-android-dev` успішно встановлено на фактичний Xiaomi Pad 6 (`pipa`, `23043RP34G`, API33), `MainActivity` лишається top-resumed. Поточний фізичний portrait smoke підтвердив NavigationRail, три колонки For you та mini-player унизу на екрані 1800×2880 px / 400 dpi (720×1152 dp). Це перевірка головної сітки, не відео-плеєра чи landscape-режиму; playback не запускався.
+
 
 Збірка e36e5f1 на Android 6/API 23 AVD: 7/7 перевірок, серед яких живе підвантаження рекомендацій при прокручуванні, категорії та сітка підписок, міграція SQLite і планування WorkManager. Відео не запускалося. Перевірка не відтворює HTTP 429/503 або вхід Google.
 
@@ -806,3 +1555,125 @@ Downloads тепер показує окремий стан «Download cancelled
 ## Версія 0.1.8 — 2026-11-21
 
 У Settings і початковому налаштуванні додано перевагу відеодекодера: системний вибір, апаратний пріоритет або програмний пріоритет. Вибір зберігається локально, переноситься у PC JSON через поле `Decoder` і застосовується під час наступного запуску PlaybackService. Діагностичний звіт окремо вказує запитану перевагу й фактично ініціалізований декодер; це не обіцянка прискорення. Android 6 використовує евристичну класифікацію Media3, тому фактичний статус апаратного прискорення лишається `unknown` там, де ОС його не надає. Bounded playback із `SOFTWARE_PREFERRED` пройшов на API23 AVD: Media3 обрав `OMX.google.h264.decoder`, перший елемент був обмежений 12 s, наступний зупинився на 1,095 s; тест завершився за 15,167 s.
+
+## Версія 0.1.9 — 2026-11-21
+
+Локальний експорт/імпорт тепер охоплює також чергу перегляду: порядок елементів і continuation для playlist marker зберігаються. Імпорт замінює чергу лише коли поле є у файлі; резервні копії старішого формату без цього поля й далі залишають поточну чергу без змін. Дані Google-акаунта, завантаження та локальні аудіофайли не імпортуються. Підтвердження імпорту локалізовано EN/UK/RU й показує кількість елементів черги.
+
+`:app:assembleDebug --offline --no-configuration-cache` завершилась успішно. За правилом користувача playback цього разу не запускався: код плеєра не змінювався. APK `0.1.9-android-dev` (versionCode 10, minSdk 23) встановлено на Xiaomi Pad 6 (API33), `MainActivity` перевірена як top-resumed. Після 5 s idle: CPU 0% одного ядра, PSS 240,8 MiB, RSS 214,7 MiB, peak RSS 215,7 MiB; RAM пристрою 5612/965 MiB total/available. Це одиничний післяінсталяційний знімок, не benchmark. Функціональний runtime прохід імпорту на Pad 6 не виконувався.
+
+Уточнення фінального APK 0.1.9 (16:13 UTC): після повторного встановлення збірки з виправленою сумісністю backup без Queue MainActivity була top-resumed. Idle sample 5 s: CPU 0,2%, PSS 236,7 MiB, RSS 217,2 MiB, peak 219,3 MiB, device RAM 5612/931 MiB. Ці фінальні числа наведені в кінці `ANDROID_RESOURCE_PROFILE_UK.md`; playback та UI імпорту не запускалися.
+
+Публікація 0.1.9: source commit `b8e77c1` у `codex/android-shorts-continuation`; APK опубліковано в GitHub `android` гілці commits `04cc721` (APK) та `83d3537` (виправлене UTF-8 оформлення метаданих). Завантаження: https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.9.apk. Розмір 25 035 301 bytes; SHA-256 `C2C754D0E4F07046E2D985F3CD4E8C9F2ACB247F548D82979C64F6790EA93161`.
+
+## Версія 0.1.10 — 2026-11-21
+
+У вкладці Subscriptions горизонтальні фільтри каналів тепер показують круглі аватари з уже збереженого `channel_avatar_url`; якщо аватара немає, показується кольоровий круг із першою літерою назви. Нових мережевих запитів, змін списку каналів і порядку стрічки немає. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. Оскільки змінено лише UI вкладки підписок, відео не запускалося. APK встановлено на Xiaomi Pad 6 (API33), MainActivity top-resumed. Після 5 s idle: CPU 0,4% одного ядра, PSS 238,5 MiB, RSS 215,6 MiB, peak RSS 217,2 MiB; RAM 5612/956 MiB total/available. Це одиничний знімок, не benchmark. Автоматизований UI acceptance цього компонента не запускався.
+
+Публікація 0.1.10: source commit `b4edbb4` у гілці `codex/android-shorts-continuation`; APK та release metadata опубліковані commit `6d64e40` у гілці `android`. Посилання: https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.10.apk. Розмір 24 592 429 bytes; SHA-256 `68F91DC41362E44F7EA1FAEF81CB86A3A564CC5DE2249BE649A0D6EF740D902C`.
+
+## Версія 0.1.12 — 2026-11-21
+
+Помилки Google authorization тепер шукають `ApiException` також у bounded cause chain і показують безпечний status name/code та клас/версію авторизаційного провайдера. Не включаються email, опис відповіді провайдера чи token. На Xiaomi Pad 6 після вибору першого акаунта двічі отримано статус 8 (`INTERNAL_ERROR`); провайдером виявлено офіційний Google Play services `26.45.31`, а не microG. Повтор не виправив помилку; успішний вхід і YouTube OAuth досі не підтверджені. Згідно з [CommonStatusCodes](https://developers.google.com/android/reference/com/google/android/gms/common/api/CommonStatusCodes), 8 — внутрішня помилка, яку пропонується повторити; у цьому випадку повтор уже перевірено. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK встановлено на Pad 6, MainActivity top-resumed; після 5 s idle: CPU 0%, PSS 227,5 MiB, RSS 209,5 MiB, peak RSS 216,8 MiB, RAM 5612/1111 MiB total/available. Одноразовий знімок, не benchmark. Відео не запускалося.
+
+Публікація 0.1.12: source commit `672a592` у `codex/android-shorts-continuation`; APK та release metadata опубліковані commit `0231437` у `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.12.apk). Розмір 24 593 478 bytes; SHA-256 `E3689CB9E38D55581906060E96716B6C95B89CF8F821B4E47A892E500522E04D`.
+
+## Версія 0.1.13 — 2026-11-21
+
+Mini-player тепер має тонку смугу прогресу відео, яка оновлюється раз на 500 ms під час відтворення та фіксує поточну позицію на паузі. Змінено лише відображення; Media3 playback не змінювався і не перевірявся. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK встановлено на Xiaomi Pad 6 (API33), MainActivity top-resumed. Після стабілізації інтерфейсу idle 5 s: CPU 0%, PSS 226,6 MiB, RSS 198,3 MiB, peak RSS 222,1 MiB; RAM 5612/920 MiB total/available. Це одиничний знімок, не benchmark. UI acceptance mini-player-а не запускався.
+
+Публікація 0.1.13: вихідний код — commit `4fddd4a` у `codex/android-shorts-continuation`; APK опубліковано commit `3fe8c09` і metadata виправлено commit `2dd2572` у `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.13.apk). Розмір 24 593 479 bytes; SHA-256 `9832001F4E80AADE3F3A1C39D57B11185D5EB9EFFE6E2FF3519278E225E3E578`.
+
+## Версія 0.1.14 — 2026-11-21
+
+У Subscriptions додано дію видалення вибраного локально збереженого каналу з окремим підтвердженням. Вона викликає локальний `unfollow`, очищає кеш каналу лише коли немає іншої підписки та не змінює віддалену підписку Google-акаунта. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK встановлено на Xiaomi Pad 6 (API33), MainActivity top-resumed. UI сценарій видалення не перевірявся. Після стабілізації idle 5 s: CPU 0%, PSS 221,1 MiB, RSS 192,3 MiB, peak RSS 219,2 MiB; RAM 5612/918 MiB total/available. Це одиничний знімок, не benchmark. Відтворення не запускалося.
+
+Публікація 0.1.14: вихідний код — commit `2389777` у `codex/android-shorts-continuation`; APK і release metadata опубліковані commit `c745310` у `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.14.apk). Розмір 24 595 972 bytes; SHA-256 `9CE72FB4F221CE4AC4980A9C704DC3E6E0460E8CB8DC3D1D298248821516ADC2`.
+
+## Версія 0.1.15 — 2026-11-21
+
+Плеєр більше не прибирає вже підготовлений елемент Media3 playlist лише тому, що користувач закрив Player і повернувся до каталогу; queue row ID додається до MediaMetadata. Listener у MainNavigation лишається підписаним на активну MediaSession, тож після фонового переходу вилучає саме цей рядок черги й оновлює картку mini-player-а. `:app:assembleDebug` і `:app:assembleDebugAndroidTest` успішні для armeabi-v7a, arm64-v8a та x86_64. Існуючий bounded `YoutubeResolverPlaybackAcceptanceTest#resolvedStreamStartsAndAdvancesWithoutReachingTwoMinutes` пройшов на Android6/API23 AVD: перший clip обрізаний до 12 s, наступний зупинено приблизно після 1 s; media time нижче 120 s. Це перевірка resolver/Media3 переходу, але не навігації з відкритого Player у background, тому саме цей сценарій ще потребує acceptance. APK встановлено на Xiaomi Pad 6 (API33), MainActivity top-resumed; playback на планшеті не запускався. Settled idle 5 s: CPU 0,2%, PSS 220,5 MiB, RSS 199,7 MiB, peak RSS 223,3 MiB; RAM 5612/1140 MiB total/available. Це одиничний знімок, не benchmark.
+
+Публікація 0.1.15: вихідний код — commit `122cc4b` у `codex/android-shorts-continuation`; APK і release metadata опубліковані commit `eb15a92` у `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.15.apk). Розмір 24 773 304 bytes; SHA-256 `05510AD2057254E0CC6526E4A7E1348F327B5539E30E4FA058E69B43C2D52DAB`.
+
+## Версія 0.1.16 — 2026-11-21
+
+Якщо Player знову відкривається до переходу вже підготовленого наступного відео, він тепер звіряє queue-row ID з MediaMetadata й відновлює in-memory staged entry. Зовнішній MainNavigation observer обробляє queue transition і на передньому Player, і після виходу на інший екран; видалення рядка захищене перевіркою, що він ще існує. `:app:assembleDebug` та `:app:assembleDebugAndroidTest` успішні для armeabi-v7a, arm64-v8a та x86_64. Існуючий bounded `YoutubeResolverPlaybackAcceptanceTest#resolvedStreamStartsAndAdvancesWithoutReachingTwoMinutes` пройшов на API23 AVD: перший clip 12 s, наступний приблизно 1 s, media time нижче 120 s. Це не проходить маршрутом через MainActivity/Navigation3, тому відновлення stage та background UI sync ще не отримали наскрізного acceptance. APK встановлено на Xiaomi Pad 6 (API33), MainActivity top-resumed; playback на планшеті не запускався. Settled idle 5 s: CPU 0%, PSS 221,9 MiB, RSS 198,8 MiB, peak RSS 220,7 MiB; RAM 5612/1080 MiB total/available. Це одиничний знімок, не benchmark.
+
+Публікація 0.1.16: вихідний код — commit `4f79a7d` у `codex/android-shorts-continuation`; APK і release metadata опубліковані commit `85d8812` у `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.16.apk). Розмір 24 612 344 bytes; SHA-256 `3BC0B521359F29BF68C01B360F8D0EBA818BFC30F4C9E040C5C2612FAAC9A6AC`.
+
+## Версія 0.1.17 — 2026-11-21
+
+Виправлено thread-affinity crash у MainNavigation queue-transition observer: `MediaController.currentMediaItem` тепер читається в callback на application looper до переходу на IO для локальної черги. Додано opt-in Android6/API23 MainActivity acceptance на AVD, що перевіряє відкриття Player з mini-player, повернення в каталог, MediaSession next-item transition, видалення використаного рядка та оновлення PlaybackSessionStore. Тест переводить стан плеєра через наступний MediaItem без декодування чи фактичного програвання. `:app:assembleDebug`, `:app:assembleDebugAndroidTest` і `PlaybackQueueBackgroundAcceptanceTest#queueItemTransitionUpdatesBackgroundMainActivity` успішні на API23 AVD. APK встановлено на Xiaomi Pad 6 (API33), `MainActivity` top-resumed, LowTube лишено відкритим. Фізичний знімок For you підтвердив NavigationRail, три колонки карток і нижній mini-player на портретній ширині 720 dp. Після 10 s idle: CPU 0%, PSS 240,2 MiB, RSS 331,3 MiB, SwapPss 0,6 MiB; RAM пристрою 5 611,7/954 MiB total/available. Це одиничний знімок після оновлення, не benchmark. Playback і downloads не запускалися.
+
+Публікація 0.1.17: source commit `9efafec` у `codex/android-shorts-continuation`; APK і release metadata — commit `a1a84ac` у `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.17.apk). Розмір 24 595 954 bytes; SHA-256 `C3C9C23547F81D58CF39BCF26A80AF8DD7334387F40E6EB1EFDF2B04818C95E7`. GitHub raw endpoint повернув HTTP 200.
+
+## Версія 0.1.18 — 2026-11-21
+
+SearchViewModel тепер зберігає у стані лише SHA-256-derived 64-bit fingerprints уже запитаних continuation-токенів для поточного результату, виявляє cyclic/repeated token-и та зупиняє стрічку після 64 успішних continuation pages. Після зупинки UI пояснює EN/UK/RU, що можна уточнити або повторно надіслати запит; попередження лишається при поверненні до кешованого For you. Ліміт застосовується окремо до кожного пошуку/тематичної стрічки й не зменшує локально буферизовані результати; помилка HTTP не витрачає бюджет успішних сторінок. `:app:assembleDebug --offline --no-configuration-cache` пройшла для armeabi-v7a, arm64-v8a та x86_64. Версію `0.1.18-android-dev` (versionCode 19, minSdk 23) встановлено на Xiaomi Pad 6, `MainActivity` top-resumed. Після 10 s idle: CPU 0%, PSS 246,4 MiB, RSS 336,4 MiB, SwapPss 0,5 MiB; RAM пристрою 5 611,7/984,2 MiB total/available. Це одиничний знімок, не benchmark. Відтворення не запускалося; runtime acceptance token-cycle/budget ще потрібне.
+
+Публікація 0.1.18: вихідний код — commit `1fc325b` у `codex/android-shorts-continuation`; APK і release metadata — commit `7ffe0f0` у `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.18.apk). Розмір 24 977 831 bytes; SHA-256 `264DE234AF3642681BF90C5E17651A7E29ED529C157A4A9E0F67BA101CF2C497`; віддалене завантаження збіглося з локальним за розміром і SHA-256.
+
+## Версія 0.1.19 — 2026-11-21
+
+Для read-only InnerTube search/recommendations/browse POST додано одну повторну спробу через 400 ms при `SocketTimeoutException`, `SocketException`, `UnknownHostException` і HTTP 408/500/502/504. 429, 503 і активний спільний cooldown не повторюються. Cancellation зупиняє затримку та не надсилає повторний запит. Це не змінює player resolver, watch-page metadata чи початкове `ytcfg` bootstrap; transient fail у цих шляхах ще не обробляється цією політикою. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. `0.1.19-android-dev` (versionCode 20, minSdk 23) встановлено на Xiaomi Pad 6; MainActivity top-resumed. Settled idle 10 s: CPU 0%, PSS 232,3 MiB, RSS 322,2 MiB, SwapPss 0,4 MiB; RAM пристрою 5 611,7/914,2 MiB total/available. Одиничний знімок, не benchmark. Пошук не запускався, playback не змінювався і не перевірявся. Retry runtime acceptance лишається відкритим.
+
+Публікація 0.1.19: вихідний код — commit `7f56ac6` у `codex/android-shorts-continuation`; APK і metadata — commit `479c442` у `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.19.apk). Розмір 24 613 319 bytes; SHA-256 `D2B941970ACEACAB3EB46C9FB87BA261A04C22724BE65A2A87C4E00000EA5B18`; перевірений GitHub download збігся з локальним за розміром і SHA-256.
+
+## Версія 0.1.20 — 2026-11-21
+
+На вкладці For you додано категорії For you, Music, Gaming, News і Sports з локалізацією EN/UK/RU. Вибір зберігається локально; тематичні стрічки використовують окремі ключі кешу SearchViewModel і власну пагінацію через наявний InnerTube topic-search. Це гостьове тематичне відкриття, не персональна YouTube Home рекомендація. Hierarchy dump фізичного Xiaomi Pad 6 підтвердив видимість усіх п’яти чипів і збереження основних вкладок та фільтрів типу; завантаження результатів кожної теми й пагінація ще не перевірялися. Playback не запускався. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. `0.1.20-android-dev` (versionCode 21, minSdk 23) встановлено на Xiaomi Pad 6, MainActivity top-resumed. Settled idle 10 s о 23:38:40 +02:00: CPU 0%, PSS 224,7 MiB, RSS 318,0 MiB, SwapPss 0,1 MiB; RAM 5 611,7/1 104,2 MiB total/available. Це одиничний знімок, не benchmark.
+
+Публікація 0.1.20: вихідний код — commit `f9a8f32` у `codex/android-shorts-continuation`; APK і release metadata — commit `d7bce67` у `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.20.apk). Розмір 24 615 593 bytes; SHA-256 `F8385B4B1E41AC3498280E466D8750D131F0FDB580B110FD9207AFFB14B17AA2`; завантажений з GitHub APK збігся з локальним за розміром і SHA-256.
+
+## Версія 0.1.21 — 2026-11-21
+
+Тематичні категорії Music/Gaming/News/Sports більше не змішуються з новими відео локальних підписок; локальний підписний мікс лишився лише у For you. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.21-android-dev` (versionCode 22, minSdk 23) встановлено на Xiaomi Pad 6; вручну відкрито Music, Gaming, News та Sports, UI повернули на For you, MainActivity top-resumed. Видача відповідала темам; відео не відкривалися та playback не запускався. Знімок після перегляду тем 23:45:14 +02:00: процес показав CPU 5,8%, PSS 282,0 MiB, RSS 370,5 MiB, SwapPss 0,1 MiB; RAM 5 611,7/989,9 MiB total/available. CPU-знімок зроблений після feed network activity і не є idle-виміром чи benchmark.
+
+Публікація 0.1.21: вихідний код — commit `88be6a9` у `codex/android-shorts-continuation`; APK і release metadata — commit `b43f5e5` у `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.21.apk). Розмір 24 615 587 bytes; SHA-256 `3C8D9EFE5B6707F7C4C73622EA5A15F9ECF347ED4C85659BFD8F220FA63F7A3D`; завантажений з GitHub APK збігся з локальним за розміром і SHA-256.
+
+## Версія 0.1.22 — 2026-11-21
+
+Search тепер через 300 ms debounce завантажує до шести публічних YouTube query suggestions, коли текстове поле сфокусоване і запит має щонайменше два символи. URL і channel browse виключені; вибір підказки виконує звичайний пошук; локальні недавні запити лишаються окремим fallback. Endpoint має 2,5 s connect/read timeout, максимум відповіді 32 KiB і максимум шість результатів; помилка не блокує пошук. На Pad 6 введено `lofi music`, UI показав шість підказок, вибір першої відкрив пошукові результати. Версію також встановлено й запущено на Android 6/API23 AVD. Playback не запускався. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. На Pad 6 після пошукового запиту: CPU 0,5%, PSS 254,1 MiB, RSS 350,8 MiB, SwapPss 0,2 MiB; RAM 5 611,7/1 116 MiB total/available; це не idle benchmark.
+
+APK: 24 616 074 bytes, SHA-256 `D0C7CE894937D54D8B35472E242C4BE24FAD03716D191E73DF831098AC022E74`.
+
+
+22.11.2026, Android6/API23 live acceptance цієї збірки: Search `lofi music` повернув п’ять рекомендацій; IME Search виконав звичайний запит і показав результати, зокрема `1 A.M Study Session 📚 [lofi hip hop]`. На API23 живий suggest endpoint і наступний catalogue search працюють разом. Playback не запускався; Pad 6 лишився top-resumed.
+## Версія 0.1.90 — 2026-11-22
+
+Звичайне відновлення відтворення тепер робить не більше одного повторного resolve після HTTP 403 і для цього повтору ставить WEB-клієнт першим, зберігаючи обмеження якості користувача. Подальший 403 не створює цикл повторів. Політику перевірено unit-тестом; bounded Android6/API23 acceptance `YoutubeResolverPlaybackAcceptanceTest#resolvedStreamStartsAndAdvancesWithoutReachingTwoMinutes` пройшов за 15,6 s, із 12-секундним clip і приблизно 1 s наступного елемента. Цей acceptance не отримав HTTP 403, отже живий WEB-first fallback потребує окремого відтворюваного 403 сценарію. `:app:testDebugUnitTest --tests ...PlaybackRecoveryPolicyTest`, `:app:assembleDebug` і `:app:assembleDebugAndroidTest` успішні. APK `0.1.90-android-dev` (versionCode 91, minSdk 23) встановлено на API23 та API33 емулятори, LowTube відкрито на обох; Xiaomi Pad 6 лишається обмеженим попередньою системною забороною інсталяції. Одиничні виміри ресурсів після запуску: API23 PSS 53,1 MiB / RSS 87,6 MiB, миттєвий CPU 0%; API33 PSS 121,0 MiB / RSS 199,0 MiB. Це короткі емуляторні знімки, не benchmark.
+
+
+## Версія 0.1.91 — 2026-11-22
+
+Якщо персональна рекомендаційна стрічка втрачає continuation під час гортання, перша загальна сторінка тепер додається до вже видимих персональних карток із дедуплікацією `kind:id`; continuation reset робиться лише на потік загальних рекомендацій. Це запобігає зникненню вже показаного контенту під час fallback. `:app:assembleDebug --offline --no-configuration-cache` успішна; APK встановлено й MainActivity foreground на API23 та API33 AVD. Playback не змінювався та не запускався. Після свіжого запуску, idle sample 5 s: API23 CPU 0%, PSS 51,7 MiB, RSS 87,4 MiB; API33 CPU 0%, PSS 125,2 MiB, RSS 200,9 MiB. Це короткі емуляторні знімки, не benchmark. UI-сценарій саме персонального continuation fallback не перевірявся.
+
+## Перевірка Chrome DevTools/ADB як session handoff — 2026-11-22
+
+Офіційна інструкція Chrome описує `chrome_devtools_remote` як host-side USB debugging transport, який потребує відкритого Chrome та ADB port-forward. Окрема офіційна документація Chrome DevTools Protocol прямо каже, що CDP не є підтримуваним API для сторонніх клієнтів і може змінюватися без гарантії сумісності. Такий host helper не є автономною можливістю APK і не підходить як постійна основа автоматичного session import. На API33 x86_64 AVD Chrome 109 запущено при дозволеному ADB: процес браузера працював, але `chrome_devtools_remote` socket і `/json/version` не з'явилися. На фізичному Pad 6 браузер не запускали, щоб не переривати вимогу тримати LowTube на передньому плані. Жодні вкладки, cookies або account data не читалися. Це відхиляє CDP як production-рішення; browser-session handoff лишається нерозв'язаним P0.
+
+Джерела: [Chrome remote debugging on Android](https://developer.chrome.com/docs/devtools/remote-debugging), [Chrome DevTools Protocol scope and support](https://chromedevtools.github.io/devtools-protocol/).
+
+## Оцінка ідеї імпорту браузерної сесії — 2026-11-22
+
+Автоматично прочитати cookies існуючого Chrome/Firefox із LowTube не можна через підтримуваний Android API; Custom Tabs справді використовують браузерну cookie-сесію під час відкриття сторінки, але не передають її вміст застосунку. Вбудований WebView має окремий cookie store, а Google забороняє спрямовувати Google OAuth у WebView/інший контрольований embedded user-agent. Тому схема «увійти в окремому вбудованому браузері один раз, а потім непомітно передати cookies у нативний клієнт» не є сумісною основою авторизації. Безпечна частина задуму — відкрити sign-in у Custom Tab, використавши вже активну браузерну сесію, і повернутися до LowTube через стандартний авторизаційний callback; отримання придатної для YouTube API сесії все одно потребує коректно зареєстрованого OAuth-клієнта або підтримуваного Google credential flow. Це лишається P0 архітектурним блокером; автоматичне читання зовнішніх cookies не планувати.
+
+Джерела: [Google OAuth embedded-user-agent policy](https://developers.google.com/identity/protocols/oauth2/policies), [Android Custom Tabs and WebView](https://developer.android.com/develop/ui/views/layout/webapps/in-app-browsing-embedded), [Google Sign-in best practices](https://developers.google.com/identity/siwg/best-practices).
+## Версія 0.1.92 — 2026-11-22
+
+Пошуковий parser більше не відкидає сучасні `lockupViewModel` елементи з `contentType` LIVE/STREAM/EVENT; вони класифікуються як `kind=live`. Стани `is_upcoming`, `is_live` та `was_live` визначаються за типом/структурними маркерами/датою, щоб не запускати upcoming stream як доступний playback та не плутати його з коротким відео. Legacy renderer використовує спільний state parser. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64; залишилося нефатальне існуюче Kotlin warning про зайвий `!!` на line 131. APK встановлено на API23/API33 AVD та залишено відкритим; parser fixture/runtime acceptance ще потрібен. Плеєрний код не змінювався й playback не запускався. Idle sample 5 s: API23 CPU 0%, PSS 51,4 MiB, RSS 86,9 MiB; API33 CPU 0,2%, PSS 140,2 MiB, RSS 219,9 MiB. Це короткі емуляторні знімки, не benchmark.
+
+## Версія 0.1.93 — 2026-11-22
+
+Parser modern `lockupViewModel` тепер також приймає `contentType=SHORTS`, класифікує картку як `shorts` і формує URL `/shorts/{id}`, який відкриває наявний вертикальний Shorts player. Це доповнює класифікацію LIVE/STREAM/EVENT із 0.1.92. `:app:assembleDebug --offline --no-configuration-cache` успішна для ABI; APK встановлено та MainActivity лишається foreground на API23/API33 AVD. Live renderer acceptance не проводився. Плеєрний код не змінювався й playback не запускався. Idle sample 5 s: API23 CPU 0%, PSS 51,4 MiB, RSS 87,1 MiB; API33 CPU 0,2%, PSS 139,8 MiB, RSS 219,9 MiB. Це короткі емуляторні знімки, не benchmark.
+
+Після попередньої відмови `INSTALL_FAILED_USER_RESTRICTED` 0.1.93 встановлено на Xiaomi Pad 6 (`23043RP34G`, API33) через системний Package Installer. Для цього тимчасово дозволено встановлення лише з File Viewer (`com.sharpened.androidfileviewer`); Google Play Захист перевірив APK і показав «Цей додаток безпечний». Після встановлення дозвіл File Viewer вимкнено й перевірено як `REQUEST_INSTALL_PACKAGES: deny`. `com.lowtube.android` versionCode 94 підтверджено через Package Manager; MainActivity top-resumed. Тестове відтворення не запускалося.
+
+## Версія 0.1.94 — 2026-11-22
+
+Основний пошук отримав серверний фільтр каналів і відображення channel/gridChannel renderer-ів та сучасних `lockupViewModel` каналів. Картки каналу показують аватар і назву, відкривають сторінку каналу, дозволяють локально підписатися та не показують відеодії (черга, завантаження, збереження). Фільтр зберігається для пагінації; перемикання назад на інші типи повертає загальний пошук. Нові рядки й опис пошуку локалізовано EN/UK/RU. Build `:app:assembleDebug --offline --no-configuration-cache` пройшов для armeabi-v7a, arm64-v8a та x86_64; Android minSdk лишається 23. APK 0.1.94 (versionCode 95) опубліковано в `android` commit `8a0b20e`, розмір 24 886 663 bytes, SHA-256 `4A220A244DCBE5272F6F9EE2E82699E5E8749DFD2F84004EAA5E253AD00F4BCF`. APK встановлено на Xiaomi Pad 6 (`23043RP34G`, API33), MainActivity top-resumed. Після оновлення idle 10 s: CPU 0%, PSS 178,6 MiB, RSS 188,7 MiB, peak RSS 189,1 MiB; RAM 5612/1192 MiB total/available. Це один знімок, не benchmark. Пошуковий renderer/filter UI acceptance не проводився. Плеєр не змінювався й playback не запускався.
+
+## Версія 0.1.95 — 2026-11-22
+
+Пошукові фільтри Відео, Канали та Плейлисти тепер задають відповідні типові `params` InnerTube і зберігаються під час continuation-пагінації. Перехід на Shorts/Live/All прибирає серверний type filter перед локальною фільтрацією, щоб попередній тип не обмежував новий список. Інші типи результатів не змінюють endpoint; навігація channel browse лишається окремою. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64; versionCode 96, minSdk 23. APK 0.1.95 опубліковано в `android` commit `e97a4f9`, розмір 24 886 660 bytes, SHA-256 `510939B3229AA8E36EA1A72D86B107EF1E481D7930CBEF13DD69DA6CA7678E7D`. На Xiaomi Pad 6 APK оновлено; LowTube лишено на незавершеному first-run setup і його вибори не змінювалися. Тимчасовий дозвіл File Viewer вимкнений. Idle 10 s на setup: CPU 0,1%, PSS 172,8 MiB, RSS 188,8 MiB, peak RSS 189,9 MiB; RAM 5612/1081 MiB total/available. Це одиничний snapshot, не benchmark. На Android 6/API23 емуляторі виконано live search `music`: серверні Video/Channel/Playlist фільтри повернули відповідно відеокартку `Music Mix 2026…`, канали `Bezodnya Music`, `Music`, `New Ukrain Music`, та playlist `Top 100 Songs Ukraine`; плеєр не запускали. Пошуковий UI на фізичному Pad 6 не перевірявся, бо first-run setup залишено користувачу. Плеєр не змінювався й playback не запускався.

@@ -90,6 +90,8 @@ internal fun SubscriptionsTab(
     youtubeSyncBusy: Boolean,
     youtubeSyncMessage: String,
     onSyncYouTubeSubscriptions: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenSearch: () -> Unit,
     onAddChannel: (String) -> Unit,
     onBrowseChannel: (String) -> Unit,
     onPlay: (VideoItem) -> Unit,
@@ -107,6 +109,10 @@ internal fun SubscriptionsTab(
     val categories = remember(channels) { channels.map { it.category.trim() }.filter(String::isNotEmpty).distinct().sortedBy(String::lowercase) }
     val categoryByChannel = remember(channels) { channels.associate { it.id to it.category.trim() } }
     val videos = remember(feedRepository, revision, channelIds, accountEmail) { feedRepository.cached(accountEmail).filter { it.channelId in channelIds } }
+    val channelAvatarById = remember(videos) {
+        videos.asSequence().filter { it.channelAvatarUrl.isNotBlank() }
+            .associate { it.channelId to it.channelAvatarUrl }
+    }
     var selectedChannel by rememberSaveable(accountEmail) { mutableStateOf("") }
     var selectedCategory by rememberSaveable(accountEmail) { mutableStateOf("") }
     var selectedKind by rememberSaveable { mutableStateOf("all") }
@@ -114,6 +120,7 @@ internal fun SubscriptionsTab(
     var channelInput by remember { mutableStateOf("") }
     var categoryTarget by remember(accountEmail) { mutableStateOf<SavedChannel?>(null) }
     var categoryInput by remember { mutableStateOf("") }
+    var removeChannelTarget by remember(accountEmail) { mutableStateOf<SavedChannel?>(null) }
     var refreshJob by remember { mutableStateOf<Job?>(null) }
     var refreshMessage by remember { mutableStateOf<String?>(null) }
     var refreshFailed by remember { mutableStateOf<String?>(null) }
@@ -124,6 +131,12 @@ internal fun SubscriptionsTab(
             categoryByChannel[selectedChannel] != selectedCategory
         ) selectedChannel = ""
         if (categoryTarget?.id !in channelIds) categoryTarget = null
+    }
+    LaunchedEffect(accountEmail) {
+        refreshJob?.cancel()
+        refreshJob = null
+        refreshMessage = null
+        refreshFailed = null
     }
     val visibleVideos = remember(videos, selectedChannel, selectedCategory, selectedKind, categoryByChannel) {
         videos.filter {
@@ -157,11 +170,11 @@ internal fun SubscriptionsTab(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 modifier = Modifier.weight(1f),
-                enabled = accountEmail.isNotBlank() && !youtubeSyncBusy,
-                onClick = onSyncYouTubeSubscriptions,
+                enabled = !youtubeSyncBusy,
+                onClick = if (accountEmail.isBlank()) onOpenProfile else onSyncYouTubeSubscriptions,
             ) {
                 if (youtubeSyncBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else Text(stringResource(R.string.sync_youtube_subscriptions))
+                else Text(stringResource(if (accountEmail.isBlank()) R.string.connect_youtube_account else R.string.sync_youtube_subscriptions))
             }
             Button(
                 modifier = Modifier.weight(1f),
@@ -231,16 +244,43 @@ internal fun SubscriptionsTab(
                             categoryByChannel[channel.id] != selectedCategory
                         ) selectedCategory = ""
                     },
-                    label = { Text(channel.title.ifBlank { channel.id }, maxLines = 1) },
+                    label = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val avatar = channelAvatarById[channel.id]
+                            if (avatar.isNullOrBlank()) {
+                                Box(
+                                    Modifier.size(24.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(channel.title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "•", style = MaterialTheme.typography.labelSmall)
+                                }
+                            } else {
+                                AsyncImage(
+                                    model = avatar,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp).clip(CircleShape),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            }
+                            Text(channel.title.ifBlank { channel.id }, maxLines = 1)
+                        }
+                    },
                 )
             }
         }
         val selectedCategoryChannel = channels.firstOrNull { it.id == selectedChannel }
         if (selectedCategoryChannel != null) {
-            TextButton(onClick = {
-                categoryInput = selectedCategoryChannel.category
-                categoryTarget = selectedCategoryChannel
-            }) { Text(stringResource(R.string.edit_channel_category)) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = {
+                    categoryInput = selectedCategoryChannel.category
+                    categoryTarget = selectedCategoryChannel
+                }) { Text(stringResource(R.string.edit_channel_category)) }
+                if (!selectedCategoryChannel.fromYouTubeAccount) {
+                    TextButton(onClick = { removeChannelTarget = selectedCategoryChannel }) {
+                        Text(stringResource(R.string.remove_local_channel))
+                    }
+                }
+            }
         }
         if (categories.isNotEmpty()) {
             LazyRow(
@@ -289,7 +329,10 @@ internal fun SubscriptionsTab(
         if (channels.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Text(stringResource(R.string.subscriptions_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { channelInput = ""; addChannelDialog = true }, modifier = Modifier.padding(top = 12.dp)) {
+                Button(onClick = onOpenSearch, modifier = Modifier.padding(top = 12.dp)) {
+                    Text(stringResource(R.string.find_channels))
+                }
+                TextButton(onClick = { channelInput = ""; addChannelDialog = true }) {
                     Text(stringResource(R.string.add_channel))
                 }
             }
@@ -391,6 +434,28 @@ internal fun SubscriptionsTab(
             },
         )
     }
+    removeChannelTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { removeChannelTarget = null },
+            title = { Text(stringResource(R.string.remove_local_channel_title)) },
+            text = { Text(stringResource(R.string.remove_local_channel_confirmation, target.title)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    runCatching { repository.unfollow(target.id) }
+                        .onSuccess {
+                            localRevision++
+                            selectedChannel = ""
+                            removeChannelTarget = null
+                            Toast.makeText(context, R.string.local_channel_removed, Toast.LENGTH_SHORT).show()
+                        }
+                        .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
+                }) { Text(stringResource(R.string.remove_local_channel)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { removeChannelTarget = null }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
 }
 
 @Composable
@@ -399,6 +464,8 @@ internal fun ProfileTab(
     accountEmail: String,
     accountAvatarUrl: String = "",
     accountMessage: String,
+    browserSessionConnected: Boolean = false,
+    googleSignInConfigured: Boolean = false,
     signInBusy: Boolean,
     youtubeHistoryItems: List<VideoItem> = emptyList(),
     youtubeHistoryBusy: Boolean = false,
@@ -407,17 +474,32 @@ internal fun ProfileTab(
     onLoadYouTubeHistory: (Boolean) -> Unit = {},
     onPlayHistoryVideo: (VideoItem) -> Unit = {},
     onSignIn: () -> Unit,
+    onImportYouTubeBrowserSession: () -> Unit = {},
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val accountConnected = accountEmail.isNotBlank() || browserSessionConnected
+    var showBrowserSessionGuide by remember { mutableStateOf(false) }
     val accountCard: @Composable () -> Unit = {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.google_account), style = MaterialTheme.typography.titleMedium)
                     if (accountEmail.isBlank()) {
-                        Text(stringResource(R.string.account_guest), style = MaterialTheme.typography.bodyLarge)
-                        Text(stringResource(R.string.account_sign_in_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            stringResource(if (browserSessionConnected) R.string.account_browser_session_name else R.string.account_guest),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            stringResource(
+                                when {
+                                    browserSessionConnected -> R.string.account_browser_session_help
+                                    googleSignInConfigured -> R.string.account_sign_in_help
+                                    else -> R.string.account_sign_in_unavailable
+                                },
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     } else {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(
@@ -448,11 +530,21 @@ internal fun ProfileTab(
                             Toast.makeText(context, R.string.account_message_copied, Toast.LENGTH_SHORT).show()
                         }) { Text(stringResource(R.string.copy_account_message)) }
                     }
-                    Button(enabled = !signInBusy, onClick = onSignIn) {
-                        if (signInBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        else Text(stringResource(if (accountEmail.isBlank()) R.string.account_sign_in else R.string.account_switch))
+                    if (googleSignInConfigured) {
+                        Button(enabled = !signInBusy, onClick = onSignIn) {
+                            if (signInBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else Text(stringResource(if (accountEmail.isBlank()) R.string.account_sign_in else R.string.account_switch))
+                        }
                     }
-                    if (accountEmail.isNotBlank()) TextButton(onClick = onSignOut) { Text(stringResource(R.string.account_sign_out)) }
+                    TextButton(enabled = !signInBusy, onClick = onImportYouTubeBrowserSession) {
+                        Text(stringResource(R.string.account_browser_session_import))
+                    }
+                    TextButton(enabled = !signInBusy, onClick = { showBrowserSessionGuide = true }) {
+                        Text(stringResource(R.string.account_browser_session_how_to))
+                    }
+                    if (accountEmail.isNotBlank() || browserSessionConnected) TextButton(onClick = onSignOut) {
+                        Text(stringResource(R.string.account_sign_out))
+                    }
                 }
             }
     }
@@ -461,11 +553,11 @@ internal fun ProfileTab(
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.youtube_history_title), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.youtube_history_experimental), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (accountEmail.isBlank()) {
+                    if (!accountConnected) {
                         Text(stringResource(R.string.youtube_history_sign_in_required), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(enabled = accountEmail.isNotBlank() && !youtubeHistoryBusy, onClick = { onLoadYouTubeHistory(true) }) {
+                        Button(enabled = accountConnected && !youtubeHistoryBusy, onClick = { onLoadYouTubeHistory(true) }) {
                             if (youtubeHistoryBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                             else Text(stringResource(R.string.youtube_history_refresh))
                         }
@@ -562,5 +654,26 @@ internal fun ProfileTab(
                 item { supportedLinksCard() }
             }
         }
+    }
+    if (showBrowserSessionGuide) {
+        AlertDialog(
+            onDismissRequest = { showBrowserSessionGuide = false },
+            title = { Text(stringResource(R.string.account_browser_session_guide_title)) },
+            text = { Text(stringResource(R.string.account_browser_session_guide_body)) },
+            confirmButton = {
+                TextButton(
+                    enabled = !signInBusy,
+                    onClick = {
+                        showBrowserSessionGuide = false
+                        onImportYouTubeBrowserSession()
+                    },
+                ) { Text(stringResource(R.string.account_browser_session_import)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBrowserSessionGuide = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
 }
