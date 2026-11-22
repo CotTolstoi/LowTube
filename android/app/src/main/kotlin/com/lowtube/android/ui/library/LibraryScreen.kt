@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -52,6 +54,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
 import coil3.compose.AsyncImage
 import com.lowtube.android.R
 import com.lowtube.android.data.LocalLibraryRepository
@@ -83,6 +86,9 @@ fun LibraryScreen(
     youtubePlaylists: List<YouTubePlaylist> = emptyList(),
     youtubePlaylistsBusy: Boolean = false,
     youtubePlaylistsMessage: String = "",
+    onCreateYouTubePlaylist: (String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { _, callback ->
+        callback(Result.failure(IllegalStateException("YouTube playlist creation is unavailable.")))
+    },
     onLoadBrowserWatchLaterPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, callback ->
         callback(Result.failure(IllegalStateException("YouTube Watch later is unavailable.")))
     },
@@ -130,6 +136,9 @@ fun LibraryScreen(
     var editTarget by remember { mutableStateOf<LocalPlaylist?>(null) }
     var editName by remember { mutableStateOf("") }
     var showEditDialog by remember { mutableStateOf(false) }
+    var showCreateYouTubePlaylistDialog by remember { mutableStateOf(false) }
+    var createYouTubePlaylistName by remember { mutableStateOf("") }
+    var createYouTubePlaylistError by remember { mutableStateOf<String?>(null) }
     var showAddChannelDialog by remember { mutableStateOf(false) }
     var channelInput by remember { mutableStateOf("") }
     var showAddVideoUrlDialog by remember { mutableStateOf(false) }
@@ -252,8 +261,20 @@ fun LibraryScreen(
                             Text(youtubePlaylistsMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    TextButton(onClick = onLoadYouTubePlaylists, enabled = !youtubePlaylistsBusy) {
-                        Text(stringResource(if (youtubePlaylistsBusy) R.string.loading_youtube_playlists else R.string.load_youtube_playlists))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (accountEmail.isNotBlank()) {
+                            TextButton(
+                                onClick = {
+                                    createYouTubePlaylistName = ""
+                                    createYouTubePlaylistError = null
+                                    showCreateYouTubePlaylistDialog = true
+                                },
+                                enabled = !youtubePlaylistsBusy,
+                            ) { Text(stringResource(R.string.create_youtube_playlist)) }
+                        }
+                        TextButton(onClick = onLoadYouTubePlaylists, enabled = !youtubePlaylistsBusy) {
+                            Text(stringResource(if (youtubePlaylistsBusy) R.string.loading_youtube_playlists else R.string.load_youtube_playlists))
+                        }
                     }
                 }
             }
@@ -607,6 +628,48 @@ fun LibraryScreen(
                 }) { Text(stringResource(R.string.save)) }
             },
             dismissButton = { TextButton(onClick = { editTarget = null; showEditDialog = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    if (showCreateYouTubePlaylistDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!youtubePlaylistsBusy) showCreateYouTubePlaylistDialog = false },
+            title = { Text(stringResource(R.string.create_youtube_playlist)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.youtube_playlist_private_default), style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = createYouTubePlaylistName,
+                        onValueChange = { createYouTubePlaylistName = it.take(300); createYouTubePlaylistError = null },
+                        label = { Text(stringResource(R.string.playlist_name)) },
+                        singleLine = true,
+                    )
+                    createYouTubePlaylistError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = createYouTubePlaylistName.isNotBlank() && !youtubePlaylistsBusy,
+                    onClick = {
+                        onCreateYouTubePlaylist(createYouTubePlaylistName.trim()) { result ->
+                            result.onSuccess {
+                                showCreateYouTubePlaylistDialog = false
+                                createYouTubePlaylistName = ""
+                                createYouTubePlaylistError = null
+                                Toast.makeText(context, R.string.youtube_playlist_created_toast, Toast.LENGTH_SHORT).show()
+                            }.onFailure { failure ->
+                                createYouTubePlaylistError = failure.message ?: context.getString(R.string.youtube_playlists_failed)
+                            }
+                        }
+                    },
+                ) {
+                    if (youtubePlaylistsBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text(stringResource(R.string.save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateYouTubePlaylistDialog = false }) { Text(stringResource(R.string.cancel)) }
+            },
         )
     }
 

@@ -124,6 +124,10 @@
     <string name="new_playlist">New playlist</string>
     <string name="local_playlists">Local playlists</string>
     <string name="youtube_playlists">YouTube playlists</string>
+    <string name="create_youtube_playlist">Create YouTube playlist</string>
+    <string name="youtube_playlist_private_default">New playlists are private. You can change visibility later in YouTube.</string>
+    <string name="youtube_playlist_created">Created YouTube playlist: %1$s.</string>
+    <string name="youtube_playlist_created_toast">YouTube playlist created</string>
     <string name="show_more">Show more</string>
     <string name="show_less">Show less</string>
     <string name="video_views_count">%1$s views</string>

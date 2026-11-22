@@ -164,6 +164,44 @@ class YouTubeDataApiRepository {
         result.values.toList()
     }
 
+    /** Creates a private playlist owned by the signed-in user. */
+    suspend fun createPrivatePlaylist(accessToken: String, title: String): YouTubePlaylist = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        val cleanTitle = title.trim()
+        require(cleanTitle.isNotEmpty() && cleanTitle.codePointCount(0, cleanTitle.length) <= MAX_PLAYLIST_TITLE_CODE_POINTS) {
+            "Enter a playlist name up to $MAX_PLAYLIST_TITLE_CODE_POINTS characters long."
+        }
+        val body = JSONObject()
+            .put("snippet", JSONObject().put("title", cleanTitle))
+            .put("status", JSONObject().put("privacyStatus", "private"))
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/playlists")
+            .addQueryParameter("part", "snippet,status,contentDetails")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .post(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException(playlistMutationError(response.code, readErrorBody(response)))
+            val responseBody = response.body ?: throw IOException("YouTube returned an empty playlist response.")
+            if (responseBody.contentLength() > MAX_PAGE_BYTES) throw IOException("YouTube returned an oversized playlist response.")
+            val item = JSONObject(readBounded(responseBody.byteStream(), MAX_PAGE_BYTES))
+            val id = item.optString("id")
+            val savedTitle = item.optJSONObject("snippet")?.optString("title")?.trim().orEmpty()
+            if (!PLAYLIST_ID.matches(id) || savedTitle.isBlank()) throw IOException("YouTube returned an invalid created playlist.")
+            YouTubePlaylist(id, savedTitle.take(MAX_TITLE_LENGTH), item.optJSONObject("contentDetails")?.optInt("itemCount", 0)?.coerceAtLeast(0) ?: 0)
+        }
+    }
+
     /** Reads one authenticated playlist, including private playlists owned by the signed-in user. */
     suspend fun playlistVideos(accessToken: String, playlistId: String): List<VideoItem> = withContext(Dispatchers.IO) {
         require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
@@ -560,6 +598,7 @@ class YouTubeDataApiRepository {
         private const val MAX_EMAIL_LENGTH = 320
         private const val MAX_NAME_LENGTH = 160
         private const val MAX_TITLE_LENGTH = 250
+        private const val MAX_PLAYLIST_TITLE_CODE_POINTS = 150
         private const val MAX_ACCESS_TOKEN_LENGTH = 8192
         private const val MAX_COMMENT_CODE_POINTS = 10000
         private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")

@@ -124,6 +124,10 @@
     <string name="new_playlist">Новый плейлист</string>
     <string name="local_playlists">Локальные плейлисты</string>
     <string name="youtube_playlists">Плейлисты YouTube</string>
+    <string name="create_youtube_playlist">Создать плейлист YouTube</string>
+    <string name="youtube_playlist_private_default">Новые плейлисты приватные. Позже видимость можно изменить в YouTube.</string>
+    <string name="youtube_playlist_created">Создан плейлист YouTube: %1$s.</string>
+    <string name="youtube_playlist_created_toast">Плейлист YouTube создан</string>
     <string name="show_more">Показать ещё</string>
     <string name="show_less">Свернуть</string>
     <string name="video_views_count">%1$s просмотров</string>

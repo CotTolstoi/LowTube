@@ -95,6 +95,9 @@ fun MainNavigation(
     onGoogleSignOut: () -> Unit,
     onRequestYouTubeSync: ((Result<List<YouTubeSubscription>>) -> Unit) -> Unit,
     onRequestYouTubePlaylists: ((Result<List<YouTubePlaylist>>) -> Unit) -> Unit,
+    onCreateYouTubePlaylist: (String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { _, completion ->
+        completion(Result.failure(IllegalStateException("YouTube playlist creation is unavailable.")))
+    },
     onAddYouTubePlaylistItem: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
         completion(Result.failure(IllegalStateException("YouTube playlist edits are unavailable.")))
     },
@@ -673,6 +676,30 @@ fun MainNavigation(
             }
         }
     }
+    val createYouTubePlaylist: (String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { title, completion ->
+        if (googleAccountEmail.isBlank() || youtubePlaylistsBusy || youtubeSyncBusy) {
+            completion(Result.failure(IllegalStateException("Sign in with Google and wait for current YouTube account requests to finish.")))
+        } else {
+            val requestedEmail = googleAccountEmail
+            youtubePlaylistsBusy = true
+            youtubePlaylistsMessage = ""
+            onCreateYouTubePlaylist(title) { result ->
+                youtubePlaylistsBusy = false
+                if (currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)) {
+                    result.onSuccess { playlist ->
+                        youtubePlaylists = (youtubePlaylists + playlist).distinctBy { it.id }
+                        youtubePlaylistsMessage = context.getString(R.string.youtube_playlist_created, playlist.title)
+                        completion(Result.success(playlist))
+                    }.onFailure { failure ->
+                        youtubePlaylistsMessage = failure.message ?: context.getString(R.string.youtube_playlists_failed)
+                        completion(Result.failure(failure))
+                    }
+                } else {
+                    completion(Result.failure(IllegalStateException("The Google account changed before the playlist was created.")))
+                }
+            }
+        }
+    }
     val addChannel: (String) -> Unit = { input ->
         scope.launch {
             runCatching { catalogue.resolveChannel(input, AppLocale.language(context)) }
@@ -998,6 +1025,7 @@ fun MainNavigation(
                     } else youtubePlaylists,
                     youtubePlaylistsBusy = youtubePlaylistsBusy || youtubeSyncBusy,
                     youtubePlaylistsMessage = youtubePlaylistsMessage,
+                        onCreateYouTubePlaylist = createYouTubePlaylist,
                     onLoadBrowserWatchLaterPage = { continuation, callback ->
                         if (youtubeSyncBusy) callback(Result.failure(IllegalStateException("Another YouTube account request is already in progress.")))
                         else if (currentGoogleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {

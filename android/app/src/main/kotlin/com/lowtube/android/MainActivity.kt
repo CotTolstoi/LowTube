@@ -284,6 +284,7 @@ class MainActivity : ComponentActivity() {
             onGoogleSignOut = ::signOutGoogle,
             onRequestYouTubeSync = ::syncYouTubeSubscriptions,
             onRequestYouTubePlaylists = ::loadYouTubePlaylists,
+            onCreateYouTubePlaylist = ::createYouTubePlaylist,
             onAddYouTubePlaylistItem = ::addYouTubePlaylistItem,
             onRequestYouTubePlaylistVideos = ::loadYouTubePlaylistVideos,
             onRequestYouTubeHistoryPage = ::loadYouTubeHistoryPage,
@@ -773,6 +774,21 @@ class MainActivity : ComponentActivity() {
     requestYouTubeAuthorizedData(
       YOUTUBE_MANAGE_SCOPE,
       { accessToken -> youtubeDataApi.addVideoToPlaylist(accessToken, playlistId, videoId) },
+      completion,
+    )
+  }
+
+  private fun createYouTubePlaylist(
+    title: String,
+    completion: (Result<YouTubePlaylist>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before creating a YouTube playlist.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.createPrivatePlaylist(accessToken, title) },
       completion,
     )
   }
