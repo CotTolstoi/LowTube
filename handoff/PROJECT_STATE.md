@@ -1,3 +1,14 @@
+# State and next work — 2026-11-22
+
+## Workspace cleanup and documentation baseline — 0.12.3
+
+- Local branch `lowtube-main` is synchronized with `origin/lowtube-main` (`3cad96c`), which includes `336aab1` (`FormatSelectionException`), `dbdb8f4` (`tools/versions.json` checksum updates), and `README.md`. Active Android development continues separately on `android-main`, while the docked UI experiment (`experiment/new-ui-0124`) and `New-UI-WPF` remain parked on their own branches.
+- Code inspection confirms all 0.12.3 fixes below (`FormatSelectionException`, `lavf://` 8 MiB range transport, per-file `audio-files` + OSC Next / `N`, OSC close / `reason == "quit"`, `lockupViewModel`, 5000-item filtered paging, startup session refresh) are present in `src/` and `player/`.
+- Outstanding verification / minor discrepancies:
+  - `src/AssemblyInfo.cs` reports `AssemblyFileVersion("0.12.3.0")`, while `src/MainForm.cs` (line 47) and `src/StartupTrace.cs` (line 145) still display `"0.12.2"` strings.
+  - `README_EN.txt`, `README_UK.txt`, `README_RU.txt`, and `VALIDATION.txt` still describe `0.9.0` and need updating before packaging a new distribution.
+  - Live YouTube reproduction of the intermittent missing-formats failure, live playlist resolution switching / A/V sync, live Google OAuth sign-in, and physical GPU/audio validation on the target old hardware remain unverified in this cleanup pass (no build or runtime tests were run during documentation cleanup).
+
 # State and next work — 2026-11-06
 
 ## Playback format selection diagnostics — 0.12.3
