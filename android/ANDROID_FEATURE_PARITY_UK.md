@@ -1,5 +1,7 @@
 # Android-функціональність LowTube — чекліст паритету
 
+22.11.2026: 0.1.134 додає перестановку відео у власному YouTube-плейлисті кнопками «Вище/Нижче», через `playlistItems.update` із `snippet.position`; показується помилка `manualSortRequired`, якщо список має інше сортування. Build успішний, APK встановлено на Pad 6 та AVD API23/API33; live mutation не виконувалася.
+
 22.11.2026: 0.1.133 додає підтверджене вилучення відео з власного YouTube-плейлиста через `playlistItems.delete`, використовуючи окремий playlist-item ID; локальна бібліотека не змінюється. Дія доступна лише для власних `PL` списків. Build успішний, APK встановлено на Pad 6 та AVD API23/API33; live mutation не виконувалася.
 
 22.11.2026: 0.1.132 додає зміну видимості власного YouTube-плейлиста (private/unlisted/public) через офіційний `playlists.update`; UI пояснює публічний доступ, а запит зберігає description/defaultLanguage/podcastStatus. Build успішний, APK встановлено на Pad 6 та AVD API23/API33; live mutation не запускалася.
