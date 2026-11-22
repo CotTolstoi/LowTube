@@ -32,3 +32,11 @@ $env:ORG_GRADLE_PROJECT_googleWebClientId = "<web-client-id>.apps.googleusercont
 Без обох значень ресурс `google_sign_in_configured` лишається `false`, тому екран профілю не показує недоступну OAuth-дію. Мінімум Android залишається API 23; використовується `googleid:1.1.1`, оскільки `1.2.1` вимагає API 24.
 
 Перед публікацією збірки з увімкненим OAuth перевірити на підписаному цим ключем Android-пристрої: вибір Google акаунта через Credential Manager, локальне відображення профілю, окремий scope prompt перед YouTube API і вихід/очищення Credential Manager state. ID token, access token, пароль і cookie не виводити в logcat чи звіт.
+
+## Наявна сесія в браузері
+
+LowTube не може автоматично витягнути cookies з окремо встановленого Chrome, Firefox чи іншого браузера: `CookieManager` керує WebView cookies самого застосунку, а не чужими браузерними даними. Не просити користувача передавати Chrome/Firefox профіль або базу cookies.
+
+Для входу без повторного введення пароля спершу використовувати Google Credential Manager та Authorization API. Якщо буде додано браузерний OAuth fallback, він має запускатися у системній Auth Tab/Custom Tab, повторно використовувати активну Chrome-сесію за підтримки браузера і повертати лише результат OAuth у LowTube. Auth Tab доступний через AndroidX Browser 1.9+ у Chrome 137+; старіші браузери мають переходити на сумісний Custom Tab. Потік потребує зареєстрованої OAuth-конфігурації, PKCE/state та дозволеного безпечного callback; не використовувати вбудований WebView для входу Google. Для Android 6 основним шляхом лишається сумісний Credential Manager/system authorization flow. Цей fallback поки не реалізований і залежить від Cloud OAuth/callback конфігурації.
+
+Джерела: [Android Auth Tab: спільна Chrome-сесія та OAuth вимоги](https://developer.android.com/identity/passkeys/architecture), [Android WebView CookieManager](https://developer.android.com/reference/android/webkit/CookieManager), [Google Sign in best practices](https://developers.google.com/identity/siwg/best-practices).
