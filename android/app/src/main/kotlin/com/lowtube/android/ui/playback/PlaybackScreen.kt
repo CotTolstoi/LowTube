@@ -99,6 +99,7 @@ import com.lowtube.android.playback.PlaybackSpeedPolicy
 import com.lowtube.android.playback.EXTERNAL_AUDIO_LABEL
 import com.lowtube.android.playback.EXTERNAL_AUDIO_MIME_TYPE
 import com.lowtube.android.playback.EXTERNAL_AUDIO_URI
+import com.lowtube.android.playback.PLAYBACK_USER_AGENT_EXTRA
 import com.lowtube.android.playback.youtubeCaptionConfigurations
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -190,6 +191,7 @@ fun PlaybackScreen(
     var availableStreamVideoHeights by remember { mutableStateOf(emptyList<Int>()) }
     var availableAudioTracks by remember { mutableStateOf(emptyList<TrackOption>()) }
     var availableSubtitleTracks by remember { mutableStateOf(emptyList<TrackOption>()) }
+    var qualityRollback by remember { mutableStateOf<QualityPlaybackRollback?>(null) }
     var loading by remember(video.id, playbackRequestId) { mutableStateOf(true) }
     var shouldResumePlayback by rememberSaveable(video.id, playbackRequestId, localAudioTrack?.uri) { mutableStateOf(true) }
     var watchedVideo by remember(video.id, playbackRequestId) { mutableStateOf(video) }
@@ -352,9 +354,6 @@ fun PlaybackScreen(
         if (localAudioTrack != null || localVideoSource != null || qualityChangeJob?.isActive == true) return
         qualityChangeJob = playbackScope.launch {
             val current = active.currentMediaItem ?: return@launch
-            val wasPlaying = active.playWhenReady
-            val resumePosition = active.currentPosition.coerceAtLeast(0L)
-            val previousSpeed = active.playbackParameters.speed
             val currentExtras = current.mediaMetadata.extras
             val requestId = currentExtras?.getLong(PLAYBACK_REQUEST_ID_EXTRA)
                 ?.takeIf { currentExtras.containsKey(PLAYBACK_REQUEST_ID_EXTRA) }
@@ -369,6 +368,9 @@ fun PlaybackScreen(
                 val externalAudio = externalAudioConfiguration(current)
                 val externalSubtitle = externalSubtitleUri.takeIf(String::isNotBlank)?.let(Uri::parse)
                     ?.let { externalSubtitleConfiguration(context, it) }
+                val wasPlaying = active.playWhenReady
+                val resumePosition = active.currentPosition.coerceAtLeast(0L)
+                val previousSpeed = active.playbackParameters.speed
                 val updated = remoteMediaItem(
                     stream = stream,
                     externalAudio = externalAudio,
@@ -384,6 +386,7 @@ fun PlaybackScreen(
                 watchedVideo = stream.video
                 availableStreamVideoHeights = stream.availableVideoHeights
                 val currentIndex = active.currentMediaItemIndex.coerceAtLeast(0)
+                qualityRollback = QualityPlaybackRollback(current, resumePosition, wasPlaying, previousSpeed)
                 active.replaceMediaItem(currentIndex, updated)
                 active.seekTo(currentIndex, resumePosition)
                 active.prepare()
@@ -528,6 +531,7 @@ fun PlaybackScreen(
                 )
                 if (playbackState == Player.STATE_READY) {
                     controller?.duration?.takeIf { it > 0 }?.let { lastObservedDurationMs = it }
+                    qualityRollback = null
                 }
                 if (playbackState == Player.STATE_READY && recoveryInProgress) {
                     recoveryInProgress = false
@@ -581,6 +585,19 @@ fun PlaybackScreen(
                         pending.complete(error)
                         return
                     }
+                }
+                val failedQualitySwitch = qualityRollback
+                val activePlayer = controller
+                if (failedQualitySwitch != null && activePlayer != null) {
+                    qualityRollback = null
+                    val currentIndex = activePlayer.currentMediaItemIndex.coerceAtLeast(0)
+                    activePlayer.replaceMediaItem(currentIndex, failedQualitySwitch.mediaItem)
+                    activePlayer.seekTo(currentIndex, failedQualitySwitch.positionMs)
+                    activePlayer.prepare()
+                    PlaybackSpeedPolicy.apply(activePlayer, failedQualitySwitch.speed)
+                    if (failedQualitySwitch.wasPlaying) activePlayer.play() else activePlayer.pause()
+                    message = context.getString(R.string.video_quality_switch_failed)
+                    return
                 }
                 message = PlaybackFailureMessages.text(context, error)
                 if (!PlaybackRecoveryPolicy.shouldRetryPlayerError(
@@ -1804,6 +1821,13 @@ internal data class TrackOption(
     val videoHeight: Int = 0,
 )
 
+private data class QualityPlaybackRollback(
+    val mediaItem: MediaItem,
+    val positionMs: Long,
+    val wasPlaying: Boolean,
+    val speed: Float,
+)
+
 internal fun videoTrackOptions(tracks: Tracks, genericTrackLabel: String): List<TrackOption> {
     data class Candidate(
         val group: androidx.media3.common.TrackGroup,
@@ -1862,9 +1886,12 @@ internal fun remoteMediaItem(
     val metadata = metadataBuilder.build()
     val withExternalAudio = if (externalAudio == null) metadata else metadataWithExternalAudio(metadata, externalAudio)
     val identityMetadata = metadataWithQueueIdentity(withExternalAudio, playbackRequestId, queueRowId)
-    val itemMetadata = if (stream.availableVideoHeights.isEmpty()) identityMetadata else {
+    val itemMetadata = if (stream.availableVideoHeights.isEmpty() && stream.userAgent.isBlank()) identityMetadata else {
         val extras = Bundle(identityMetadata.extras ?: Bundle()).apply {
-            putString(AVAILABLE_VIDEO_HEIGHTS_EXTRA, stream.availableVideoHeights.joinToString(","))
+            if (stream.availableVideoHeights.isNotEmpty()) {
+                putString(AVAILABLE_VIDEO_HEIGHTS_EXTRA, stream.availableVideoHeights.joinToString(","))
+            }
+            stream.userAgent.takeIf(String::isNotBlank)?.let { putString(PLAYBACK_USER_AGENT_EXTRA, it) }
         }
         identityMetadata.buildUpon().setExtras(extras).build()
     }

@@ -14,8 +14,8 @@ android {
     targetSdk = 36
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64") }
-    versionCode = 52
-    versionName = "0.1.51-android-dev"
+    versionCode = 53
+    versionName = "0.1.52-android-dev"
   }
 
   buildTypes {

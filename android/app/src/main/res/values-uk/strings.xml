@@ -301,6 +301,7 @@
     <string name="video_hardware_no">Ні (програмний декодер)</string>
     <string name="video_hardware_unknown">Невідомо для цієї версії Android або недоступно</string>
     <string name="video_quality">Якість</string>
+    <string name="video_quality_switch_failed">Цю якість не вдалося відкрити. Попередню якість відновлено.</string>
     <string name="audio_track">Аудіодоріжка</string>
     <string name="external_audio_choose">Завантажити аудіофайл…</string>
     <string name="external_audio_loaded_menu">Зовнішнє аудіо: %1$s</string>

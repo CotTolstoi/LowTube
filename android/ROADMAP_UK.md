@@ -1,5 +1,13 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.52 — 2026-11-22
+
+Виправлено передачу HTTP User-Agent: раніше resolver визначав його для клієнта потоку, але PlaybackService завжди застосовував фіксований Windows Chrome User-Agent. Тепер User-Agent зберігається в metadata media item і використовується окремою MediaSource/DataSource фабрикою для відповідного потоку. Це усуває неузгодженість клієнтських заголовків, але не прибрало 403 конкретного direct `720p` формату.
+
+Додано fallback для невдалого перемикання якості: якщо новий item дає player error, LowTube відновлює попередній media item, позицію та play/pause/speed і показує локалізоване повідомлення. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. `0.1.52-android-dev` (versionCode 53, minSdk 23) встановлено на Xiaomi Pad 6 та Android 6/API23 x86_64 AVD; AVD відкрив MainActivity без відтворення й fatal exception. На Pad 6 повторний bounded playback стартував близько 93 s із раніше збереженої позиції; вибір 720p знову отримав HTTP 403, після чого попередній потік відновився, MediaSession лишилася PAUSED на 113,1 s з `error=null`. Увесь програний media-time залишався нижче двох хвилин. Тому quality rollback прийнято, а успішне cross-resolution playback ще ні.
+
+Три післятестові зразки на Pad 6: CPU 3,7%, 0,0%, 0,0%; PSS 248,5–248,8 MiB, RSS 349,6–350,0 MiB, SwapPss 0,13 MiB. RAM системи: 5 611,7/778–778,2 MiB total/available. Це короткі point samples після player/network activity, не benchmark.
+
 ## Версія 0.1.51 — 2026-11-22
 
 Розширено меню якості: окрім Media3 video tracks, воно показує прямі роздільності, які повернув власний resolver, але яких немає як окремих Media3 tracks. Вибір такої роздільності повторно резолвить відео на вибрану висоту; `Auto` резолвить найкращий доступний формат. Перемикання зберігає позицію, швидкість, Play/Pause, зовнішні аудіо/субтитри та queue playlist; глобальні height/FPS/H.264 обмеження застосовуються й далі. Перевірка переходу між двома доступними якостями ще очікує live fixture з кількома форматами; відтворення цієї версії перевіряти тільки для зміни плеєра й не довше 2 хвилин.
