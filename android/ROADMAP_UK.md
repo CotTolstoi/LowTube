@@ -8,6 +8,8 @@
 
 Після паузи зроблено чотири короткі виміри процесу в Player UI: PSS 229,9–231,1 MiB, RSS 328,2–329,3 MiB, SwapPss 0,13 MiB; CPU був 0% у трьох зразках, один перехідний зразок показав 11,1%, а наступний settled sample — 0%. Це точкові виміри після короткого playback, не benchmark.
 
+APK 0.1.48 опубліковано в GitHub `android` commit `a09821e`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.48.apk). SHA-256 віддаленого APK звірено з локальним: `039A198F1ED20E8A3500932AFA1C6CCBB79FF352BD93B32CBB7B5389644127D2`.
+
 ## Версія 0.1.47 — 2026-11-22
 
 ## Версія 0.1.47 — 2026-11-22
