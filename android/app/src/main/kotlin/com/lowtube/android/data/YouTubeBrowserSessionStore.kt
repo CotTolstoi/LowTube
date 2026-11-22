@@ -163,6 +163,15 @@ internal class YouTubeBrowserSessionStore(context: Context) {
         return YouTubeCookieFileParser.parse(source)
     }
 
+    fun read(file: File): YouTubeBrowserSession {
+        if (!file.isFile || file.length() > MAX_IMPORT_BYTES) {
+            throw IOException("The temporary Windows session transfer file is missing or too large.")
+        }
+        val bytes = file.inputStream().use { readBounded(it, MAX_IMPORT_BYTES) }
+        val source = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
+        return YouTubeCookieFileParser.parse(source)
+    }
+
     fun save(session: YouTubeBrowserSession) = saveEncrypted(session)
 
     fun load(): YouTubeBrowserSession? {

@@ -12,7 +12,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$remotePath = '/sdcard/Download/LowTube-session-import.cookies.txt'
+$remoteDirectory = '/sdcard/Android/data/com.lowtube.android/files/Documents'
+$remotePath = "$remoteDirectory/LowTube-session-import.cookies.txt"
 
 if (-not $TransferConfirmed) {
     throw 'Session transfer not started. Rerun with -TransferConfirmed after reviewing that a temporary sign-in file will be placed in Android Downloads.'
@@ -48,7 +49,7 @@ try {
         throw 'Windows LowTube has no unexpired YouTube sign-in cookies to transfer.'
     }
 
-    & $adb -s $Serial shell mkdir -p /sdcard/Download
+    & $adb -s $Serial shell mkdir -p $remoteDirectory
     if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the Android Downloads folder.' }
 
     # Keep the temporary host file private and remove it immediately after adb push.
@@ -73,7 +74,7 @@ try {
         throw 'ADB could not write the temporary session file to Android.'
     }
 
-    Write-Output 'Session transferred to Android Downloads as LowTube-session-import.cookies.txt. In LowTube, open Profile > Import YouTube session; after verification the app deletes this temporary file.'
+    Write-Output 'Session transferred to LowTube private external storage. In LowTube, open Profile > Import YouTube session; after verification the app deletes the transfer file.'
 }
 finally {
     if ($null -ne $bytes) { [Array]::Clear($bytes, 0, $bytes.Length) }

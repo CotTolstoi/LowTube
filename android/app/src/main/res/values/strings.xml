@@ -30,8 +30,8 @@
     <string name="account_browser_session_guide_title">Connect your YouTube browser session</string>
     <string name="account_browser_session_guide_body">1. Sign in to YouTube in a browser you control. 2. Export cookies for youtube.com as a Netscape cookies.txt file and transfer it to this device. 3. Import the file here. Treat the export like a password and delete the shared copy after import. LowTube verifies the session, keeps only supported YouTube cookies, encrypts them on this device and removes them when you sign out. Browser sessions can expire.</string>
     <string name="account_browser_session_connected">YouTube verified the browser session and encrypted it on this device. History, subscriptions, Watch later and ratings can use it; sign out removes the session.</string>
-    <string name="account_browser_session_connected_transfer_file_remains">YouTube session connected, but the temporary USB transfer file could not be deleted. Delete LowTube-session-import.cookies.txt from Downloads.</string>
-    <string name="account_browser_session_transfer_file_warning">The temporary sign-in file remains in Downloads. Delete LowTube-session-import.cookies.txt manually.</string>
+    <string name="account_browser_session_connected_transfer_file_remains">YouTube session connected, but the temporary PC transfer file remains in LowTube storage. Retry the import action to remove it.</string>
+    <string name="account_browser_session_transfer_file_warning">The temporary PC transfer file remains in LowTube storage. Retry the import action to remove it.</string>
     <string name="account_browser_session_import_failed">The session could not be verified. Choose a fresh cookies.txt export from a browser signed in to YouTube.</string>
     <string name="account_browser_session_file_failed">Could not read this file as a supported YouTube cookies.txt export. Choose a fresh Netscape-format export.</string>
     <string name="account_browser_session_verify_failed">YouTube did not confirm this session. Check the connection and choose a fresh cookies.txt export from a browser signed in to YouTube.</string>

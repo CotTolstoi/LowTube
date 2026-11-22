@@ -2,13 +2,13 @@ package com.lowtube.android
 
 import android.os.Bundle
 import android.os.Build
+import android.os.Environment
 import android.content.res.Configuration
 import android.app.PictureInPictureParams
 import android.util.Rational
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.accounts.Account
 import android.accounts.AccountManager
 import androidx.activity.ComponentActivity
@@ -100,8 +100,8 @@ class MainActivity : ComponentActivity() {
   private var youtubeSyncGeneration = 0
   private val youtubeDataApi = YouTubeDataApiRepository()
   private val youtubeAccountHistoryApi = YouTubeAccountHistoryRepository()
-  private val youtubeCookieFileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-    if (result.resultCode == RESULT_OK) result.data?.data?.let(::importYouTubeBrowserSession)
+  private val youtubeCookieFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) importYouTubeBrowserSession(uri)
   }
   private val googleAccountSelectionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
     if (result.resultCode != RESULT_OK) {
@@ -478,35 +478,41 @@ class MainActivity : ComponentActivity() {
 
   private fun selectYouTubeBrowserSession() {
     if (googleSignInBusy) return
+    val transferFile = windowsSessionTransferFile()
+    if (transferFile?.isFile == true) {
+      importWindowsSessionTransfer(transferFile)
+      return
+    }
     try {
-      val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-        addCategory(Intent.CATEGORY_OPENABLE)
-        type = "*/*"
-        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "application/octet-stream"))
-        addFlags(
-          Intent.FLAG_GRANT_READ_URI_PERMISSION or
-            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
-        )
-      }
-      youtubeCookieFileLauncher.launch(picker)
+      youtubeCookieFileLauncher.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
     } catch (_: Exception) {
       updateGoogleAccountMessage(getString(R.string.account_browser_session_import_failed))
     }
   }
 
-  private fun importYouTubeBrowserSession(uri: Uri) {
+  private fun windowsSessionTransferFile(): java.io.File? =
+    getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)?.let { directory ->
+      java.io.File(directory, WINDOWS_SESSION_TRANSFER_FILE_NAME)
+    }
+
+  private fun importWindowsSessionTransfer(file: java.io.File) = importYouTubeBrowserSession(uri = null, transferFile = file)
+
+  private fun importYouTubeBrowserSession(uri: Uri) = importYouTubeBrowserSession(uri, transferFile = null)
+
+  private fun importYouTubeBrowserSession(uri: Uri?, transferFile: java.io.File?) {
+    if (uri == null && transferFile == null) return
     if (googleSignInBusy) return
     googleSignInBusy = true
     updateGoogleAccountMessage("")
     lifecycleScope.launch {
       var failureMessage = R.string.account_browser_session_file_failed
-      val isTemporaryTransfer = isTemporaryWindowsSessionTransfer(uri)
-      var transferFileRemoved = !isTemporaryTransfer
+      var transferFileRemoved = transferFile == null
       var importSucceeded = false
       try {
         val store = youtubeBrowserSessionStore ?: throw IllegalStateException("Session storage is unavailable.")
-        val session = withContext(Dispatchers.IO) { store.read(uri) }
+        val session = withContext(Dispatchers.IO) {
+          transferFile?.let(store::read) ?: store.read(requireNotNull(uri))
+        }
         failureMessage = R.string.account_browser_session_verify_failed
         val accepted = youtubeAccountHistoryApi.verify(session)
         if (!accepted) throw IllegalStateException("YouTube did not confirm a signed-in browser session.")
@@ -520,7 +526,7 @@ class MainActivity : ComponentActivity() {
         youtubeBrowserSessionConnected = true
         youtubeBrowserLibraryKey = importedLibraryKey
         if (googleAccountEmail.isBlank()) googleAccountName = getString(R.string.account_browser_session_name)
-        transferFileRemoved = if (isTemporaryTransfer) deleteTemporaryWindowsSessionTransfer(uri) else true
+        transferFileRemoved = transferFile?.let(::deleteWindowsSessionTransfer) ?: true
         importSucceeded = true
         updateGoogleAccountMessage(getString(
           if (transferFileRemoved) R.string.account_browser_session_connected
@@ -531,8 +537,8 @@ class MainActivity : ComponentActivity() {
       } catch (_: Exception) {
         updateGoogleAccountMessage(getString(failureMessage))
       } finally {
-        if (isTemporaryTransfer && !importSucceeded) {
-          transferFileRemoved = deleteTemporaryWindowsSessionTransfer(uri)
+        if (transferFile != null && !importSucceeded) {
+          transferFileRemoved = deleteWindowsSessionTransfer(transferFile)
           if (!transferFileRemoved) {
             updateGoogleAccountMessage(
               "${googleAccountMessage}\n${getString(R.string.account_browser_session_transfer_file_warning)}",
@@ -544,22 +550,9 @@ class MainActivity : ComponentActivity() {
     }
   }
 
-  private fun isTemporaryWindowsSessionTransfer(uri: Uri): Boolean = runCatching {
-    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-      cursor.moveToFirst() && cursor.getString(0) == WINDOWS_SESSION_TRANSFER_FILE_NAME
-    } ?: false
-  }.getOrDefault(false)
-
-  /** Removes only the named one-time USB transfer file after the encrypted import succeeds. */
-  private fun deleteTemporaryWindowsSessionTransfer(uri: Uri): Boolean {
-    val displayName = runCatching {
-      contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) cursor.getString(0) else null
-      }
-    }.getOrNull()
-    if (displayName != WINDOWS_SESSION_TRANSFER_FILE_NAME) return true
-    return runCatching { contentResolver.delete(uri, null, null) > 0 }.getOrDefault(false)
-  }
+  /** Removes the app-private one-time transfer file after import or verification failure. */
+  private fun deleteWindowsSessionTransfer(file: java.io.File): Boolean =
+    runCatching { !file.exists() || file.delete() }.getOrDefault(false)
 
   private fun requestGoogleProfileAuthorization(email: String? = null) {
     val requestBuilder = AuthorizationRequest.builder()
