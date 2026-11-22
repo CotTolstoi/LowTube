@@ -291,7 +291,7 @@ fun LowTubeSearchScreen(
             ForYouMixer.blend(
                 exploreItems = state.items,
                 followedChannelItems = followedChannelItems,
-                recentWatchHistory = recentWatchHistoryItems.takeIf { activeHomePageLoader == null }.orEmpty(),
+                recentWatchHistory = recentWatchHistoryItems.takeIf { !state.homeUsingPersonalizedSource }.orEmpty(),
                 explorePerFollowed = if (state.homeUsingPersonalizedSource) 3 else 1,
             )
         } else state.items
