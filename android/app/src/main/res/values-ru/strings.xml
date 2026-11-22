@@ -89,6 +89,9 @@
     <string name="appearance">Внешний вид</string>
     <string name="onboarding_title">Добро пожаловать в LowStream</string>
     <string name="onboarding_description">Выберите основные параметры. Их можно изменить позже в настройках. Вход в Google необязателен.</string>
+    <string name="onboarding_google_account">Аккаунт Google (необязательно)</string>
+    <string name="onboarding_google_account_help">Подключите аккаунт сейчас или позже в профиле. Доступ к данным YouTube запрашивается отдельно, когда он понадобится.</string>
+    <string name="onboarding_google_account_connected">Вход выполнен как %1$s (%2$s). Параметры настройки ещё не сохранены.</string>
     <string name="onboarding_finish">Сохранить и продолжить</string>
     <string name="onboarding_skip">Пропустить настройку</string>
     <string name="onboarding_run_again">Запустить начальную настройку снова</string>

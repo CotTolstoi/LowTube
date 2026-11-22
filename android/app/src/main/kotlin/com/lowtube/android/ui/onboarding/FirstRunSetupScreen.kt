@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,6 +70,13 @@ internal fun FirstRunSetupScreen(
     darkTheme: Boolean,
     playbackPreferences: PlaybackStreamPreferences,
     downloadPreferences: DownloadStreamPreferences,
+    googleAccountName: String,
+    googleAccountEmail: String,
+    googleAccountMessage: String,
+    googleSignInConfigured: Boolean,
+    googleSignInBusy: Boolean,
+    onGoogleSignIn: () -> Unit,
+    onGoogleSignOut: () -> Unit,
     onPreviewUiScale: (Float) -> Unit,
     onApply: (FirstRunSetupSelection) -> Unit,
     onSkip: () -> Unit,
@@ -102,6 +111,32 @@ internal fun FirstRunSetupScreen(
 
     val appearanceAndLanguage: @Composable ColumnScope.() -> Unit = {
         Text(stringResource(R.string.onboarding_description), style = MaterialTheme.typography.bodyLarge)
+
+        if (googleSignInConfigured) {
+            Text(stringResource(R.string.onboarding_google_account), style = MaterialTheme.typography.titleMedium)
+            if (googleAccountEmail.isBlank()) {
+                Text(stringResource(R.string.onboarding_google_account_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = onGoogleSignIn, enabled = !googleSignInBusy) {
+                    if (googleSignInBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text(stringResource(R.string.account_sign_in))
+                }
+            } else {
+                Text(
+                    stringResource(
+                        R.string.onboarding_google_account_connected,
+                        googleAccountName.ifBlank { googleAccountEmail },
+                        googleAccountEmail,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = onGoogleSignOut, enabled = !googleSignInBusy) {
+                    Text(stringResource(R.string.account_sign_out))
+                }
+            }
+            if (googleAccountMessage.isNotBlank()) {
+                Text(googleAccountMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
 
         Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium)
         listOf("en" to R.string.language_english, "uk" to R.string.language_ukrainian, "ru" to R.string.language_russian).forEach { (code, label) ->

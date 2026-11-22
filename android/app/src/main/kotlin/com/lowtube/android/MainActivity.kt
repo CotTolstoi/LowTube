@@ -233,6 +233,13 @@ class MainActivity : ComponentActivity() {
                     DownloadStreamPreferences.DEFAULT_AUDIO_BITRATE_KBPS,
                   ),
                 ),
+                googleAccountName = googleAccountName,
+                googleAccountEmail = googleAccountEmail,
+                googleAccountMessage = googleAccountMessage,
+                googleSignInConfigured = resources.getBoolean(R.bool.google_sign_in_configured),
+                googleSignInBusy = googleSignInBusy,
+                onGoogleSignIn = ::signInWithGoogle,
+                onGoogleSignOut = ::signOutGoogle,
                 onPreviewUiScale = { uiScale = it },
                 onApply = { selection ->
                   FirstRunSetupPreferences.save(preferences, selection)
