@@ -267,6 +267,9 @@ fun MainNavigation(
     var youtubeSyncMessage by remember(googleAccountEmail, youtubeBrowserSessionConnected, youtubeBrowserLibraryKey) {
         mutableStateOf("")
     }
+    var youtubeFeedRefreshBusy by remember(googleAccountEmail, youtubeBrowserSessionConnected, youtubeBrowserLibraryKey) {
+        mutableStateOf(false)
+    }
     var youtubePlaylists by remember { mutableStateOf(emptyList<YouTubePlaylist>()) }
     var youtubePlaylistsMessage by remember { mutableStateOf("") }
     var youtubePlaylistsBusy by remember { mutableStateOf(false) }
@@ -681,7 +684,7 @@ fun MainNavigation(
                         youtubeHistoryPageCount = 0
                         onGoogleSignOut()
                     },
-                    youtubeSyncBusy = youtubeSyncBusy,
+                    youtubeSyncBusy = youtubeSyncBusy || youtubeFeedRefreshBusy,
                     youtubeSyncMessage = youtubeSyncMessage,
                     onSyncYouTubeSubscriptions = {
                         youtubeSyncMessage = ""
@@ -699,6 +702,7 @@ fun MainNavigation(
                                 runCatching { library.replaceYouTubeAccountSubscriptions(requestedOwner, subscriptions) }
                                     .onSuccess {
                                         libraryRevision++
+                                        youtubeFeedRefreshBusy = true
                                         youtubeSyncMessage = context.getString(R.string.youtube_sync_feed_loading, subscriptions.size)
                                         scope.launch {
                                             val identityStillMatches = {
@@ -736,6 +740,8 @@ fun MainNavigation(
                                                         subscriptions.size,
                                                     )
                                                 }
+                                            } finally {
+                                                youtubeFeedRefreshBusy = false
                                             }
                                         }
                                     }
