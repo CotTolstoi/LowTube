@@ -117,7 +117,7 @@
 - [x] Гостьовий режим каталогу для публічного пошуку, загальних рекомендацій і локальних підписок.
 - [ ] Адаптери персональної Home, історії, Watch Later, підписок і ratings реалізовані для Google OAuth та браузерної сесії; live account acceptance, синхронізація приватних даних і явна перевірка sign out ще не пройдені.
 - [x] OAuth access token існує лише в пам’яті запиту; browser-session parser дозволяє тільки підтримувані YouTube cookies, зашифроване сховище використовує Android Keystore, а вихід видаляє сесію. Реальне видалення після імпорту ще потребує наскрізного acceptance.
-- [ ] Офіційний Google AuthorizationClient шлях готовий у коді, але недоступний у поточній збірці без owner OAuth configuration. Явний імпорт уже експортованої сесії — дозволений fallback; автоматичне читання Windows/browser профілю не використовується. Див. [інструкцію перенесення](ACCOUNT_SESSION_TRANSFER_UK.md).
+- [ ] Офіційний Google AuthorizationClient шлях готовий у коді, але недоступний у поточній збірці без owner OAuth configuration. Обов'язкова автоматична передача сесії з Chrome/Firefox ще не реалізована; ручний cookie-файл — тимчасовий fallback, не виконання вимоги. Android Auth Tab може використати Chrome cookie лише всередині OAuth redirect flow, не експортує cookie до застосунку й теж потребує client ID. Див. [roadmap та обмеження](ROADMAP_UK.md#порядок-робіт-за-пріоритетом--2026-11-22) і [інструкцію перенесення](ACCOUNT_SESSION_TRANSFER_UK.md).
 - [ ] Після невалідної/зміненої сесії попередні локальні дані не пошкоджуються; збої видно користувачеві.
 - Код-база: `src/SavedSession.cs`, `BrowserDiscovery.cs`, `InnerTube.cs`, `GoogleAccount.cs`, `GoogleAccountForm.cs`, `AccountWindow.cs` у WPF-гілці як додаткова довідка.
 
