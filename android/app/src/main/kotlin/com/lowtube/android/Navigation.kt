@@ -263,7 +263,9 @@ fun MainNavigation(
                 .getOrDefault(video.channelId in followedChannels)
         }
     }
-    var youtubeSyncMessage by remember { mutableStateOf("") }
+    var youtubeSyncMessage by remember(googleAccountEmail, youtubeBrowserSessionConnected, youtubeBrowserLibraryKey) {
+        mutableStateOf("")
+    }
     var youtubePlaylists by remember { mutableStateOf(emptyList<YouTubePlaylist>()) }
     var youtubePlaylistsMessage by remember { mutableStateOf("") }
     var youtubePlaylistsBusy by remember { mutableStateOf(false) }
@@ -671,6 +673,7 @@ fun MainNavigation(
                     onGoogleSignOut = {
                         googleAccountEmail.takeIf(String::isNotBlank)?.let(library::clearYouTubeAccountSubscriptions)
                         libraryRevision++
+                        youtubeSyncMessage = ""
                         youtubeHistoryItems = emptyList()
                         youtubeHistoryContinuation = null
                         youtubeHistoryMessage = ""
@@ -689,7 +692,6 @@ fun MainNavigation(
                                     currentYoutubeLibraryAccountKey == requestedOwner
                             } else currentGoogleAccountEmail.equals(requestedOwner, ignoreCase = true)
                             if (!sameIdentity) {
-                                youtubeSyncMessage = context.getString(R.string.youtube_sync_failed)
                                 return@complete
                             }
                             result.onSuccess { subscriptions ->
