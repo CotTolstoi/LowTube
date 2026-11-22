@@ -30,6 +30,8 @@
     <string name="account_browser_session_guide_title">Подключение сессии YouTube из браузера</string>
     <string name="account_browser_session_guide_body">1. Войдите в YouTube в браузере, которым вы управляете. 2. Экспортируйте cookies для youtube.com в формате Netscape cookies.txt и перенесите файл на это устройство. 3. Импортируйте файл здесь. Считайте экспорт паролем и удалите общую копию после импорта. LowTube проверит сессию, сохранит только поддерживаемые cookies YouTube, зашифрует их на устройстве и удалит при выходе. Сессии браузера могут истекать.</string>
     <string name="account_browser_session_connected">YouTube подтвердил сессию браузера и зашифровал ее на устройстве. Она доступна для истории, подписок, Watch later и оценок; выход удаляет сессию.</string>
+    <string name="account_browser_session_connected_transfer_file_remains">Сессия YouTube подключена, но временный файл передачи не удалось удалить. Удалите LowTube-session-import.cookies.txt из «Загрузок».</string>
+    <string name="account_browser_session_transfer_file_warning">Временный файл входа остался в «Загрузках». Удалите LowTube-session-import.cookies.txt вручную.</string>
     <string name="account_browser_session_import_failed">Не удалось подтвердить сессию. Выберите свежий экспорт cookies.txt из браузера, где открыт YouTube.</string>
     <string name="account_browser_session_file_failed">Не удалось прочитать файл как поддерживаемый экспорт YouTube cookies.txt. Выберите новый экспорт в формате Netscape.</string>
     <string name="account_browser_session_verify_failed">YouTube не подтвердил сессию. Проверьте подключение и выберите новый cookies.txt из браузера, где открыт YouTube.</string>
