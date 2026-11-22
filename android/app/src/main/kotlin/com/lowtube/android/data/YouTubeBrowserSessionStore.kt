@@ -158,18 +158,25 @@ internal class YouTubeBrowserSessionStore(context: Context) {
 
     fun read(uri: Uri): YouTubeBrowserSession {
         val stream = resolver.openInputStream(uri) ?: throw IOException("The selected cookie file could not be opened.")
-        val bytes = stream.use { readBounded(it, MAX_IMPORT_BYTES) }
-        val source = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
-        return YouTubeCookieFileParser.parse(source)
+        return stream.use(::readAndParse)
     }
 
     fun read(file: File): YouTubeBrowserSession {
         if (!file.isFile || file.length() > MAX_IMPORT_BYTES) {
             throw IOException("The temporary Windows session transfer file is missing or too large.")
         }
-        val bytes = file.inputStream().use { readBounded(it, MAX_IMPORT_BYTES) }
-        val source = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
-        return YouTubeCookieFileParser.parse(source)
+        return file.inputStream().use(::readAndParse)
+    }
+
+    /** Clears the raw imported credential bytes as soon as the parser has copied supported cookies. */
+    private fun readAndParse(input: InputStream): YouTubeBrowserSession {
+        val bytes = readBounded(input, MAX_IMPORT_BYTES)
+        try {
+            val source = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
+            return YouTubeCookieFileParser.parse(source)
+        } finally {
+            bytes.fill(0)
+        }
     }
 
     fun save(session: YouTubeBrowserSession) = saveEncrypted(session)
@@ -273,17 +280,29 @@ internal class YouTubeBrowserSessionStore(context: Context) {
     }
 
     private fun readBounded(input: InputStream, maximumBytes: Int): ByteArray {
-        val output = ByteArrayOutputStream()
+        val output = SensitiveByteArrayOutputStream()
         val buffer = ByteArray(8192)
         var total = 0
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            total += count
-            if (total > maximumBytes) throw IOException("The selected session file is too large.")
-            output.write(buffer, 0, count)
+        try {
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                if (total > maximumBytes) throw IOException("The selected session file is too large.")
+                output.write(buffer, 0, count)
+            }
+            return output.toByteArray()
+        } finally {
+            buffer.fill(0)
+            output.clearSensitive()
         }
-        return output.toByteArray()
+    }
+
+    private class SensitiveByteArrayOutputStream : ByteArrayOutputStream() {
+        fun clearSensitive() {
+            buf.fill(0)
+            reset()
+        }
     }
 
     companion object {
