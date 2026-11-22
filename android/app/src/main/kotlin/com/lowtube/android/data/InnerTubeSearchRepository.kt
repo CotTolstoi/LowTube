@@ -215,13 +215,14 @@ class InnerTubeSearchRepository(context: Context? = null) {
         video: VideoItem,
         preferences: PlaybackStreamPreferences = PlaybackStreamPreferences(),
         preferWebClient: Boolean = false,
+        preferredVideoHeight: Int? = null,
     ): ResolvedVideoStream = withContext(Dispatchers.IO) {
         operationMutex.withLock {
             val resolved = resolvePlayerData(video, preferWebClient) { streaming ->
                 hasDirectOrDash(streaming) ||
                     (playerJavaScriptRuntime != null && hasObfuscatedSignaturePlaybackFormat(streaming))
             }
-            resolveStreams(resolved.video, resolved.streaming, preferences, resolved.userAgent)
+            resolveStreams(resolved.video, resolved.streaming, preferences, resolved.userAgent, preferredVideoHeight)
                 .copy(youtubeCaptionTracks = resolved.captionTracks)
         }
     }
@@ -441,7 +442,11 @@ class InnerTubeSearchRepository(context: Context? = null) {
         streaming: JSONObject,
         preferences: PlaybackStreamPreferences,
         userAgent: String,
+        preferredVideoHeight: Int?,
     ): ResolvedVideoStream {
+        val requestedHeight = preferredVideoHeight?.takeIf {
+            it in PlaybackStreamPreferences.SUPPORTED_HEIGHTS && it <= preferences.maxHeight
+        }
         val formats = parsePlaybackFormats(streaming)
 
         val requestedVideo = formats.asSequence()
@@ -460,6 +465,12 @@ class InnerTubeSearchRepository(context: Context? = null) {
                 .toList()
         }
         val audioCandidates = formats.filter { it.audioOnly }
+        val availableVideoHeights = videoCandidates.asSequence()
+            .map { it.json.optInt("height", 0) }
+            .filter { it > 0 }
+            .distinct()
+            .sortedDescending()
+            .toList()
 
         if (preferences.audioOnly) {
             val audio = audioCandidates.filter { it.codec.startsWith("mp4a") || it.mimeType == "audio/mp4" }
@@ -479,12 +490,22 @@ class InnerTubeSearchRepository(context: Context? = null) {
                 userAgent = userAgent,
                 durationMs = parseDurationMs(video.duration),
                 isDashManifest = true,
+                availableVideoHeights = availableVideoHeights,
             )
         }
 
-        val selected = videoCandidates.firstOrNull { it.videoMuxed }
-            ?: videoCandidates.firstOrNull()
+        val selected = requestedHeight?.let { targetHeight ->
+            val exactHeight = videoCandidates.filter { it.json.optInt("height", 0) == targetHeight }
+            exactHeight.firstOrNull { it.videoMuxed }
+                ?: exactHeight.firstOrNull()
+                ?: videoCandidates.asSequence()
+                    .filter { it.json.optInt("height", 0) in 1 until targetHeight }
+                    .sortedWith(compareByDescending<PlaybackFormat> { it.json.optInt("height", 0) }
+                        .thenByDescending { it.json.optLong("bitrate", 0) })
+                    .firstOrNull { it.videoMuxed }
+        } ?: videoCandidates.firstOrNull { it.videoMuxed } ?: videoCandidates.firstOrNull()
         if (selected != null) return selected.toStream(video, userAgent = userAgent)
+            .copy(availableVideoHeights = availableVideoHeights)
 
         if (isTrustedStreamUrl(dashUrl)) return ResolvedVideoStream(
             uri = dashUrl,
@@ -493,9 +514,12 @@ class InnerTubeSearchRepository(context: Context? = null) {
             userAgent = userAgent,
             durationMs = parseDurationMs(video.duration),
             isDashManifest = true,
+            availableVideoHeights = availableVideoHeights,
         )
 
-        hlsManifestFallback(video, streaming, userAgent)?.let { return it }
+        hlsManifestFallback(video, streaming, userAgent)?.let {
+            return it.copy(availableVideoHeights = availableVideoHeights)
+        }
 
         throw IOException("YouTube did not provide a playable stream that matches the current format preferences. This video may require a signature or client token which LowTube does not support yet.")
     }

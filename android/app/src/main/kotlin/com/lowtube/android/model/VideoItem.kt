@@ -75,6 +75,7 @@ data class ResolvedVideoStream(
     val isHlsManifest: Boolean = false,
     val isMuxed: Boolean = false,
     val youtubeCaptionTracks: List<YouTubeCaptionTrack> = emptyList(),
+    val availableVideoHeights: List<Int> = emptyList(),
 )
 
 /** One directly downloadable native source format; signed URLs stay in memory only. */

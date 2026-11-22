@@ -187,6 +187,7 @@ fun PlaybackScreen(
     var externalAudioLabel by rememberSaveable(video.id, localAudioTrack?.uri) { mutableStateOf("") }
     var externalSubtitleUri by rememberSaveable(video.id, localAudioTrack?.uri) { mutableStateOf("") }
     var availableVideoTracks by remember { mutableStateOf(emptyList<TrackOption>()) }
+    var availableStreamVideoHeights by remember { mutableStateOf(emptyList<Int>()) }
     var availableAudioTracks by remember { mutableStateOf(emptyList<TrackOption>()) }
     var availableSubtitleTracks by remember { mutableStateOf(emptyList<TrackOption>()) }
     var loading by remember(video.id, playbackRequestId) { mutableStateOf(true) }
@@ -227,6 +228,7 @@ fun PlaybackScreen(
     var preloadAttemptedVideoId by remember { mutableStateOf<String?>(null) }
     var stagedQueueEntry by remember { mutableStateOf<QueueEntry?>(null) }
     var stagedQueueJob by remember { mutableStateOf<Job?>(null) }
+    var qualityChangeJob by remember { mutableStateOf<Job?>(null) }
     var resolvingQueueRowId by remember { mutableStateOf<Long?>(null) }
     var lastObservedDurationMs by remember(video.id, playbackRequestId) { mutableStateOf(0L) }
     val playbackScope = rememberCoroutineScope()
@@ -345,6 +347,58 @@ fun PlaybackScreen(
     val latestPlaybackPreferences by rememberUpdatedState(playbackPreferences)
     val latestPlaybackRequestId by rememberUpdatedState(playbackRequestId)
     val genericTrackLabel = stringResource(R.string.track_generic)
+    fun selectRemoteQuality(height: Int?) {
+        val active = controller ?: return
+        if (localAudioTrack != null || localVideoSource != null || qualityChangeJob?.isActive == true) return
+        qualityChangeJob = playbackScope.launch {
+            val current = active.currentMediaItem ?: return@launch
+            val wasPlaying = active.playWhenReady
+            val resumePosition = active.currentPosition.coerceAtLeast(0L)
+            val previousSpeed = active.playbackParameters.speed
+            val currentExtras = current.mediaMetadata.extras
+            val requestId = currentExtras?.getLong(PLAYBACK_REQUEST_ID_EXTRA)
+                ?.takeIf { currentExtras.containsKey(PLAYBACK_REQUEST_ID_EXTRA) }
+                ?: latestPlaybackRequestId
+            val queueRowId = currentExtras?.getLong(PRELOADED_QUEUE_ROW_ID_EXTRA)
+                ?.takeIf { currentExtras.containsKey(PRELOADED_QUEUE_ROW_ID_EXTRA) }
+            try {
+                message = null
+                val stream = withTimeout(25_000) {
+                    repository.resolvePlayback(watchedVideo, latestPlaybackPreferences, preferredVideoHeight = height)
+                }
+                val externalAudio = externalAudioConfiguration(current)
+                val externalSubtitle = externalSubtitleUri.takeIf(String::isNotBlank)?.let(Uri::parse)
+                    ?.let { externalSubtitleConfiguration(context, it) }
+                val updated = remoteMediaItem(
+                    stream = stream,
+                    externalAudio = externalAudio,
+                    playbackRequestId = requestId,
+                    queueRowId = queueRowId,
+                    externalSubtitle = externalSubtitle,
+                )
+                active.trackSelectionParameters = active.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                    .build()
+                applyPlaybackStreamPreferences(active, latestPlaybackPreferences, height)
+                watchedVideo = stream.video
+                availableStreamVideoHeights = stream.availableVideoHeights
+                val currentIndex = active.currentMediaItemIndex.coerceAtLeast(0)
+                active.replaceMediaItem(currentIndex, updated)
+                active.seekTo(currentIndex, resumePosition)
+                active.prepare()
+                PlaybackSpeedPolicy.apply(active, previousSpeed)
+                if (wasPlaying) active.play() else active.pause()
+                message = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                message = failure.message ?: context.getString(R.string.playback_failed)
+            } finally {
+                qualityChangeJob = null
+            }
+        }
+    }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val configuration = externalAudioConfiguration(context, uri)
@@ -424,6 +478,11 @@ fun PlaybackScreen(
             override fun onTracksChanged(tracks: Tracks) {
                 val active = controller ?: return
                 availableVideoTracks = videoTrackOptions(tracks, genericTrackLabel)
+                availableStreamVideoHeights = active.currentMediaItem?.mediaMetadata?.extras
+                    ?.getString(AVAILABLE_VIDEO_HEIGHTS_EXTRA)
+                    ?.split(',')
+                    ?.mapNotNull(String::toIntOrNull)
+                    .orEmpty()
                 availableAudioTracks = trackOptions(tracks, C.TRACK_TYPE_AUDIO, active, genericTrackLabel)
                 availableSubtitleTracks = trackOptions(tracks, C.TRACK_TYPE_TEXT, active, genericTrackLabel)
             }
@@ -718,6 +777,7 @@ fun PlaybackScreen(
             }
             if (stream != null) {
                 watchedVideo = stream.video
+                availableStreamVideoHeights = stream.availableVideoHeights
                 applyPlaybackStreamPreferences(activeController, playbackPreferences)
             }
             PlaybackSpeedPolicy.apply(activeController, playbackSpeed)
@@ -1562,27 +1622,39 @@ fun PlaybackScreen(
                             DropdownMenu(expanded = qualityMenuExpanded, onDismissRequest = { qualityMenuExpanded = false }) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.track_auto)) },
-                                    enabled = controller != null,
+                                    enabled = controller != null && qualityChangeJob?.isActive != true,
                                     onClick = {
                                         qualityMenuExpanded = false
-                                        controller?.let { active ->
+                                        if (localVideoSource != null) controller?.let { active ->
                                             active.trackSelectionParameters = active.trackSelectionParameters.buildUpon()
                                                 .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                                                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
                                                 .build()
-                                        }
+                                        } else selectRemoteQuality(null)
                                     },
                                 )
                                 availableVideoTracks.forEach { option ->
                                     DropdownMenuItem(
                                         text = { Text(option.label) },
-                                        enabled = controller != null,
+                                        enabled = controller != null && qualityChangeJob?.isActive != true,
                                         onClick = {
                                             qualityMenuExpanded = false
                                             updateTrackOverride(controller, C.TRACK_TYPE_VIDEO, option)
                                         },
                                     )
                                 }
+                                availableStreamVideoHeights
+                                    .filterNot { height -> availableVideoTracks.any { it.videoHeight == height } }
+                                    .forEach { height ->
+                                        DropdownMenuItem(
+                                            text = { Text("${height}p") },
+                                            enabled = controller != null && qualityChangeJob?.isActive != true,
+                                            onClick = {
+                                                qualityMenuExpanded = false
+                                                selectRemoteQuality(height)
+                                            },
+                                        )
+                                    }
                             }
                         }
                     }
@@ -1729,6 +1801,7 @@ internal data class TrackOption(
     val group: androidx.media3.common.TrackGroup,
     val index: Int,
     val label: String,
+    val videoHeight: Int = 0,
 )
 
 internal fun videoTrackOptions(tracks: Tracks, genericTrackLabel: String): List<TrackOption> {
@@ -1770,7 +1843,7 @@ internal fun videoTrackOptions(tracks: Tracks, genericTrackLabel: String): List<
                 " · ${candidate.codecLabel}"
             } else ""
             val selectedSuffix = if (candidate.selected) " ✓" else ""
-            TrackOption(candidate.group, candidate.index, candidate.baseLabel + codecSuffix + selectedSuffix)
+            TrackOption(candidate.group, candidate.index, candidate.baseLabel + codecSuffix + selectedSuffix, candidate.height)
         }
         .distinctBy { it.group to it.index }
 }
@@ -1780,6 +1853,7 @@ internal fun remoteMediaItem(
     externalAudio: ExternalAudioConfiguration? = null,
     playbackRequestId: Long? = null,
     queueRowId: Long? = null,
+    externalSubtitle: MediaItem.SubtitleConfiguration? = null,
 ): MediaItem {
     val metadataBuilder = MediaMetadata.Builder()
         .setTitle(stream.video.title)
@@ -1787,12 +1861,18 @@ internal fun remoteMediaItem(
     PlaybackArtworkPolicy.resolve(stream.video)?.let { metadataBuilder.setArtworkUri(Uri.parse(it)) }
     val metadata = metadataBuilder.build()
     val withExternalAudio = if (externalAudio == null) metadata else metadataWithExternalAudio(metadata, externalAudio)
-    val itemMetadata = metadataWithQueueIdentity(withExternalAudio, playbackRequestId, queueRowId)
+    val identityMetadata = metadataWithQueueIdentity(withExternalAudio, playbackRequestId, queueRowId)
+    val itemMetadata = if (stream.availableVideoHeights.isEmpty()) identityMetadata else {
+        val extras = Bundle(identityMetadata.extras ?: Bundle()).apply {
+            putString(AVAILABLE_VIDEO_HEIGHTS_EXTRA, stream.availableVideoHeights.joinToString(","))
+        }
+        identityMetadata.buildUpon().setExtras(extras).build()
+    }
     val builder = MediaItem.Builder()
         .setMediaId(stream.video.id)
         .setUri(stream.uri)
         .setMediaMetadata(itemMetadata)
-        .setSubtitleConfigurations(youtubeCaptionConfigurations(stream.youtubeCaptionTracks))
+        .setSubtitleConfigurations(youtubeCaptionConfigurations(stream.youtubeCaptionTracks) + listOfNotNull(externalSubtitle))
     if (stream.isAudioOnly) {
         builder.setMimeType(stream.mimeType)
     } else if (stream.isDashManifest || stream.mimeType.contains("dash", ignoreCase = true)) {
@@ -1813,6 +1893,7 @@ private fun metadataWithQueueIdentity(metadata: MediaMetadata, requestId: Long?,
 }
 
 internal const val PRELOADED_QUEUE_ROW_ID_EXTRA = "com.lowtube.android.playback.PRELOADED_QUEUE_ROW_ID"
+private const val AVAILABLE_VIDEO_HEIGHTS_EXTRA = "com.lowtube.android.playback.AVAILABLE_VIDEO_HEIGHTS"
 
 internal data class ExternalAudioConfiguration(
     val uri: Uri,
@@ -1953,9 +2034,10 @@ private fun removeFutureMediaItem(player: Player, mediaId: String) {
 private fun applyPlaybackStreamPreferences(
     player: Player,
     preferences: PlaybackStreamPreferences,
+    requestedHeight: Int? = null,
 ) {
     val trackParameters = player.trackSelectionParameters.buildUpon()
-        .setMaxVideoSize(Int.MAX_VALUE, preferences.maxHeight)
+        .setMaxVideoSize(Int.MAX_VALUE, minOf(preferences.maxHeight, requestedHeight ?: preferences.maxHeight))
     if (preferences.fps30Only) trackParameters.setMaxVideoFrameRate(30)
     if (preferences.h264Only) trackParameters.setPreferredVideoMimeType(VIDEO_H264)
     player.trackSelectionParameters = trackParameters.build()
