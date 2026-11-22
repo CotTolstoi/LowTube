@@ -321,3 +321,7 @@ Playback recovery: перший HTTP 403 під час звичайного ві
 ## Класифікація live/upcoming renderer-ів — 0.1.92
 
 Parser приймає modern `lockupViewModel` типи LIVE/STREAM/EVENT і зберігає їх як live content, а структурні маркери визначають `is_upcoming`, `is_live` або `was_live`. Legacy `videoRenderer` використовує той самий helper. Збірка пройшла для ABI, але renderer fixture/runtime acceptance для нових варіантів ще не виконані.
+
+## Modern Shorts lockup — 0.1.93
+
+`lockupViewModel` із `contentType=SHORTS` більше не відкидається; елемент отримує `kind=shorts` та canonical `https://www.youtube.com/shorts/{id}`, який маршрутизується до наявного вертикального player. Parser fixture/runtime acceptance для такого renderer ще не виконаний.

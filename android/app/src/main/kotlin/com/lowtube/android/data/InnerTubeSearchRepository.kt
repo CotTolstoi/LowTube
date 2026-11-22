@@ -1958,8 +1958,9 @@ class InnerTubeSearchRepository(context: Context? = null) {
         val type = renderer.optString("contentType")
         val isPlaylist = type.contains("PLAYLIST", true) || type.contains("PODCAST", true)
         if (isPlaylist && !isPlaylistId(id)) return null
+        val isShortsType = type.contains("SHORTS", true)
         val isLiveType = type.contains("LIVE", true) || type.contains("STREAM", true) || type.contains("EVENT", true)
-        if (!isPlaylist && type.isNotBlank() && !type.contains("VIDEO", true) && !isLiveType) return null
+        if (!isPlaylist && type.isNotBlank() && !type.contains("VIDEO", true) && !isShortsType && !isLiveType) return null
         if (!isPlaylist && !isVideoId(id)) return null
         val metadata = renderer.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel")
         val rows = metadata?.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")?.optJSONArray("metadataRows")
@@ -1970,8 +1971,17 @@ class InnerTubeSearchRepository(context: Context? = null) {
         val date = unownedMetadata.firstOrNull { !isViewCountText(it.first) }?.first.orEmpty()
         val viewCount = parseViewCount(viewCountText)
         val liveStatus = liveStatus(renderer, date, type)
-        val kind = if (isPlaylist) "playlist" else if (isLiveType || liveStatus.isNotBlank()) "live" else "video"
-        val url = if (isPlaylist) "https://www.youtube.com/playlist?list=$id" else "https://www.youtube.com/watch?v=$id"
+        val kind = when {
+            isPlaylist -> "playlist"
+            isShortsType -> "shorts"
+            isLiveType || liveStatus.isNotBlank() -> "live"
+            else -> "video"
+        }
+        val url = when (kind) {
+            "playlist" -> "https://www.youtube.com/playlist?list=$id"
+            "shorts" -> "https://www.youtube.com/shorts/$id"
+            else -> "https://www.youtube.com/watch?v=$id"
+        }
         return VideoItem(
             id = id,
             title = text(metadata?.opt("title")),
