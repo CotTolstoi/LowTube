@@ -12,7 +12,7 @@ class ForYouMixerTest {
 
         val result = ForYouMixer.blend(explore, followed)
 
-        assertEquals(listOf("follow-new", "explore-1", "follow-old", "explore-2"), result.map { it.id })
+        assertEquals(listOf("explore-1", "follow-new", "explore-2", "follow-old"), result.map { it.id })
     }
 
     @Test
@@ -22,7 +22,7 @@ class ForYouMixerTest {
             followedChannelItems = listOf(video("shared", publishedAtMs = 10), video("followed")),
         )
 
-        assertEquals(listOf("shared", "explore", "followed"), result.map { it.id })
+        assertEquals(listOf("shared", "followed", "explore"), result.map { it.id })
     }
 
     @Test
@@ -33,7 +33,21 @@ class ForYouMixerTest {
             limit = 3,
         )
 
-        assertEquals(listOf("followed-1", "explore-1", "followed-2"), result.map { it.id })
+        assertEquals(listOf("explore-1", "followed-1", "explore-2"), result.map { it.id })
+    }
+
+    @Test
+    fun appliesExploreCadenceOfThreePerFollowed() {
+        val result = ForYouMixer.blend(
+            exploreItems = listOf(video("explore-1"), video("explore-2"), video("explore-3"), video("explore-4")),
+            followedChannelItems = listOf(video("followed-old", publishedAtMs = 10), video("followed-new", publishedAtMs = 20)),
+            explorePerFollowed = 3,
+        )
+
+        assertEquals(
+            listOf("explore-1", "explore-2", "explore-3", "followed-new", "explore-4", "followed-old"),
+            result.map { it.id },
+        )
     }
 
     private fun video(id: String, publishedAtMs: Long = 0L) =
