@@ -16,7 +16,7 @@ $remoteDirectory = '/sdcard/Android/data/com.lowtube.android/files/Documents'
 $remotePath = "$remoteDirectory/LowTube-session-import.cookies.txt"
 
 if (-not $TransferConfirmed) {
-    throw 'Session transfer not started. Rerun with -TransferConfirmed after reviewing that a temporary sign-in file will be placed in Android Downloads.'
+    throw 'Session transfer not started. Rerun with -TransferConfirmed after reviewing that a temporary sign-in file will be placed in LowTube app-specific storage on Android.'
 }
 if (-not (Test-Path -LiteralPath $LowTubeExecutable -PathType Leaf)) {
     throw 'The Windows LowTube executable was not found. Pass its path with -LowTubeExecutable.'
@@ -50,7 +50,7 @@ try {
     }
 
     & $adb -s $Serial shell mkdir -p $remoteDirectory
-    if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the Android Downloads folder.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Could not prepare LowTube app-specific storage on Android.' }
 
     # Keep the temporary host file private and remove it immediately after adb push.
     $bytes = [Text.Encoding]::UTF8.GetBytes($cookies)
