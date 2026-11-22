@@ -44,6 +44,7 @@ internal data class PlayerClientStreamSummary(
     val obfuscatedSignatureCount: Int,
     val plainSignatureCount: Int,
     val directUrlNCount: Int,
+    val directUrlPoTokenCount: Int,
     val hasDashManifest: Boolean,
     val hasHlsManifest: Boolean,
     val hasServerAbrStream: Boolean,
@@ -481,7 +482,8 @@ class InnerTubeSearchRepository(context: Context? = null) {
             .joinToString(",") { format ->
                 val json = format.json
                 val nPresent = runCatching { Uri.parse(format.url).getQueryParameter("n").orEmpty().isNotBlank() }.getOrDefault(false)
-                "${json.optInt("itag", 0)}:${json.optInt("height", 0)}p:${format.codec.ifBlank { format.mimeType }}:${if (format.videoMuxed) "mux" else "video"}:n=$nPresent"
+                val poTokenPresent = runCatching { Uri.parse(format.url).getQueryParameter("pot").orEmpty().isNotBlank() }.getOrDefault(false)
+                "${json.optInt("itag", 0)}:${json.optInt("height", 0)}p:${format.codec.ifBlank { format.mimeType }}:${if (format.videoMuxed) "mux" else "video"}:n=$nPresent:pot=$poTokenPresent"
             }
         Log.i(
             PLAYER_DIAGNOSTICS_TAG,
@@ -551,9 +553,13 @@ class InnerTubeSearchRepository(context: Context? = null) {
         if (selected != null) {
             val companionAudio = if (selected.videoOnly) playbackAudioFor(selected, audioCandidates, videoCandidates) else null
             val nPresent = runCatching { Uri.parse(selected.url).getQueryParameter("n").orEmpty().isNotBlank() }.getOrDefault(false)
+            val poTokenPresent = runCatching { Uri.parse(selected.url).getQueryParameter("pot").orEmpty().isNotBlank() }.getOrDefault(false)
+            val companionPoTokenPresent = companionAudio?.let { audio ->
+                runCatching { Uri.parse(audio.url).getQueryParameter("pot").orEmpty().isNotBlank() }.getOrDefault(false)
+            } ?: false
             Log.i(
                 PLAYER_DIAGNOSTICS_TAG,
-                "selected client=$clientName itag=${selected.json.optInt("itag", 0)} height=${selected.json.optInt("height", 0)} fps=${selected.json.optDouble("fps", 0.0)} codec=${selected.codec} muxed=${selected.videoMuxed} audioItag=${companionAudio?.json?.optInt("itag", 0) ?: 0} nPresent=$nPresent requested=${requestedHeight ?: "auto"}",
+                "selected client=$clientName itag=${selected.json.optInt("itag", 0)} height=${selected.json.optInt("height", 0)} fps=${selected.json.optDouble("fps", 0.0)} codec=${selected.codec} muxed=${selected.videoMuxed} poTokenPresent=$poTokenPresent audioItag=${companionAudio?.json?.optInt("itag", 0) ?: 0} audioPoTokenPresent=$companionPoTokenPresent nPresent=$nPresent requested=${requestedHeight ?: "auto"}",
             )
             val audioStream = companionAudio?.toCompanionAudioStream(userAgent)
             return selected.toStream(video, userAgent = userAgent).copy(
@@ -1391,6 +1397,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
         var obfuscatedSignatureCount = 0
         var plainSignatureCount = 0
         var directUrlNCount = 0
+        var directUrlPoTokenCount = 0
         for (key in arrayOf("formats", "adaptiveFormats")) {
             val formats = streaming.optJSONArray(key) ?: continue
             for (index in 0 until formats.length()) {
@@ -1401,6 +1408,9 @@ class InnerTubeSearchRepository(context: Context? = null) {
                     directUrlCount++
                     if (runCatching { Uri.parse(directUrl).getQueryParameter("n").orEmpty().isNotBlank() }.getOrDefault(false)) {
                         directUrlNCount++
+                    }
+                    if (runCatching { Uri.parse(directUrl).getQueryParameter("pot").orEmpty().isNotBlank() }.getOrDefault(false)) {
+                        directUrlPoTokenCount++
                     }
                 }
                 val cipher = format.optString("signatureCipher").ifBlank { format.optString("cipher") }
@@ -1422,6 +1432,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
             obfuscatedSignatureCount = obfuscatedSignatureCount,
             plainSignatureCount = plainSignatureCount,
             directUrlNCount = directUrlNCount,
+            directUrlPoTokenCount = directUrlPoTokenCount,
             hasDashManifest = isTrustedStreamUrl(streaming.optString("dashManifestUrl")),
             hasHlsManifest = isTrustedStreamUrl(streaming.optString("hlsManifestUrl")),
             hasServerAbrStream = isTrustedStreamUrl(streaming.optString("serverAbrStreamingUrl")),
@@ -1450,7 +1461,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
     }
 
     private fun PlayerClientStreamSummary.toSafeLogLine(): String =
-        "client=$client formats=$formatCount direct=$directUrlCount cipher=$signatureCipherCount obfuscatedS=$obfuscatedSignatureCount plainS=$plainSignatureCount directN=$directUrlNCount dash=$hasDashManifest hls=$hasHlsManifest sabr=$hasServerAbrStream video=[$videoFormats]"
+        "client=$client formats=$formatCount direct=$directUrlCount cipher=$signatureCipherCount obfuscatedS=$obfuscatedSignatureCount plainS=$plainSignatureCount directN=$directUrlNCount directPoToken=$directUrlPoTokenCount dash=$hasDashManifest hls=$hasHlsManifest sabr=$hasServerAbrStream video=[$videoFormats]"
 
     private fun playerRequest(body: String, version: String, clientId: String, userAgent: String): JSONObject {
         val connection = URL("https://www.youtube.com/youtubei/v1/player?key=${urlEncode(apiKey)}&prettyPrint=false").openConnection() as HttpURLConnection
