@@ -8,6 +8,8 @@
 
 APK: 25 028 635 bytes, SHA-256 `02EF39E840CDDB1E08205B6E580671AA63F7B106F98974A878F70F2F6754CCE7`.
 
+Вихідний код — commit `4b94ad3` у `codex/android-shorts-continuation`; APK і release metadata — commit `9c0341b` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.46.apk). Віддалений APK перевірено: розмір і SHA-256 збігаються з локальною збіркою.
+
 ## Версія 0.1.45 — 2026-11-22
 ## Моніторинг ресурсів на Xiaomi Pad 6
 
