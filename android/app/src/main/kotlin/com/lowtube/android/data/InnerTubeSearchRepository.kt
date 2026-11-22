@@ -96,7 +96,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
                         }
                         else -> {
                             body.put("query", query)
-                            if (searchFilter == "channel") body.put("params", CHANNEL_SEARCH_FILTER_PARAMS)
+                            searchFilterParams(searchFilter)?.let { body.put("params", it) }
                         }
                     }
                 } else body.put("continuation", continuation)
@@ -1984,6 +1984,13 @@ class InnerTubeSearchRepository(context: Context? = null) {
         )
     }
 
+    private fun searchFilterParams(filter: String): String? = when (filter) {
+        "video" -> VIDEO_SEARCH_FILTER_PARAMS
+        "channel" -> CHANNEL_SEARCH_FILTER_PARAMS
+        "playlist" -> PLAYLIST_SEARCH_FILTER_PARAMS
+        else -> null
+    }
+
     private fun lockup(renderer: JSONObject?): VideoItem? {
         renderer ?: return null
         val id = renderer.optString("contentId")
@@ -2409,7 +2416,9 @@ class InnerTubeSearchRepository(context: Context? = null) {
         private val VIEW_COUNT_MARKER = Regex("(?i)\\bviews?\\b|перегляд|просмотр|vues?|aufrufe|visuali[sz]ações|visualizzazioni")
         private val VIEW_COUNT_NUMBER = Regex("(?i)(\\d[\\d.,\\s\\u00A0]*)(?:\\s*)(K|M|B|thousand|million|billion|тыс\\.?|тысяч(?:а|и)?|млн|миллион(?:а|ов)?|млрд|миллиард(?:а|ов)?)?")
         private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
+        private const val VIDEO_SEARCH_FILTER_PARAMS = "EgIQAQ=="
         private const val CHANNEL_SEARCH_FILTER_PARAMS = "EgIQAg=="
+        private const val PLAYLIST_SEARCH_FILTER_PARAMS = "EgIQAw=="
         private val HANDLE = Regex("^@[^/?#\\s]{1,100}$")
         private val SUPPORTED_DOWNLOAD_MIME_TYPES = setOf("video/mp4", "video/webm", "audio/mp4", "audio/webm", "audio/mpeg")
         private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024

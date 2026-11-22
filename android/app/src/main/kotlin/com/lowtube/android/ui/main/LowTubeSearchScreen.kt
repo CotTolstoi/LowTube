@@ -739,7 +739,8 @@ fun LowTubeSearchScreen(
                                     }
                                 } else {
                                     searchKind = value
-                                    if (value == "channel" || state.searchFilter == "channel") {
+                                    val requestedServerFilter = value.takeIf { it in setOf("video", "channel", "playlist") } ?: "all"
+                                    if (requestedServerFilter != state.searchFilter) {
                                         searchGridState.requestScrollToItem(0)
                                         viewModel.search(
                                             state.query,
@@ -747,7 +748,7 @@ fun LowTubeSearchScreen(
                                             emptySearchMessage,
                                             requestFailedMessage,
                                             pageSize,
-                                            searchFilter = if (value == "channel") "channel" else "all",
+                                            searchFilter = requestedServerFilter,
                                         )
                                     }
                                 }
