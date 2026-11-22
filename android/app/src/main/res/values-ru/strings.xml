@@ -92,6 +92,10 @@
     <string name="onboarding_google_account">Аккаунт Google (необязательно)</string>
     <string name="onboarding_google_account_help">Подключите аккаунт сейчас или позже в профиле. Доступ к данным YouTube запрашивается отдельно, когда он понадобится.</string>
     <string name="onboarding_google_account_connected">Вход выполнен как %1$s (%2$s). Параметры настройки ещё не сохранены.</string>
+    <string name="onboarding_youtube_account">Доступ к данным YouTube (необязательно)</string>
+    <string name="onboarding_youtube_account_help">Разрешите доступ только для чтения, чтобы получить ваши каналы подписок. Другие разрешения можно предоставить отдельно, когда они понадобятся.</string>
+    <string name="onboarding_youtube_connected">Доступ YouTube только для чтения сработал; для этой проверки получено каналов подписок: %1$d.</string>
+    <string name="onboarding_youtube_connect_failed">Не удалось прочитать подписки YouTube. Попробуйте ещё раз или продолжите без подключения.</string>
     <string name="onboarding_finish">Сохранить и продолжить</string>
     <string name="onboarding_skip">Пропустить настройку</string>
     <string name="onboarding_run_again">Запустить начальную настройку снова</string>

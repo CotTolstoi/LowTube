@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
   private var googleAccountEmail by mutableStateOf("")
   private var googleAccountAvatarUrl by mutableStateOf("")
   private var googleAccountMessage by mutableStateOf("")
+  private var firstRunYouTubeMessage by mutableStateOf("")
   private var googleAccountMessageStore: GoogleAccountMessageStore? = null
   private var youtubeBrowserSessionStore: YouTubeBrowserSessionStore? = null
   private var youtubeBrowserSessionConnected by mutableStateOf(false)
@@ -238,8 +239,19 @@ class MainActivity : ComponentActivity() {
                 googleAccountMessage = googleAccountMessage,
                 googleSignInConfigured = resources.getBoolean(R.bool.google_sign_in_configured),
                 googleSignInBusy = googleSignInBusy,
+                youtubeSyncBusy = youtubeSyncBusy,
+                youtubeMessage = firstRunYouTubeMessage,
                 onGoogleSignIn = ::signInWithGoogle,
                 onGoogleSignOut = ::signOutGoogle,
+                onConnectYouTube = {
+                  firstRunYouTubeMessage = ""
+                  syncYouTubeSubscriptions { result ->
+                    firstRunYouTubeMessage = result.fold(
+                      onSuccess = { subscriptions -> getString(R.string.onboarding_youtube_connected, subscriptions.size) },
+                      onFailure = { getString(R.string.onboarding_youtube_connect_failed) },
+                    )
+                  }
+                },
                 onPreviewUiScale = { uiScale = it },
                 onApply = { selection ->
                   FirstRunSetupPreferences.save(preferences, selection)
@@ -564,6 +576,7 @@ class MainActivity : ComponentActivity() {
 
   private fun applyGoogleProfile(profile: GoogleAccountProfile) {
     if (googleAccountEmail.isNotBlank() && !googleAccountEmail.equals(profile.email, ignoreCase = true)) {
+      firstRunYouTubeMessage = ""
       youtubeSyncGeneration++
       pendingYoutubeSync = null
       pendingYoutubeReadAuthorization = null
@@ -667,6 +680,7 @@ class MainActivity : ComponentActivity() {
     googleAccountName = ""
     googleAccountEmail = ""
     googleAccountAvatarUrl = ""
+    firstRunYouTubeMessage = ""
     youtubeBrowserSessionConnected = false
     youtubeBrowserLibraryKey = ""
     youtubeBrowserSessionStore?.clear()

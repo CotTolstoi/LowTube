@@ -70,13 +70,16 @@ internal fun FirstRunSetupScreen(
     darkTheme: Boolean,
     playbackPreferences: PlaybackStreamPreferences,
     downloadPreferences: DownloadStreamPreferences,
-    googleAccountName: String,
-    googleAccountEmail: String,
-    googleAccountMessage: String,
-    googleSignInConfigured: Boolean,
-    googleSignInBusy: Boolean,
-    onGoogleSignIn: () -> Unit,
-    onGoogleSignOut: () -> Unit,
+    googleAccountName: String = "",
+    googleAccountEmail: String = "",
+    googleAccountMessage: String = "",
+    googleSignInConfigured: Boolean = false,
+    googleSignInBusy: Boolean = false,
+    youtubeSyncBusy: Boolean = false,
+    youtubeMessage: String = "",
+    onGoogleSignIn: () -> Unit = {},
+    onGoogleSignOut: () -> Unit = {},
+    onConnectYouTube: () -> Unit = {},
     onPreviewUiScale: (Float) -> Unit,
     onApply: (FirstRunSetupSelection) -> Unit,
     onSkip: () -> Unit,
@@ -129,8 +132,17 @@ internal fun FirstRunSetupScreen(
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(onClick = onGoogleSignOut, enabled = !googleSignInBusy) {
+                TextButton(onClick = onGoogleSignOut, enabled = !googleSignInBusy && !youtubeSyncBusy) {
                     Text(stringResource(R.string.account_sign_out))
+                }
+                Text(stringResource(R.string.onboarding_youtube_account), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.onboarding_youtube_account_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = onConnectYouTube, enabled = !youtubeSyncBusy && !googleSignInBusy) {
+                    if (youtubeSyncBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text(stringResource(R.string.connect_youtube_account))
+                }
+                if (youtubeMessage.isNotBlank()) {
+                    Text(youtubeMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (googleAccountMessage.isNotBlank()) {
