@@ -305,6 +305,9 @@ class MainActivity : ComponentActivity() {
             onRequestYouTubePlaylistVideos = ::loadYouTubePlaylistVideos,
             onRequestYouTubeHistoryPage = ::loadYouTubeHistoryPage,
             onRequestYouTubeHomePage = ::loadYouTubeHomePage,
+            onBrowserSessionExpired = { expectedLibraryKey ->
+              expireBrowserSessionIfRejected(expectedLibraryKey, YouTubeBrowserSessionExpiredException())
+            },
             onRequestYouTubeCookieHistoryPage = ::loadYouTubeCookieHistoryPage,
             onRequestBrowserYouTubeWatchLaterPage = ::loadYouTubeCookieWatchLaterPage,
             onRequestBrowserYouTubeSubscriptions = ::loadYouTubeCookieSubscriptions,

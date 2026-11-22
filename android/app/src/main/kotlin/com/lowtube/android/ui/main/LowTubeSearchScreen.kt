@@ -107,6 +107,7 @@ import com.lowtube.android.data.LocalLibraryRepository
 import com.lowtube.android.data.LocalSearchHistoryRepository
 import com.lowtube.android.data.YouTubeAccountHistoryRepository
 import com.lowtube.android.data.YouTubeBrowserSessionStore
+import com.lowtube.android.data.YouTubeBrowserSessionExpiredException
 import com.lowtube.android.data.YouTubeSearchSuggestions
 import com.lowtube.android.ui.playback.MiniPlayerBar
 import kotlin.math.roundToInt
@@ -138,6 +139,7 @@ fun LowTubeSearchScreen(
     onRequestYouTubeHomePage: (String?, (Result<com.lowtube.android.model.SearchPage>) -> Unit) -> Unit = { _, completion ->
         completion(Result.failure(IllegalStateException("Google account recommendations are unavailable.")))
     },
+    onBrowserSessionExpired: (String) -> Unit = {},
     onGoogleSignIn: () -> Unit,
     onImportYouTubeBrowserSession: () -> Unit = {},
     onGoogleSignOut: () -> Unit,
@@ -230,6 +232,7 @@ fun LowTubeSearchScreen(
         youtubeLibraryAccountKey,
         googleAccountEmail,
         onRequestYouTubeHomePage,
+        onBrowserSessionExpired,
     ) {
         when {
             googleAccountEmail.isNotBlank() -> {
@@ -243,9 +246,14 @@ fun LowTubeSearchScreen(
             }
             youtubeBrowserSessionConnected && youtubeLibraryAccountKey.isNotBlank() -> {
                 { continuation ->
-                val session = withContext(Dispatchers.IO) { browserSessionStore.load() }
-                    ?: throw IllegalStateException("The imported YouTube browser session has expired. Import it again.")
-                accountFeedRepository.home(session, continuation, AppLocale.language(context))
+                    try {
+                        val session = withContext(Dispatchers.IO) { browserSessionStore.load() }
+                            ?: throw YouTubeBrowserSessionExpiredException()
+                        accountFeedRepository.home(session, continuation, AppLocale.language(context))
+                    } catch (expired: YouTubeBrowserSessionExpiredException) {
+                        onBrowserSessionExpired(youtubeLibraryAccountKey)
+                        throw expired
+                    }
             }
             }
             else -> null
