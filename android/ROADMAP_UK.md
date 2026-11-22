@@ -1456,3 +1456,9 @@ APK: 24 616 074 bytes, SHA-256 `D0C7CE894937D54D8B35472E242C4BE24FAD03716D191E73
 ## Версія 0.1.91 — 2026-11-22
 
 Якщо персональна рекомендаційна стрічка втрачає continuation під час гортання, перша загальна сторінка тепер додається до вже видимих персональних карток із дедуплікацією `kind:id`; continuation reset робиться лише на потік загальних рекомендацій. Це запобігає зникненню вже показаного контенту під час fallback. `:app:assembleDebug --offline --no-configuration-cache` успішна; APK встановлено й MainActivity foreground на API23 та API33 AVD. Playback не змінювався та не запускався. Після свіжого запуску, idle sample 5 s: API23 CPU 0%, PSS 51,7 MiB, RSS 87,4 MiB; API33 CPU 0%, PSS 125,2 MiB, RSS 200,9 MiB. Це короткі емуляторні знімки, не benchmark. UI-сценарій саме персонального continuation fallback не перевірявся.
+
+## Перевірка Chrome DevTools/ADB як session handoff — 2026-11-22
+
+Офіційна інструкція Chrome описує `chrome_devtools_remote` як host-side USB debugging transport, який потребує відкритого Chrome та ADB port-forward. Окрема офіційна документація Chrome DevTools Protocol прямо каже, що CDP не є підтримуваним API для сторонніх клієнтів і може змінюватися без гарантії сумісності. Такий host helper не є автономною можливістю APK і не підходить як постійна основа автоматичного session import. На API33 x86_64 AVD Chrome 109 запущено при дозволеному ADB: процес браузера працював, але `chrome_devtools_remote` socket і `/json/version` не з'явилися. На фізичному Pad 6 браузер не запускали, щоб не переривати вимогу тримати LowTube на передньому плані. Жодні вкладки, cookies або account data не читалися. Це відхиляє CDP як production-рішення; browser-session handoff лишається нерозв'язаним P0.
+
+Джерела: [Chrome remote debugging on Android](https://developer.chrome.com/docs/devtools/remote-debugging), [Chrome DevTools Protocol scope and support](https://chromedevtools.github.io/devtools-protocol/).
