@@ -1,13 +1,23 @@
+import java.io.StringReader
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
 }
 
-val googleSignInRequested = providers.gradleProperty("googleSignInConfigured")
-  .map { value -> value.toBooleanStrictOrNull() ?: error("googleSignInConfigured must be true or false") }
-  .getOrElse(false)
-val googleWebClientId = providers.gradleProperty("googleWebClientId").orElse("").get().trim()
+// Priority: CLI/Gradle property (-P) -> android/local.properties (untracked) -> default.
+val localSignInProperties = Properties().apply {
+  providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.orNull
+    ?.let { text -> load(StringReader(text)) }
+}
+fun signInProperty(name: String): String? =
+  providers.gradleProperty(name).orNull ?: localSignInProperties.getProperty(name)?.trim()
+val googleSignInRequested = signInProperty("googleSignInConfigured")
+  ?.let { value -> value.toBooleanStrictOrNull() ?: error("googleSignInConfigured must be true or false") }
+  ?: false
+val googleWebClientId = signInProperty("googleWebClientId").orEmpty().trim()
 val googleSignInConfigured = googleSignInRequested && googleWebClientId.isNotBlank()
 
 android {
