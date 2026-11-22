@@ -26,6 +26,9 @@
     <string name="account_browser_session_help">This browser session can access YouTube history, subscriptions, Watch later and ratings. History uses an experimental endpoint that may change. LowTube keeps only supported YouTube cookies and encrypts them on this device; Sign out removes the session.</string>
     <string name="account_sign_in_unavailable">Google sign-in is not configured in this build. Import a Netscape cookies.txt export from a browser already signed in to YouTube instead. LowTube keeps only supported YouTube cookies and encrypts the session on this device; Sign out removes it.</string>
     <string name="account_browser_session_import">Import YouTube browser session</string>
+    <string name="account_browser_session_how_to">How to connect without OAuth</string>
+    <string name="account_browser_session_guide_title">Connect your YouTube browser session</string>
+    <string name="account_browser_session_guide_body">1. Sign in to YouTube in a browser you control. 2. Export cookies for youtube.com as a Netscape cookies.txt file and transfer it to this device. 3. Import the file here. Treat the export like a password and delete the shared copy after import. LowTube verifies the session, keeps only supported YouTube cookies, encrypts them on this device and removes them when you sign out. Browser sessions can expire.</string>
     <string name="account_browser_session_connected">YouTube verified the browser session and encrypted it on this device. History, subscriptions, Watch later and ratings can use it; sign out removes the session.</string>
     <string name="account_browser_session_import_failed">The session could not be verified. Choose a fresh cookies.txt export from a browser signed in to YouTube.</string>
     <string name="account_sign_in">Sign in with Google</string>

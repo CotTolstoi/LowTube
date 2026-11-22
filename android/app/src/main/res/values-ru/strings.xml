@@ -26,6 +26,9 @@
     <string name="account_browser_session_help">Эта сессия дает доступ к истории YouTube, подпискам, Watch Later и оценкам видео. История использует экспериментальный endpoint, который может измениться. LowTube хранит только поддерживаемые YouTube cookies и шифрует их на устройстве; выход удаляет сессию.</string>
     <string name="account_sign_in_unavailable">Вход через Google не настроен в этой сборке. Вместо этого импортируйте Netscape cookies.txt из браузера, где уже открыт YouTube. LowTube хранит только поддерживаемые YouTube cookies и шифрует сессию на устройстве; выход удаляет ее.</string>
     <string name="account_browser_session_import">Импортировать сессию YouTube из браузера</string>
+    <string name="account_browser_session_how_to">Как войти без OAuth</string>
+    <string name="account_browser_session_guide_title">Подключение сессии YouTube из браузера</string>
+    <string name="account_browser_session_guide_body">1. Войдите в YouTube в браузере, которым вы управляете. 2. Экспортируйте cookies для youtube.com в формате Netscape cookies.txt и перенесите файл на это устройство. 3. Импортируйте файл здесь. Считайте экспорт паролем и удалите общую копию после импорта. LowTube проверит сессию, сохранит только поддерживаемые cookies YouTube, зашифрует их на устройстве и удалит при выходе. Сессии браузера могут истекать.</string>
     <string name="account_browser_session_connected">YouTube подтвердил сессию браузера и зашифровал ее на устройстве. Она доступна для истории, подписок, Watch later и оценок; выход удаляет сессию.</string>
     <string name="account_browser_session_import_failed">Не удалось подтвердить сессию. Выберите свежий экспорт cookies.txt из браузера, где открыт YouTube.</string>
     <string name="account_sign_in">Войти через Google</string>

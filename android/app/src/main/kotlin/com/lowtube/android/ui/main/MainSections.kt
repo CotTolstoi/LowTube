@@ -468,6 +468,7 @@ internal fun ProfileTab(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    var showBrowserSessionGuide by remember { mutableStateOf(false) }
     val accountCard: @Composable () -> Unit = {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -525,6 +526,9 @@ internal fun ProfileTab(
                     }
                     TextButton(enabled = !signInBusy, onClick = onImportYouTubeBrowserSession) {
                         Text(stringResource(R.string.account_browser_session_import))
+                    }
+                    TextButton(enabled = !signInBusy, onClick = { showBrowserSessionGuide = true }) {
+                        Text(stringResource(R.string.account_browser_session_how_to))
                     }
                     if (accountEmail.isNotBlank() || browserSessionConnected) TextButton(onClick = onSignOut) {
                         Text(stringResource(R.string.account_sign_out))
@@ -638,5 +642,26 @@ internal fun ProfileTab(
                 item { supportedLinksCard() }
             }
         }
+    }
+    if (showBrowserSessionGuide) {
+        AlertDialog(
+            onDismissRequest = { showBrowserSessionGuide = false },
+            title = { Text(stringResource(R.string.account_browser_session_guide_title)) },
+            text = { Text(stringResource(R.string.account_browser_session_guide_body)) },
+            confirmButton = {
+                TextButton(
+                    enabled = !signInBusy,
+                    onClick = {
+                        showBrowserSessionGuide = false
+                        onImportYouTubeBrowserSession()
+                    },
+                ) { Text(stringResource(R.string.account_browser_session_import)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBrowserSessionGuide = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
 }
