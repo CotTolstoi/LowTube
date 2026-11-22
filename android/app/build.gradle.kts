@@ -36,9 +36,33 @@ android {
     resValue("string", "google_web_client_id", googleWebClientId)
   }
 
+  val releaseStoreFile = signInProperty("releaseStoreFile")?.takeIf { it.isNotBlank() }
+  val releaseStorePassword = signInProperty("releaseStorePassword")?.takeIf { it.isNotBlank() }
+  val releaseKeyAlias = signInProperty("releaseKeyAlias")?.takeIf { it.isNotBlank() }
+  val releaseKeyPassword = signInProperty("releaseKeyPassword")?.takeIf { it.isNotBlank() }
+  val hasReleaseSigning = releaseStoreFile != null &&
+    releaseStorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null
+
+  if (hasReleaseSigning) {
+    signingConfigs {
+      create("release") {
+        storeFile = file(releaseStoreFile!!)
+        storePassword = releaseStorePassword
+        keyAlias = releaseKeyAlias
+        keyPassword = releaseKeyPassword
+      }
+    }
+  }
+
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
+      if (hasReleaseSigning) {
+        signingConfig = signingConfigs.getByName("release")
+      }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }
