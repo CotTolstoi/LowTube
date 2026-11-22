@@ -4,7 +4,7 @@
 
 ## Останній знімок
 
-2026-11-22 19:20:49 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowStream `0.1.131` після встановлення, startup/idle 5 s: CPU 0% одного ядра, PSS 165,1 MiB, RSS 181,7 MiB, peak RSS 184,5 MiB; системна RAM 5612/1105 MiB total/available. `versionCode=132`, minSdk 23; `MainActivity` top-resumed. Відео й завантаження не запускалися. Точковий знімок, не benchmark.
+2026-11-22 19:26:47 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowStream `0.1.132` після встановлення, startup/idle 5 s: CPU 0% одного ядра, PSS 160,9 MiB, RSS 184,4 MiB, peak RSS 187,5 MiB; системна RAM 5612/1028 MiB total/available. `versionCode=133`, minSdk 23; `MainActivity` top-resumed. Відео й завантаження не запускалися. Точковий знімок, не benchmark.
 
 ## Методика
 
