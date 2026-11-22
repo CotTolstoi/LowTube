@@ -907,7 +907,7 @@ class MainActivity : ComponentActivity() {
     completion: (Result<List<YouTubeSubscription>>) -> Unit,
   ) {
     val store = youtubeBrowserSessionStore
-    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy) {
+    if (!youtubeBrowserSessionConnected || store == null || youtubeSyncBusy || googleAccountEmail.isNotBlank()) {
       completion(Result.failure(IllegalStateException("Import an active YouTube browser session to sync subscriptions.")))
       return
     }
