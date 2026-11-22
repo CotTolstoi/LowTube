@@ -279,7 +279,9 @@ class InnerTubeSearchRepository(context: Context? = null) {
         preferredVideoHeight: Int? = null,
     ): ResolvedVideoStream = withContext(Dispatchers.IO) {
         operationMutex.withLock {
-            val resolved = resolvePlayerData(video, preferWebClient, preferIosClient) { streaming ->
+            // Keep Android → WEB → IOS as the primary order. The VR client is a last
+            // fallback for videos whose regular client responses have no usable stream.
+            val resolved = resolvePlayerData(video, preferWebClient, preferIosClient, allowVrFallback = true) { streaming ->
                 hasDirectOrDash(streaming) ||
                     (playerJavaScriptRuntime != null && hasObfuscatedSignaturePlaybackFormat(streaming))
             }
