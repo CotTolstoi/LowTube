@@ -609,3 +609,7 @@ Startup/idle sample 5 s після встановлення на Android 13/API3
 # Знімок LowStream 0.1.134 — Xiaomi Pad 6 — 2026-11-22
 
 Після встановлення та запуску на Android 13/API33 виконано 5-секундний startup/idle sample: CPU 0%, PSS 170,9 MiB, RSS 188,5 MiB, peak RSS 189,1 MiB; RAM 5612/847 MiB total/available. Це одиничний короткий знімок, не benchmark. MainActivity залишена на передньому плані; first-run стан, YouTube API та playback не змінювалися.
+
+# Знімок LowStream 0.1.135 — Xiaomi Pad 6 — 2026-11-22
+
+Після встановлення та запуску на Android 13/API33 виконано 5-секундний sample: CPU 30,2% одного ядра, PSS 175 MiB, RSS 185,1 MiB, peak RSS 186 MiB; RAM 5612/792 MiB total/available. Зріз одразу після старту потрапив на завантаження процесу, тому CPU не є idle-виміром; одиничний sample не є benchmark. MainActivity top-resumed; плеєр не змінювався й відео не запускалося.
