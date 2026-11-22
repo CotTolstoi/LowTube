@@ -281,12 +281,13 @@ fun LowTubeSearchScreen(
     val searchGridState = rememberLazyGridState()
     val recommendationsGridState = rememberLazyGridState()
     val resultsGridState = if (selectedTab == "home") recommendationsGridState else searchGridState
-    val forYouItems = remember(state.items, state.isHome, selectedTab, homeTopicCategory, followedChannelItems, recentWatchHistoryItems, activeHomePageLoader) {
+    val forYouItems = remember(state.items, state.isHome, state.homeUsingPersonalizedSource, selectedTab, homeTopicCategory, followedChannelItems, recentWatchHistoryItems, activeHomePageLoader) {
         if (state.isHome && selectedTab == "home" && homeTopicCategory == "for_you") {
             ForYouMixer.blend(
                 exploreItems = state.items,
                 followedChannelItems = followedChannelItems,
                 recentWatchHistory = recentWatchHistoryItems.takeIf { activeHomePageLoader == null }.orEmpty(),
+                explorePerFollowed = if (state.homeUsingPersonalizedSource) 3 else 1,
             )
         } else state.items
     }

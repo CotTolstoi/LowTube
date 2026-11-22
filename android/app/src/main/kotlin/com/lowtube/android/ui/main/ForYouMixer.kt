@@ -10,8 +10,10 @@ internal object ForYouMixer {
         followedChannelItems: List<VideoItem>,
         limit: Int = MAX_ITEMS,
         recentWatchHistory: List<VideoItem> = emptyList(),
+        explorePerFollowed: Int = 1,
     ): List<VideoItem> {
         if (limit <= 0) return emptyList()
+        val exploreCadence = explorePerFollowed.coerceIn(1, MAX_EXPLORE_CADENCE)
         val recentHistory = recentWatchHistory.take(MAX_HISTORY_ITEMS)
         val channelAffinity = HashMap<String, Double>()
         val termAffinity = HashMap<String, Double>()
@@ -54,9 +56,14 @@ internal object ForYouMixer {
         }
 
         while (result.size < limit && (exploreIndex < explore.size || followedIndex < followed.size)) {
-            if (followedIndex < followed.size) followedIndex = appendNext(followed, followedIndex)
-            if (result.size >= limit) break
-            if (exploreIndex < explore.size) exploreIndex = appendNext(explore, exploreIndex)
+            repeat(exploreCadence) {
+                if (result.size < limit && exploreIndex < explore.size) {
+                    exploreIndex = appendNext(explore, exploreIndex)
+                }
+            }
+            if (result.size < limit && followedIndex < followed.size) {
+                followedIndex = appendNext(followed, followedIndex)
+            }
         }
         return result
     }
@@ -76,6 +83,7 @@ internal object ForYouMixer {
         "это", "как", "что", "для", "или", "при", "над", "под", "его", "она", "они", "это", "все",
     )
     const val MAX_HISTORY_ITEMS = 100
+    private const val MAX_EXPLORE_CADENCE = 10
     private const val CHANNEL_WEIGHT = 2.0
     private const val TERM_WEIGHT = 0.35
     private const val WATCHED_PENALTY = 1.5

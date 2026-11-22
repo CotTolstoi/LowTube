@@ -1,5 +1,9 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.127 — 2026-11-22 (пріоритет персональних рекомендацій)
+
+Коли YouTube account Home повертає персональні рекомендації, головна стрічка показує три рекомендації між відео з підписок. Для загальної/гостьової тематичної стрічки попередній баланс рекомендацій і підписок збережений. Якщо персональна перша сторінка повернула порожній список, без continuation сторінки, застосунок переходить до загальних рекомендацій із помітним fallback повідомленням замість порожнього Home. Такий порядок не дозволяє cached subscription uploads витіснити account recommendations; build/install та release acceptance додати після публікації. Плеєр не змінювався.
+
 ## Версія 0.1.126 — 2026-11-22 (захист повторної синхронізації під час завантаження стрічки)
 
 Екран Subscriptions зберігає стан зайнятості до завершення автоматичної початкової партії feed-запитів. Це не дозволяє повторно запускати account sync, поки перший пакет ще обробляється; після успіху чи помилки кнопка знову активна. `:app:assembleDebug --offline --no-configuration-cache` успішна з Google sign-in. APK встановлено на Pad 6/API33, API23 та API33 AVD; на планшеті підтверджено `versionCode=127`, minSdk 23, `MainActivity` top-resumed. First-run wizard не змінювався, UI sync сценарій не відкривався. Автоматизовані тести не запускалися. П’ятисекундний idle sample Pad 6 (2026-11-22 18:43:55 UTC): CPU 0%, PSS 167,2 MiB, RSS 183 MiB, peak RSS 183,7 MiB, RAM 5612/1000 MiB; одиничний startup snapshot, не benchmark. Плеєр не змінювався й відео не запускалося. APK 26 271 495 bytes, SHA-256 `DFC16611A81223F1D8B9BC512C197514F56DD4A4A38546702D0EEC5AF8B32D3C`; code commit `7eb4ff2`, release commit `e9e92a4` у `android-0.1.xxx`; [завантажити LowStream 0.1.126](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android-0.1.xxx/LowTube-Android-debug-0.1.126.apk).

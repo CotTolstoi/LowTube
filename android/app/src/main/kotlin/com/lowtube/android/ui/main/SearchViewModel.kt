@@ -98,7 +98,7 @@ class SearchViewModel(
             )
             try {
                 var notice: String? = null
-                val page = try {
+                var page = try {
                     homePageLoader?.invoke(null)
                         ?: repository.recommendations(language, cleanTopic, cleanDiscoveryLanguage)
                 } catch (failure: Exception) {
@@ -106,6 +106,10 @@ class SearchViewModel(
                     val generalPage = repository.recommendations(language, cleanTopic, cleanDiscoveryLanguage)
                     notice = personalizedFallbackMessage
                     generalPage
+                }
+                if (homePageLoader != null && page.items.isEmpty()) {
+                    page = repository.recommendations(language, cleanTopic, cleanDiscoveryLanguage)
+                    notice = personalizedFallbackMessage
                 }
                 if (requestGeneration == generation) {
                     val loaded = mutableState.value.copy(
