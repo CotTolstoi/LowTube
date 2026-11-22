@@ -8,7 +8,7 @@
 
 APK: 24 807 930 bytes, SHA-256 `3F0B203D23CF996BAC9A715C7965410AD960B5E18CD9820C2629168A182F01FB`.
 
-Вихідний код — commit `05b066e` у `codex/android-shorts-continuation`; APK і release metadata — commit `ca9bd16` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.47.apk). Віддалений файл перевірено: розмір і SHA-256 збігаються з локальною збіркою.
+Вихідний код — commit `05b066e` у `codex/android-shorts-continuation`; APK опубліковано в commit `ca9bd16`, оновлений результат фізичного встановлення задокументовано commit `bfe5730` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.47.apk). Віддалений файл перевірено: розмір і SHA-256 збігаються з локальною збіркою.
 
 ## Версія 0.1.46 — 2026-11-22
 
