@@ -1,5 +1,15 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.44 — 2026-11-22
+
+Персональна стрічка тепер має явний fallback: якщо OAuth або приватний `FEwhat_to_watch` не відповідає, For you завантажує загальні тематичні рекомендації та позначає їх у UI як неперсональні. Якщо збій трапляється під час персональної пагінації, стрічка перезапускається з першої загальної сторінки та надалі використовує її continuation, без змішування токенів різних джерел. Це зберігає доступ до рекомендацій навіть без налаштованого OAuth. Runtime fallback не інжектувався, тому поведінка підтверджена збіркою, а не живим збоєм сервера.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.44-android-dev`, versionCode 45, minSdk 23 встановлено на Xiaomi Pad 6 та Android 6/API23 AVD; MainActivity лишилася top-resumed на Pad 6. Player behavior не змінено, playback не запускався. Foreground snapshot Pad 6: CPU 0,0%, PSS 251 477 KiB, RSS 347 984 KiB, SwapPss 460 KiB; одиничний знімок, не benchmark.
+
+APK: 24 786 956 bytes, SHA-256 `E19DF85BF1597B93B56BF76EAB3F74BB87D41BBBC6FD70959A063A69B531504B`.
+
+Вихідний код — commit `bfabb93` у `codex/android-shorts-continuation`; APK і release metadata — commit `5b5843b` у GitHub-гілці `android`. [Завантажити APK](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.44.apk). Віддалений APK звірено за розміром і SHA-256.
+
 ## Версія 0.1.43 — 2026-11-22
 
 Персональну вкладку **For you** для підключеного Google-акаунта під’єднано до експериментального YouTube InnerTube `FEwhat_to_watch` із OAuth access token та read-only дозволом; для імпортованої browser-сесії вже наявний той самий персональний шлях, а гостьові тематичні рекомендації не змінені. Дозвіл запитується під час відкриття персональної стрічки. Endpoint приватний і може змінитися; live запит із Google-токеном та пагінацію не перевіряв, тож сумісність цього шляху не підтверджена.
