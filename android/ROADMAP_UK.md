@@ -1,5 +1,9 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.112 — 2026-11-22 (планшетний first-run setup)
+
+Поріг широкого layout першого налаштування знижено з 800 до 680 dp: це вмикає дві незалежно прокручувані колонки на Xiaomi Pad 6 у портреті (720 dp), зберігає центральне обмеження ширини та фіксовані кнопки внизу. Після `adb install -r` майстер лишився відкритим, вибрані мова/масштаб/тема та playback/download параметри збережено; скриншот підтвердив дві колонки й видимі кнопки. Збірка `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. 5-секундний sample на Pad 6 (`23043RP34G`, API33), first-run setup: CPU 0%, PSS 159,3 MiB, RSS 179,7 MiB, peak RSS 185,9 MiB, RAM 5612/1100 MiB. Одиничний snapshot, не benchmark. Відео не запускалося. APK готується до публікації.
+
 ## Версія 0.1.111 — 2026-11-22 (діагностика відсутнього Google credential)
 
 Credential Manager тепер окремо повідомляє, коли на пристрої немає Google credential, і пропонує додати акаунт у системних налаштуваннях або скористатися імпортом сесії YouTube. Локалізовано EN/UK/RU. ID token не копіюється з credential у змінну профільного коду; зберігаються тільки display name, email і allowlisted avatar URL. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.111` встановлено на Xiaomi Pad 6 (`23043RP34G`, API33) зі збереженням даних і відкрито у foreground. 5-секундний idle sample: CPU 0,2%, PSS 163,7 MiB, RSS 178,6 MiB, peak RSS 183,5 MiB, RAM 5612/1051 MiB; це одиничний знімок, не benchmark. Cloud OAuth і живий sign-in ще не налаштовані; відео не запускалося. APK готується до публікації.

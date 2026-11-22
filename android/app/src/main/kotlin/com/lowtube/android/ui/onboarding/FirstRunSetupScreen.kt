@@ -343,7 +343,9 @@ private fun SetupPreferenceSwitch(
     }
 }
 
-private const val FIRST_RUN_WIDE_LAYOUT_MIN_DP = 800f
+// The Pad 6 is 720 dp wide in portrait. Activate the two-pane setup before it
+// crosses 800 dp so tablet onboarding does not fall back to a full-width column.
+private const val FIRST_RUN_WIDE_LAYOUT_MIN_DP = 680f
 
 internal const val FIRST_RUN_FINISH_TAG = "lowtube-first-run-finish"
 internal const val FIRST_RUN_SKIP_TAG = "lowtube-first-run-skip"
