@@ -4,6 +4,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.lowtube.android.model.SearchPage
 import com.lowtube.android.model.ChannelHeader
 import com.lowtube.android.model.ResolvedVideoStream
@@ -42,6 +43,7 @@ internal data class PlayerClientStreamSummary(
     val hasDashManifest: Boolean,
     val hasHlsManifest: Boolean,
     val hasServerAbrStream: Boolean,
+    val videoFormats: String,
 )
 
 /** Guest catalogue client plus bounded public-stream resolution; private account data stays out of this layer. */
@@ -222,7 +224,14 @@ class InnerTubeSearchRepository(context: Context? = null) {
                 hasDirectOrDash(streaming) ||
                     (playerJavaScriptRuntime != null && hasObfuscatedSignaturePlaybackFormat(streaming))
             }
-            resolveStreams(resolved.video, resolved.streaming, preferences, resolved.userAgent, preferredVideoHeight)
+            resolveStreams(
+                resolved.video,
+                resolved.streaming,
+                preferences,
+                resolved.userAgent,
+                preferredVideoHeight,
+                resolved.clientName,
+            )
                 .copy(youtubeCaptionTracks = resolved.captionTracks)
         }
     }
@@ -257,7 +266,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
             acceptsStreaming,
         )
             .takeIf { acceptsStreaming(it.streaming) }
-            ?: pageStreaming?.takeIf(acceptsStreaming)?.let { ResolvedPlayerResponse(it, USER_AGENT) }
+            ?: pageStreaming?.takeIf(acceptsStreaming)?.let { ResolvedPlayerResponse(it, USER_AGENT, clientName = "WATCH_PAGE") }
             ?: throw IOException("YouTube did not return a stream suitable for this operation.")
         val streaming = if (containsPlayerJsChallenge(resolvedStreaming.streaming)) {
             val runtime = playerJavaScriptRuntime
@@ -285,6 +294,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
             streaming,
             resolvedStreaming.userAgent,
             resolvedStreaming.captionTracks.ifEmpty { YouTubeCaptionTrackParser.parse(player, video.id) },
+            resolvedStreaming.clientName,
         )
     }
 
@@ -443,11 +453,24 @@ class InnerTubeSearchRepository(context: Context? = null) {
         preferences: PlaybackStreamPreferences,
         userAgent: String,
         preferredVideoHeight: Int?,
+        clientName: String,
     ): ResolvedVideoStream {
         val requestedHeight = preferredVideoHeight?.takeIf {
             it in PlaybackStreamPreferences.SUPPORTED_HEIGHTS && it <= preferences.maxHeight
         }
         val formats = parsePlaybackFormats(streaming)
+        val candidateSummary = formats.asSequence()
+            .filter { it.videoOnly || it.videoMuxed }
+            .take(MAX_LOGGED_VIDEO_FORMATS)
+            .joinToString(",") { format ->
+                val json = format.json
+                val nPresent = runCatching { Uri.parse(format.url).getQueryParameter("n").orEmpty().isNotBlank() }.getOrDefault(false)
+                "${json.optInt("itag", 0)}:${json.optInt("height", 0)}p:${format.codec.ifBlank { format.mimeType }}:${if (format.videoMuxed) "mux" else "video"}:n=$nPresent"
+            }
+        Log.i(
+            PLAYER_DIAGNOSTICS_TAG,
+            "resolve client=$clientName target=${requestedHeight ?: "auto"} formats=${formats.size} video=[$candidateSummary] dash=${isTrustedStreamUrl(streaming.optString("dashManifestUrl"))}",
+        )
 
         val requestedVideo = formats.asSequence()
             .filter { it.videoOnly || it.videoMuxed }
@@ -504,8 +527,14 @@ class InnerTubeSearchRepository(context: Context? = null) {
                         .thenByDescending { it.json.optLong("bitrate", 0) })
                     .firstOrNull { it.videoMuxed }
         } ?: videoCandidates.firstOrNull { it.videoMuxed } ?: videoCandidates.firstOrNull()
-        if (selected != null) return selected.toStream(video, userAgent = userAgent)
-            .copy(availableVideoHeights = availableVideoHeights)
+        if (selected != null) {
+            val nPresent = runCatching { Uri.parse(selected.url).getQueryParameter("n").orEmpty().isNotBlank() }.getOrDefault(false)
+            Log.i(
+                PLAYER_DIAGNOSTICS_TAG,
+                "selected client=$clientName itag=${selected.json.optInt("itag", 0)} height=${selected.json.optInt("height", 0)} fps=${selected.json.optDouble("fps", 0.0)} codec=${selected.codec} muxed=${selected.videoMuxed} nPresent=$nPresent requested=${requestedHeight ?: "auto"}",
+            )
+            return selected.toStream(video, userAgent = userAgent).copy(availableVideoHeights = availableVideoHeights)
+        }
 
         if (isTrustedStreamUrl(dashUrl)) return ResolvedVideoStream(
             uri = dashUrl,
@@ -631,10 +660,12 @@ class InnerTubeSearchRepository(context: Context? = null) {
         val streaming: JSONObject,
         val userAgent: String,
         val captionTracks: List<com.lowtube.android.model.YouTubeCaptionTrack>,
+        val clientName: String,
     )
     private data class ResolvedPlayerResponse(
         val streaming: JSONObject,
         val userAgent: String,
+        val clientName: String = "UNKNOWN",
         val playerScriptUrl: String? = null,
         val captionTracks: List<com.lowtube.android.model.YouTubeCaptionTrack> = emptyList(),
     )
@@ -1120,10 +1151,15 @@ class InnerTubeSearchRepository(context: Context? = null) {
                 val status = response.optJSONObject("playabilityStatus")
                 lastStatus = status?.optString("status").orEmpty()
                 val streaming = response.optJSONObject("streamingData")
-                if (streaming != null) playerClientStreamSummaryObserver?.invoke(playerClientStreamSummary(name, streaming))
+                if (streaming != null) {
+                    val summary = playerClientStreamSummary(name, streaming)
+                    playerClientStreamSummaryObserver?.invoke(summary)
+                    Log.i(PLAYER_DIAGNOSTICS_TAG, summary.toSafeLogLine())
+                }
                 if (streaming != null && acceptsStreaming(streaming)) return ResolvedPlayerResponse(
                     streaming = streaming,
                     userAgent = userAgent,
+                    clientName = name,
                     captionTracks = YouTubeCaptionTrackParser.parse(response, videoId),
                 )
             } catch (_: IOException) {
@@ -1163,11 +1199,14 @@ class InnerTubeSearchRepository(context: Context? = null) {
             ) ?: playerRequest(mwebPayload.toString(), mwebClient.version, mwebClient.id, mwebClient.userAgent)
             val streaming = response.optJSONObject("streamingData")
             if (streaming != null) {
-                playerClientStreamSummaryObserver?.invoke(playerClientStreamSummary(mwebClient.name, streaming))
+                val summary = playerClientStreamSummary(mwebClient.name, streaming)
+                playerClientStreamSummaryObserver?.invoke(summary)
+                Log.i(PLAYER_DIAGNOSTICS_TAG, summary.toSafeLogLine())
                 if (acceptsStreaming(streaming)) {
                     return ResolvedPlayerResponse(
                         streaming = streaming,
                         userAgent = mwebClient.userAgent,
+                        clientName = mwebClient.name,
                         playerScriptUrl = mwebConfiguration.playerScriptUrl,
                         captionTracks = YouTubeCaptionTrackParser.parse(response, videoId),
                     )
@@ -1181,6 +1220,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
         if (streaming != null && acceptsStreaming(streaming)) return ResolvedPlayerResponse(
             streaming = streaming,
             userAgent = USER_AGENT,
+            clientName = "WATCH_PAGE",
             captionTracks = YouTubeCaptionTrackParser.parse(pageResponse, videoId),
         )
         throw IOException(if (lastStatus.isBlank()) "YouTube player API returned no streams. Retry on a different network." else "YouTube player API returned $lastStatus without a playable stream.")
@@ -1281,8 +1321,32 @@ class InnerTubeSearchRepository(context: Context? = null) {
             hasDashManifest = isTrustedStreamUrl(streaming.optString("dashManifestUrl")),
             hasHlsManifest = isTrustedStreamUrl(streaming.optString("hlsManifestUrl")),
             hasServerAbrStream = isTrustedStreamUrl(streaming.optString("serverAbrStreamingUrl")),
+            videoFormats = safeVideoFormatSummary(streaming),
         )
     }
+
+    private fun safeVideoFormatSummary(streaming: JSONObject): String = buildString {
+        var written = 0
+        for (key in arrayOf("formats", "adaptiveFormats")) {
+            val formats = streaming.optJSONArray(key) ?: continue
+            for (index in 0 until formats.length()) {
+                val format = formats.optJSONObject(index) ?: continue
+                val mime = format.optString("mimeType").substringBefore(';')
+                if (!mime.startsWith("video/")) continue
+                if (written > 0) append(',')
+                val codecs = format.optString("mimeType").substringAfter("codecs=\"", "").substringBefore('"')
+                append(format.optInt("itag", 0)).append(':')
+                    .append(format.optInt("height", 0)).append("p:")
+                    .append(codecs.substringBefore(',').take(24)).append(':')
+                    .append(if (format.has("audioQuality")) "mux" else "video")
+                written++
+                if (written >= MAX_LOGGED_VIDEO_FORMATS) return@buildString
+            }
+        }
+    }
+
+    private fun PlayerClientStreamSummary.toSafeLogLine(): String =
+        "client=$client formats=$formatCount direct=$directUrlCount cipher=$signatureCipherCount obfuscatedS=$obfuscatedSignatureCount plainS=$plainSignatureCount directN=$directUrlNCount dash=$hasDashManifest hls=$hasHlsManifest sabr=$hasServerAbrStream video=[$videoFormats]"
 
     private fun playerRequest(body: String, version: String, clientId: String, userAgent: String): JSONObject {
         val connection = URL("https://www.youtube.com/youtubei/v1/player?key=${urlEncode(apiKey)}&prettyPrint=false").openConnection() as HttpURLConnection
@@ -2160,6 +2224,8 @@ class InnerTubeSearchRepository(context: Context? = null) {
 
     companion object {
         private val catalogueCooldown = java.util.concurrent.atomic.AtomicLong()
+        private const val PLAYER_DIAGNOSTICS_TAG = "LowTubeResolver"
+        private const val MAX_LOGGED_VIDEO_FORMATS = 16
         private const val REQUEST_TIMEOUT_MS = 25_000
         private const val CATALOGUE_RETRY_LIMIT = 1
         private const val CATALOGUE_RETRY_DELAY_MS = 400L
