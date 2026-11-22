@@ -30,25 +30,31 @@ internal data class YouTubeBrowserCookie(
 
 internal data class YouTubeBrowserSession(val cookies: List<YouTubeBrowserCookie>) {
     fun libraryKey(): String {
-        val identityMaterial = cookies.asSequence()
-            .filter { it.name in setOf("LOGIN_INFO", "SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID") }
-            .sortedBy(YouTubeBrowserCookie::name)
-            .joinToString("\u0000") { "${it.name}=${it.value}" }
+        val identityMaterial = matchingCookies(
+            YOUTUBE_HOST,
+            "/youtubei/v1/browse",
+            System.currentTimeMillis() / 1000L,
+        )
+            .filter { it.name in IDENTITY_COOKIE_NAMES }
+            .sortedWith(compareBy<YouTubeBrowserCookie> { it.name }.thenBy { it.domain }.thenBy { it.path })
+            .joinToString("\u0000") { "${it.name}@${it.domain}${it.path}=${it.value}" }
         require(identityMaterial.isNotBlank()) { "The imported YouTube browser session has no account identity." }
         val digest = MessageDigest.getInstance("SHA-256").digest(identityMaterial.toByteArray(Charsets.UTF_8))
         return "browser:" + digest.take(16).joinToString("") { "%02x".format(it) }
     }
 
     fun cookieHeader(host: String = YOUTUBE_HOST, path: String = "/", nowSeconds: Long = System.currentTimeMillis() / 1000L): String =
-        cookies.asSequence()
-            .filter { it.expiresAtSeconds == 0L || it.expiresAtSeconds > nowSeconds }
-            .filter { it.secure }
-            .filter { cookie ->
-                val domain = cookie.domain.removePrefix(".")
-                host == domain || (cookie.domain.startsWith('.') && host.endsWith(".$domain"))
-            }
-            .filter { cookiePathMatches(path, it.path) }
+        matchingCookies(host, path, nowSeconds)
+            .sortedWith(compareByDescending<YouTubeBrowserCookie> { it.path.length }.thenBy { it.name }.thenBy { it.domain })
             .joinToString("; ") { "${it.name}=${it.value}" }
+
+    private fun matchingCookies(host: String, path: String, nowSeconds: Long) = cookies.asSequence()
+        .filter { it.secure && (it.expiresAtSeconds == 0L || it.expiresAtSeconds > nowSeconds) }
+        .filter { cookie ->
+            val domain = cookie.domain.removePrefix(".")
+            host == domain || (cookie.domain.startsWith('.') && host.endsWith(".$domain"))
+        }
+        .filter { cookiePathMatches(path, it.path) }
 
     private fun cookiePathMatches(requestPath: String, cookiePath: String): Boolean {
         if (requestPath == cookiePath) return true
@@ -56,10 +62,15 @@ internal data class YouTubeBrowserSession(val cookies: List<YouTubeBrowserCookie
         return cookiePath.endsWith('/') || requestPath.getOrNull(cookiePath.length) == '/'
     }
 
-    fun authorizationHeader(origin: String = YOUTUBE_ORIGIN, nowSeconds: Long = System.currentTimeMillis() / 1000L): String? {
-        val active = cookies.asSequence()
-            .filter { it.expiresAtSeconds == 0L || it.expiresAtSeconds > nowSeconds }
-            .associateBy { it.name }
+    fun authorizationHeader(
+        origin: String = YOUTUBE_ORIGIN,
+        path: String = "/",
+        nowSeconds: Long = System.currentTimeMillis() / 1000L,
+    ): String? {
+        val active = matchingCookies(YOUTUBE_HOST, path, nowSeconds)
+            .sortedByDescending { it.path.length }
+            .distinctBy(YouTubeBrowserCookie::name)
+            .associateBy(YouTubeBrowserCookie::name)
         val candidates = listOf(
             "SAPISIDHASH" to active["SAPISID"]?.value,
             "SAPISID1PHASH" to active["__Secure-1PAPISID"]?.value,
@@ -71,12 +82,10 @@ internal data class YouTubeBrowserSession(val cookies: List<YouTubeBrowserCookie
     }
 
     fun isAuthenticated(nowSeconds: Long = System.currentTimeMillis() / 1000L): Boolean {
-        val active = cookies.asSequence()
-            .filter { it.expiresAtSeconds == 0L || it.expiresAtSeconds > nowSeconds }
-            .associateBy { it.name }
-        val login = active["LOGIN_INFO"]?.value.orEmpty()
-        val sapisid = active["SAPISID"]?.value ?: active["__Secure-1PAPISID"]?.value ?: active["__Secure-3PAPISID"]?.value
-        return login.isNotBlank() && sapisid?.isNotBlank() == true
+        val active = matchingCookies(YOUTUBE_HOST, "/youtubei/v1/browse", nowSeconds).toList()
+        val loginPresent = active.any { it.name == "LOGIN_INFO" && it.value.isNotBlank() }
+        val sapisidPresent = active.any { it.name in AUTHORIZATION_COOKIE_NAMES && it.value.isNotBlank() }
+        return loginPresent && sapisidPresent
     }
 
     private fun sha1Hex(value: String): String = MessageDigest.getInstance("SHA-1")
@@ -84,6 +93,8 @@ internal data class YouTubeBrowserSession(val cookies: List<YouTubeBrowserCookie
         .joinToString("") { "%02x".format(it) }
 
     companion object {
+        private val IDENTITY_COOKIE_NAMES = setOf("LOGIN_INFO", "SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID")
+        private val AUTHORIZATION_COOKIE_NAMES = setOf("SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID")
         const val YOUTUBE_HOST = "www.youtube.com"
         const val YOUTUBE_ORIGIN = "https://www.youtube.com"
     }
@@ -106,7 +117,7 @@ internal object YouTubeCookieFileParser {
         require(firstLine == "# Netscape HTTP Cookie File" || firstLine == "# HTTP Cookie File") {
             "Choose a Netscape/Mozilla cookies.txt file exported from a browser session."
         }
-        val cookies = LinkedHashMap<Pair<String, String>, YouTubeBrowserCookie>()
+        val cookies = LinkedHashMap<Triple<String, String, String>, YouTubeBrowserCookie>()
         source.lineSequence().drop(1).forEach { rawLine ->
             if (rawLine.isBlank()) return@forEach
             val line = if (rawLine.startsWith("#HttpOnly_")) rawLine.removePrefix("#HttpOnly_") else {
@@ -129,7 +140,7 @@ internal object YouTubeCookieFileParser {
             val value = fields[6]
             if (name !in allowedNames || !cookieNamePattern.matches(name)) return@forEach
             if (value.isBlank() || value.length > MAX_COOKIE_VALUE_LENGTH || value.any { it.isISOControl() || it == ';' }) return@forEach
-            cookies[domain to name] = YouTubeBrowserCookie(domain, path, name, value, expiry, secure)
+            cookies[Triple(domain, path, name)] = YouTubeBrowserCookie(domain, path, name, value, expiry, secure)
             require(cookies.size <= MAX_COOKIE_COUNT) { "The cookie file contains too many YouTube session cookies." }
         }
         val session = YouTubeBrowserSession(cookies.values.toList())
