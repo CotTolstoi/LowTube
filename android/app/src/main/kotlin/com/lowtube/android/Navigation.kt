@@ -101,6 +101,9 @@ fun MainNavigation(
     onDeleteYouTubePlaylist: (String, (Result<Unit>) -> Unit) -> Unit = { _, completion ->
         completion(Result.failure(IllegalStateException("YouTube playlist deletion is unavailable.")))
     },
+    onRenameYouTubePlaylist: (YouTubePlaylist, String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { _, _, completion ->
+        completion(Result.failure(IllegalStateException("YouTube playlist renaming is unavailable.")))
+    },
     onAddYouTubePlaylistItem: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
         completion(Result.failure(IllegalStateException("YouTube playlist edits are unavailable.")))
     },
@@ -727,6 +730,32 @@ fun MainNavigation(
             }
         }
     }
+    val renameYouTubePlaylist: (YouTubePlaylist, String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { playlist, title, completion ->
+        if (googleAccountEmail.isBlank() || youtubePlaylistsBusy || youtubeSyncBusy) {
+            completion(Result.failure(IllegalStateException("Sign in with Google and wait for current YouTube account requests to finish.")))
+        } else if (!playlist.id.startsWith("PL")) {
+            completion(Result.failure(IllegalArgumentException("Only user-created YouTube playlists can be renamed.")))
+        } else {
+            val requestedEmail = googleAccountEmail
+            youtubePlaylistsBusy = true
+            youtubePlaylistsMessage = ""
+            onRenameYouTubePlaylist(playlist, title) { result ->
+                youtubePlaylistsBusy = false
+                if (currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)) {
+                    result.onSuccess { renamed ->
+                        youtubePlaylists = youtubePlaylists.map { if (it.id == renamed.id) renamed else it }
+                        youtubePlaylistsMessage = context.getString(R.string.youtube_playlist_renamed)
+                        completion(Result.success(renamed))
+                    }.onFailure { failure ->
+                        youtubePlaylistsMessage = failure.message ?: context.getString(R.string.youtube_playlists_failed)
+                        completion(Result.failure(failure))
+                    }
+                } else {
+                    completion(Result.failure(IllegalStateException("The Google account changed before the playlist was renamed.")))
+                }
+            }
+        }
+    }
     val addChannel: (String) -> Unit = { input ->
         scope.launch {
             runCatching { catalogue.resolveChannel(input, AppLocale.language(context)) }
@@ -1054,6 +1083,7 @@ fun MainNavigation(
                     youtubePlaylistsMessage = youtubePlaylistsMessage,
                         onCreateYouTubePlaylist = createYouTubePlaylist,
                     onDeleteYouTubePlaylist = deleteYouTubePlaylist,
+                    onRenameYouTubePlaylist = renameYouTubePlaylist,
                     onLoadBrowserWatchLaterPage = { continuation, callback ->
                         if (youtubeSyncBusy) callback(Result.failure(IllegalStateException("Another YouTube account request is already in progress.")))
                         else if (currentGoogleAccountEmail.isBlank() && youtubeBrowserSessionConnected) {

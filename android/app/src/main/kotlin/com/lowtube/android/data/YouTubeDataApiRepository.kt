@@ -155,7 +155,13 @@ class YouTubeDataApiRepository {
                     val title = snippet.optString("title").trim().take(MAX_TITLE_LENGTH)
                     val videoCount = item.optJSONObject("contentDetails")?.optInt("itemCount", 0)?.coerceAtLeast(0) ?: 0
                     if (!PLAYLIST_ID.matches(id) || title.isBlank()) throw IOException("YouTube returned an invalid playlist entry.")
-                    result[id] = YouTubePlaylist(id, title, videoCount)
+                    result[id] = YouTubePlaylist(
+                        id = id,
+                        title = title,
+                        videoCount = videoCount,
+                        description = snippet.optString("description").take(MAX_PLAYLIST_DESCRIPTION_LENGTH),
+                        defaultLanguage = snippet.optString("defaultLanguage").take(MAX_LANGUAGE_CODE_LENGTH),
+                    )
                     if (result.size > MAX_PLAYLISTS) throw IOException("This account has too many playlists to load.")
                 }
                 pageToken = json.optString("nextPageToken").takeIf(String::isNotBlank)
@@ -191,7 +197,7 @@ class YouTubeDataApiRepository {
             .post(body)
             .build()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException(playlistMutationError(response.code, readErrorBody(response)))
+            if (!response.isSuccessful) throw IOException(playlistMutationError(response.code, readErrorBody(response), "create this playlist"))
             val responseBody = response.body ?: throw IOException("YouTube returned an empty playlist response.")
             if (responseBody.contentLength() > MAX_PAGE_BYTES) throw IOException("YouTube returned an oversized playlist response.")
             val item = JSONObject(readBounded(responseBody.byteStream(), MAX_PAGE_BYTES))
@@ -206,7 +212,9 @@ class YouTubeDataApiRepository {
         require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
             "Google authorization is missing. Try again."
         }
-        require(PLAYLIST_ID.matches(playlistId)) { "This YouTube playlist has an invalid ID." }
+        require(PLAYLIST_ID.matches(playlistId) && playlistId.startsWith("PL")) {
+            "Only user-created YouTube playlists can be deleted."
+        }
         val url = HttpUrl.Builder()
             .scheme("https")
             .host("www.googleapis.com")
@@ -219,8 +227,52 @@ class YouTubeDataApiRepository {
             .delete()
             .build()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException(playlistMutationError(response.code, readErrorBody(response)))
+            if (!response.isSuccessful) throw IOException(playlistMutationError(response.code, readErrorBody(response), "delete this playlist"))
         }
+    }
+
+    /** Renames one user-created playlist while preserving its existing description. */
+    suspend fun renamePlaylist(
+        accessToken: String,
+        playlist: YouTubePlaylist,
+        title: String,
+    ): YouTubePlaylist = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(PLAYLIST_ID.matches(playlist.id) && playlist.id.startsWith("PL")) {
+            "Only user-created YouTube playlists can be renamed."
+        }
+        val cleanTitle = title.trim()
+        require(cleanTitle.isNotEmpty() && cleanTitle.codePointCount(0, cleanTitle.length) <= MAX_PLAYLIST_TITLE_CODE_POINTS) {
+            "Enter a playlist name up to $MAX_PLAYLIST_TITLE_CODE_POINTS characters long."
+        }
+        val description = playlist.description.take(MAX_PLAYLIST_DESCRIPTION_LENGTH)
+        val body = JSONObject()
+            .put("id", playlist.id)
+            .put("snippet", JSONObject().apply {
+                put("title", cleanTitle)
+                put("description", description)
+                playlist.defaultLanguage.take(MAX_LANGUAGE_CODE_LENGTH).takeIf(String::isNotBlank)?.let { put("defaultLanguage", it) }
+            })
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/playlists")
+            .addQueryParameter("part", "snippet")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .put(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException(playlistMutationError(response.code, readErrorBody(response), "rename this playlist"))
+        }
+        playlist.copy(title = cleanTitle.take(MAX_TITLE_LENGTH), description = description)
     }
 
     /** Reads one authenticated playlist, including private playlists owned by the signed-in user. */
@@ -311,7 +363,7 @@ class YouTubeDataApiRepository {
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 val errorBody = readErrorBody(response)
-                throw IOException(playlistMutationError(response.code, errorBody))
+                throw IOException(playlistMutationError(response.code, errorBody, "save this video"))
             }
         }
     }
@@ -583,13 +635,13 @@ class YouTubeDataApiRepository {
         }
     }
 
-    private fun playlistMutationError(statusCode: Int, body: String): String = when {
+    private fun playlistMutationError(statusCode: Int, body: String, action: String): String = when {
         body.contains("videoAlreadyInPlaylist") -> "This video is already in that YouTube playlist."
         body.contains("playlistItemLimitExceeded") -> "This YouTube playlist has reached its item limit."
         body.contains("playlistNotFound") || statusCode == 404 -> "This YouTube playlist is no longer available. Reload the playlist list."
-        statusCode == 401 -> "YouTube authorization expired. Try saving the video again."
+        statusCode == 401 -> "YouTube authorization expired. Try to $action again."
         statusCode == 403 -> "YouTube denied access to change this playlist. Check account permission and YouTube API access."
-        else -> "YouTube could not save this video to the playlist (HTTP $statusCode). Try again later."
+        else -> "YouTube could not $action (HTTP $statusCode). Try again later."
     }
 
     private fun commentMutationError(statusCode: Int, reason: String): String = when {
@@ -620,6 +672,8 @@ class YouTubeDataApiRepository {
         private const val MAX_NAME_LENGTH = 160
         private const val MAX_TITLE_LENGTH = 250
         private const val MAX_PLAYLIST_TITLE_CODE_POINTS = 150
+        private const val MAX_PLAYLIST_DESCRIPTION_LENGTH = 5000
+        private const val MAX_LANGUAGE_CODE_LENGTH = 32
         private const val MAX_ACCESS_TOKEN_LENGTH = 8192
         private const val MAX_COMMENT_CODE_POINTS = 10000
         private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")

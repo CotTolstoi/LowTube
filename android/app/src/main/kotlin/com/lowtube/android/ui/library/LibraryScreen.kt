@@ -92,6 +92,9 @@ fun LibraryScreen(
     onDeleteYouTubePlaylist: (String, (Result<Unit>) -> Unit) -> Unit = { _, callback ->
         callback(Result.failure(IllegalStateException("YouTube playlist deletion is unavailable.")))
     },
+    onRenameYouTubePlaylist: (YouTubePlaylist, String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { _, _, callback ->
+        callback(Result.failure(IllegalStateException("YouTube playlist renaming is unavailable.")))
+    },
     onLoadBrowserWatchLaterPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, callback ->
         callback(Result.failure(IllegalStateException("YouTube Watch later is unavailable.")))
     },
@@ -144,6 +147,10 @@ fun LibraryScreen(
     var createYouTubePlaylistError by remember { mutableStateOf<String?>(null) }
     var deleteYouTubePlaylistTarget by remember { mutableStateOf<YouTubePlaylist?>(null) }
     var deleteYouTubePlaylistError by remember { mutableStateOf<String?>(null) }
+    var renameYouTubePlaylistTarget by remember { mutableStateOf<YouTubePlaylist?>(null) }
+    var renameYouTubePlaylistName by remember { mutableStateOf("") }
+    var renameYouTubePlaylistError by remember { mutableStateOf<String?>(null) }
+    var youtubePlaylistActionsExpanded by remember { mutableStateOf("") }
     var showAddChannelDialog by remember { mutableStateOf(false) }
     var channelInput by remember { mutableStateOf("") }
     var showAddVideoUrlDialog by remember { mutableStateOf(false) }
@@ -323,14 +330,35 @@ fun LibraryScreen(
                                 ) {
                                     Text(stringResource(if (youtubePlaylistVideosBusy) R.string.loading_youtube_playlists else R.string.open_youtube_playlist))
                                 }
-                            if (accountEmail.isNotBlank() && playlist.id != "WL") {
-                                TextButton(
-                                    onClick = {
-                                        deleteYouTubePlaylistTarget = playlist
-                                        deleteYouTubePlaylistError = null
-                                    },
-                                    enabled = !youtubePlaylistsBusy,
-                                ) { Text(stringResource(R.string.delete)) }
+                            if (accountEmail.isNotBlank() && playlist.id.startsWith("PL")) {
+                                Box {
+                                    TextButton(
+                                        onClick = { youtubePlaylistActionsExpanded = playlist.id },
+                                        enabled = !youtubePlaylistsBusy,
+                                    ) { Text(stringResource(R.string.manage_youtube_playlist)) }
+                                    DropdownMenu(
+                                        expanded = youtubePlaylistActionsExpanded == playlist.id,
+                                        onDismissRequest = { youtubePlaylistActionsExpanded = "" },
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.rename_youtube_playlist)) },
+                                            onClick = {
+                                                youtubePlaylistActionsExpanded = ""
+                                                renameYouTubePlaylistTarget = playlist
+                                                renameYouTubePlaylistName = playlist.title
+                                                renameYouTubePlaylistError = null
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.delete)) },
+                                            onClick = {
+                                                youtubePlaylistActionsExpanded = ""
+                                                deleteYouTubePlaylistTarget = playlist
+                                                deleteYouTubePlaylistError = null
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -685,6 +713,47 @@ fun LibraryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showCreateYouTubePlaylistDialog = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+
+    renameYouTubePlaylistTarget?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { if (!youtubePlaylistsBusy) renameYouTubePlaylistTarget = null },
+            title = { Text(stringResource(R.string.rename_youtube_playlist_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = renameYouTubePlaylistName,
+                        onValueChange = { renameYouTubePlaylistName = it.take(300); renameYouTubePlaylistError = null },
+                        label = { Text(stringResource(R.string.playlist_name)) },
+                        singleLine = true,
+                    )
+                    renameYouTubePlaylistError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = renameYouTubePlaylistName.isNotBlank() && !youtubePlaylistsBusy,
+                    onClick = {
+                        onRenameYouTubePlaylist(playlist, renameYouTubePlaylistName.trim()) { result ->
+                            result.onSuccess { renamed ->
+                                if (selectedYouTubePlaylist?.id == renamed.id) selectedYouTubePlaylist = renamed
+                                renameYouTubePlaylistTarget = null
+                                renameYouTubePlaylistError = null
+                                Toast.makeText(context, R.string.youtube_playlist_renamed, Toast.LENGTH_SHORT).show()
+                            }.onFailure { failure ->
+                                renameYouTubePlaylistError = failure.message ?: context.getString(R.string.youtube_playlists_failed)
+                            }
+                        }
+                    },
+                ) {
+                    if (youtubePlaylistsBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text(stringResource(R.string.save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameYouTubePlaylistTarget = null }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }

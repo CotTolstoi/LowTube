@@ -16,6 +16,8 @@ data class YouTubePlaylist(
     val id: String,
     val title: String,
     val videoCount: Int,
+    val description: String = "",
+    val defaultLanguage: String = "",
 )
 
 data class LocalAudioTrack(val uri: String, val title: String, val mimeType: String, val addedAt: Long)
