@@ -7,6 +7,7 @@ import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
@@ -41,12 +42,18 @@ internal object GoogleProfileAvatarPolicy {
 }
 
 /** Reads the signed-in user's channel subscriptions through the official YouTube Data API. */
-class YouTubeDataApiRepository {
+class YouTubeDataApiRepository internal constructor(
+    private val apiBaseUrl: HttpUrl,
+) {
+    constructor() : this(DEFAULT_API_BASE_URL)
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .callTimeout(90, TimeUnit.SECONDS)
         .build()
+
+    private fun apiUrlBuilder(): HttpUrl.Builder = apiBaseUrl.newBuilder()
 
     suspend fun userProfile(accessToken: String): GoogleAccountProfile = withContext(Dispatchers.IO) {
         require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
@@ -81,9 +88,7 @@ class YouTubeDataApiRepository {
         var pageCount = 0
         do {
             if (++pageCount > MAX_PAGES) throw IOException("This account has too many subscriptions to sync in one request.")
-            val url = HttpUrl.Builder()
-                .scheme("https")
-                .host("www.googleapis.com")
+            val url = apiUrlBuilder()
                 .addPathSegments("youtube/v3/subscriptions")
                 .addQueryParameter("part", "snippet")
                 .addQueryParameter("mine", "true")
@@ -127,9 +132,7 @@ class YouTubeDataApiRepository {
         var pageCount = 0
         do {
             if (++pageCount > MAX_PLAYLIST_PAGES) throw IOException("This account has too many playlists to load in one request.")
-            val url = HttpUrl.Builder()
-                .scheme("https")
-                .host("www.googleapis.com")
+            val url = apiUrlBuilder()
                 .addPathSegments("youtube/v3/playlists")
                 .addQueryParameter("part", "snippet,contentDetails,status")
                 .addQueryParameter("mine", "true")
@@ -186,9 +189,7 @@ class YouTubeDataApiRepository {
             .put("status", JSONObject().put("privacyStatus", "private"))
             .toString()
             .toRequestBody(JSON_MEDIA_TYPE)
-        val url = HttpUrl.Builder()
-            .scheme("https")
-            .host("www.googleapis.com")
+        val url = apiUrlBuilder()
             .addPathSegments("youtube/v3/playlists")
             .addQueryParameter("part", "snippet,status,contentDetails")
             .build()
@@ -222,9 +223,7 @@ class YouTubeDataApiRepository {
         require(PLAYLIST_ID.matches(playlistId) && playlistId.startsWith("PL")) {
             "Only user-created YouTube playlists can be deleted."
         }
-        val url = HttpUrl.Builder()
-            .scheme("https")
-            .host("www.googleapis.com")
+        val url = apiUrlBuilder()
             .addPathSegments("youtube/v3/playlists")
             .addQueryParameter("id", playlistId)
             .build()
@@ -264,9 +263,7 @@ class YouTubeDataApiRepository {
             })
             .toString()
             .toRequestBody(JSON_MEDIA_TYPE)
-        val url = HttpUrl.Builder()
-            .scheme("https")
-            .host("www.googleapis.com")
+        val url = apiUrlBuilder()
             .addPathSegments("youtube/v3/playlists")
             .addQueryParameter("part", "snippet")
             .build()
@@ -307,9 +304,7 @@ class YouTubeDataApiRepository {
             .put("status", status)
             .toString()
             .toRequestBody(JSON_MEDIA_TYPE)
-        val url = HttpUrl.Builder()
-            .scheme("https")
-            .host("www.googleapis.com")
+        val url = apiUrlBuilder()
             .addPathSegments("youtube/v3/playlists")
             .addQueryParameter("part", "snippet,status")
             .build()
@@ -336,9 +331,7 @@ class YouTubeDataApiRepository {
         var pageCount = 0
         do {
             if (++pageCount > MAX_PLAYLIST_PAGES) throw IOException("This playlist has too many videos to load in one request.")
-            val url = HttpUrl.Builder()
-                .scheme("https")
-                .host("www.googleapis.com")
+            val url = apiUrlBuilder()
                 .addPathSegments("youtube/v3/playlistItems")
                 .addQueryParameter("part", "snippet,contentDetails")
                 .addQueryParameter("playlistId", playlistId)
@@ -400,9 +393,7 @@ class YouTubeDataApiRepository {
                     .put("videoId", videoId)))
             .toString()
             .toRequestBody(JSON_MEDIA_TYPE)
-        val url = HttpUrl.Builder()
-            .scheme("https")
-            .host("www.googleapis.com")
+        val url = apiUrlBuilder()
             .addPathSegments("youtube/v3/playlistItems")
             .addQueryParameter("part", "snippet")
             .build()
@@ -428,9 +419,7 @@ class YouTubeDataApiRepository {
             "Only items in user-created YouTube playlists can be removed."
         }
         require(PLAYLIST_ITEM_ID.matches(playlistItemId)) { "This YouTube playlist item has an invalid ID." }
-        val url = HttpUrl.Builder()
-            .scheme("https")
-            .host("www.googleapis.com")
+        val url = apiUrlBuilder()
             .addPathSegments("youtube/v3/playlistItems")
             .addQueryParameter("id", playlistItemId)
             .build()
@@ -478,9 +467,7 @@ class YouTubeDataApiRepository {
                 .put("position", newPosition))
             .toString()
             .toRequestBody(JSON_MEDIA_TYPE)
-        val url = HttpUrl.Builder()
-            .scheme("https")
-            .host("www.googleapis.com")
+        val url = apiUrlBuilder()
             .addPathSegments("youtube/v3/playlistItems")
             .addQueryParameter("part", "snippet")
             .build()
@@ -523,9 +510,7 @@ class YouTubeDataApiRepository {
         require(requested == "LIKE" || requested == "DISLIKE") { "Choose Like or Dislike." }
         val current = currentRating(accessToken, videoId)
         val rating = if (current.equals(requested, ignoreCase = true)) "none" else requested.lowercase()
-        val url = HttpUrl.Builder()
-            .scheme("https")
-            .host("www.googleapis.com")
+        val url = apiUrlBuilder()
             .addPathSegments("youtube/v3/videos/rate")
             .addQueryParameter("id", videoId)
             .addQueryParameter("rating", rating)
@@ -563,9 +548,7 @@ class YouTubeDataApiRepository {
                     .put("snippet", JSONObject().put("textOriginal", commentText))))
             .toString()
             .toRequestBody(JSON_MEDIA_TYPE)
-        val url = HttpUrl.Builder()
-            .scheme("https")
-            .host("www.googleapis.com")
+        val url = apiUrlBuilder()
             .addPathSegments("youtube/v3/commentThreads")
             .addQueryParameter("part", "snippet")
             .build()
@@ -602,9 +585,7 @@ class YouTubeDataApiRepository {
                 .put("textOriginal", replyText))
             .toString()
             .toRequestBody(JSON_MEDIA_TYPE)
-        val url = HttpUrl.Builder()
-            .scheme("https")
-            .host("www.googleapis.com")
+        val url = apiUrlBuilder()
             .addPathSegments("youtube/v3/comments")
             .addQueryParameter("part", "snippet")
             .build()
@@ -625,9 +606,7 @@ class YouTubeDataApiRepository {
     }
 
     private fun currentRating(accessToken: String, videoId: String): String =
-        HttpUrl.Builder()
-            .scheme("https")
-            .host("www.googleapis.com")
+        apiUrlBuilder()
             .addPathSegments("youtube/v3/videos/getRating")
             .addQueryParameter("id", videoId)
             .build()
@@ -722,9 +701,7 @@ class YouTubeDataApiRepository {
         }
     }
 
-    private fun subscriptionCollectionUrl(part: String): HttpUrl = HttpUrl.Builder()
-        .scheme("https")
-        .host("www.googleapis.com")
+    private fun subscriptionCollectionUrl(part: String): HttpUrl = apiUrlBuilder()
         .addPathSegments("youtube/v3/subscriptions")
         .addQueryParameter("part", part)
         .build()
@@ -798,6 +775,7 @@ class YouTubeDataApiRepository {
     }.orEmpty()
 
     companion object {
+        private val DEFAULT_API_BASE_URL = "https://www.googleapis.com".toHttpUrl()
         private const val USER_INFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val PAGE_SIZE = 50
