@@ -1,5 +1,7 @@
 # Android-функціональність LowTube — чекліст паритету
 
+22.11.2026: у playback resolver доданий останній `ANDROID_VR` fallback після Android/WEB/IOS і перед MWEB. Збірка 0.1.114 пройшла; bounded Android6/API23 playback перевірив лише стандартний Android itag 18 до 30,164 ms, без HTTP 403/Media3 error, потім відео поставлено на паузу. VR шлях не був вибраний і потребує окремого живого підтвердження. Pad 6 оновлено на 0.1.114 і залишено на first-run setup; відео на планшеті не запускалось.
+
 22.11.2026: APK 0.1.113 (minSdk 23) встановився й запустив MainActivity на Android 6/API23 x86_64 AVD; package manager підтвердив versionCode 114, Activity лишилася resumed. Це перевірка install/launch на мінімальному API для поточної збірки; повні API23 функціональні сценарії залишаються відкритими.
 
 22.11.2026: поріг широкого Settings layout синхронізовано з first-run setup — 680 dp, через що Xiaomi Pad 6 у портреті перейде у дві колонки. Звичайні Settings візуально перевірені на Android 13 AVD з тимчасовою шириною 800 dp: двоколонкова структура, перемикачі, мова/масштаб, downloads, transfer та system impact видимі без обрізання. Фізичний Pad 6 не змінювався й залишився на незавершеному first-run setup.
