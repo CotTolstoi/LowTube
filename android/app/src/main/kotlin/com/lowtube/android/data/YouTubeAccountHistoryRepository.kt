@@ -112,8 +112,9 @@ internal class YouTubeAccountHistoryRepository(
         if (!session.isAuthenticated()) throw YouTubeBrowserSessionExpiredException()
         val configuration = configuration("en", session)
         if (!configuration.loggedIn) return@withContext false
-        val history = browse(session, configuration, HISTORY_BROWSE_ID, null, "en")
-        pageParser.parseSearchPage(history)
+        // Session acceptance must not depend on FEhistory: it is experimental and may fail
+        // independently while the user's authenticated subscription feed still works.
+        browse(session, configuration, SUBSCRIPTIONS_BROWSE_ID, null, "en")
         true
     }
 
