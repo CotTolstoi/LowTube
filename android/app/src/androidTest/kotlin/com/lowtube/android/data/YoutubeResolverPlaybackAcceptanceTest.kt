@@ -311,6 +311,76 @@ class YoutubeResolverPlaybackAcceptanceTest {
     }
 
     @Test
+    fun separateAudioAnd720pVideoStartWithoutReachingTwoMinutes() = runBlocking {
+        assumeTrue(
+            "Pass -e runCompanionAudioPlaybackAcceptance true after companion-stream player changes",
+            InstrumentationRegistry.getArguments().getString("runCompanionAudioPlaybackAcceptance") == "true",
+        )
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val video = VideoItem(
+            id = "dQw4w9WgXcQ",
+            title = "720p companion audio acceptance",
+            duration = "3:33",
+            url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        )
+        val stream = InnerTubeSearchRepository(context).resolvePlayback(video, preferredVideoHeight = 720)
+        assertEquals("The resolver did not choose 720p", 720, stream.videoHeight)
+        val companionAudio = stream.companionAudio
+            ?: throw AssertionError("The 720p video-only stream has no companion audio")
+        var failure: PlaybackException? = null
+        val player = withContext(Dispatchers.Main.immediate) {
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(
+                    ExternalAudioMediaSourceFactory(context, createPlaybackDataSourceFactory(context)),
+                )
+                .setLoadControl(createPlaybackLoadControl(context))
+                .build()
+                .apply {
+                    addListener(object : Player.Listener {
+                        override fun onPlayerError(error: PlaybackException) { failure = error }
+                    })
+                }
+        }
+        try {
+            val item = remoteMediaItem(stream).buildUpon()
+                .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(15_000).build())
+                .build()
+            withContext(Dispatchers.Main.immediate) {
+                player.setMediaItem(item)
+                player.prepare()
+                withTimeout(60_000) {
+                    while (player.playbackState != Player.STATE_READY && failure == null) delay(100)
+                }
+                assertNull("Media3 failed to prepare the merged 720p streams", failure)
+                assertTrue("Media3 did not select a video track", player.currentTracks.groups.any { group ->
+                    group.type == C.TRACK_TYPE_VIDEO && (0 until group.length).any(group::isTrackSelected)
+                })
+                assertTrue("Media3 did not select the companion audio track", player.currentTracks.groups.any { group ->
+                    group.type == C.TRACK_TYPE_AUDIO && (0 until group.length).any(group::isTrackSelected)
+                })
+                player.play()
+                withTimeout(30_000) {
+                    while (player.currentPosition < 5_000 && failure == null) {
+                        assertTrue("Playback acceptance must stop before 2 minutes", player.currentPosition < 120_000)
+                        delay(100)
+                    }
+                }
+                player.pause()
+                assertNull("Media3 failed while playing the merged streams", failure)
+                assertTrue("Playback time did not advance", player.currentPosition >= 5_000)
+                assertTrue("Playback must stop within the first 2 minutes", player.currentPosition < 120_000)
+                System.out.println(
+                    "companionAudioPlaybackAcceptance=videoItag=${stream.itag}; videoHeight=${stream.videoHeight}; " +
+                        "videoCodec=${stream.videoCodec}; audioItag=${companionAudio.itag}; audioCodec=${companionAudio.codec}; " +
+                        "mediaMs=${player.currentPosition}; playbackStarted=true",
+                )
+            }
+        } finally {
+            withContext(Dispatchers.Main.immediate) { player.pause(); player.release() }
+        }
+    }
+
+    @Test
     fun externalWebVttSubtitleAttachesWhilePreservingPlaybackPosition() = runBlocking {
         assumeTrue(
             "Pass -e runExternalSubtitlePlaybackAcceptance true after external subtitle player changes",
