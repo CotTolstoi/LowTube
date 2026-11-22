@@ -1114,12 +1114,34 @@ internal fun VideoCard(
     ) {
         Column {
             if (thumbnailUrl.isNotBlank()) {
-                AsyncImage(
-                    model = thumbnailUrl,
-                    contentDescription = item.title,
+                Box(
                     modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)),
-                    contentScale = ContentScale.Crop,
-                )
+                ) {
+                    AsyncImage(
+                        model = thumbnailUrl,
+                        contentDescription = item.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                    val thumbnailBadge = when (item.kind) {
+                        "shorts" -> stringResource(R.string.filter_shorts)
+                        "live" -> stringResource(R.string.filter_live)
+                        else -> item.duration.takeIf { it.isNotBlank() && it != "—" }
+                    }
+                    if (!thumbnailBadge.isNullOrBlank()) {
+                        Text(
+                            text = thumbnailBadge,
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                                .padding(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color.Black.copy(alpha = 0.78f))
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),

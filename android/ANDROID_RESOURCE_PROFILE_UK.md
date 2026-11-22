@@ -13,6 +13,8 @@
 
 ## Перші знімки
 
+22.11.2026 09:37 UTC, LowTube 0.1.85 Home/idle на Android 6/API23 x86_64 AVD та Android 13/API33 x86_64 AVD: по одному 5-секундному sample — API23 CPU 0% одного ядра, PSS 81,7 MiB, RSS 118,6 MiB, peak RSS 119,7 MiB, RAM 2002/988 MiB total/available; API33 emulator CPU 0%, PSS 121,1 MiB, RSS 193,2 MiB, peak RSS 225,1 MiB, RAM 1966/784 MiB. Після встановлення й завантаження стрічки; відео та завантаження не запускалися. Це короткі знімки емуляторів, не benchmark; API23 та API33 цифри напряму не порівнювати.
+
 22.11.2026 09:32 UTC, LowTube 0.1.84 на Android 6/API23 x86_64 AVD та Android 13/API33 x86_64 AVD, Home/idle: по одному 5-секундному sample — API23 CPU 0% одного ядра, PSS 51,9 MiB, RSS 87,2 MiB, peak RSS 87,4 MiB, RAM 2002/1007 MiB total/available; API33 emulator CPU 0%, PSS 106,5 MiB, RSS 177,7 MiB, peak RSS 178,1 MiB, RAM 1966/718 MiB. MainActivity була на передньому плані, відтворення не запускалося. Це короткі знімки емуляторів без playback, не benchmark і не оцінка фізичного Pad 6; API23 та API33 цифри напряму не порівнювати.
 
 21.11.2026 15:59 UTC, LowTube 0.1.8 на Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), після встановлення, головний екран foreground: 5-секундний sample — CPU 0% одного ядра, PSS 229,2 MiB, RSS 209,5 MiB, peak RSS 214,4 MiB, системна RAM 5612/921 MiB total/available. Відео й завантаження не запускалися. Це одиничний post-install idle-знімок, не benchmark і не висновок щодо регресії від 0.1.7.
