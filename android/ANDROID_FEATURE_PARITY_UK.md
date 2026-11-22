@@ -108,6 +108,8 @@
 
 ## Акаунт і приватність
 
+22.11.2026 Profile читає `google_sign_in_configured` (у цьому build він false), тому не показує недоступний Google OAuth action і пояснює браузерний session import як робочу альтернативу. Manual UI acceptance на Android6/API23 AVD підтвердив текст налаштування та відкриття system document picker без читання чи імпорту cookies. Browser session реально зберігається в Android Keystore-encrypted `AtomicFile` і підтримує history, subscriptions, Watch later та ratings; live authenticated requests не виконувалися. Цей шлях вимагає від користувача явного Netscape `cookies.txt` export; app не сканує інші браузери й не переміщує профіль автоматично.
+
 - [ ] Гостьовий режим каталогу.
 - [ ] Доступ до акаунтних рекомендацій, історії, підписок/каналів та sync через окремо погоджений Android sign-in.
 - [ ] Захищене зберігання токенів/сесій і видалення користувачем; секрети не потрапляють у логи/діагностику.

@@ -454,6 +454,7 @@ internal fun ProfileTab(
     accountAvatarUrl: String = "",
     accountMessage: String,
     browserSessionConnected: Boolean = false,
+    googleSignInConfigured: Boolean = false,
     signInBusy: Boolean,
     youtubeHistoryItems: List<VideoItem> = emptyList(),
     youtubeHistoryBusy: Boolean = false,
@@ -477,7 +478,13 @@ internal fun ProfileTab(
                             style = MaterialTheme.typography.bodyLarge,
                         )
                         Text(
-                            stringResource(if (browserSessionConnected) R.string.account_browser_session_help else R.string.account_sign_in_help),
+                            stringResource(
+                                when {
+                                    browserSessionConnected -> R.string.account_browser_session_help
+                                    googleSignInConfigured -> R.string.account_sign_in_help
+                                    else -> R.string.account_sign_in_unavailable
+                                },
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
@@ -510,9 +517,11 @@ internal fun ProfileTab(
                             Toast.makeText(context, R.string.account_message_copied, Toast.LENGTH_SHORT).show()
                         }) { Text(stringResource(R.string.copy_account_message)) }
                     }
-                    Button(enabled = !signInBusy, onClick = onSignIn) {
-                        if (signInBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        else Text(stringResource(if (accountEmail.isBlank()) R.string.account_sign_in else R.string.account_switch))
+                    if (googleSignInConfigured) {
+                        Button(enabled = !signInBusy, onClick = onSignIn) {
+                            if (signInBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else Text(stringResource(if (accountEmail.isBlank()) R.string.account_sign_in else R.string.account_switch))
+                        }
                     }
                     TextButton(enabled = !signInBusy, onClick = onImportYouTubeBrowserSession) {
                         Text(stringResource(R.string.account_browser_session_import))

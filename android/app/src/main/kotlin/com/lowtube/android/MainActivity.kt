@@ -291,6 +291,7 @@ class MainActivity : ComponentActivity() {
             googleAccountAvatarUrl = googleAccountAvatarUrl,
             googleAccountMessage = googleAccountMessage,
             youtubeBrowserSessionConnected = youtubeBrowserSessionConnected,
+            googleSignInConfigured = resources.getBoolean(R.bool.google_sign_in_configured),
             youtubeBrowserLibraryKey = youtubeBrowserLibraryKey,
             googleSignInBusy = googleSignInBusy,
             youtubeSyncBusy = youtubeSyncBusy,
