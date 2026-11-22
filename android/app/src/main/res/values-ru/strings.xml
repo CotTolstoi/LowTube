@@ -63,7 +63,7 @@
     <string name="youtube_account_subscription">Из аккаунта YouTube</string>
     <string name="youtube_history_title">История просмотров YouTube</string>
     <string name="youtube_history_experimental">Экспериментальный доступ только для чтения через приватный endpoint YouTube. Результаты остаются в памяти; Google может изменить этот endpoint.</string>
-    <string name="youtube_history_sign_in_required">Войдите через Google и предоставьте YouTube доступ только для чтения, чтобы загрузить историю.</string>
+    <string name="youtube_history_sign_in_required">Подключите YouTube в Профиле через Google или активную сессию браузера, чтобы загрузить историю.</string>
     <string name="youtube_history_refresh">Загрузить / обновить историю</string>
     <string name="youtube_history_loaded">Из истории YouTube загружено видео: %1$d.</string>
     <string name="youtube_history_empty">YouTube не вернул видео из истории просмотров.</string>

@@ -63,7 +63,7 @@
     <string name="youtube_account_subscription">З акаунта YouTube</string>
     <string name="youtube_history_title">Історія переглядів YouTube</string>
     <string name="youtube_history_experimental">Експериментальний доступ лише для читання через приватний endpoint YouTube. Результати залишаються в пам’яті; Google може змінити цей endpoint.</string>
-    <string name="youtube_history_sign_in_required">Увійдіть через Google і надайте доступ YouTube лише для читання, щоб завантажити історію.</string>
+    <string name="youtube_history_sign_in_required">Підключіть YouTube у Профілі через Google або активну сесію браузера, щоб завантажити історію.</string>
     <string name="youtube_history_refresh">Завантажити / оновити історію</string>
     <string name="youtube_history_loaded">З історії YouTube завантажено відео: %1$d.</string>
     <string name="youtube_history_empty">YouTube не повернув відео з історії переглядів.</string>

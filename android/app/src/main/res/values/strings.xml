@@ -63,7 +63,7 @@
     <string name="youtube_account_subscription">From YouTube account</string>
     <string name="youtube_history_title">YouTube watch history</string>
     <string name="youtube_history_experimental">Experimental read-only access through a private YouTube endpoint. Results stay in memory; Google may change this endpoint.</string>
-    <string name="youtube_history_sign_in_required">Sign in with Google and grant read-only YouTube access to load this history.</string>
+    <string name="youtube_history_sign_in_required">Connect YouTube in Profile with Google authorization or an active browser session to load this history.</string>
     <string name="youtube_history_refresh">Load / refresh history</string>
     <string name="youtube_history_loaded">Loaded %1$d videos from YouTube history.</string>
     <string name="youtube_history_empty">YouTube returned no watch-history videos.</string>
