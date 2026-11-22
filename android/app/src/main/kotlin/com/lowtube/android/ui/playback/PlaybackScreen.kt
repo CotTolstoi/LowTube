@@ -756,6 +756,11 @@ fun PlaybackScreen(
                                 failedHttpStatus,
                                 nextAttempt - 1,
                             )
+                            val preferIosClient = PlaybackRecoveryPolicy.shouldPreferIosClientOnRetry(
+                                currentError.errorCode,
+                                failedHttpStatus,
+                                nextAttempt - 1,
+                            )
                             message = context.getString(
                                 R.string.recovering_playback,
                                 nextAttempt,
@@ -768,7 +773,10 @@ fun PlaybackScreen(
                                     watchedVideo,
                                     latestPlaybackPreferences,
                                     preferWebClient = preferWebClient,
-                                    preferredVideoHeight = latestPlaybackPreferences.maxHeight.takeIf { preferWebClient },
+                                    preferIosClient = preferIosClient,
+                                    preferredVideoHeight = latestPlaybackPreferences.maxHeight.takeIf {
+                                        preferWebClient || preferIosClient
+                                    },
                                 )
                             } catch (failure: Exception) {
                                 if (failure is CancellationException) throw failure

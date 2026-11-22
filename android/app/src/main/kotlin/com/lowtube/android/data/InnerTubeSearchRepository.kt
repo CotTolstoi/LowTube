@@ -234,10 +234,11 @@ class InnerTubeSearchRepository(context: Context? = null) {
         video: VideoItem,
         preferences: PlaybackStreamPreferences = PlaybackStreamPreferences(),
         preferWebClient: Boolean = false,
+        preferIosClient: Boolean = false,
         preferredVideoHeight: Int? = null,
     ): ResolvedVideoStream = withContext(Dispatchers.IO) {
         operationMutex.withLock {
-            val resolved = resolvePlayerData(video, preferWebClient) { streaming ->
+            val resolved = resolvePlayerData(video, preferWebClient, preferIosClient) { streaming ->
                 hasDirectOrDash(streaming) ||
                     (playerJavaScriptRuntime != null && hasObfuscatedSignaturePlaybackFormat(streaming))
             }
@@ -259,6 +260,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
     private suspend fun resolvePlayerData(
         video: VideoItem,
         preferWebClient: Boolean,
+        preferIosClient: Boolean = false,
         allowVrFallback: Boolean = false,
         acceptsStreaming: (JSONObject) -> Boolean,
     ): ResolvedPlayerData {
@@ -281,6 +283,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
             video.id,
             player,
             preferWebClient,
+            preferIosClient,
             requestSignatureTimestamp,
             allowVrFallback,
             acceptsStreaming,
@@ -1157,6 +1160,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
         videoId: String,
         pageResponse: JSONObject,
         preferWebClient: Boolean,
+        preferIosClient: Boolean,
         requestSignatureTimestamp: Int,
         allowVrFallback: Boolean,
         acceptsStreaming: (JSONObject) -> Boolean,
@@ -1172,10 +1176,10 @@ class InnerTubeSearchRepository(context: Context? = null) {
         Log.i(PLAYER_DIAGNOSTICS_TAG, "androidPlayerClientVersion=$androidClientVersion")
         val webClient = PlayerRequestClient("WEB", clientVersion, "1", USER_AGENT)
         val iosClient = PlayerRequestClient("IOS", IOS_CLIENT_VERSION, "5", IOS_USER_AGENT)
-        val baseClients = if (preferWebClient) {
-            listOf(webClient, androidClient, iosClient)
-        } else {
-            listOf(androidClient, webClient, iosClient)
+        val baseClients = when {
+            preferIosClient -> listOf(iosClient, webClient, androidClient)
+            preferWebClient -> listOf(webClient, androidClient, iosClient)
+            else -> listOf(androidClient, webClient, iosClient)
         }
         val clients = if (allowVrFallback) {
             baseClients + PlayerRequestClient(

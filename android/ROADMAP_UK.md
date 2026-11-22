@@ -1,5 +1,9 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.104 — 2026-11-22
+
+AutoRecover після двох послідовних HTTP 403 тепер робить не більше двох повторних resolver-запитів: спочатку з WEB-first, потім з IOS-first порядком клієнтів. IOS retry зберігає бажану максимальну якість; наявне відновлення зберігає позицію, швидкість і стан відтворення, а невдача fallback повертається до збереженого MediaItem. HTTP 403 під час самого fallback resolution також може використати наступну спробу; загальний ліміт AutoRecover лишається дві спроби. Точковий `PlaybackRecoveryPolicyTest` пройшов 4/4; `:app:assembleDebug` та `:app:assembleDebugAndroidTest` завершилися успішно. На Android 6/API23 AVD bounded playback acceptance вибрав H.264 720p itag 136 + audio fallback itag 18, змінив медіапозицію з 28 646 до 30 689 ms, `loadErrors=0`, без PlaybackException і нижче 2 хвилин. Цей ролик не відтворив HTTP 403, отже сам WEB→IOS recovery шлях лишається непідтвердженим на живій помилці. Xiaomi Pad 6 не оновлювався; LowTube лишився на `0.1.95` у foreground. Нова збірка має versionCode 105 і мінімум API 23.
+
 ## Версія 0.1.103 — 2026-11-22
 
 Безпечний звіт про помилку CDN тепер додає лише allowlisted класифікацію обмеженого (до 8 KiB) тіла HTTP 403: `po_token`, `url_signature`, `rate_limited`, `content_unavailable`, `access_denied`, `unclassified` або `empty`. Сире тіло відповіді, URL, заголовки й токени не зберігаються; попередні 12- та 13-польові діагностичні записи залишаються читабельними. Зміни лише діагностичні й не змінюють плеєр. `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64; versionCode 104, minSdk 23. APK встановлено на Android 6/API23 та Android 13/API33 x86_64 AVD, LowTube відкрито на обох. Playback та тести не запускалися. Xiaomi Pad 6 залишено на встановленій `0.1.95` і передньому плані.

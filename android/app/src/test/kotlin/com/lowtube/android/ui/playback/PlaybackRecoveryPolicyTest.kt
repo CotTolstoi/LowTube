@@ -10,14 +10,16 @@ import org.junit.Test
 
 class PlaybackRecoveryPolicyTest {
     @Test
-    fun retriesTransientResolutionFailuresOnlyWithinBound() {
+    fun retriesTransientAndForbiddenResolutionFailuresOnlyWithinBound() {
         assertTrue(PlaybackRecoveryPolicy.shouldRetryResolution(true, 0, SocketTimeoutException("timed out")))
         assertTrue(PlaybackRecoveryPolicy.shouldRetryResolution(true, 1, IOException("YouTube request failed with HTTP 503.")))
         assertFalse(PlaybackRecoveryPolicy.shouldRetryResolution(false, 0, SocketTimeoutException("timed out")))
         assertFalse(PlaybackRecoveryPolicy.shouldRetryResolution(true, 2, SocketTimeoutException("timed out")))
         assertFalse(PlaybackRecoveryPolicy.shouldRetryResolution(true, 0, IOException("The video requires an unsupported signature.")))
         assertFalse(PlaybackRecoveryPolicy.shouldRetryResolution(true, 0, IOException("YouTube paused catalogue requests. Retry in 60 s.")))
-        assertFalse(PlaybackRecoveryPolicy.shouldRetryResolution(true, 0, IOException("YouTube request failed with HTTP 403.")))
+        assertTrue(PlaybackRecoveryPolicy.shouldRetryResolution(true, 0, IOException("YouTube request failed with HTTP 403.")))
+        assertTrue(PlaybackRecoveryPolicy.shouldRetryResolution(true, 0, IOException("YouTube player request failed with HTTP 403.")))
+        assertFalse(PlaybackRecoveryPolicy.shouldRetryResolution(true, 2, IOException("YouTube player request failed with HTTP 403.")))
     }
 
     @Test
@@ -45,7 +47,7 @@ class PlaybackRecoveryPolicyTest {
                 httpStatusCode = 403,
             ),
         )
-        assertFalse(
+        assertTrue(
             PlaybackRecoveryPolicy.shouldRetryPlayerError(
                 true,
                 1,
@@ -80,7 +82,7 @@ class PlaybackRecoveryPolicyTest {
     }
 
     @Test
-    fun prefersWebClientOnlyForTheFirstForbiddenStatusRetry() {
+    fun prefersWebThenIosForConsecutiveForbiddenStatusRetries() {
         assertTrue(
             PlaybackRecoveryPolicy.shouldPreferWebClientOnRetry(
                 PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
@@ -95,11 +97,25 @@ class PlaybackRecoveryPolicyTest {
                 retriesUsed = 1,
             ),
         )
+        assertTrue(
+            PlaybackRecoveryPolicy.shouldPreferIosClientOnRetry(
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                403,
+                retriesUsed = 1,
+            ),
+        )
         assertFalse(
-            PlaybackRecoveryPolicy.shouldPreferWebClientOnRetry(
+            PlaybackRecoveryPolicy.shouldPreferIosClientOnRetry(
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                403,
+                retriesUsed = 0,
+            ),
+        )
+        assertFalse(
+            PlaybackRecoveryPolicy.shouldPreferIosClientOnRetry(
                 PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
                 404,
-                retriesUsed = 0,
+                retriesUsed = 1,
             ),
         )
     }
