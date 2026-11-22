@@ -154,15 +154,22 @@ internal class YouTubeBrowserSessionStore(context: Context) {
 
     fun save(session: YouTubeBrowserSession) = saveEncrypted(session)
 
-    fun load(): YouTubeBrowserSession? = runCatching {
-        val encrypted = file.openRead().use { readBounded(it, MAX_STORED_BYTES) }
-        require(encrypted.size > IV_LENGTH + 1 && encrypted[0] == FORMAT_VERSION)
-        val iv = encrypted.copyOfRange(1, 1 + IV_LENGTH)
-        val cipherText = encrypted.copyOfRange(1 + IV_LENGTH, encrypted.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, getKey(create = false), GCMParameterSpec(128, iv))
-        sessionFromJson(String(cipher.doFinal(cipherText), Charsets.UTF_8))
-    }.getOrNull()?.takeIf { it.isAuthenticated() }
+    fun load(): YouTubeBrowserSession? {
+        val session = runCatching {
+            val encrypted = file.openRead().use { readBounded(it, MAX_STORED_BYTES) }
+            require(encrypted.size > IV_LENGTH + 1 && encrypted[0] == FORMAT_VERSION)
+            val iv = encrypted.copyOfRange(1, 1 + IV_LENGTH)
+            val cipherText = encrypted.copyOfRange(1 + IV_LENGTH, encrypted.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getKey(create = false), GCMParameterSpec(128, iv))
+            sessionFromJson(String(cipher.doFinal(cipherText), Charsets.UTF_8))
+        }.getOrNull()
+        if (session?.isAuthenticated() == true) return session
+
+        // Never leave an unusable or expired credential export persisted on the device.
+        clear()
+        return null
+    }
 
     fun clear() {
         file.delete()
