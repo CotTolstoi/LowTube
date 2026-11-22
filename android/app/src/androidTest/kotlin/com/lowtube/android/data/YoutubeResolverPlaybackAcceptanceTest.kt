@@ -516,7 +516,8 @@ class YoutubeResolverPlaybackAcceptanceTest {
             ExoPlayer.Builder(context)
                 .setMediaSourceFactory(
                     ExternalAudioMediaSourceFactory(
-                        DefaultMediaSourceFactory(createPlaybackDataSourceFactory(context)),
+                        context,
+                        createPlaybackDataSourceFactory(context),
                     ),
                 )
                 .setLoadControl(createPlaybackLoadControl(context))
