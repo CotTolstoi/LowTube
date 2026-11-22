@@ -98,6 +98,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
+import java.text.NumberFormat
 import com.lowtube.android.R
 import com.lowtube.android.AppLocale
 import com.lowtube.android.model.VideoItem
@@ -1190,7 +1191,10 @@ internal fun VideoCard(
                             "playlist" -> stringResource(R.string.playlist)
                             else -> item.kind.takeIf { it != "video" }
                         }
-                        val details = listOf(item.duration.takeIf { it != "—" }, item.published.takeIf(String::isNotBlank), contentTypeLabel)
+                        val viewCountLabel = item.viewCount.takeIf { it > 0L }
+                            ?.let(NumberFormat.getIntegerInstance()::format)
+                            ?.let { context.getString(R.string.video_views_count, it) }
+                        val details = listOf(viewCountLabel, item.published.takeIf(String::isNotBlank), contentTypeLabel)
                             .filterNotNull().joinToString(" · ")
                         if (details.isNotBlank()) Text(details, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }

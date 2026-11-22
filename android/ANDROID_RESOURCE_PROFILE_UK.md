@@ -13,6 +13,8 @@
 
 ## Перші знімки
 
+22.11.2026 09:45–09:46 UTC, LowTube 0.1.86 Home/idle після завантаження карток на Android 6/API23 x86_64 AVD та Android 13/API33 x86_64 AVD: по одному 5-секундному sample — API23 CPU 0% одного ядра, PSS 74,7 MiB, RSS 111,9 MiB, peak RSS 115,5 MiB, RAM 2002/994 MiB total/available; API33 emulator CPU 0%, PSS 121,4 MiB, RSS 193,1 MiB, peak RSS 224,5 MiB, RAM 1966/752 MiB. Відео й завантаження не запускалися. Це короткі idle-знімки емуляторів, не benchmark; API23 та API33 значення напряму не порівнювати.
+
 22.11.2026 09:37 UTC, LowTube 0.1.85 Home/idle на Android 6/API23 x86_64 AVD та Android 13/API33 x86_64 AVD: по одному 5-секундному sample — API23 CPU 0% одного ядра, PSS 81,7 MiB, RSS 118,6 MiB, peak RSS 119,7 MiB, RAM 2002/988 MiB total/available; API33 emulator CPU 0%, PSS 121,1 MiB, RSS 193,2 MiB, peak RSS 225,1 MiB, RAM 1966/784 MiB. Після встановлення й завантаження стрічки; відео та завантаження не запускалися. Це короткі знімки емуляторів, не benchmark; API23 та API33 цифри напряму не порівнювати.
 
 22.11.2026 09:32 UTC, LowTube 0.1.84 на Android 6/API23 x86_64 AVD та Android 13/API33 x86_64 AVD, Home/idle: по одному 5-секундному sample — API23 CPU 0% одного ядра, PSS 51,9 MiB, RSS 87,2 MiB, peak RSS 87,4 MiB, RAM 2002/1007 MiB total/available; API33 emulator CPU 0%, PSS 106,5 MiB, RSS 177,7 MiB, peak RSS 178,1 MiB, RAM 1966/718 MiB. MainActivity була на передньому плані, відтворення не запускалося. Це короткі знімки емуляторів без playback, не benchmark і не оцінка фізичного Pad 6; API23 та API33 цифри напряму не порівнювати.

@@ -30,6 +30,8 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 /** Aggregate-only instrumentation hook for comparing anonymous YouTube player clients. */
@@ -1933,10 +1935,12 @@ class InnerTubeSearchRepository(context: Context? = null) {
         }
         if (liveStatus.isNotEmpty() && !unavailable) kind = "live"
         val duration = text(renderer.opt("lengthText")).ifBlank { formatDuration(renderer.optString("lengthSeconds")) }
+        val viewCount = parseViewCount(text(renderer.opt("viewCountText")).ifBlank { text(renderer.opt("shortViewCountText")) })
         return VideoItem(
             id, title, channel, channelId, date, duration, kind, liveStatus,
             if (unavailable) "" else thumbnail(renderer), "https://www.youtube.com/watch?v=$id",
             channelAvatarUrl = channelAvatar(renderer),
+            viewCount = viewCount,
         )
     }
 
@@ -1966,7 +1970,10 @@ class InnerTubeSearchRepository(context: Context? = null) {
         val rows = metadata?.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")?.optJSONArray("metadataRows")
         val parts = metadataParts(rows)
         val byline = parts.firstOrNull { it.second.isNotBlank() }
-        val date = parts.firstOrNull { it.second.isBlank() }?.first.orEmpty()
+        val unownedMetadata = parts.filter { it.second.isBlank() }
+        val viewCountText = unownedMetadata.firstOrNull { isViewCountText(it.first) }?.first.orEmpty()
+        val date = unownedMetadata.firstOrNull { !isViewCountText(it.first) }?.first.orEmpty()
+        val viewCount = parseViewCount(viewCountText)
         val kind = if (isPlaylist) "playlist" else if (date.contains("streamed", true)) "live" else "video"
         val url = if (isPlaylist) "https://www.youtube.com/playlist?list=$id" else "https://www.youtube.com/watch?v=$id"
         return VideoItem(
@@ -1980,7 +1987,36 @@ class InnerTubeSearchRepository(context: Context? = null) {
             thumbnailUrl = thumbnail(renderer),
             url = url,
             channelAvatarUrl = channelAvatar(renderer),
+            viewCount = viewCount,
         )
+    }
+
+    private fun isViewCountText(value: String): Boolean = VIEW_COUNT_MARKER.containsMatchIn(value)
+
+    /** Converts a bounded human-readable renderer count to an approximate integer count. */
+    private fun parseViewCount(value: String): Long {
+        if (value.isBlank()) return 0L
+        val match = VIEW_COUNT_NUMBER.find(value) ?: return 0L
+        val raw = match.groupValues[1]
+        val suffix = match.groupValues[2].lowercase(java.util.Locale.ROOT)
+        val separators = raw.withIndex().filter { it.value == '.' || it.value == ',' }
+        val lastSeparator = separators.lastOrNull()?.index ?: -1
+        val fractionalDigits = if (lastSeparator >= 0) raw.length - lastSeparator - 1 else 0
+        val decimalSeparator = lastSeparator.takeIf { fractionalDigits in 1..2 }
+        val integerDigits = if (decimalSeparator != null) raw.substring(0, decimalSeparator).filter(Char::isDigit) else raw.filter(Char::isDigit)
+        val decimalDigits = if (decimalSeparator != null) raw.substring(decimalSeparator + 1).filter(Char::isDigit) else ""
+        if (integerDigits.isBlank()) return 0L
+        val normalized = if (decimalDigits.isBlank()) integerDigits else "$integerDigits.$decimalDigits"
+        val multiplier = when {
+            suffix.startsWith("k") || suffix.startsWith("thousand") || suffix.startsWith("тыс") -> 1_000L
+            suffix.startsWith("m") || suffix.startsWith("million") || suffix.startsWith("млн") || suffix.startsWith("миллион") -> 1_000_000L
+            suffix.startsWith("b") || suffix.startsWith("billion") || suffix.startsWith("млрд") || suffix.startsWith("миллиард") -> 1_000_000_000L
+            else -> 1L
+        }
+        return runCatching {
+            BigDecimal(normalized).multiply(BigDecimal.valueOf(multiplier))
+                .setScale(0, RoundingMode.HALF_UP).longValueExact().coerceAtLeast(0L)
+        }.getOrDefault(0L)
     }
 
     private fun shorts(renderer: JSONObject?): VideoItem? {
@@ -2302,6 +2338,8 @@ class InnerTubeSearchRepository(context: Context? = null) {
         private const val CATALOGUE_RETRY_DELAY_MS = 400L
         private val CATALOGUE_TRANSIENT_HTTP_STATUS = Regex("HTTP (?:408|500|502|504)\\b")
         private const val PLAYER_TIMEOUT_MS = 12_000
+        private val VIEW_COUNT_MARKER = Regex("(?i)\\bviews?\\b|перегляд|просмотр|vues?|aufrufe|visuali[sz]ações|visualizzazioni")
+        private val VIEW_COUNT_NUMBER = Regex("(?i)(\\d[\\d.,\\s\\u00A0]*)(?:\\s*)(K|M|B|thousand|million|billion|тыс\\.?|тысяч(?:а|и)?|млн|миллион(?:а|ов)?|млрд|миллиард(?:а|ов)?)?")
         private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
         private val HANDLE = Regex("^@[^/?#\\s]{1,100}$")
         private val SUPPORTED_DOWNLOAD_MIME_TYPES = setOf("video/mp4", "video/webm", "audio/mp4", "audio/webm", "audio/mpeg")
