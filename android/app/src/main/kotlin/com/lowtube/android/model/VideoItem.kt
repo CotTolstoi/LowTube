@@ -33,6 +33,7 @@ data class YouTubeComment(
     val published: String = "",
     val likeCount: String = "",
     val pinned: Boolean = false,
+    val replyContinuation: String? = null,
 )
 
 data class YouTubeCommentPage(

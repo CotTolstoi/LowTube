@@ -125,6 +125,10 @@
     <string name="youtube_comment_reply_send">Ответить</string>
     <string name="youtube_comment_reply_sent">Ответ отправлен</string>
     <string name="youtube_comment_reply_failed">Не удалось отправить ответ. Попробуйте ещё раз.</string>
+    <string name="youtube_comment_view_replies">Показать ответы</string>
+    <string name="youtube_comment_hide_replies">Скрыть ответы</string>
+    <string name="youtube_comment_load_more_replies">Загрузить ещё ответы</string>
+    <string name="youtube_comment_replies_failed">Не удалось загрузить ответы. Попробуйте ещё раз.</string>
     <string name="youtube_comment_author">Пользователь YouTube</string>
     <string name="youtube_pinned_comment">Закреплённый комментарий</string>
     <string name="comments_sort_top">Популярные</string>

@@ -202,6 +202,11 @@ fun PlaybackScreen(
     var replyDraft by rememberSaveable(video.id, playbackRequestId) { mutableStateOf("") }
     var replyBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var replyMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
+    var expandedCommentReplyIds by remember(video.id, playbackRequestId) { mutableStateOf(emptySet<String>()) }
+    var commentReplies by remember(video.id, playbackRequestId) { mutableStateOf(emptyMap<String, List<com.lowtube.android.model.YouTubeComment>>()) }
+    var commentReplyContinuations by remember(video.id, playbackRequestId) { mutableStateOf(emptyMap<String, String?>()) }
+    var commentReplyBusyIds by remember(video.id, playbackRequestId) { mutableStateOf(emptySet<String>()) }
+    var commentReplyErrors by remember(video.id, playbackRequestId) { mutableStateOf(emptyMap<String, String>()) }
     val historyGeneration = remember(library, video.id, playbackRequestId) { library.watchHistoryGeneration }
     var displayedFollowState by remember(video.id, playbackRequestId) { mutableStateOf(isFollowing) }
     var readyNotified by remember(video.id, playbackRequestId) { mutableStateOf(false) }
@@ -235,6 +240,26 @@ fun PlaybackScreen(
                 commentsMessage = failure.message ?: context.getString(R.string.youtube_comments_failed)
             } finally {
                 commentsBusy = false
+            }
+        }
+    }
+    fun loadCommentReplies(comment: com.lowtube.android.model.YouTubeComment, continuation: String? = null) {
+        val token = continuation ?: comment.replyContinuation ?: return
+        if (comment.id in commentReplyBusyIds) return
+        commentReplyBusyIds = commentReplyBusyIds + comment.id
+        commentReplyErrors = commentReplyErrors - comment.id
+        playbackScope.launch {
+            try {
+                val page = repository.commentsPage(watchedVideo.id, token, AppLocale.language(context), commentsNewestFirst)
+                val existing = commentReplies[comment.id].orEmpty()
+                commentReplies = commentReplies + (comment.id to (existing + page.items).distinctBy { it.id })
+                commentReplyContinuations = commentReplyContinuations + (comment.id to page.continuation)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                commentReplyErrors = commentReplyErrors + (comment.id to (failure.message ?: context.getString(R.string.youtube_comment_replies_failed)))
+            } finally {
+                commentReplyBusyIds = commentReplyBusyIds - comment.id
             }
         }
     }
@@ -1323,6 +1348,47 @@ fun PlaybackScreen(
                                         if (comment.pinned) Text(stringResource(R.string.youtube_pinned_comment), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                         Text(comment.text, style = MaterialTheme.typography.bodyMedium)
                                         if (comment.likeCount.isNotBlank()) Text("♥ ${comment.likeCount}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        val loadedReplies = commentReplies[comment.id].orEmpty()
+                                        val replyContinuation = commentReplyContinuations.getOrElse(comment.id) { comment.replyContinuation }
+                                        if (comment.replyContinuation != null || loadedReplies.isNotEmpty()) {
+                                            TextButton(
+                                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                                                onClick = {
+                                                    if (comment.id in expandedCommentReplyIds) {
+                                                        expandedCommentReplyIds = expandedCommentReplyIds - comment.id
+                                                    } else {
+                                                        expandedCommentReplyIds = expandedCommentReplyIds + comment.id
+                                                        if (loadedReplies.isEmpty()) loadCommentReplies(comment)
+                                                    }
+                                                },
+                                            ) {
+                                                Text(stringResource(if (comment.id in expandedCommentReplyIds) R.string.youtube_comment_hide_replies else R.string.youtube_comment_view_replies))
+                                            }
+                                            if (comment.id in expandedCommentReplyIds) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    loadedReplies.forEach { reply ->
+                                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                                Text(reply.author.ifBlank { stringResource(R.string.youtube_comment_author) }, style = MaterialTheme.typography.labelLarge)
+                                                                if (reply.published.isNotBlank()) Text(reply.published, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                            }
+                                                            Text(reply.text, style = MaterialTheme.typography.bodyMedium)
+                                                            if (reply.likeCount.isNotBlank()) Text("♥ ${reply.likeCount}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                        }
+                                                    }
+                                                    if (comment.id in commentReplyBusyIds) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                                                    commentReplyErrors[comment.id]?.let { error -> Text(error, color = MaterialTheme.colorScheme.error) }
+                                                    if (replyContinuation != null && comment.id !in commentReplyBusyIds) {
+                                                        TextButton(onClick = { loadCommentReplies(comment, replyContinuation) }) {
+                                                            Text(stringResource(R.string.youtube_comment_load_more_replies))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                         if (googleRatingAvailable && comment.id.matches(Regex("^[A-Za-z0-9_-]{1,256}$"))) {
                                             TextButton(
                                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 0.dp),

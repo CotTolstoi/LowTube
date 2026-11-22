@@ -1477,6 +1477,27 @@ class InnerTubeSearchRepository(context: Context? = null) {
     private fun parseYouTubeComments(root: JSONObject): List<YouTubeComment> {
         val entities = root.optJSONObject("frameworkUpdates")?.optJSONObject("entityBatchUpdate")?.optJSONArray("mutations")
         val output = LinkedHashMap<String, YouTubeComment>()
+        fun replyContinuation(value: Any?, depth: Int = 0): String? {
+            if (depth > 48) return null
+            when (value) {
+                is JSONArray -> for (index in 0 until value.length()) {
+                    replyContinuation(value.opt(index), depth + 1)?.let { return it }
+                }
+                is JSONObject -> {
+                    val item = value.optJSONObject("continuationItemRenderer")
+                    if (item != null) {
+                        val token = item.optJSONObject("continuationEndpoint")?.optJSONObject("continuationCommand")?.optString("token")
+                            ?.takeIf(String::isNotBlank)
+                            ?: item.optJSONObject("button")?.optJSONObject("buttonRenderer")?.optJSONObject("command")
+                                ?.optJSONObject("continuationCommand")?.optString("token")?.takeIf(String::isNotBlank)
+                        if (token != null && token.length <= MAX_COMMENT_CONTINUATION_LENGTH) return token
+                    }
+                    val keys = value.keys()
+                    while (keys.hasNext()) replyContinuation(value.opt(keys.next()), depth + 1)?.let { return it }
+                }
+            }
+            return null
+        }
         fun parseLegacy(renderer: JSONObject): YouTubeComment? {
             val id = renderer.optString("commentId").takeIf(String::isNotBlank) ?: return null
             val authorEndpoint = renderer.optJSONObject("authorEndpoint")?.optJSONObject("browseEndpoint")
@@ -1528,7 +1549,9 @@ class InnerTubeSearchRepository(context: Context? = null) {
                         val old = thread.optJSONObject("comment")?.optJSONObject("commentRenderer")
                         val modernVm = thread.optJSONObject("commentViewModel")?.optJSONObject("commentViewModel")
                             ?: value.optJSONObject("commentViewModel")
-                        val item = old?.let(::parseLegacy) ?: modernVm?.let(::parseModern)
+                        val replies = thread.optJSONObject("replies")?.optJSONObject("commentRepliesRenderer")
+                        val item = (old?.let(::parseLegacy) ?: modernVm?.let(::parseModern))
+                            ?.copy(replyContinuation = replies?.let(::replyContinuation))
                         if (item != null) output.putIfAbsent(item.id, item)
                         return
                     }

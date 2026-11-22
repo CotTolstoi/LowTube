@@ -125,6 +125,10 @@
     <string name="youtube_comment_reply_send">Reply</string>
     <string name="youtube_comment_reply_sent">Reply sent</string>
     <string name="youtube_comment_reply_failed">Could not post the reply. Try again.</string>
+    <string name="youtube_comment_view_replies">View replies</string>
+    <string name="youtube_comment_hide_replies">Hide replies</string>
+    <string name="youtube_comment_load_more_replies">Load more replies</string>
+    <string name="youtube_comment_replies_failed">Could not load replies. Try again.</string>
     <string name="youtube_like">Like</string>
     <string name="youtube_dislike">Dislike</string>
     <string name="youtube_rating_saved">Rating updated on YouTube.</string>

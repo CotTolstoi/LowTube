@@ -125,6 +125,10 @@
     <string name="youtube_comment_reply_send">Відповісти</string>
     <string name="youtube_comment_reply_sent">Відповідь надіслано</string>
     <string name="youtube_comment_reply_failed">Не вдалося надіслати відповідь. Спробуйте ще раз.</string>
+    <string name="youtube_comment_view_replies">Показати відповіді</string>
+    <string name="youtube_comment_hide_replies">Сховати відповіді</string>
+    <string name="youtube_comment_load_more_replies">Завантажити ще відповіді</string>
+    <string name="youtube_comment_replies_failed">Не вдалося завантажити відповіді. Спробуйте ще раз.</string>
     <string name="youtube_comment_author">Користувач YouTube</string>
     <string name="youtube_pinned_comment">Закріплений коментар</string>
     <string name="comments_sort_top">Популярні</string>
