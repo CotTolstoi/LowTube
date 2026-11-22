@@ -1,5 +1,15 @@
 # LowTube Android — ціль і план перенесення
 
+## Версія 0.1.38 — 2026-11-22
+
+Для Google-акаунта без імпортованої browser-сесії Like/Dislike тепер використовує YouTube Data API `videos.getRating` та `videos.rate`; повторне натискання такої ж оцінки надсилає `none`. Під час явного натискання запитується наявний manage-your-YouTube scope, що вже потрібен для керування підписками. До підтвердження permission жоден account API виклик не відбувається. Умова Data API: ця дія записує персональну оцінку, але за документацією не змінює офіційний лічильник лайків/дизлайків. Кожен `videos.rate` коштує 50 quota units. У гілці імпортованої browser-сесії залишається web-команда з `next` response. Реального account mutation не робив, тому API scopes/owner Cloud config і прийняття рейтингу не live-verified.
+
+`:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. APK `0.1.38-android-dev`, versionCode 39, minSdk 23 встановлено й запущено на Xiaomi Pad 6 та Android 6/API23 AVD; MainActivity на Pad 6 лишилася top-resumed. Це змінює тільки account-rating transport/UI; Media3 playback behavior не чіпав і playback не запускав. Foreground point sample Pad 6: CPU 0%, PSS 258 198 KiB, RSS 345 316 KiB, SwapPss 574 KiB; не benchmark.
+
+APK: 24 747 487 bytes, SHA-256 `63C3A736428FABA03A7249F74E93D4448DDA0C9B679F05840E65A329D3886D5E`.
+
+GitHub-публікація: у процесі.
+
 ## Версія 0.1.37 — 2026-11-22
 
 На watch-сторінці додано окрему дію **Save to YouTube Watch later** для активної імпортованої browser-сесії. Вона повторно використовує явний `browse/edit_playlist` шлях уже наявної карткової дії; локальний список Watch later лишився окремим. Під час очікування запиту кнопки оцінювання та збереження блокуються, щоб не запустити паралельні зміни цієї YouTube-сесії. Відповідь приватного endpoint цього разу не викликав — реальне збереження не перевірене.

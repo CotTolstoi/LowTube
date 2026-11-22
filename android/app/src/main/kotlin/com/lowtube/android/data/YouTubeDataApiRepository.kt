@@ -230,6 +230,64 @@ class YouTubeDataApiRepository {
         if (subscribe) subscribe(accessToken, channelId) else unsubscribe(accessToken, channelId)
     }
 
+    /** Applies/toggles the current user's personal video rating through the official YouTube Data API. */
+    suspend fun rateVideo(accessToken: String, videoId: String, requested: String) = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
+        require(requested == "LIKE" || requested == "DISLIKE") { "Choose Like or Dislike." }
+        val current = currentRating(accessToken, videoId)
+        val rating = if (current.equals(requested, ignoreCase = true)) "none" else requested.lowercase()
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/videos/rate")
+            .addQueryParameter("id", videoId)
+            .addQueryParameter("rating", rating)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .post(ByteArray(0).toRequestBody(null))
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (response.code != 204 && !response.isSuccessful) {
+                throw IOException(subscriptionMutationError(response.code, readErrorBody(response)))
+            }
+        }
+    }
+
+    private fun currentRating(accessToken: String, videoId: String): String =
+        HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/videos/getRating")
+            .addQueryParameter("id", videoId)
+            .build()
+            .let { url ->
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $accessToken")
+                    .header("Accept", "application/json")
+                    .get()
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException(subscriptionMutationError(response.code, readErrorBody(response)))
+                    val body = response.body ?: throw IOException("YouTube returned an empty rating response.")
+                    if (body.contentLength() > MAX_PAGE_BYTES) throw IOException("YouTube returned an oversized rating response.")
+                    val items = JSONObject(readBounded(body.byteStream(), MAX_PAGE_BYTES)).optJSONArray("items")
+                        ?: throw IOException("YouTube returned an invalid rating response.")
+                    (0 until items.length()).asSequence()
+                        .mapNotNull(items::optJSONObject)
+                        .firstOrNull { it.optString("videoId") == videoId }
+                        ?.optString("rating")
+                        ?.takeIf { it in setOf("like", "dislike", "none") }
+                        ?: "none"
+                }
+            }
+
     private fun subscribe(accessToken: String, channelId: String) {
         val body = JSONObject()
             .put("snippet", JSONObject().put("resourceId", JSONObject()

@@ -114,7 +114,8 @@ fun PlaybackScreen(
     video: VideoItem,
     playbackRequestId: Long,
     browserRatingAvailable: Boolean = false,
-    onRateBrowserYouTubeVideo: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, done ->
+    googleRatingAvailable: Boolean = false,
+    onRateYouTubeVideo: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, done ->
         done(Result.failure(IllegalStateException("Import an active YouTube browser session first.")))
     },
     onSaveBrowserYouTubeWatchLater: (String, (Result<Unit>) -> Unit) -> Unit = { _, done ->
@@ -1015,7 +1016,7 @@ fun PlaybackScreen(
                     Text(stringResource(R.string.audio_only_playback), style = MaterialTheme.typography.titleMedium)
                 }
                 Text(watchedVideo.title, style = MaterialTheme.typography.titleLarge)
-                if (browserRatingAvailable && localAudioTrack == null && YOUTUBE_COMMENT_VIDEO_ID.matches(watchedVideo.id)) {
+                if ((browserRatingAvailable || googleRatingAvailable) && localAudioTrack == null && YOUTUBE_COMMENT_VIDEO_ID.matches(watchedVideo.id)) {
                     androidx.compose.foundation.layout.Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1026,7 +1027,7 @@ fun PlaybackScreen(
                             onClick = {
                                 ratingBusy = true
                                 ratingMessage = ""
-                                onRateBrowserYouTubeVideo(watchedVideo.id, "LIKE") { result ->
+                                onRateYouTubeVideo(watchedVideo.id, "LIKE") { result ->
                                     ratingBusy = false
                                     ratingMessage = result.fold(
                                         { context.getString(R.string.youtube_rating_saved) },
@@ -1040,7 +1041,7 @@ fun PlaybackScreen(
                             onClick = {
                                 ratingBusy = true
                                 ratingMessage = ""
-                                onRateBrowserYouTubeVideo(watchedVideo.id, "DISLIKE") { result ->
+                                onRateYouTubeVideo(watchedVideo.id, "DISLIKE") { result ->
                                     ratingBusy = false
                                     ratingMessage = result.fold(
                                         { context.getString(R.string.youtube_rating_saved) },
@@ -1049,20 +1050,22 @@ fun PlaybackScreen(
                                 }
                             },
                         ) { Text(stringResource(R.string.youtube_dislike)) }
-                        TextButton(
-                            enabled = !ratingBusy && !watchLaterBusy,
-                            onClick = {
-                                watchLaterBusy = true
-                                watchLaterMessage = ""
-                                onSaveBrowserYouTubeWatchLater(watchedVideo.id) { result ->
-                                    watchLaterBusy = false
-                                    watchLaterMessage = result.fold(
-                                        { context.getString(R.string.saved_to_youtube_watch_later) },
-                                        { it.message ?: context.getString(R.string.action_failed) },
-                                    )
-                                }
-                            },
-                        ) { Text(stringResource(R.string.youtube_watch_later)) }
+                        if (browserRatingAvailable) {
+                            TextButton(
+                                enabled = !ratingBusy && !watchLaterBusy,
+                                onClick = {
+                                    watchLaterBusy = true
+                                    watchLaterMessage = ""
+                                    onSaveBrowserYouTubeWatchLater(watchedVideo.id) { result ->
+                                        watchLaterBusy = false
+                                        watchLaterMessage = result.fold(
+                                            { context.getString(R.string.saved_to_youtube_watch_later) },
+                                            { it.message ?: context.getString(R.string.action_failed) },
+                                        )
+                                    }
+                                },
+                            ) { Text(stringResource(R.string.youtube_watch_later)) }
+                        }
                         if (ratingBusy || watchLaterBusy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                     if (ratingMessage.isNotBlank()) {

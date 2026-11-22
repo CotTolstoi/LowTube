@@ -114,6 +114,9 @@ fun MainNavigation(
     onRateBrowserYouTubeVideo: (String, String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, _, completion ->
         completion(Result.failure(IllegalStateException("Browser session video ratings are unavailable.")))
     },
+    onRateGoogleYouTubeVideo: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
+        completion(Result.failure(IllegalStateException("Google account video ratings are unavailable.")))
+    },
     onDarkThemeChanged: (Boolean) -> Unit,
     onLanguageChanged: (String) -> Unit,
     uiScale: Float = UiScaleOptions.DEFAULT,
@@ -1095,8 +1098,10 @@ fun MainNavigation(
                     video = video,
                     playbackRequestId = playbackRequestId,
                     browserRatingAvailable = youtubeBrowserSessionConnected && googleAccountEmail.isBlank(),
-                    onRateBrowserYouTubeVideo = { videoId, rating, completion ->
-                        onRateBrowserYouTubeVideo(videoId, rating, youtubeLibraryAccountKey, completion)
+                    googleRatingAvailable = googleAccountEmail.isNotBlank(),
+                    onRateYouTubeVideo = { videoId, rating, completion ->
+                        if (googleAccountEmail.isNotBlank()) onRateGoogleYouTubeVideo(videoId, rating, completion)
+                        else onRateBrowserYouTubeVideo(videoId, rating, youtubeLibraryAccountKey, completion)
                     },
                     onSaveBrowserYouTubeWatchLater = { videoId, completion ->
                         onEditBrowserYouTubeWatchLater(videoId, youtubeLibraryAccountKey, true, completion)

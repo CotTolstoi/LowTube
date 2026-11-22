@@ -308,6 +308,7 @@ class MainActivity : ComponentActivity() {
             onChangeBrowserYouTubeSubscription = ::changeBrowserYouTubeSubscription,
             onEditBrowserYouTubeWatchLater = ::editBrowserYouTubeWatchLater,
             onRateBrowserYouTubeVideo = ::rateBrowserYouTubeVideo,
+            onRateGoogleYouTubeVideo = ::rateGoogleYouTubeVideo,
             onDarkThemeChanged = { enabled ->
               darkTheme = enabled
               getSharedPreferences("lowtube_settings", MODE_PRIVATE).edit().putBoolean("dark_theme", enabled).apply()
@@ -902,7 +903,29 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  private fun rateGoogleYouTubeVideo(
+    videoId: String,
+    requested: String,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before rating videos.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.rateVideo(accessToken, videoId, requested) },
+      completion,
+    )
+  }
+
   private fun <T> requestYouTubeReadData(
+    fetch: suspend (String) -> T,
+    completion: (Result<T>) -> Unit,
+  ) = requestYouTubeAuthorizedData(YOUTUBE_READONLY_SCOPE, fetch, completion)
+
+  private fun <T> requestYouTubeAuthorizedData(
+    scope: String,
     fetch: suspend (String) -> T,
     completion: (Result<T>) -> Unit,
   ) {
@@ -967,7 +990,7 @@ class MainActivity : ComponentActivity() {
 
     val request = AuthorizationRequest.builder()
       .setAccount(Account(email, GOOGLE_ACCOUNT_TYPE))
-      .setRequestedScopes(listOf(Scope(YOUTUBE_READONLY_SCOPE)))
+      .setRequestedScopes(listOf(Scope(scope)))
       .build()
     Identity.getAuthorizationClient(this).authorize(request)
       .addOnSuccessListener(::useAuthorization)
