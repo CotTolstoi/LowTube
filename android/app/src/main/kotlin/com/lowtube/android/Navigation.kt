@@ -1203,6 +1203,22 @@ fun MainNavigation(
                         selectedVideo = related
                         playbackRequestId++
                     },
+                    onAddRelatedVideoToQueue = { related ->
+                        runCatching { library.enqueue(related) }
+                            .onSuccess {
+                                queueRevision++
+                                Toast.makeText(context, R.string.added_to_queue, Toast.LENGTH_SHORT).show()
+                            }
+                            .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
+                    },
+                    onSaveRelatedVideoToWatchLater = { related ->
+                        runCatching { library.saveToWatchLater(related, context.getString(R.string.watch_later)) }
+                            .onSuccess {
+                                libraryRevision++
+                                Toast.makeText(context, R.string.saved_to_watch_later, Toast.LENGTH_SHORT).show()
+                            }
+                            .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
+                    },
                     onPlaybackSpeedChanged = { updated ->
                         playbackSpeed = updated.coerceIn(0.25f, 2f)
                         context.getSharedPreferences("lowtube_settings", android.content.Context.MODE_PRIVATE).edit()

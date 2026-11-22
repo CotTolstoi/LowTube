@@ -163,6 +163,8 @@ fun PlaybackScreen(
     onAdvanceQueue: () -> Unit,
     onPreviousVideo: () -> Unit,
     onPlayRelatedVideo: (VideoItem) -> Unit = {},
+    onAddRelatedVideoToQueue: (VideoItem) -> Unit = {},
+    onSaveRelatedVideoToWatchLater: (VideoItem) -> Unit = {},
     onBack: () -> Unit,
     canNavigateShortsBack: Boolean = false,
     canNavigateShortsForward: Boolean = false,
@@ -1575,6 +1577,19 @@ fun PlaybackScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    androidx.compose.foundation.layout.Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        TextButton(
+                                            onClick = { onAddRelatedVideoToQueue(item) },
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        ) { Text(stringResource(R.string.add_to_queue), style = MaterialTheme.typography.labelSmall) }
+                                        TextButton(
+                                            onClick = { onSaveRelatedVideoToWatchLater(item) },
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        ) { Text(stringResource(R.string.watch_later), style = MaterialTheme.typography.labelSmall) }
+                                    }
                                 }
                             }
                         }
