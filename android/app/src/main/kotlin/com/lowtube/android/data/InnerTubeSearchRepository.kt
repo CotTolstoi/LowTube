@@ -525,16 +525,16 @@ class InnerTubeSearchRepository(context: Context? = null) {
         val selected = requestedHeight?.let { targetHeight ->
             val exactHeight = videoCandidates.filter { it.json.optInt("height", 0) == targetHeight }
             exactHeight.firstOrNull { it.videoMuxed }
-                ?: exactHeight.firstOrNull { it.videoOnly && playbackAudioFor(it, audioCandidates) != null }
+                ?: exactHeight.firstOrNull { it.videoOnly && playbackAudioFor(it, audioCandidates, videoCandidates) != null }
                 ?: videoCandidates.asSequence()
                     .filter { it.json.optInt("height", 0) in 1 until targetHeight }
                     .sortedWith(compareByDescending<PlaybackFormat> { it.json.optInt("height", 0) }
                         .thenByDescending { it.json.optLong("bitrate", 0) })
                     .firstOrNull { it.videoMuxed }
         } ?: videoCandidates.firstOrNull { it.videoMuxed }
-            ?: videoCandidates.firstOrNull { it.videoOnly && playbackAudioFor(it, audioCandidates) != null }
+                ?: videoCandidates.firstOrNull { it.videoOnly && playbackAudioFor(it, audioCandidates, videoCandidates) != null }
         if (selected != null) {
-            val companionAudio = if (selected.videoOnly) playbackAudioFor(selected, audioCandidates) else null
+            val companionAudio = if (selected.videoOnly) playbackAudioFor(selected, audioCandidates, videoCandidates) else null
             val nPresent = runCatching { Uri.parse(selected.url).getQueryParameter("n").orEmpty().isNotBlank() }.getOrDefault(false)
             Log.i(
                 PLAYER_DIAGNOSTICS_TAG,
@@ -570,7 +570,11 @@ class InnerTubeSearchRepository(context: Context? = null) {
         return host == "googlevideo.com" || host.endsWith(".googlevideo.com")
     }
 
-    private fun playbackAudioFor(video: PlaybackFormat, audioCandidates: List<PlaybackFormat>): PlaybackFormat? {
+    private fun playbackAudioFor(
+        video: PlaybackFormat,
+        audioCandidates: List<PlaybackFormat>,
+        muxedCandidates: List<PlaybackFormat>,
+    ): PlaybackFormat? {
         val compatible = when {
             video.mimeType == "video/mp4" -> audioCandidates.filter {
                 it.mimeType == "audio/mp4" && it.codec.startsWith("mp4a")
@@ -578,16 +582,32 @@ class InnerTubeSearchRepository(context: Context? = null) {
             video.mimeType == "video/webm" -> audioCandidates.filter { it.mimeType == "audio/webm" }
             else -> emptyList()
         }
-        if (compatible.isEmpty()) return null
         val preferredCodec = when {
             video.mimeType == "video/mp4" -> "mp4a"
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> "opus"
             else -> "vorbis"
         }
-        return compatible.asSequence()
+        val separateAudio = compatible.asSequence()
             .filter { it.codec.startsWith(preferredCodec, ignoreCase = true) }
             .maxByOrNull { it.json.optLong("bitrate", 0) }
             ?: compatible.maxByOrNull { it.json.optLong("bitrate", 0) }
+        val separateAudioHasPoToken = separateAudio?.let { format ->
+            runCatching { Uri.parse(format.url).getQueryParameter("pot").orEmpty().isNotBlank() }.getOrDefault(false)
+        } == true
+        if (separateAudioHasPoToken) return separateAudio
+
+        val muxedAudio = muxedCandidates.asSequence()
+            .filter { it.videoMuxed && it.mimeType == video.mimeType && it.audioCodec.isNotBlank() }
+            .filter { it.audioCodec.startsWith(preferredCodec, ignoreCase = true) }
+            .maxByOrNull { it.json.optLong("audioBitrate", it.json.optLong("bitrate", 0)) }
+            ?: muxedCandidates.asSequence()
+                .filter { it.videoMuxed && it.mimeType == video.mimeType && it.audioCodec.isNotBlank() }
+                .maxByOrNull { it.json.optLong("audioBitrate", it.json.optLong("bitrate", 0)) }
+
+        // Android, WEB, and MWEB companion URLs can be rejected by Google Video Server
+        // after the first range when they lack a GVS PO token. A muxed direct stream from
+        // the same response can still provide a separately filtered, ranged audio track.
+        return muxedAudio ?: separateAudio
     }
 
     private fun parsePlaybackFormats(streaming: JSONObject): List<PlaybackFormat> {
@@ -761,8 +781,12 @@ class InnerTubeSearchRepository(context: Context? = null) {
 
         fun toCompanionAudioStream(userAgent: String) = ResolvedAudioStream(
             uri = url,
-            mimeType = mimeType,
-            codec = codec,
+            mimeType = when {
+                videoMuxed && mimeType == "video/mp4" -> "audio/mp4"
+                videoMuxed && mimeType == "video/webm" -> "audio/webm"
+                else -> mimeType
+            },
+            codec = if (videoMuxed) audioCodec else codec,
             userAgent = userAgent,
             itag = json.optInt("itag", 0),
         )

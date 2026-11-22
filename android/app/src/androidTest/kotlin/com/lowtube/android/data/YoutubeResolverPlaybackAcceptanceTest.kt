@@ -4,6 +4,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import android.content.Context
+import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -21,6 +22,9 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
 import com.lowtube.android.MainActivity
@@ -59,10 +63,208 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 /** Manual network acceptance used only when stream resolver behavior changes. */
 @RunWith(AndroidJUnit4::class)
 class YoutubeResolverPlaybackAcceptanceTest {
+    @Test
+    fun qualityChangeRangeDiagnosticForPreviouslyFailingVideo() = runBlocking {
+        assumeTrue(
+            "Pass -e runQualityRangeDiagnostic true to probe signed CDN URLs without starting playback",
+            InstrumentationRegistry.getArguments().getString("runQualityRangeDiagnostic") == "true",
+        )
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val video = VideoItem(
+            id = "Glbx9ANeFRU",
+            title = "What is Science, Technology and Innovation Studies?",
+            channel = "School of Social and Political Science",
+            duration = "5:52",
+            url = "https://www.youtube.com/watch?v=Glbx9ANeFRU",
+        )
+        val repository = InnerTubeSearchRepository(context)
+        val streams = listOf(
+            "ANDROID_360" to repository.resolvePlayback(video, preferredVideoHeight = 360),
+            "ANDROID_720" to repository.resolvePlayback(video, preferredVideoHeight = 720),
+            "WEB_PREFERRED_720" to repository.resolvePlayback(video, preferWebClient = true, preferredVideoHeight = 720),
+        )
+        for ((requestedClient, stream) in streams) {
+            val videoProbe = probeRange(stream.uri, stream.userAgent)
+            val videoLength = Uri.parse(stream.uri).getQueryParameter("clen")?.toLongOrNull() ?: 0L
+            val estimatedSeekByte = if (stream.durationMs > 0) {
+                (videoLength * 28_646L / stream.durationMs).coerceAtLeast(0L)
+            } else 0L
+            val videoSeekProbe = if (estimatedSeekByte > 0) probeRange(stream.uri, stream.userAgent, estimatedSeekByte) else null
+            val videoRangeAfter1MiB = probeRange(stream.uri, stream.userAgent, 1_048_576L, 65_536L)
+            val videoRangeAfter1_5MiB = probeRange(stream.uri, stream.userAgent, 1_500_000L, 65_536L)
+            val media3VideoProbe = if (stream.videoHeight == 720) {
+                probeMedia3Range(stream.uri, stream.userAgent, 0L)
+            } else null
+            val media3VideoSeekProbe = if (stream.videoHeight == 720 && estimatedSeekByte > 0) {
+                probeMedia3Range(stream.uri, stream.userAgent, estimatedSeekByte)
+            } else null
+            val media3VideoOneMegabyteProbe = if (stream.videoHeight == 720) {
+                probeMedia3Range(stream.uri, stream.userAgent, 0L, 1_048_576L)
+            } else null
+            val audio = stream.companionAudio
+            val audioProbe = audio?.let { probeRange(it.uri, it.userAgent) }
+            val audioLength = audio?.let { Uri.parse(it.uri).getQueryParameter("clen")?.toLongOrNull() } ?: 0L
+            val audioSeekByte = if (audioLength > 0 && stream.durationMs > 0) {
+                audioLength * 28_646L / stream.durationMs
+            } else 0L
+            val audioSeekProbe = audio?.takeIf { audioSeekByte > 0 }
+                ?.let { probeRange(it.uri, it.userAgent, audioSeekByte) }
+            val media3AudioProbe = audio?.takeIf { stream.videoHeight == 720 }
+                ?.let { probeMedia3Range(it.uri, it.userAgent, 0L) }
+            val media3AudioSeekProbe = audio?.takeIf { stream.videoHeight == 720 && audioSeekByte > 0 }
+                ?.let { probeMedia3Range(it.uri, it.userAgent, audioSeekByte) }
+            val media3AudioOneMegabyteProbe = audio?.takeIf { stream.videoHeight == 720 }
+                ?.let { probeMedia3Range(it.uri, it.userAgent, 0L, 1_048_576L) }
+            val media3AudioSecondChunkProbe = audio?.takeIf { stream.videoHeight >= 720 }
+                ?.let { probeMedia3Range(it.uri, it.userAgent, 1_048_576L, 65_536L) }
+            val media3AudioLargerOffsetProbe = audio?.takeIf { stream.videoHeight >= 720 }
+                ?.let { probeMedia3Range(it.uri, it.userAgent, 1_500_000L, 65_536L) }
+            val audioRangeAfter1MiB = audio?.takeIf { stream.videoHeight >= 720 }
+                ?.let { probeRange(it.uri, it.userAgent, 1_048_576L, 65_536L) }
+            val audioRangeAfter1_5MiB = audio?.takeIf { stream.videoHeight >= 720 }
+                ?.let { probeRange(it.uri, it.userAgent, 1_500_000L, 65_536L) }
+            fun safeUrlSummary(raw: String): String {
+                val uri = Uri.parse(raw)
+                val names = runCatching { uri.queryParameterNames.sorted().joinToString(",") }.getOrDefault("")
+                return "host=${uri.host};path=${uri.path};queryKeys=$names;hasPot=${uri.getQueryParameter("pot") != null};" +
+                    "hasN=${uri.getQueryParameter("n") != null};hasSignature=${uri.getQueryParameter("sig") != null || uri.getQueryParameter("signature") != null}"
+            }
+            println(
+                "qualityRangeDiagnostic; video=${video.id}; requestedClient=$requestedClient;requested=${stream.videoHeight}; " +
+                    "itag=${stream.itag}; codec=${stream.videoCodec}; userAgentFamily=${stream.userAgent.substringBefore('/')}; " +
+                    "videoLength=$videoLength;videoRange0=${videoProbe.status};videoSeekByte=$estimatedSeekByte;" +
+                    "videoSeekMeta=${videoSeekProbe?.shortSummary() ?: "none"};" +
+                    "videoRangeAfter1MiB=${videoRangeAfter1MiB.shortSummary()};" +
+                    "videoRangeAfter1500000=${videoRangeAfter1_5MiB.shortSummary()};" +
+                    "media3VideoRange0=${media3VideoProbe ?: "none"};media3VideoRangeAtSeek=${media3VideoSeekProbe ?: "none"};" +
+                    "media3VideoRange1MiB=${media3VideoOneMegabyteProbe ?: "none"};" +
+                    "videoUri=${safeUrlSummary(stream.uri)}; " +
+                    "audioItag=${audio?.itag ?: 0};audioLength=$audioLength;audioRange0=${audioProbe?.status ?: "none"};" +
+                    "audioSeekByte=$audioSeekByte;audioSeekMeta=${audioSeekProbe?.shortSummary() ?: "none"};" +
+                    "media3AudioRange0=${media3AudioProbe ?: "none"};media3AudioRangeAtSeek=${media3AudioSeekProbe ?: "none"}; " +
+                    "media3AudioRange1MiB=${media3AudioOneMegabyteProbe ?: "none"}; " +
+                    "media3AudioRangeSecondChunk=${media3AudioSecondChunkProbe ?: "none"}; " +
+                    "media3AudioRangeAt1500000=${media3AudioLargerOffsetProbe ?: "none"}; " +
+                    "audioRangeAfter1MiB=${audioRangeAfter1MiB?.shortSummary() ?: "none"};" +
+                    "audioRangeAfter1500000=${audioRangeAfter1_5MiB?.shortSummary() ?: "none"};" +
+                    "audioUri=${audio?.uri?.let(::safeUrlSummary) ?: "none"}",
+            )
+        }
+        val freshAudio = repository.resolvePlayback(video, preferredVideoHeight = 720).companionAudio
+            ?: error("The isolated 720p resolver pass returned no companion audio.")
+        val freshOffsetOnly = probeRange(freshAudio.uri, freshAudio.userAgent, 1_048_576L, 65_536L)
+        val sequentialAudio = repository.resolvePlayback(video, preferredVideoHeight = 720).companionAudio
+            ?: error("The sequential 720p resolver pass returned no companion audio.")
+        val sequentialFirstMiB = probeRange(sequentialAudio.uri, sequentialAudio.userAgent, 0L, 1_048_576L)
+        val sequentialOffset = probeRange(sequentialAudio.uri, sequentialAudio.userAgent, 1_048_576L, 65_536L)
+        println(
+            "qualityRangeIsolation; freshOffsetOnly=${freshOffsetOnly.shortSummary()}; " +
+                "sequentialFirstMiB=${sequentialFirstMiB.shortSummary()}; " +
+                "sequentialOffset=${sequentialOffset.shortSummary()}",
+        )
+    }
+
+    @Test
+    fun selected720pAtSavedPositionPlaysWithout403AndStopsWithinTwoMinutes() = runBlocking {
+        assumeTrue(
+            "Pass -e runQualitySeekDiagnostic true after YouTube CDN range handling changes",
+            InstrumentationRegistry.getArguments().getString("runQualitySeekDiagnostic") == "true",
+        )
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val video = VideoItem(
+            id = "Glbx9ANeFRU",
+            title = "What is Science, Technology and Innovation Studies?",
+            channel = "School of Social and Political Science",
+            duration = "5:52",
+            url = "https://www.youtube.com/watch?v=Glbx9ANeFRU",
+        )
+        val stream = InnerTubeSearchRepository(context).resolvePlayback(video, preferredVideoHeight = 720)
+        assertEquals("The resolver did not retain the requested 720p video", 720, stream.videoHeight)
+        val fallbackAudio = requireNotNull(stream.companionAudio) { "The 720p stream returned no compatible audio track." }
+        assertEquals("A no-token separate audio URL must use the ranged muxed fallback", 18, fallbackAudio.itag)
+        assertEquals("Muxed fallback must be exposed to Media3 as an audio track", "audio/mp4", fallbackAudio.mimeType)
+        val player = withContext(Dispatchers.Main.immediate) {
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(ExternalAudioMediaSourceFactory(context, createPlaybackDataSourceFactory(context)))
+                .setLoadControl(createPlaybackLoadControl(context))
+                .build()
+        }
+        val failedRequest = java.util.concurrent.atomic.AtomicReference("")
+        val loadErrorCount = AtomicInteger(0)
+        var failure: PlaybackException? = null
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onLoadError(
+                eventTime: AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                error: java.io.IOException,
+                wasCanceled: Boolean,
+            ) {
+                loadErrorCount.incrementAndGet()
+                val uri = loadEventInfo.dataSpec.uri
+                val httpFailure = error as? HttpDataSource.InvalidResponseCodeException
+                val httpCode = httpFailure?.responseCode ?: 0
+                val failedSpec = httpFailure?.dataSpec ?: loadEventInfo.dataSpec
+                val safeMessage = error.message.orEmpty()
+                    .replace(Regex("(?i)https?://\\S+"), "<url>")
+                    .replace(Regex("(?i)(sig|signature|n|pot)=([^&\\s]+)"), "$1=<redacted>")
+                    .replace(Regex("\\s+"), " ")
+                    .take(160)
+                failedRequest.set(
+                    "http=$httpCode;host=${uri.host};path=${uri.path};itag=${uri.getQueryParameter("itag") ?: "none"};" +
+                        "rangeStart=${failedSpec.position};rangeLength=${failedSpec.length};" +
+                        "track=${mediaLoadData.trackFormat?.sampleMimeType ?: "unknown"};" +
+                        "exception=${error.javaClass.simpleName};message=$safeMessage",
+                )
+            }
+        })
+        player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) { failure = error }
+        })
+        val startPositionMs = 28_646L
+        try {
+            val item = remoteMediaItem(stream).buildUpon()
+                .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(45_000).build())
+                .build()
+            withContext(Dispatchers.Main.immediate) {
+                player.setMediaItem(item, startPositionMs)
+                player.prepare()
+                val ready = withTimeoutOrNull(30_000) {
+                    while (player.playbackState != Player.STATE_READY && failure == null) delay(50)
+                    player.playbackState == Player.STATE_READY
+                } == true
+                if (ready) {
+                    player.play()
+                    withTimeoutOrNull(5_000) {
+                        while (player.currentPosition < startPositionMs + 2_000L && failure == null) delay(50)
+                    }
+                    player.pause()
+                }
+                println(
+                    "qualitySeekDiagnostic; video=${video.id};itag=${stream.itag};audioItag=${stream.companionAudio?.itag ?: 0};" +
+                        "startMs=$startPositionMs;currentMs=${player.currentPosition};ready=$ready;" +
+                        "error=${failure?.errorCodeName ?: "none"};loadErrors=${loadErrorCount.get()};" +
+                        "request=${failedRequest.get()};playbackStarted=${player.isPlaying}",
+                )
+                assertTrue("720p stream did not become ready at the saved position", ready)
+                assertNull("720p companion stream failed at the saved position: ${failedRequest.get()}", failure)
+                assertTrue(
+                    "Playback did not advance two seconds from the saved position",
+                    player.currentPosition >= startPositionMs + 2_000L,
+                )
+                assertTrue("Quality seek diagnostic must stay below 2 minutes", player.currentPosition < 120_000L)
+            }
+        } finally {
+            withContext(Dispatchers.Main.immediate) { player.pause(); player.release() }
+        }
+    }
+
     @Test
     fun youtubeCaptionTracksResolveAndAreSelectableInMedia3() = runBlocking {
         assumeTrue(
@@ -777,5 +979,89 @@ class YoutubeResolverPlaybackAcceptanceTest {
 
     private companion object {
         const val MIN_VISIBLE_SUBTITLE_PIXELS = 20
+    }
+}
+
+private data class RangeProbe(
+    val status: Int,
+    val bytesRead: Int,
+    val contentRange: String,
+    val contentType: String,
+    val contentLength: String,
+    val bodySample: String,
+) {
+    fun shortSummary(): String = "http=$status;read=$bytesRead;contentRange=$contentRange;" +
+        "type=$contentType;contentLength=$contentLength;body=$bodySample"
+}
+
+private fun probeRange(
+    rawUri: String,
+    userAgent: String,
+    startByte: Long = 0L,
+    rangeLength: Long = 65_536L,
+): RangeProbe {
+    val connection = URL(rawUri).openConnection() as HttpURLConnection
+    connection.connectTimeout = 20_000
+    connection.readTimeout = 20_000
+    connection.setRequestProperty("User-Agent", userAgent)
+    connection.setRequestProperty("Range", "bytes=$startByte-${startByte + rangeLength - 1L}")
+    connection.setRequestProperty("Accept-Encoding", "identity")
+    return try {
+        val status = connection.responseCode
+        val body = if (status in 200..299) connection.inputStream else connection.errorStream
+        val bytes = body?.use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(512)
+            while (output.size() < 1_024) {
+                val remaining = 1_024 - output.size()
+                val count = input.read(buffer, 0, minOf(buffer.size, remaining))
+                if (count <= 0) break
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        } ?: ByteArray(0)
+        val bodySample = if (status in 200..299) "" else String(bytes, Charsets.UTF_8)
+            .replace(Regex("(?i)(https?://)\\S+"), "<url>")
+            .replace(Regex("(?i)(sig|signature|n|pot)=([^&\\s]+)"), "$1=<redacted>")
+            .replace(Regex("\\s+"), " ")
+            .take(512)
+        RangeProbe(
+            status = status,
+            bytesRead = bytes.size,
+            contentRange = connection.getHeaderField("Content-Range").orEmpty(),
+            contentType = connection.getHeaderField("Content-Type").orEmpty(),
+            contentLength = connection.getHeaderField("Content-Length").orEmpty(),
+            bodySample = bodySample,
+        )
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun probeMedia3Range(
+    rawUri: String,
+    userAgent: String,
+    startByte: Long,
+    rangeLength: Long = 65_536L,
+): String {
+    val source = DefaultHttpDataSource.Factory().setUserAgent(userAgent).createDataSource()
+    return try {
+        val length = source.open(
+            DataSpec.Builder()
+                .setUri(Uri.parse(rawUri))
+                .setPosition(startByte)
+                .setLength(rangeLength)
+                .build(),
+        )
+        val contentRange = source.responseHeaders["Content-Range"]?.firstOrNull() ?: "none"
+        val buffer = ByteArray(256)
+        val read = source.read(buffer, 0, buffer.size).coerceAtLeast(0)
+        "ok;contentRange=$contentRange;length=$length;read=$read"
+    } catch (failure: HttpDataSource.InvalidResponseCodeException) {
+        "http_${failure.responseCode}"
+    } catch (failure: Exception) {
+        "error_${failure.javaClass.simpleName}"
+    } finally {
+        runCatching { source.close() }
     }
 }

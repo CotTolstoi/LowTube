@@ -869,7 +869,8 @@ class YoutubePlayerClientComparisonDiagnosticTest {
             variants.forEach { variant ->
                 val response = runCatching { requestPublicPlayer(videoId, configuration, variant) }
                 val root = response.getOrNull()
-                val status = root?.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
+                val statusObject = root?.optJSONObject("playabilityStatus")
+                val status = statusObject?.optString("status").orEmpty()
                 val streaming = root?.optJSONObject("streamingData")
                 val counts = streaming?.let(::summarizeFormats)
                 val directNFormats = listOf("formats", "adaptiveFormats").flatMap { key ->
@@ -883,9 +884,25 @@ class YoutubePlayerClientComparisonDiagnosticTest {
                 val alrYesNCount = directNFormats.count { format ->
                     runCatching { Uri.parse(format.optString("url")).getQueryParameter("alr") == "yes" }.getOrDefault(false)
                 }
+                val playabilityReason = statusObject?.optString("reason").orEmpty()
+                    .ifBlank { statusObject?.optJSONObject("errorScreen")?.optJSONObject("playerErrorMessageRenderer")?.optJSONObject("reason")?.optString("simpleText").orEmpty() }
+                    .replace(Regex("[^A-Za-z0-9 .,;:_-]"), " ")
+                    .replace(Regex("\\s+"), " ")
+                    .take(160)
+                val directFormatSummary = listOf("formats", "adaptiveFormats").flatMap { key ->
+                    val formatArray = streaming?.optJSONArray(key) ?: return@flatMap emptyList()
+                    (0 until formatArray.length()).mapNotNull { formatArray.optJSONObject(it) }
+                        .filter { it.optString("url").startsWith("https://") }
+                        .map { format ->
+                            val uri = Uri.parse(format.optString("url"))
+                            "${format.optInt("itag")}:${format.optString("mimeType").substringBefore(';')}:" +
+                                "${format.optInt("height")}p:n=${uri.getQueryParameter("n") != null}:pot=${uri.getQueryParameter("pot") != null}"
+                        }
+                }.distinct().take(16).joinToString(",")
                 System.out.println(
                     "playerVariantAggregate; video=$videoId; client=${variant.name}; " +
                         "playability=${status.ifBlank { "NO_RESPONSE" }}; " +
+                        "reason=${playabilityReason.ifBlank { "none" }}; " +
                         "formats=${counts?.get("formats") ?: 0}; direct=${counts?.get("direct") ?: 0}; " +
                         "signatureCipher=${counts?.get("cipher") ?: 0}; obfuscatedS=${counts?.get("obfuscatedS") ?: 0}; " +
                         "plainSig=${counts?.get("plainSig") ?: 0}; directN=${counts?.get("directN") ?: 0}; " +
@@ -893,6 +910,7 @@ class YoutubePlayerClientComparisonDiagnosticTest {
                         "dash=${streaming?.optString("dashManifestUrl").orEmpty().isNotBlank()}; " +
                         "hls=${streaming?.optString("hlsManifestUrl").orEmpty().isNotBlank()}; " +
                         "serverAbr=${streaming?.optString("serverAbrStreamingUrl").orEmpty().isNotBlank()}; " +
+                        "directFormatSummary=${directFormatSummary.ifBlank { "none" }}; " +
                         "httpStatus=${response.exceptionOrNull()?.let(::safeHttpStatus) ?: "200"}",
                 )
                 if (variant.name == "MWEB" && !signatureProbeCompleted &&
