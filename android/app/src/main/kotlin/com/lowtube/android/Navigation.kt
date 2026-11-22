@@ -95,6 +95,9 @@ fun MainNavigation(
     onGoogleSignOut: () -> Unit,
     onRequestYouTubeSync: ((Result<List<YouTubeSubscription>>) -> Unit) -> Unit,
     onRequestYouTubePlaylists: ((Result<List<YouTubePlaylist>>) -> Unit) -> Unit,
+    onAddYouTubePlaylistItem: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
+        completion(Result.failure(IllegalStateException("YouTube playlist edits are unavailable.")))
+    },
     onRequestYouTubePlaylistVideos: (String, (Result<List<VideoItem>>) -> Unit) -> Unit,
     onRequestYouTubeHistoryPage: (String?, (Result<SearchPage>) -> Unit) -> Unit,
     onRequestYouTubeHomePage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, completion ->
@@ -643,6 +646,33 @@ fun MainNavigation(
         }
     }
     val localPlaylists = remember(library, libraryRevision, backStack.size) { library.playlists() }
+    val loadYouTubePlaylists: () -> Unit = {
+        if (!youtubePlaylistsBusy && !youtubeSyncBusy) {
+            val requestedEmail = googleAccountEmail
+            val requestedBrowserSession = googleAccountEmail.isBlank() && youtubeBrowserSessionConnected
+            val requestedBrowserLibraryKey = if (requestedBrowserSession) youtubeLibraryAccountKey else ""
+            youtubePlaylistsBusy = true
+            youtubePlaylistsMessage = ""
+            onRequestYouTubePlaylists { result ->
+                youtubePlaylistsBusy = false
+                val sameIdentity = if (requestedBrowserSession) {
+                    currentBrowserSessionConnected && currentGoogleAccountEmail.isBlank() &&
+                        currentYoutubeLibraryAccountKey == requestedBrowserLibraryKey
+                } else currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)
+                if (sameIdentity) {
+                    result.onSuccess { playlists ->
+                        youtubePlaylists = playlists
+                        youtubePlaylistsMessage = context.getString(R.string.youtube_playlists_loaded, playlists.size)
+                    }.onFailure { failure ->
+                        youtubePlaylistsMessage = failure.message ?: context.getString(R.string.youtube_playlists_failed)
+                    }
+                } else {
+                    youtubePlaylists = emptyList()
+                    youtubePlaylistsMessage = context.getString(R.string.youtube_playlists_failed)
+                }
+            }
+        }
+    }
     val addChannel: (String) -> Unit = { input ->
         scope.launch {
             runCatching { catalogue.resolveChannel(input, AppLocale.language(context)) }
@@ -666,6 +696,18 @@ fun MainNavigation(
                 LowTubeSearchScreen(
                     googleAccountName = googleAccountName,
                     googleAccountEmail = googleAccountEmail,
+                    youtubeAccountPlaylists = youtubePlaylists,
+                    youtubeAccountPlaylistsBusy = youtubePlaylistsBusy || youtubeSyncBusy,
+                    onLoadYouTubeAccountPlaylists = loadYouTubePlaylists,
+                    onAddVideoToYouTubePlaylist = { video, playlistId ->
+                        onAddYouTubePlaylistItem(playlistId, video.id) { result ->
+                            result.onSuccess {
+                                Toast.makeText(context, R.string.saved_to_youtube_playlist, Toast.LENGTH_SHORT).show()
+                            }.onFailure { failure ->
+                                Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
                     youtubeLibraryAccountKey = youtubeLibraryAccountKey,
                     googleAccountAvatarUrl = googleAccountAvatarUrl,
                     googleAccountMessage = googleAccountMessage,
@@ -967,31 +1009,7 @@ fun MainNavigation(
                         else onRequestYouTubePlaylistVideos(playlistId, callback)
                     },
                     onLoadYouTubePlaylists = {
-                        if (!youtubePlaylistsBusy && !youtubeSyncBusy) {
-                            val requestedEmail = googleAccountEmail
-                            val requestedBrowserSession = googleAccountEmail.isBlank() && youtubeBrowserSessionConnected
-                            val requestedBrowserLibraryKey = if (requestedBrowserSession) youtubeLibraryAccountKey else ""
-                            youtubePlaylistsBusy = true
-                            youtubePlaylistsMessage = ""
-                            onRequestYouTubePlaylists { result ->
-                                youtubePlaylistsBusy = false
-                                val sameIdentity = if (requestedBrowserSession) {
-                                    currentBrowserSessionConnected && currentGoogleAccountEmail.isBlank() &&
-                                        currentYoutubeLibraryAccountKey == requestedBrowserLibraryKey
-                                } else currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)
-                                if (sameIdentity) {
-                                    result.onSuccess { playlists ->
-                                        youtubePlaylists = playlists
-                                        youtubePlaylistsMessage = context.getString(R.string.youtube_playlists_loaded, playlists.size)
-                                    }.onFailure { failure ->
-                                        youtubePlaylistsMessage = failure.message ?: context.getString(R.string.youtube_playlists_failed)
-                                    }
-                                } else {
-                                    youtubePlaylists = emptyList()
-                                    youtubePlaylistsMessage = context.getString(R.string.youtube_playlists_failed)
-                                }
-                            }
-                        }
+                        loadYouTubePlaylists()
                     },
                     onBack = navigateBack,
                     onPlay = { video ->

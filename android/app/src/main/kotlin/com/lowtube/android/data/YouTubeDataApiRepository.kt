@@ -222,6 +222,41 @@ class YouTubeDataApiRepository {
         result.toList()
     }
 
+    /** Adds one public video to a playlist owned by the signed-in account. */
+    suspend fun addVideoToPlaylist(accessToken: String, playlistId: String, videoId: String) = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(PLAYLIST_ID.matches(playlistId)) { "This YouTube playlist has an invalid ID." }
+        require(VIDEO_ID.matches(videoId)) { "This item is not a supported YouTube video." }
+        val body = JSONObject()
+            .put("snippet", JSONObject()
+                .put("playlistId", playlistId)
+                .put("resourceId", JSONObject()
+                    .put("kind", "youtube#video")
+                    .put("videoId", videoId)))
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("www.googleapis.com")
+            .addPathSegments("youtube/v3/playlistItems")
+            .addQueryParameter("part", "snippet")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .post(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val errorBody = readErrorBody(response)
+                throw IOException(playlistMutationError(response.code, errorBody))
+            }
+        }
+    }
+
     suspend fun setSubscription(accessToken: String, channelId: String, subscribe: Boolean) = withContext(Dispatchers.IO) {
         require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
             "Google authorization is missing. Try again."
@@ -487,6 +522,15 @@ class YouTubeDataApiRepository {
             404 -> "This YouTube subscription could not be found. Sync and try again."
             else -> "YouTube could not change the subscription (HTTP $statusCode). Try again later."
         }
+    }
+
+    private fun playlistMutationError(statusCode: Int, body: String): String = when {
+        body.contains("videoAlreadyInPlaylist") -> "This video is already in that YouTube playlist."
+        body.contains("playlistItemLimitExceeded") -> "This YouTube playlist has reached its item limit."
+        body.contains("playlistNotFound") || statusCode == 404 -> "This YouTube playlist is no longer available. Reload the playlist list."
+        statusCode == 401 -> "YouTube authorization expired. Try saving the video again."
+        statusCode == 403 -> "YouTube denied access to change this playlist. Check account permission and YouTube API access."
+        else -> "YouTube could not save this video to the playlist (HTTP $statusCode). Try again later."
     }
 
     private fun commentMutationError(statusCode: Int, reason: String): String = when {

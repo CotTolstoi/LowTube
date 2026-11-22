@@ -233,6 +233,7 @@
     <string name="save_to_playlist">Сохранить в плейлист</string>
     <string name="no_local_playlists">Локальных плейлистов пока нет. Создайте его в Библиотеке.</string>
     <string name="saved_to_playlist">Сохранено в плейлист</string>
+    <string name="saved_to_youtube_playlist">Сохранено в плейлист YouTube</string>
     <string name="follow">Подписаться</string>
     <string name="followed">Вы подписаны</string>
     <string name="youtube_subscription_change_failed">Не удалось изменить подписку YouTube. Проверьте разрешение для аккаунта и соединение и попробуйте снова.</string>

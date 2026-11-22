@@ -103,6 +103,7 @@ import com.lowtube.android.R
 import com.lowtube.android.AppLocale
 import com.lowtube.android.model.VideoItem
 import com.lowtube.android.model.LocalPlaylist
+import com.lowtube.android.model.YouTubePlaylist
 import com.lowtube.android.model.DownloadFormatOption
 import com.lowtube.android.data.LocalLibraryRepository
 import com.lowtube.android.data.LocalSearchHistoryRepository
@@ -124,6 +125,10 @@ import kotlinx.coroutines.withContext
 fun LowTubeSearchScreen(
     googleAccountName: String,
     googleAccountEmail: String,
+    youtubeAccountPlaylists: List<YouTubePlaylist> = emptyList(),
+    youtubeAccountPlaylistsBusy: Boolean = false,
+    onLoadYouTubeAccountPlaylists: () -> Unit = {},
+    onAddVideoToYouTubePlaylist: (VideoItem, String) -> Unit = { _, _ -> },
     youtubeLibraryAccountKey: String = googleAccountEmail,
     googleAccountAvatarUrl: String = "",
     googleAccountMessage: String,
@@ -947,13 +952,39 @@ fun LowTubeSearchScreen(
                             Text(stringResource(R.string.youtube_watch_later))
                         }
                     }
-                    if (localPlaylists.isEmpty()) {
-                        Text(stringResource(R.string.no_local_playlists), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                            items(localPlaylists, key = { it.id }) { playlist ->
+                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                        item(key = "local-playlist-heading") { Text(stringResource(R.string.local_playlists)) }
+                        if (localPlaylists.isEmpty()) {
+                            item(key = "local-playlist-empty") {
+                                Text(stringResource(R.string.no_local_playlists), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else {
+                            items(localPlaylists, key = { "local:${it.id}" }) { playlist ->
                                 TextButton(onClick = { saveTarget = null; onSaveToPlaylist(video, playlist.id) }) {
                                     Text(playlist.name)
+                                }
+                            }
+                        }
+                        if (googleAccountEmail.isNotBlank()) {
+                            item(key = "youtube-playlist-heading") { Text(stringResource(R.string.youtube_playlists)) }
+                            if (youtubeAccountPlaylists.isEmpty()) {
+                                item(key = "youtube-playlist-load") {
+                                    if (youtubeAccountPlaylistsBusy) {
+                                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        TextButton(onClick = onLoadYouTubeAccountPlaylists) {
+                                            Text(stringResource(R.string.load_youtube_playlists))
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(youtubeAccountPlaylists, key = { "youtube:${it.id}" }) { playlist ->
+                                    TextButton(
+                                        enabled = !youtubeAccountPlaylistsBusy,
+                                        onClick = { saveTarget = null; onAddVideoToYouTubePlaylist(video, playlist.id) },
+                                    ) {
+                                        Text(playlist.title)
+                                    }
                                 }
                             }
                         }

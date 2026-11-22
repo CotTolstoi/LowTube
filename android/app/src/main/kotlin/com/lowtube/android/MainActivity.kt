@@ -284,6 +284,7 @@ class MainActivity : ComponentActivity() {
             onGoogleSignOut = ::signOutGoogle,
             onRequestYouTubeSync = ::syncYouTubeSubscriptions,
             onRequestYouTubePlaylists = ::loadYouTubePlaylists,
+            onAddYouTubePlaylistItem = ::addYouTubePlaylistItem,
             onRequestYouTubePlaylistVideos = ::loadYouTubePlaylistVideos,
             onRequestYouTubeHistoryPage = ::loadYouTubeHistoryPage,
             onRequestYouTubeHomePage = ::loadYouTubeHomePage,
@@ -758,6 +759,22 @@ class MainActivity : ComponentActivity() {
     } else {
       requestYouTubeReadData(youtubeDataApi::userPlaylists, completion)
     }
+  }
+
+  private fun addYouTubePlaylistItem(
+    playlistId: String,
+    videoId: String,
+    completion: (Result<Unit>) -> Unit,
+  ) {
+    if (googleAccountEmail.isBlank()) {
+      completion(Result.failure(IllegalStateException("Sign in with Google before changing a YouTube playlist.")))
+      return
+    }
+    requestYouTubeAuthorizedData(
+      YOUTUBE_MANAGE_SCOPE,
+      { accessToken -> youtubeDataApi.addVideoToPlaylist(accessToken, playlistId, videoId) },
+      completion,
+    )
   }
 
   private fun loadYouTubePlaylistVideos(
