@@ -468,6 +468,7 @@ internal fun ProfileTab(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val accountConnected = accountEmail.isNotBlank() || browserSessionConnected
     var showBrowserSessionGuide by remember { mutableStateOf(false) }
     val accountCard: @Composable () -> Unit = {
             Card(Modifier.fillMaxWidth()) {
@@ -541,11 +542,11 @@ internal fun ProfileTab(
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.youtube_history_title), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.youtube_history_experimental), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (accountEmail.isBlank()) {
+                    if (!accountConnected) {
                         Text(stringResource(R.string.youtube_history_sign_in_required), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(enabled = accountEmail.isNotBlank() && !youtubeHistoryBusy, onClick = { onLoadYouTubeHistory(true) }) {
+                        Button(enabled = accountConnected && !youtubeHistoryBusy, onClick = { onLoadYouTubeHistory(true) }) {
                             if (youtubeHistoryBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                             else Text(stringResource(R.string.youtube_history_refresh))
                         }
