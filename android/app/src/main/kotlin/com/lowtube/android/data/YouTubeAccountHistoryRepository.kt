@@ -47,9 +47,9 @@ internal class YouTubeAccountHistoryRepository(
 
     /** Experimental, read-only list of the signed-in user's playlists. */
     suspend fun playlists(session: YouTubeBrowserSession, language: String = "en") = withContext(Dispatchers.IO) {
-        require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+        if (!session.isAuthenticated()) throw YouTubeBrowserSessionExpiredException()
         val configuration = configuration(language, session)
-        if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
+        if (!configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
         val playlists = linkedMapOf<String, com.lowtube.android.model.YouTubePlaylist>()
         var continuation: String? = null
         repeat(MAX_PLAYLIST_PAGES) { pageIndex ->
@@ -82,10 +82,10 @@ internal class YouTubeAccountHistoryRepository(
         playlistId: String,
         language: String = "en",
     ): List<com.lowtube.android.model.VideoItem> = withContext(Dispatchers.IO) {
-        require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+        if (!session.isAuthenticated()) throw YouTubeBrowserSessionExpiredException()
         require(PLAYLIST_ID.matches(playlistId)) { "This YouTube playlist has an invalid ID." }
         val configuration = configuration(language, session)
-        if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
+        if (!configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
         val videos = linkedMapOf<String, com.lowtube.android.model.VideoItem>()
         var continuation: String? = null
         repeat(MAX_PLAYLIST_PAGES) { pageIndex ->
@@ -109,7 +109,7 @@ internal class YouTubeAccountHistoryRepository(
     }
 
     suspend fun verify(session: YouTubeBrowserSession): Boolean = withContext(Dispatchers.IO) {
-        require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+        if (!session.isAuthenticated()) throw YouTubeBrowserSessionExpiredException()
         val configuration = configuration("en", session)
         if (!configuration.loggedIn) return@withContext false
         val history = browse(session, configuration, HISTORY_BROWSE_ID, null, "en")
@@ -119,9 +119,9 @@ internal class YouTubeAccountHistoryRepository(
 
     /** Experimental, read-only account subscription list. YouTube may change this private endpoint. */
     suspend fun subscriptions(session: YouTubeBrowserSession, language: String = "en") = withContext(Dispatchers.IO) {
-        require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+        if (!session.isAuthenticated()) throw YouTubeBrowserSessionExpiredException()
         val configuration = configuration(language, session)
-        if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
+        if (!configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
         val subscriptions = linkedMapOf<String, String>()
         var continuation: String? = null
         repeat(MAX_SUBSCRIPTION_PAGES) { pageIndex ->
@@ -151,10 +151,10 @@ internal class YouTubeAccountHistoryRepository(
         subscribed: Boolean,
         language: String = "en",
     ) = withContext(Dispatchers.IO) {
-        require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+        if (!session.isAuthenticated()) throw YouTubeBrowserSessionExpiredException()
         require(CHANNEL_ID.matches(channelId)) { "This channel has an invalid YouTube channel ID." }
         val configuration = configuration(language, session)
-        if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
+        if (!configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
         val endpoint = if (subscribed) "subscribe" else "unsubscribe"
         val params = if (subscribed) SUBSCRIBE_PARAMS else UNSUBSCRIBE_PARAMS
         val clientContext = JSONObject()
@@ -214,10 +214,10 @@ internal class YouTubeAccountHistoryRepository(
     /** Adds/removes a video in the account's YouTube Watch later list after an explicit user action. */
     suspend fun editWatchLater(session: YouTubeBrowserSession, videoId: String, add: Boolean, language: String = "en") =
         withContext(Dispatchers.IO) {
-            require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+            if (!session.isAuthenticated()) throw YouTubeBrowserSessionExpiredException()
             require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
             val configuration = configuration(language, session)
-            if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
+            if (!configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
             val action = if (add) JSONObject().put("action", "ACTION_ADD_VIDEO").put("addedVideoId", videoId)
             else JSONObject().put("action", "ACTION_REMOVE_VIDEO_BY_VIDEO_ID").put("removedVideoId", videoId)
             val clientContext = JSONObject()
@@ -277,11 +277,11 @@ internal class YouTubeAccountHistoryRepository(
     /** Sends the exact like command supplied by the authenticated WEB watch-next response. */
     suspend fun rateVideo(session: YouTubeBrowserSession, videoId: String, requested: String, language: String = "en") =
         withContext(Dispatchers.IO) {
-            require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+            if (!session.isAuthenticated()) throw YouTubeBrowserSessionExpiredException()
             require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
             require(requested == "LIKE" || requested == "DISLIKE") { "Choose Like or Dislike." }
             val configuration = configuration(language, session)
-            if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
+            if (!configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
             val context = clientContext(configuration, language)
             val nextBody = JSONObject()
                 .put("context", JSONObject().put("client", context))
@@ -430,13 +430,13 @@ internal class YouTubeAccountHistoryRepository(
         continuation: String?,
         language: String,
     ): com.lowtube.android.model.SearchPage = withContext(Dispatchers.IO) {
-        require(session.isAuthenticated()) { "The imported YouTube browser session has expired." }
+        if (!session.isAuthenticated()) throw YouTubeBrowserSessionExpiredException()
         val token = continuation?.trim()?.takeIf(String::isNotEmpty)
         require(token == null || token.length <= MAX_CONTINUATION_LENGTH) {
             "YouTube returned an invalid recommendation continuation. Reload recommendations."
         }
         val configuration = configuration(language, session)
-        if (!configuration.loggedIn) throw IOException("The imported YouTube browser session has expired. Import it again.")
+        if (!configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
         val root = browse(session, configuration, browseId, token, language)
         val page = pageParser.parseSearchPage(root)
         if (page.items.size > MAX_PAGE_ITEMS) throw IOException("YouTube returned too many account recommendations in one page.")
@@ -512,7 +512,10 @@ internal class YouTubeAccountHistoryRepository(
             if (response.request.url.host != YOUTUBE_HOST || response.request.url.scheme != "https") {
                 throw IOException("YouTube redirected the account-history request to an unexpected host.")
             }
-            if (!response.isSuccessful) throw historyHttpError(response.code)
+            if (!response.isSuccessful) {
+                if (cookieSession != null && response.code == 401) throw YouTubeBrowserSessionExpiredException()
+                throw historyHttpError(response.code)
+            }
             val responseBody = response.body ?: throw IOException("YouTube returned an empty account-history page.")
             if (responseBody.contentLength() > MAX_RESPONSE_BYTES) throw IOException("YouTube returned an oversized account-history page.")
             val root = JSONObject(readBounded(responseBody.byteStream(), MAX_RESPONSE_BYTES))
@@ -536,7 +539,10 @@ internal class YouTubeAccountHistoryRepository(
             if (response.request.url.host != YOUTUBE_HOST || response.request.url.scheme != "https") {
                 throw IOException("YouTube redirected the account-history configuration request to an unexpected host.")
             }
-            if (!response.isSuccessful) throw IOException("YouTube configuration request failed (HTTP ${response.code}).")
+            if (!response.isSuccessful) {
+                if (cookieSession != null && response.code == 401) throw YouTubeBrowserSessionExpiredException()
+                throw IOException("YouTube configuration request failed (HTTP ${response.code}).")
+            }
             val body = response.body ?: throw IOException("YouTube returned an empty configuration response.")
             if (body.contentLength() > MAX_CONFIGURATION_BYTES) throw IOException("YouTube configuration response is oversized.")
             val html = readBounded(body.byteStream(), MAX_CONFIGURATION_BYTES)
@@ -680,13 +686,14 @@ internal class YouTubeAccountHistoryRepository(
 
     private fun historyHttpError(status: Int): IOException = YouTubeAccountHistoryHttpException(status)
 
-    private fun subscriptionHttpError(status: Int): IOException = IOException(
-        when (status) {
+    private fun subscriptionHttpError(status: Int): IOException {
+        if (status == 401) return YouTubeBrowserSessionExpiredException()
+        return IOException(when (status) {
             400, 401, 403 -> "YouTube did not accept the imported session for this subscription change (HTTP $status)."
             429, 503 -> "YouTube temporarily limited subscription changes (HTTP $status)."
             else -> "YouTube subscription change failed (HTTP $status)."
-        },
-    )
+        })
+    }
 
     private companion object {
         const val YOUTUBE_HOST = "www.youtube.com"
@@ -728,4 +735,8 @@ internal class YouTubeAccountHistoryHttpException(val statusCode: Int) : IOExcep
         429, 503 -> "YouTube temporarily limited account-history requests (HTTP $statusCode)."
         else -> "YouTube account-history request failed (HTTP $statusCode)."
     },
+)
+
+internal class YouTubeBrowserSessionExpiredException : IOException(
+    "YouTube no longer accepts the imported browser session. Import a fresh session.",
 )

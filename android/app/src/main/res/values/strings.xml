@@ -34,6 +34,7 @@
     <string name="account_browser_session_file_failed">Could not read this file as a supported YouTube cookies.txt export. Choose a fresh Netscape-format export.</string>
     <string name="account_browser_session_verify_failed">YouTube did not confirm this session. Check the connection and choose a fresh cookies.txt export from a browser signed in to YouTube.</string>
     <string name="account_browser_session_store_failed">The session was verified but could not be saved securely on this device. Try importing it again.</string>
+    <string name="account_browser_session_expired">YouTube no longer accepts this browser session. Import a fresh cookies.txt export to reconnect.</string>
     <string name="account_sign_in">Sign in with Google</string>
     <string name="account_switch">Switch Google account</string>
     <string name="account_sign_out">Sign out</string>
