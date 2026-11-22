@@ -215,6 +215,7 @@ fun LowTubeSearchScreen(
     var downloadRequestGeneration by remember { mutableStateOf(0) }
     var moreMenuExpanded by rememberSaveable { mutableStateOf(false) }
     var followedChannelItems by remember(libraryRepository, youtubeLibraryAccountKey) { mutableStateOf(emptyList<VideoItem>()) }
+    var recentWatchHistoryItems by remember(libraryRepository, libraryRevision) { mutableStateOf(emptyList<VideoItem>()) }
     val language = currentLanguage()
     val emptySearchMessage = stringResource(R.string.search_empty_query)
     val requestFailedMessage = stringResource(R.string.request_failed_retry)
@@ -280,9 +281,13 @@ fun LowTubeSearchScreen(
     val searchGridState = rememberLazyGridState()
     val recommendationsGridState = rememberLazyGridState()
     val resultsGridState = if (selectedTab == "home") recommendationsGridState else searchGridState
-    val forYouItems = remember(state.items, state.isHome, selectedTab, homeTopicCategory, followedChannelItems) {
+    val forYouItems = remember(state.items, state.isHome, selectedTab, homeTopicCategory, followedChannelItems, recentWatchHistoryItems, activeHomePageLoader) {
         if (state.isHome && selectedTab == "home" && homeTopicCategory == "for_you") {
-            ForYouMixer.blend(state.items, followedChannelItems)
+            ForYouMixer.blend(
+                exploreItems = state.items,
+                followedChannelItems = followedChannelItems,
+                recentWatchHistory = recentWatchHistoryItems.takeIf { activeHomePageLoader == null }.orEmpty(),
+            )
         } else state.items
     }
     val channelBrowse = remember(state.query, selectedTab) {
@@ -400,7 +405,12 @@ fun LowTubeSearchScreen(
 
     LaunchedEffect(libraryRepository, libraryRevision, selectedTab, youtubeLibraryAccountKey) {
         if (selectedTab == "home") {
-            followedChannelItems = withContext(Dispatchers.IO) { libraryRepository.subscriptionFeed(youtubeLibraryAccountKey) }
+            val localProfile = withContext(Dispatchers.IO) {
+                libraryRepository.subscriptionFeed(youtubeLibraryAccountKey) to
+                    libraryRepository.watchHistory().take(ForYouMixer.MAX_HISTORY_ITEMS).map { it.video }
+            }
+            followedChannelItems = localProfile.first
+            recentWatchHistoryItems = localProfile.second
         }
     }
 
