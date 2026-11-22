@@ -74,6 +74,9 @@ import com.lowtube.android.ui.playback.MAX_SHORTS_SESSION_ITEMS
 import com.lowtube.android.ui.playback.loadShortsContinuation
 import com.lowtube.android.benchmark.DecoderBenchmarkScreen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -291,6 +294,7 @@ fun MainNavigation(
     var youtubeFeedRefreshBusy by remember(googleAccountEmail, youtubeBrowserSessionConnected, youtubeBrowserLibraryKey) {
         mutableStateOf(false)
     }
+    var youtubeFeedRefreshJob by remember { mutableStateOf<Job?>(null) }
     var youtubePlaylists by remember { mutableStateOf(emptyList<YouTubePlaylist>()) }
     var youtubePlaylistsMessage by remember { mutableStateOf("") }
     var youtubePlaylistsBusy by remember { mutableStateOf(false) }
@@ -300,6 +304,8 @@ fun MainNavigation(
     var youtubeHistoryBusy by remember { mutableStateOf(false) }
     var youtubeHistoryPageCount by remember { mutableIntStateOf(0) }
     LaunchedEffect(googleAccountEmail, youtubeBrowserSessionConnected, youtubeBrowserLibraryKey) {
+        youtubeFeedRefreshJob?.cancel()
+        youtubeFeedRefreshJob = null
         youtubePlaylists = emptyList()
         youtubePlaylistsMessage = ""
         youtubePlaylistsBusy = false
@@ -889,6 +895,9 @@ fun MainNavigation(
                     onGoogleSignIn = onGoogleSignIn,
                     onImportYouTubeBrowserSession = onImportYouTubeBrowserSession,
                     onGoogleSignOut = {
+                        youtubeFeedRefreshJob?.cancel()
+                        youtubeFeedRefreshJob = null
+                        youtubeFeedRefreshBusy = false
                         googleAccountEmail.takeIf(String::isNotBlank)?.let(library::clearYouTubeAccountSubscriptions)
                         libraryRevision++
                         youtubeSyncMessage = ""
@@ -918,7 +927,7 @@ fun MainNavigation(
                                         libraryRevision++
                                         youtubeFeedRefreshBusy = true
                                         youtubeSyncMessage = context.getString(R.string.youtube_sync_feed_loading, subscriptions.size)
-                                        scope.launch {
+                                        youtubeFeedRefreshJob = scope.launch {
                                             val identityStillMatches = {
                                                 if (browserSessionSync) {
                                                     currentGoogleAccountEmail.isBlank() && currentBrowserSessionConnected &&
@@ -955,7 +964,10 @@ fun MainNavigation(
                                                     )
                                                 }
                                             } finally {
-                                                youtubeFeedRefreshBusy = false
+                                                if (youtubeFeedRefreshJob == currentCoroutineContext()[Job]) {
+                                                    youtubeFeedRefreshJob = null
+                                                    if (identityStillMatches()) youtubeFeedRefreshBusy = false
+                                                }
                                             }
                                         }
                                     }

@@ -132,6 +132,12 @@ internal fun SubscriptionsTab(
         ) selectedChannel = ""
         if (categoryTarget?.id !in channelIds) categoryTarget = null
     }
+    LaunchedEffect(accountEmail) {
+        refreshJob?.cancel()
+        refreshJob = null
+        refreshMessage = null
+        refreshFailed = null
+    }
     val visibleVideos = remember(videos, selectedChannel, selectedCategory, selectedKind, categoryByChannel) {
         videos.filter {
             (selectedChannel.isBlank() || it.channelId == selectedChannel) &&

@@ -8,6 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -89,6 +91,7 @@ class LocalSubscriptionFeedRepository(
                             if (servicePaused.get()) return@withPermit null
                             try {
                                 val (items, usedBrowseFallback) = fetch(channel, language)
+                                currentCoroutineContext().ensureActive()
                                 if (library.replaceChannelFeed(channel.id, items, System.currentTimeMillis())) {
                                     wroteFeed.set(true)
                                     ChannelResult(channel, null, usedBrowseFallback)
@@ -103,6 +106,7 @@ class LocalSubscriptionFeedRepository(
                                         cooldownUntilMs.set(maxOf(cooldownUntilMs.get(), retryAt))
                                     }
                                 }
+                                currentCoroutineContext().ensureActive()
                                 runCatching { library.markChannelFeedAttempt(channel.id, System.currentTimeMillis()) }
                                 ChannelResult(channel, failure.message ?: "Feed unavailable", false)
                             }
