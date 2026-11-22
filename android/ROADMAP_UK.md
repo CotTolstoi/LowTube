@@ -8,6 +8,8 @@
 
 Після закриття — три idle point samples: CPU 0,0%, PSS 224,4–238,9 MiB, RSS 325,3–338,2 MiB, SwapPss 0,14–0,22 MiB. Перший зразок містив короткий перехідний вищий PSS; це точкові виміри, не benchmark.
 
+APK опубліковано у GitHub `android` commit `e7f0ebb`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.50.apk). Віддалений APK звірено з локальним: 24 825 973 bytes, SHA-256 `7187CFF717E774F6C461D7E4A9CFC5B52187897FC86EE7B4C167AE7AD459E74E`.
+
 ## Версія 0.1.49 — 2026-11-22
 
 ## Версія 0.1.49 — 2026-11-22
