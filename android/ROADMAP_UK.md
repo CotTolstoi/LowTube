@@ -6,6 +6,8 @@
 
 `:app:assembleDebug --offline --no-configuration-cache` успішна для armeabi-v7a, arm64-v8a та x86_64. `0.1.53-android-dev` (versionCode 54, minSdk 23) встановлено на Xiaomi Pad 6 і Android 6/API23 x86_64 AVD; MainActivity на обох відкрита. На планшеті вручну відкрито Profile та guide dialog у російській локалі; текст пояснював Netscape export, USB-перенесення, поводження з експортом як паролем і шифрування сесії. Сам cookie-файл не вибирався, сесія не імпортувалася і приватні account запити не надсилалися. MediaSession лишилася `IDLE`; плеєр не запускався. Післястартові три point samples Pad 6: CPU 0,0% у кожному, PSS 214,8–216,8 MiB, RSS 311,8–313,0 MiB, SwapPss 0,16 MiB. RAM системи: 5 611,7/1 031,1 MiB total/available (один зріз). Це короткі післястартові виміри, не benchmark.
 
+APK опубліковано у GitHub `android` commit `19f6b19`; [завантажити](https://github.com/CotTolstoi/LowTube/raw/refs/heads/android/LowTube-Android-debug-0.1.53.apk). Віддалений APK збігається з локальним: 24 846 461 bytes, SHA-256 `80DD02E642E96F2F50BD5C7C20BDC09643125110F55D89EB1D23172AF1F5A151`.
+
 ## Версія 0.1.52 — 2026-11-22
 
 Виправлено передачу HTTP User-Agent: раніше resolver визначав його для клієнта потоку, але PlaybackService завжди застосовував фіксований Windows Chrome User-Agent. Тепер User-Agent зберігається в metadata media item і використовується окремою MediaSource/DataSource фабрикою для відповідного потоку. Це усуває неузгодженість клієнтських заголовків, але не прибрало 403 конкретного direct `720p` формату.
