@@ -299,6 +299,7 @@
     <string name="video_hardware_yes">Да</string>
     <string name="video_hardware_no">Нет (программный декодер)</string>
     <string name="video_hardware_unknown">Неизвестно для этой версии Android или недоступно</string>
+    <string name="video_quality">Качество</string>
     <string name="audio_track">Аудиодорожка</string>
     <string name="external_audio_choose">Загрузить аудиофайл…</string>
     <string name="external_audio_loaded_menu">Внешнее аудио: %1$s</string>

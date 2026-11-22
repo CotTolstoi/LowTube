@@ -303,6 +303,7 @@
     <string name="video_hardware_yes">Yes</string>
     <string name="video_hardware_no">No (software decoder)</string>
     <string name="video_hardware_unknown">Unknown on this Android version or unavailable</string>
+    <string name="video_quality">Quality</string>
     <string name="audio_track">Audio track</string>
     <string name="external_audio_choose">Load audio file…</string>
     <string name="external_audio_loaded_menu">External audio: %1$s</string>

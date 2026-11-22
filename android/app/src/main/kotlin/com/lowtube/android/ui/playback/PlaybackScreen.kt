@@ -108,6 +108,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.isActive
+import kotlin.math.roundToInt
 
 private val YOUTUBE_COMMENT_VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
 
@@ -178,12 +179,14 @@ fun PlaybackScreen(
     var watchLaterBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var watchLaterMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
     var speedMenuExpanded by remember { mutableStateOf(false) }
+    var qualityMenuExpanded by remember { mutableStateOf(false) }
     var audioMenuExpanded by remember { mutableStateOf(false) }
     var subtitleMenuExpanded by remember { mutableStateOf(false) }
     var fullScreen by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
     var externalAudioUri by rememberSaveable(video.id, localAudioTrack?.uri) { mutableStateOf("") }
     var externalAudioLabel by rememberSaveable(video.id, localAudioTrack?.uri) { mutableStateOf("") }
     var externalSubtitleUri by rememberSaveable(video.id, localAudioTrack?.uri) { mutableStateOf("") }
+    var availableVideoTracks by remember { mutableStateOf(emptyList<TrackOption>()) }
     var availableAudioTracks by remember { mutableStateOf(emptyList<TrackOption>()) }
     var availableSubtitleTracks by remember { mutableStateOf(emptyList<TrackOption>()) }
     var loading by remember(video.id, playbackRequestId) { mutableStateOf(true) }
@@ -420,6 +423,7 @@ fun PlaybackScreen(
         object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
                 val active = controller ?: return
+                availableVideoTracks = videoTrackOptions(tracks, genericTrackLabel)
                 availableAudioTracks = trackOptions(tracks, C.TRACK_TYPE_AUDIO, active, genericTrackLabel)
                 availableSubtitleTracks = trackOptions(tracks, C.TRACK_TYPE_TEXT, active, genericTrackLabel)
             }
@@ -1547,6 +1551,41 @@ fun PlaybackScreen(
                     }
                 }
                 androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (localAudioTrack == null && (localVideoSource != null || !playbackPreferences.audioOnly)) {
+                        androidx.compose.foundation.layout.Box {
+                            TextButton(
+                                onClick = { qualityMenuExpanded = true },
+                                enabled = controller != null,
+                            ) {
+                                Text(stringResource(R.string.video_quality))
+                            }
+                            DropdownMenu(expanded = qualityMenuExpanded, onDismissRequest = { qualityMenuExpanded = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.track_auto)) },
+                                    enabled = controller != null,
+                                    onClick = {
+                                        qualityMenuExpanded = false
+                                        controller?.let { active ->
+                                            active.trackSelectionParameters = active.trackSelectionParameters.buildUpon()
+                                                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                                                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                                                .build()
+                                        }
+                                    },
+                                )
+                                availableVideoTracks.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = { Text(option.label) },
+                                        enabled = controller != null,
+                                        onClick = {
+                                            qualityMenuExpanded = false
+                                            updateTrackOverride(controller, C.TRACK_TYPE_VIDEO, option)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     androidx.compose.foundation.layout.Box {
                         TextButton(
                             onClick = { audioMenuExpanded = true },
@@ -1691,6 +1730,50 @@ internal data class TrackOption(
     val index: Int,
     val label: String,
 )
+
+internal fun videoTrackOptions(tracks: Tracks, genericTrackLabel: String): List<TrackOption> {
+    data class Candidate(
+        val group: androidx.media3.common.TrackGroup,
+        val index: Int,
+        val height: Int,
+        val frameRate: Float,
+        val baseLabel: String,
+        val codecLabel: String,
+        val selected: Boolean,
+    )
+
+    val candidates = tracks.groups.flatMap { group ->
+        if (group.type != C.TRACK_TYPE_VIDEO) return@flatMap emptyList()
+        (0 until group.length).mapNotNull { index ->
+            if (!group.isTrackSupported(index)) return@mapNotNull null
+            val format = group.getTrackFormat(index)
+            val height = format.height.coerceAtLeast(0)
+            val frameRate = format.frameRate.takeIf { it.isFinite() && it > 0f } ?: 0f
+            val quality = if (height > 0) "${height}p" else format.label?.takeIf(String::isNotBlank)
+                ?: "$genericTrackLabel ${index + 1}"
+            val fps = frameRate.roundToInt().takeIf { it > 30 }
+            val baseLabel = if (fps == null) quality else "$quality $fps fps"
+            val codecLabel = when (format.codecs.orEmpty().substringBefore('.').lowercase(Locale.ROOT)) {
+                "avc1" -> "H.264"
+                "vp09" -> "VP9"
+                "av01" -> "AV1"
+                else -> format.codecs?.substringBefore('.')?.takeIf(String::isNotBlank).orEmpty()
+            }
+            Candidate(group.mediaTrackGroup, index, height, frameRate, baseLabel, codecLabel, group.isTrackSelected(index))
+        }
+    }
+    val repeatedLabels = candidates.groupingBy(Candidate::baseLabel).eachCount()
+    return candidates
+        .sortedWith(compareByDescending<Candidate> { it.height }.thenByDescending { it.frameRate }.thenBy { it.codecLabel })
+        .map { candidate ->
+            val codecSuffix = if (repeatedLabels[candidate.baseLabel] ?: 0 > 1 && candidate.codecLabel.isNotBlank()) {
+                " · ${candidate.codecLabel}"
+            } else ""
+            val selectedSuffix = if (candidate.selected) " ✓" else ""
+            TrackOption(candidate.group, candidate.index, candidate.baseLabel + codecSuffix + selectedSuffix)
+        }
+        .distinctBy { it.group to it.index }
+}
 
 internal fun remoteMediaItem(
     stream: ResolvedVideoStream,
