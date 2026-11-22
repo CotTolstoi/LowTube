@@ -57,7 +57,7 @@ private data class CachedRelatedVideoPage(
 )
 
 /** Guest catalogue client plus bounded public-stream resolution; private account data stays out of this layer. */
-class InnerTubeSearchRepository(context: Context? = null) {
+open class InnerTubeSearchRepository(context: Context? = null) {
     private val applicationContext = context?.applicationContext
     private val androidPlayerClientVersion by lazy(LazyThreadSafetyMode.NONE) {
         installedYouTubeClientVersion(applicationContext)
@@ -195,7 +195,7 @@ class InnerTubeSearchRepository(context: Context? = null) {
             }
         }
 
-    suspend fun recommendations(
+    open suspend fun recommendations(
         language: String = "en",
         topic: String = "science and technology",
         discoveryLanguage: String = "any",
