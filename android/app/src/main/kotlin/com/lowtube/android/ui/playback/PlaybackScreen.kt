@@ -714,7 +714,13 @@ fun PlaybackScreen(
     }
 
     DisposableEffect(controller, errorListener) {
-        controller?.addListener(errorListener)
+        controller?.let { active ->
+            active.addListener(errorListener)
+            // A controller may attach after MediaSession has already prepared the current item.
+            // In that case onTracksChanged is not guaranteed to run again, leaving quality and
+            // audio menus empty until the next item transition.
+            errorListener.onTracksChanged(active.currentTracks)
+        }
         onDispose {
             controller?.removeListener(errorListener)
         }
