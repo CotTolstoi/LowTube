@@ -202,6 +202,7 @@
     <string name="add_channel_help">Subscriptions stay on this device. You can paste a YouTube channel URL, @handle, or UC channel ID. Up to 100 channels.</string>
     <string name="channel_added">Channel added to local subscriptions</string>
     <string name="subscriptions_empty">No followed channels yet.</string>
+    <string name="find_channels">Find channels</string>
     <string name="unfollow">Unfollow</string>
     <string name="rename">Rename</string>
     <string name="rename_playlist">Rename playlist</string>

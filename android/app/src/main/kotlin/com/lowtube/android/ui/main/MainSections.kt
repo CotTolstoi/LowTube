@@ -91,6 +91,7 @@ internal fun SubscriptionsTab(
     youtubeSyncMessage: String,
     onSyncYouTubeSubscriptions: () -> Unit,
     onOpenProfile: () -> Unit,
+    onOpenSearch: () -> Unit,
     onAddChannel: (String) -> Unit,
     onBrowseChannel: (String) -> Unit,
     onPlay: (VideoItem) -> Unit,
@@ -322,7 +323,10 @@ internal fun SubscriptionsTab(
         if (channels.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Text(stringResource(R.string.subscriptions_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { channelInput = ""; addChannelDialog = true }, modifier = Modifier.padding(top = 12.dp)) {
+                Button(onClick = onOpenSearch, modifier = Modifier.padding(top = 12.dp)) {
+                    Text(stringResource(R.string.find_channels))
+                }
+                TextButton(onClick = { channelInput = ""; addChannelDialog = true }) {
                     Text(stringResource(R.string.add_channel))
                 }
             }

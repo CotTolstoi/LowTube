@@ -198,6 +198,7 @@
     <string name="add_channel_help">Подписки хранятся только на этом устройстве. Вставьте ссылку YouTube-канала, @handle или ID UC. До 100 каналов.</string>
     <string name="channel_added">Канал добавлен в локальные подписки</string>
     <string name="subscriptions_empty">Вы ещё не подписаны на каналы.</string>
+    <string name="find_channels">Найти каналы</string>
     <string name="unfollow">Отписаться</string>
     <string name="rename">Переименовать</string>
     <string name="rename_playlist">Переименовать плейлист</string>

@@ -13,6 +13,8 @@
 
 ## Перші знімки
 
+22.11.2026 16:58 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowTube `0.1.117` після оновлення, first-run setup/foreground: 5-секундний sample через `Measure-ResourceUsage.ps1` — CPU 1,4% одного ядра, PSS 172,6 MiB, RSS 184,2 MiB, peak RSS 185,5 MiB; системна RAM 5612/948 MiB total/available. `versionCode=118`, minSdk 23; `MainActivity` top-resumed. Відео й завантаження не запускалися. Це одиничний післявстановлювальний знімок, не benchmark.
+
 22.11.2026 16:48 UTC, Xiaomi Pad 6 (`23043RP34G`, Android 13/API33), LowTube `0.1.116` після оновлення, first-run setup/foreground: 5-секундний sample через `Measure-ResourceUsage.ps1` — CPU 0% одного ядра, PSS 161,5 MiB, RSS 175,3 MiB, peak RSS 183,7 MiB; системна RAM 5612/990 MiB total/available. `versionCode=117`, minSdk 23; `MainActivity` top-resumed. Відео й завантаження не запускалися. Це одиничний післявстановлювальний знімок, не benchmark.
 
 22.11.2026 16:10 UTC, LowTube `0.1.113` на Android 6/API23 x86_64 AVD після `adb install -r`, MainActivity foreground: 5-секундний sample — CPU 0% одного ядра, PSS 74,9 MiB, RSS 112,8 MiB, peak RSS 113,8 MiB; системна RAM 2002/975 MiB total/available. `versionCode=114`, minSdk 23; Activity лишилася resumed. Відео й завантаження не запускалися. Це одиничний emulator sample, не benchmark і не пряме порівняння з Pad 6.
