@@ -353,6 +353,30 @@ class SearchViewModel(
         while (homePages.size > MAX_HOME_PAGES) homePages.remove(homePages.keys.first())
     }
 
+    fun clearHomeCache(namespace: String? = null) {
+        val current = mutableState.value
+        if (namespace == null) {
+            homePages.clear()
+            if (current.isHome && current.homeCacheKey.isNotEmpty()) {
+                mutableState.value = current.copy(homeCacheKey = "")
+            }
+            return
+        }
+        val cleanNamespace = namespace.trim().take(128)
+        if (cleanNamespace.isEmpty()) {
+            homePages.keys.removeAll { key -> key.count { it == '|' } == 2 }
+            if (current.isHome && current.homeCacheKey.count { it == '|' } == 2) {
+                mutableState.value = current.copy(homeCacheKey = "")
+            }
+        } else {
+            val prefix = "$cleanNamespace|"
+            homePages.keys.removeAll { it.startsWith(prefix) }
+            if (current.isHome && current.homeCacheKey.startsWith(prefix)) {
+                mutableState.value = current.copy(homeCacheKey = "")
+            }
+        }
+    }
+
     companion object {
         private const val DEFAULT_EMPTY_SEARCH_MESSAGE = "Enter a video title or YouTube URL."
         private const val DEFAULT_REQUEST_FAILED_MESSAGE = "The request failed. Retry."

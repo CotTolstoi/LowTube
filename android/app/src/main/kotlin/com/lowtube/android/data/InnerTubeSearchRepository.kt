@@ -2018,8 +2018,8 @@ open class InnerTubeSearchRepository(context: Context? = null) {
         visit(value, 0)
         return urls.lastOrNull { candidate ->
             candidate.length <= 2_000 && runCatching {
-                val uri = Uri.parse(candidate)
-                uri.scheme == "https" && uri.host?.lowercase() in setOf("yt3.ggpht.com", "yt3.googleusercontent.com")
+                val url = okhttp3.HttpUrl.Companion.run { candidate.toHttpUrlOrNull() } ?: return@runCatching false
+                url.isHttps && url.host.lowercase() in setOf("yt3.ggpht.com", "yt3.googleusercontent.com")
             }.getOrDefault(false)
         }.orEmpty()
     }
@@ -2265,10 +2265,10 @@ open class InnerTubeSearchRepository(context: Context? = null) {
                     .lastOrNull(String::isNotBlank)
             }
             ?: return ""
-        val uri = Uri.parse(candidate)
-        val host = uri.host?.lowercase().orEmpty()
+        val url = okhttp3.HttpUrl.Companion.run { candidate.toHttpUrlOrNull() } ?: return ""
+        val host = url.host.lowercase()
         return candidate.takeIf {
-            uri.scheme == "https" && host in setOf("yt3.ggpht.com", "yt3.googleusercontent.com") && candidate.length <= 2_000
+            url.isHttps && host in setOf("yt3.ggpht.com", "yt3.googleusercontent.com") && candidate.length <= 2_000
         }.orEmpty()
     }
 

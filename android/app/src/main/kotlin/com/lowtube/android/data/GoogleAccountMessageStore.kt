@@ -6,7 +6,7 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 
 /** Keeps the last non-secret account status so it remains available for copying after recreation. */
-class GoogleAccountMessageStore(context: Context, fileName: String = DEFAULT_FILE_NAME) {
+class GoogleAccountMessageStore(context: Context, fileName: String = DEFAULT_FILE_NAME) : AccountMessageStore {
     private val messageFile: AtomicFile
 
     init {
@@ -14,11 +14,11 @@ class GoogleAccountMessageStore(context: Context, fileName: String = DEFAULT_FIL
         messageFile = AtomicFile(File(context.applicationContext.noBackupFilesDir, fileName))
     }
 
-    fun load(): String = runCatching {
+    override fun load(): String = runCatching {
         messageFile.openRead().bufferedReader(StandardCharsets.UTF_8).use { it.readText().take(MAX_MESSAGE_LENGTH) }
     }.getOrDefault("")
 
-    fun save(message: String) {
+    override fun save(message: String) {
         if (message.isBlank()) {
             messageFile.delete()
             return

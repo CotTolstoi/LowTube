@@ -14,7 +14,9 @@ import com.lowtube.android.model.YouTubeSubscription
 import java.util.UUID
 
 /** Local-only library. It never reads Android accounts, browser cookies, or private app data. */
-class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_NAME) : SQLiteOpenHelper(context, databaseName, null, DATABASE_VERSION) {
+class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_NAME) :
+    SQLiteOpenHelper(context, databaseName, null, DATABASE_VERSION),
+    AccountSubscriptionStore {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -174,7 +176,7 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         return (local + account).sortedBy { it.title.lowercase() }
     }
 
-    fun replaceYouTubeAccountSubscriptions(accountEmail: String, subscriptions: List<YouTubeSubscription>, syncedAt: Long = System.currentTimeMillis()) {
+    override fun replaceYouTubeAccountSubscriptions(accountEmail: String, subscriptions: List<YouTubeSubscription>, syncedAt: Long) {
         val owner = accountEmail.trim().lowercase()
         require(owner.isNotBlank() && owner.length <= MAX_ACCOUNT_EMAIL_LENGTH)
         require(subscriptions.size <= MAX_YOUTUBE_SUBSCRIPTIONS)
@@ -203,12 +205,12 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         } finally { db.endTransaction() }
     }
 
-    fun setYouTubeAccountSubscription(
+    override fun setYouTubeAccountSubscription(
         accountEmail: String,
         channelId: String,
         title: String,
         subscribed: Boolean,
-        syncedAt: Long = System.currentTimeMillis(),
+        syncedAt: Long,
     ) {
         val owner = accountEmail.trim().lowercase()
         require(owner.isNotBlank() && owner.length <= MAX_ACCOUNT_EMAIL_LENGTH)
@@ -244,7 +246,7 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         } finally { db.endTransaction() }
     }
 
-    fun clearYouTubeAccountSubscriptions(accountEmail: String) {
+    override fun clearYouTubeAccountSubscriptions(accountEmail: String) {
         val owner = accountEmail.trim().lowercase()
         require(owner.isNotBlank() && owner.length <= MAX_ACCOUNT_EMAIL_LENGTH)
         val db = writableDatabase

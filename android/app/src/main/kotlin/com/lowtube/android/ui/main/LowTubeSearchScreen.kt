@@ -107,9 +107,6 @@ import com.lowtube.android.model.YouTubePlaylist
 import com.lowtube.android.model.DownloadFormatOption
 import com.lowtube.android.data.LocalLibraryRepository
 import com.lowtube.android.data.LocalSearchHistoryRepository
-import com.lowtube.android.data.YouTubeAccountHistoryRepository
-import com.lowtube.android.data.YouTubeBrowserSessionStore
-import com.lowtube.android.data.YouTubeBrowserSessionExpiredException
 import com.lowtube.android.data.YouTubeSearchSuggestions
 import com.lowtube.android.ui.playback.MiniPlayerBar
 import kotlin.math.roundToInt
@@ -146,6 +143,8 @@ fun LowTubeSearchScreen(
         completion(Result.failure(IllegalStateException("Google account recommendations are unavailable.")))
     },
     onBrowserSessionExpired: (String) -> Unit = {},
+    youtubeWatchLaterBusy: Boolean = false,
+    onHomePersonalizedSourceChanged: (Boolean) -> Unit = {},
     onGoogleSignIn: () -> Unit,
     onImportYouTubeBrowserSession: () -> Unit = {},
     onGoogleSignOut: () -> Unit,
@@ -196,8 +195,7 @@ fun LowTubeSearchScreen(
     val lowtubePreferences = remember(context) {
         context.getSharedPreferences("lowtube_settings", android.content.Context.MODE_PRIVATE)
     }
-    val browserSessionStore = remember(context) { YouTubeBrowserSessionStore(context.applicationContext) }
-    val accountFeedRepository = remember { YouTubeAccountHistoryRepository() }
+    var previousLibraryAccountKey by remember { mutableStateOf(youtubeLibraryAccountKey) }
     var query by rememberSaveable { mutableStateOf(state.query) }
     var searchFocused by remember { mutableStateOf(false) }
     var searchSubmitted by remember { mutableStateOf(false) }
@@ -233,37 +231,21 @@ fun LowTubeSearchScreen(
         else -> discoveryTopic
     }
     val accountHomePageLoader: (suspend (String?) -> com.lowtube.android.model.SearchPage)? = remember(
-        browserSessionStore,
-        accountFeedRepository,
         youtubeBrowserSessionConnected,
         youtubeLibraryAccountKey,
         googleAccountEmail,
         onRequestYouTubeHomePage,
-        onBrowserSessionExpired,
     ) {
-        when {
-            googleAccountEmail.isNotBlank() -> {
-                { continuation ->
-                    suspendCancellableCoroutine { resultContinuation ->
-                        onRequestYouTubeHomePage(continuation) { result ->
-                            if (resultContinuation.isActive) resultContinuation.resumeWith(result)
-                        }
+        if (googleAccountEmail.isNotBlank() || (youtubeBrowserSessionConnected && youtubeLibraryAccountKey.isNotBlank())) {
+            { continuation ->
+                suspendCancellableCoroutine { resultContinuation ->
+                    onRequestYouTubeHomePage(continuation) { result ->
+                        if (resultContinuation.isActive) resultContinuation.resumeWith(result)
                     }
                 }
             }
-            youtubeBrowserSessionConnected && youtubeLibraryAccountKey.isNotBlank() -> {
-                { continuation ->
-                    try {
-                        val session = withContext(Dispatchers.IO) { browserSessionStore.load() }
-                            ?: throw YouTubeBrowserSessionExpiredException()
-                        accountFeedRepository.home(session, continuation, AppLocale.language(context))
-                    } catch (expired: YouTubeBrowserSessionExpiredException) {
-                        onBrowserSessionExpired(youtubeLibraryAccountKey)
-                        throw expired
-                    }
-            }
-            }
-            else -> null
+        } else {
+            null
         }
     }
     val activeHomePageLoader = accountHomePageLoader.takeIf { homeTopicCategory == "for_you" }
@@ -391,7 +373,18 @@ fun LowTubeSearchScreen(
         }
     }
 
-    LaunchedEffect(language, requestFailedMessage, selectedTab, homeDiscoveryTopic, discoveryLanguage, activeHomePageLoader) {
+    LaunchedEffect(youtubeLibraryAccountKey) {
+        if (previousLibraryAccountKey != youtubeLibraryAccountKey) {
+            previousLibraryAccountKey = youtubeLibraryAccountKey
+            viewModel.clearHomeCache()
+        }
+    }
+
+    LaunchedEffect(state.isHome, state.homeUsingPersonalizedSource) {
+        onHomePersonalizedSourceChanged(state.isHome && state.homeUsingPersonalizedSource)
+    }
+
+    LaunchedEffect(language, requestFailedMessage, selectedTab, homeDiscoveryTopic, discoveryLanguage, activeHomePageLoader, youtubeLibraryAccountKey) {
         if (selectedTab == "home") {
             loadCurrentHome(false)
         }
@@ -946,7 +939,7 @@ fun LowTubeSearchScreen(
                     }
                     if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank()) {
                         TextButton(
-                            enabled = !youtubeSyncBusy,
+                            enabled = !youtubeWatchLaterBusy,
                             onClick = { saveTarget = null; onSaveToYouTubeWatchLater(video) },
                         ) {
                             Text(stringResource(R.string.youtube_watch_later))

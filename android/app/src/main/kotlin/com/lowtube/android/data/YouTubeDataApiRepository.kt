@@ -1,13 +1,14 @@
 package com.lowtube.android.data
 
+import com.lowtube.android.model.SearchPage
 import com.lowtube.android.model.YouTubeSubscription
 import com.lowtube.android.model.YouTubePlaylist
 import com.lowtube.android.model.VideoItem
-import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
@@ -16,6 +17,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.URI
 import java.util.concurrent.TimeUnit
 
 data class GoogleAccountProfile(
@@ -31,27 +33,31 @@ internal object GoogleProfileAvatarPolicy {
 
     fun validate(raw: String): String {
         if (raw.isBlank() || raw.length > MAX_PICTURE_URL_LENGTH) return ""
-        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return ""
-        if (!uri.scheme.equals("https", ignoreCase = true) ||
-            uri.host?.lowercase() !in trustedHosts ||
-            !uri.userInfo.isNullOrBlank() ||
-            uri.port !in listOf(-1, 443) ||
-            !uri.path.orEmpty().startsWith("/")) return ""
-        return uri.toString()
+        val uri = runCatching { URI(raw) }.getOrNull() ?: return ""
+        if (uri.rawUserInfo != null) return ""
+        val url = raw.toHttpUrlOrNull() ?: return ""
+        if (!url.isHttps ||
+            url.host.lowercase() !in trustedHosts ||
+            url.username.isNotEmpty() ||
+            url.password.isNotEmpty() ||
+            url.port != 443 ||
+            !url.encodedPath.startsWith("/")) return ""
+        return url.toString()
     }
 }
 
 /** Reads the signed-in user's channel subscriptions through the official YouTube Data API. */
 class YouTubeDataApiRepository internal constructor(
     private val apiBaseUrl: HttpUrl,
+    private val openIdBaseUrl: HttpUrl = apiBaseUrl,
+    private val oauthBaseUrl: HttpUrl = apiBaseUrl,
+    private val client: OkHttpClient = defaultClient(),
 ) {
-    constructor() : this(DEFAULT_API_BASE_URL)
-
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .callTimeout(90, TimeUnit.SECONDS)
-        .build()
+    constructor() : this(
+        apiBaseUrl = DEFAULT_API_BASE_URL,
+        openIdBaseUrl = DEFAULT_OPENID_BASE_URL,
+        oauthBaseUrl = DEFAULT_OAUTH_BASE_URL,
+    )
 
     private fun apiUrlBuilder(): HttpUrl.Builder = apiBaseUrl.newBuilder()
 
@@ -59,8 +65,9 @@ class YouTubeDataApiRepository internal constructor(
         require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
             "Google authorization is missing. Try signing in again."
         }
+        val url = openIdBaseUrl.newBuilder().addPathSegments("v1/userinfo").build()
         val request = Request.Builder()
-            .url(USER_INFO_URL)
+            .url(url)
             .header("Authorization", "Bearer $accessToken")
             .header("Accept", "application/json")
             .get()
@@ -378,6 +385,86 @@ class YouTubeDataApiRepository internal constructor(
         result.toList()
     }
 
+    /** Reads one page of the signed-in user's Liked videos (`LL`). */
+    suspend fun likedVideos(accessToken: String, pageToken: String? = null): SearchPage = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Open Liked videos again."
+        }
+        val cleanPageToken = pageToken?.trim()?.takeIf(String::isNotEmpty)
+        require(cleanPageToken == null || (cleanPageToken.length <= MAX_PAGE_TOKEN_LENGTH && cleanPageToken.none { it == '\r' || it == '\n' })) {
+            "This Liked videos page token is invalid."
+        }
+        val url = apiUrlBuilder()
+            .addPathSegments("youtube/v3/videos")
+            .addQueryParameter("part", "snippet,contentDetails")
+            .addQueryParameter("myRating", "like")
+            .addQueryParameter("maxResults", PAGE_SIZE.toString())
+            .apply { if (cleanPageToken != null) addQueryParameter("pageToken", cleanPageToken) }
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException(apiError(response.code))
+            val body = response.body ?: throw IOException("YouTube returned an empty liked-videos response.")
+            if (body.contentLength() > MAX_PAGE_BYTES) throw IOException("YouTube returned an oversized liked-videos page.")
+            val json = JSONObject(readBounded(body.byteStream(), MAX_PAGE_BYTES))
+            val items = json.optJSONArray("items") ?: throw IOException("YouTube returned an invalid liked-videos response.")
+            val result = ArrayList<VideoItem>(items.length())
+            for (index in 0 until items.length()) {
+                val item = items.optJSONObject(index) ?: throw IOException("YouTube returned an invalid liked-video entry.")
+                val videoId = item.optString("id")
+                val snippet = item.optJSONObject("snippet")
+                val title = snippet?.optString("title").orEmpty().trim().take(MAX_TITLE_LENGTH)
+                val playableVideoId = videoId.takeIf(VIDEO_ID::matches)
+                val unavailable = snippet == null || playableVideoId == null || title.isBlank() ||
+                    title == "[Deleted video]" || title == "[Private video]"
+                val channelId = snippet?.optString("channelId")?.takeIf(CHANNEL_ID::matches).orEmpty()
+                val duration = if (unavailable) "" else formatIsoDuration(item.optJSONObject("contentDetails")?.optString("duration").orEmpty())
+                result += VideoItem(
+                    id = playableVideoId ?: "unavailable-liked-$index",
+                    title = title,
+                    channel = if (unavailable) "" else snippet.optString("channelTitle").trim().take(MAX_TITLE_LENGTH),
+                    channelId = if (unavailable) "" else channelId,
+                    published = if (unavailable) "" else snippet.optString("publishedAt").take(64),
+                    duration = duration,
+                    kind = if (unavailable) "unavailable" else "video",
+                    thumbnailUrl = if (unavailable) "" else "https://i.ytimg.com/vi/$playableVideoId/hqdefault.jpg",
+                    url = playableVideoId?.let { "https://www.youtube.com/watch?v=$it" }.orEmpty(),
+                )
+                if (result.size > MAX_PLAYLIST_VIDEOS) throw IOException("YouTube returned too many liked videos.")
+            }
+            SearchPage(
+                items = result,
+                continuation = json.optString("nextPageToken").takeIf(String::isNotBlank),
+            )
+        }
+    }
+
+    suspend fun videoRating(accessToken: String, videoId: String): String = withContext(Dispatchers.IO) {
+        require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
+            "Google authorization is missing. Try again."
+        }
+        require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
+        currentRating(accessToken, videoId)
+    }
+
+    private fun formatIsoDuration(raw: String): String {
+        val match = ISO_DURATION.matchEntire(raw.trim()) ?: return ""
+        val hours = match.groupValues[1].toIntOrNull() ?: 0
+        val minutes = match.groupValues[2].toIntOrNull() ?: 0
+        val seconds = match.groupValues[3].toIntOrNull() ?: 0
+        if (hours == 0 && minutes == 0 && seconds == 0) return ""
+        return if (hours > 0) {
+            "%d:%02d:%02d".format(hours, minutes, seconds)
+        } else {
+            "%d:%02d".format(minutes, seconds)
+        }
+    }
+
     /** Adds one public video to a playlist owned by the signed-in account. */
     suspend fun addVideoToPlaylist(accessToken: String, playlistId: String, videoId: String) = withContext(Dispatchers.IO) {
         require(accessToken.isNotBlank() && accessToken.length <= MAX_ACCESS_TOKEN_LENGTH) {
@@ -655,9 +742,7 @@ class YouTubeDataApiRepository internal constructor(
     }
 
     private fun unsubscribe(accessToken: String, channelId: String) {
-        val lookupUrl = HttpUrl.Builder()
-            .scheme("https")
-            .host("www.googleapis.com")
+        val lookupUrl = apiUrlBuilder()
             .addPathSegments("youtube/v3/subscriptions")
             .addQueryParameter("part", "id,snippet")
             .addQueryParameter("mine", "true")
@@ -685,9 +770,7 @@ class YouTubeDataApiRepository internal constructor(
                 .orEmpty()
         }
         if (subscriptionId.isBlank()) return
-        val deleteUrl = HttpUrl.Builder()
-            .scheme("https")
-            .host("www.googleapis.com")
+        val deleteUrl = apiUrlBuilder()
             .addPathSegments("youtube/v3/subscriptions")
             .addQueryParameter("id", subscriptionId)
             .build()
@@ -708,8 +791,9 @@ class YouTubeDataApiRepository internal constructor(
 
     suspend fun revokeAccess(accessToken: String): Boolean = withContext(Dispatchers.IO) {
         if (accessToken.isBlank() || accessToken.length > MAX_ACCESS_TOKEN_LENGTH) return@withContext false
+        val url = oauthBaseUrl.newBuilder().addPathSegments("revoke").build()
         val request = Request.Builder()
-            .url("https://oauth2.googleapis.com/revoke")
+            .url(url)
             .post(FormBody.Builder().add("token", accessToken).build())
             .build()
         client.newCall(request).execute().use { it.isSuccessful }
@@ -776,7 +860,13 @@ class YouTubeDataApiRepository internal constructor(
 
     companion object {
         private val DEFAULT_API_BASE_URL = "https://www.googleapis.com".toHttpUrl()
-        private const val USER_INFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
+        private val DEFAULT_OPENID_BASE_URL = "https://openidconnect.googleapis.com".toHttpUrl()
+        private val DEFAULT_OAUTH_BASE_URL = "https://oauth2.googleapis.com".toHttpUrl()
+        private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(90, TimeUnit.SECONDS)
+            .build()
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val PAGE_SIZE = 50
         private const val MAX_PAGES = 100
@@ -793,10 +883,12 @@ class YouTubeDataApiRepository internal constructor(
         private const val MAX_PODCAST_STATUS_LENGTH = 32
         private val ALLOWED_PLAYLIST_PRIVACY_STATUSES = setOf("private", "unlisted", "public")
         private const val MAX_ACCESS_TOKEN_LENGTH = 8192
+        private const val MAX_PAGE_TOKEN_LENGTH = 2048
         private const val MAX_COMMENT_CODE_POINTS = 10000
         private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
         private val PLAYLIST_ID = Regex("^[A-Za-z0-9_-]{1,256}$")
         private val VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
+        private val ISO_DURATION = Regex("^PT(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?$")
         private val COMMENT_THREAD_ID = Regex("^[A-Za-z0-9_-]{1,256}$")
         private val PLAYLIST_ITEM_ID = Regex("^[A-Za-z0-9_-]{1,128}$")
         private const val MAX_PLAYLIST_PAGES = 100
