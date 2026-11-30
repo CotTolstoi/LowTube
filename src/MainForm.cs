@@ -16,6 +16,7 @@ namespace LowTube {
         readonly Player player=new Player();
         CancellationTokenSource operation;
         CancellationTokenSource startupSessionRefresh;
+        Task startupRefreshTask=Task.FromResult(false);
         bool sessionRefreshNeedsSync;
         TextBox search,log;
         ListView videos;
@@ -107,6 +108,8 @@ namespace LowTube {
             videos.DoubleClick+=async delegate { if(operation==null) await Play(false); };
             videoHost=new Panel{Dock=DockStyle.Fill};videoHost.Controls.Add(videos);
             cards=new VideoGrid{Dock=DockStyle.Fill};cards.Activated+=async delegate{if(operation==null)await Play(false);};videoHost.Controls.Add(cards);
+            cards.SelectionChanged+=delegate{if(cards.Focused)WarmSelectedVideo();};
+            videos.SelectedIndexChanged+=delegate{if(!settings.CardView && videos.Focused)WarmSelectedVideo();};
             cards.Visible=settings.CardView;videos.Visible=!settings.CardView;layout.Controls.Add(videoHost,0,3);
             var actions=Flow();
             actions.Controls.Add(Button(L.T("▶ Video"),async delegate { await Play(false); },true));
@@ -138,15 +141,19 @@ namespace LowTube {
                 try{
                     var loaded=await Task.Run(delegate{return Json.Load(Path.Combine(Paths.Data,"history.json"),new List<Video>())??new List<Video>();});
                     if(closing)return;history=loaded.Where(v=>v!=null).Take(500).ToList();HistoryView(0);
-                    string missing=await Task.Run(delegate{foreach(string name in new[]{"yt-dlp","mpv","ffmpeg","ffprobe","qjs"})try{Paths.Tool(name);}catch(FileNotFoundException){return name;}return "";});
+                    string missing=await Task.Run(delegate{foreach(string name in new[]{"yt-dlp","mpv","ffmpeg","ffprobe"})try{Paths.Tool(name);}catch(FileNotFoundException){return name;}return File.Exists(JavaScriptRuntime.Executable)?"":"node";});
                     if(closing)return;if(missing.Length>0)Append(L.T("Close LowTube and run SETUP.cmd first. Internet access is required to install components."));
                     else if(!File.Exists(Path.Combine(Paths.Root,"tools","yt-dlp","yt-dlp.exe")))Append(L.T("For faster HDD startup, close LowTube and run UPDATE_YTDLP.cmd once."));
-                    if(settings.Auth=="saved" && SavedSession.Exists && !String.IsNullOrWhiteSpace(BrowserSessions.Profile(settings))){
-                        await RefreshSessionAtStartup();
-                    }else if(settings.Auth=="saved" && SavedSession.Exists && String.IsNullOrWhiteSpace(BrowserSessions.Profile(settings)))Append(L.T("Automatic session refresh needs a selected browser profile. Connect YouTube in Account."));
                 }catch(Exception e){if(!closing)Error(e);}
                 finally{initializing=false;if(!closing && !closePending){foreach(var control in locked)control.Enabled=true;UpdatePageButtons();StartupTrace.Mark("history and tool checks ready");}}
-                if(!closing && !closePending){StartFeeds();await StartupTrace.Save();}
+                if(!closing && !closePending){
+                    StartFeeds();
+                    if(settings.Auth=="saved" && SavedSession.Exists){
+                        if(!String.IsNullOrWhiteSpace(BrowserSessions.Profile(settings)))startupRefreshTask=RefreshSessionAtStartup();
+                        else Append(L.T("Automatic session refresh needs a selected browser profile. Connect YouTube in Account."));
+                    }
+                    await StartupTrace.Save();
+                }
                 if(!closing && !closePending)try{await player.Prepare(settings,Append);}catch(Exception e){if(!closing)Append(Rules.Redact(e.Message));}
             };
             player.PlaybackEnded+=(endedSession,preparedNext)=>{if(!closing && !IsDisposed)BeginInvoke(new Action(async delegate{try{await OnEnded(endedSession,preparedNext);}catch(Exception e){Error(e);}}));};
@@ -165,18 +172,30 @@ namespace LowTube {
         async Task RefreshSessionAtStartup(){
             var own=new CancellationTokenSource();startupSessionRefresh=own;own.CancelAfter(15000);
             try{
-                status.Text=L.T("Refreshing saved YouTube session…");
-                bool changed=await SavedSession.RefreshExistingBrowser(BrowserSessions.Browser(settings),BrowserSessions.Profile(settings),own.Token);
+                string browser=BrowserSessions.Browser(settings),profile=BrowserSessions.Profile(settings);
+                bool changed=await Task.Run(()=>SavedSession.RefreshExistingBrowser(browser,profile,own.Token));
                 if(closing || closePending)return;
-                sessionRefreshNeedsSync=changed;
+                if(changed){if(feedsReady)QueueSessionRefreshSync();else sessionRefreshNeedsSync=true;}
                 Append(L.T(changed?"Saved YouTube session refreshed from the selected browser.":"Saved YouTube session is already up to date."));
-            }catch(OperationCanceledException){if(!closing && !closePending)Append(L.T("Session refresh timed out; the previous session is unchanged."));}
+            }catch(OperationCanceledException){if(!closing && !closePending && !feedModal && operation==null)Append(L.T("Session refresh timed out; the previous session is unchanged."));}
             catch(Exception){if(!closing && !closePending)Append(L.T("Could not refresh the YouTube session. The previous session is unchanged; reconnect it in Account if needed."));}
             finally{if(startupSessionRefresh==own)startupSessionRefresh=null;own.Dispose();}
         }
+        async Task CancelStartupRefresh(){
+            if(startupSessionRefresh!=null)startupSessionRefresh.Cancel();
+            await startupRefreshTask;
+        }
         Button NavButton(string text,Action action){var b=Button(L.T(text),action,true);b.AutoSize=false;b.Size=new Size(174,42);b.TextAlign=ContentAlignment.MiddleLeft;b.Padding=new Padding(12,0,0,0);return b;}
         Video SelectedVideo(){return settings.CardView?cards.Selected:videos.SelectedItems.Count>0?(Video)videos.SelectedItems[0].Tag:null;}
-        void SetView(bool value){var selected=SelectedVideo();settings.CardView=value;cards.Visible=value;videos.Visible=!value;if(value)cards.SelectVideo(selected);else{foreach(ListViewItem item in videos.Items)item.Selected=Object.ReferenceEquals(item.Tag,selected);}SaveSettings();}
+        void SetView(bool value){
+            if(value==settings.CardView)return;
+            var selected=SelectedVideo();
+            settings.CardView=value;
+            RenderVideoView();
+            cards.Visible=value;videos.Visible=!value;
+            SelectRenderedVideo(selected==null?null:selected.Url);
+            SaveSettings();
+        }
         static FlowLayoutPanel Flow() { return new FlowLayoutPanel { Dock=DockStyle.Fill,WrapContents=false,AutoScroll=true,Margin=Padding.Empty }; }
         static Label Label(string text) { return new Label { Text=text,AutoSize=true,Margin=new Padding(3,8,4,0) }; }
         Button Button(string text,Action click,bool busy) {
@@ -188,9 +207,12 @@ namespace LowTube {
             c.Format+=delegate(object sender,ListControlConvertEventArgs e){string id=e.ListItem as string;if(id=="auto")e.Value=L.T("Automatic");else if(id=="no")e.Value=L.T("Software (no)");};
             c.Items.AddRange(items);c.SelectedItem=selected;if(c.SelectedIndex<0)c.SelectedIndex=0;return c;
         }
-        void SaveSettings() {
+        void ReadPlaybackControls() {
             settings.Height=Int32.Parse((string)quality.SelectedItem);settings.H264=avc.Checked;settings.Fps30=fps.Checked;
             settings.Decoder=(string)decoder.SelectedItem;settings.Renderer=(string)renderer.SelectedItem;
+        }
+        void SaveSettings() {
+            ReadPlaybackControls();
             Json.Save(Path.Combine(Paths.Data,"settings.json"),settings);
         }
         void Append(string text) {
@@ -200,11 +222,15 @@ namespace LowTube {
             log.AppendText(Rules.Redact(text).TrimEnd()+Environment.NewLine);
         }
         void Error(Exception e) { if(closing)return;Append(e.Message);Notify(L.T("Request failed. Click here for details.")+" "+e.Message); }
-        async Task Work(string title,Func<CancellationToken,Task> action) {
+        async Task WaitForPreload(){
+            if(preloadCancel!=null)preloadCancel.Cancel();
+            while(preparingNext)await Task.Delay(25);
+        }
+        async Task Work(string title,Func<CancellationToken,Task> action,bool playback=false) {
             if(operation!=null || initializing || closePending)return;
             operation=new CancellationTokenSource();var own=operation;
             foreach(var c in locked)c.Enabled=false;cancel.Enabled=true;status.Text=title;Notify(title);
-            try{if(preparingNext){if(preloadCancel!=null)preloadCancel.Cancel();while(preparingNext)await Task.Delay(25);}await PauseFeeds();SaveSettings();await action(own.Token);if(!closing){status.Text=L.T("Done");if(notice.Text==title)Notify(L.T("Done"));}}
+            try{if(!playback){CancelSelectedPreload();await WaitForPreload();await PauseFeeds();SaveSettings();}await action(own.Token);if(!closing){status.Text=L.T("Done");if(notice.Text==title)Notify(L.T("Done"));}}
             catch(OperationCanceledException){if(!closing){status.Text=L.T("Cancelled");Notify(status.Text);}}
             catch(Exception e){if(!closing){status.Text=L.T("Request failed");Error(e);}}
             finally{operation=null;own.Dispose();if(!closing){foreach(var c in locked)c.Enabled=true;cancel.Enabled=false;UpdatePageButtons();}}
@@ -233,6 +259,8 @@ namespace LowTube {
         }
         async Task Synchronize(){
             await Work(L.T("Synchronizing..."),async delegate(CancellationToken ct){
+                await CancelStartupRefresh();
+                ct.ThrowIfCancellationRequested();
                 string browser=BrowserSessions.Browser(settings),profile=BrowserSessions.Profile(settings);
                 if(String.IsNullOrWhiteSpace(profile) || !Directory.Exists(profile)){
                     var found=await Task.Run(()=>BrowserDiscovery.Detect(ct),ct);
@@ -311,13 +339,39 @@ namespace LowTube {
         void ShowVideos(IEnumerable<Video> list,string label) {
             displayRows=list.Where(v=>v!=null).ToList();displayedLabel=label;ApplyContentFilters();
         }
-        void ApplyContentFilters(bool preserve=false){
+        void ApplyContentFilters(){
+            CancelSelectedPreload();
             bool subscriptions=currentTarget==":local-subscriptions" || currentTarget==":youtube-subscriptions";
             if(channelFilter!=null)channelFilter.Visible=subscriptions;
-            var snapshot=ContentFeeds.Filter(displayRows,ContentKind,subscriptions?ChannelFilterId:"").ToList();cards.SetVideos(snapshot,preserve);feedTitle.Text=displayedLabel;
-            videos.BeginUpdate();videos.Items.Clear();foreach(var v in snapshot){var item=new ListViewItem(new[]{v.Title,v.Channel,v.Kind=="playlist"?L.T("Playlist"):v.LiveStatus=="is_live"?L.T("LIVE"):v.Duration,v.Date}){Tag=v};videos.Items.Add(item);}videos.EndUpdate();status.Text=displayedLabel;
+            filteredRows=ContentFeeds.Filter(displayRows,ContentKind,subscriptions?ChannelFilterId:"").ToList();
+            gridDirty=listDirty=true;
+            RenderVideoView();
+            feedTitle.Text=displayedLabel;status.Text=displayedLabel;
             UpdatePageButtons();
-            if(snapshot.Count==0 && displayRows.Count>0)status.Text=L.T("No matching content on this page. Try the next page or another filter.");
+            if(filteredRows.Count==0 && displayRows.Count>0)status.Text=L.T("No matching content on this page. Try the next page or another filter.");
+        }
+        List<Video> filteredRows=new List<Video>();
+        bool gridDirty,listDirty;
+        void RenderVideoView(){
+            if(settings.CardView){
+                if(gridDirty){cards.SetVideos(filteredRows);gridDirty=false;}
+            }else if(listDirty){
+                videos.BeginUpdate();
+                try{
+                    videos.Items.Clear();
+                    videos.Items.AddRange(filteredRows.Select(v=>new ListViewItem(new[]{
+                        v.Title,v.Channel,v.Kind=="playlist"?L.T("Playlist"):v.LiveStatus=="is_live"?L.T("LIVE"):v.Duration,v.Date
+                    }){Tag=v}).ToArray());
+                    listDirty=false;
+                }finally{videos.EndUpdate();}
+            }
+        }
+        void SelectRenderedVideo(string url){
+            if(settings.CardView)cards.SelectVideo(url==null?null:filteredRows.FirstOrDefault(v=>v.Url==url));
+            else{
+                videos.SelectedItems.Clear();
+                if(url!=null)foreach(ListViewItem item in videos.Items)if(((Video)item.Tag).Url==url){item.Selected=true;break;}
+            }
         }
         string SelectedUrl() {
             var chosen=SelectedVideo();if(chosen!=null)return chosen.Url;
@@ -325,20 +379,36 @@ namespace LowTube {
         }
         async Task Play(bool audio,Video requested=null,bool continuing=false) {
             if(stoppingPlayer || closePending || operation!=null)return;
-            await ResetContinuity();
             var selected=requested??SelectedVideo();string selectedUrl=selected==null?search.Text:selected.Url;
             if((selected!=null && selected.Kind=="playlist") || ContentFeeds.IsPlaylist(selectedUrl)){
-                await BeginPlaylist(selected,selectedUrl,audio);return;
+                await ResetContinuity();await BeginPlaylist(selected,selectedUrl,audio);return;
             }
+            ReadPlaybackControls();
+            var trace=StartupTrace.StartAttempt("play",settings,audio);
             await Work(audio?L.T("Resolving audio stream…"):L.T("Resolving video stream…"),async delegate(CancellationToken ct) {
-                var trace=StartupTrace.StartAttempt("play",settings,audio);
                 playbackStarting=true;try{
-                string url=selected==null?SelectedUrl():selected.Url;status.Text=L.T("Getting video information…");var backend=new Backend(settings,trace);var info=await backend.Resolve(url,audio,ct,Append);ct.ThrowIfCancellationRequested();
+                string url=selected==null?SelectedUrl():selected.Url;
+                status.Text=L.T("Getting video information…");
+                var backend=new Backend(settings,trace);
+                trace.Event("foreground stream resolution started");
+                // Join an extraction for this item before releasing the prefetch waiter.
+                if(catalogueWarmup!=null)catalogueWarmup.Cancel();
+                var resolution=backend.ResolvePlayback(url,audio,ct,Append,false,selected==null ||
+                    (selected.Kind!="live" && selected.LiveStatus!="is_live" && selected.LiveStatus!="is_upcoming"));
+                CancelSelectedPreload();
+                var cleanup=ResetContinuity();
+                var preload=WaitForPreload();
+                var feeds=PauseFeeds();
+                await Task.WhenAll(cleanup,preload,feeds,resolution);
+                ct.ThrowIfCancellationRequested();
+                trace.Event("stream resolution and background cleanup complete");
+                var info=await resolution;
                 if(!audio && settings.Fps30) Append(L.T("The 30 FPS limit can select 480p when higher quality is only available at 50/60 FPS. See Available formats."));
                 var media=Media.From(info,audio);await CapturePosition();
                 double resume=settings.ResumePlayback?ResumeRules.Position(resumePoints,url,media.IsLive):0;
                 resumeSession="";CloseAudioWindow();status.Text=L.T("Starting mpv…");
-                info=await StreamOpenRecovery.Open(info,settings.AutoRecover,()=>backend.Resolve(url,audio,ct,Append,false,true),async refreshed=>{var next=Media.From(refreshed,audio);await player.Start(settings,next,audio,Append,next.IsLive?0:resume,false,100,1,trace);if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}},()=>backend.InvalidateStreamCache(url),ct,()=>{trace.Event("stream open failed; one fresh metadata retry");Append(L.T("Stream opening failed. Refreshing links and retrying once…"));});
+                info=await StreamOpenRecovery.Open(info,settings.AutoRecover,()=>backend.AlternatePlayback(info,audio),backend.CanRefreshPlayback?(Func<Task<Dictionary<string,object>>>)(()=>backend.RefreshPlayback(url,audio,info,ct,Append)):null,async refreshed=>{var next=Media.From(refreshed,audio);await player.Start(settings,next,audio,Append,next.IsLive?0:resume,false,100,1,trace,ct);if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}},()=>backend.InvalidateStreamCache(url),ct,()=>{trace.Event("stream open failed; trying alternate playback");Append(L.T("Stream opening failed. Trying another stream…"));});
+                backend.RememberOpenedPlayback(url,audio,info);
                 media=Media.From(info,audio);playbackDetails=PlaybackDetails(info);Append(playbackDetails);
                 mediaTitle=media.Title;mediaAudio=audio;mediaUrl=url;mediaLive=media.IsLive;latestPlayback.Clear();resumeSession=player.Session;
                 if(resume>0)Notify(L.T("Resumed at {0}. Use Start over to replay.",Ui.Time(resume)));
@@ -349,7 +419,7 @@ namespace LowTube {
                 OpenCompactPlayer(info);RememberVideo(info,url);
                 Append(L.T(audio?"Audio is playing in the compact player. Closing it stops playback.":"Video is playing in mpv. N: next video; F4 / right-click: settings; Space: pause; F: fullscreen; I: statistics."));
                 }catch(OperationCanceledException){queuePlaybackCancelled=true;throw;}catch(Exception e){trace.Failure(e);throw;}finally{playbackStarting=false;StartupTrace.Flush();}
-            });
+            },true);
         }
         string PlaybackDetails(Dictionary<string,object> info){
             return L.T("Video ID: ")+Json.Str(info,"id")+L.T("\r\nSelected: ")+Rules.SelectedFormat(info)+
@@ -363,8 +433,17 @@ namespace LowTube {
             if(!player.Running || mediaAudio){Append(L.T("Start video playback first."));return;}
             videoSettingsOpen=true;string own=player.Session;
             try{
-                double speed=Number(await player.Command("get_property","speed"),1);
-                string actualDecoder="?";try{actualDecoder=Convert.ToString(await player.Command("get_property","hwdec-current"));}catch(Exception){}
+                Dictionary<string,object> snapshot;
+                double speed;string actualDecoder;
+                if(TryPlaybackSnapshot(own,out snapshot) && snapshot.ContainsKey("speed")){
+                    speed=Number(Json.Str(snapshot,"speed"),1);
+                    actualDecoder=Json.Str(snapshot,"hwdec-current","?");
+                }else{
+                    var currentSpeed=player.Command("get_property","speed");
+                    try{actualDecoder=Convert.ToString(await player.Command("get_property","hwdec-current"));}catch(Exception){actualDecoder="?";}
+                    speed=Number(await currentSpeed,1);
+                }
+                if(player.Session!=own || !player.Running)return;
                 using(var dialog=new VideoSettingsForm(settings,speed,actualDecoder)){
                     if(quickKey==null){if(dialog.ShowDialog(this)!=DialogResult.OK)return;}
                     else if(!dialog.SetQuickSelection(settings,speed,quickKey,quickValue))return;
@@ -374,14 +453,22 @@ namespace LowTube {
                     if(windowOnly){await player.Command("set_property","border",!settings.PlayerBorderless);await player.Command("set_property","ontop",settings.PlayerOnTop);await player.Command("set_property","speed",dialog.Speed);return;}
                     await Work(L.T("Applying video settings…"),async delegate(CancellationToken ct){
                         var trace=StartupTrace.StartAttempt("quality/settings change",settings,false);try{
-                        var backend=new Backend(settings,trace);var info=await backend.Resolve(mediaUrl,false,ct,Append);ct.ThrowIfCancellationRequested();
+                        var backend=new Backend(settings,trace);var info=await backend.ResolvePlayback(mediaUrl,false,ct,Append,false,!mediaLive);ct.ThrowIfCancellationRequested();
                         if(player.Session!=own || !player.Running){trace.Event("CANCELLED: player session changed");return;}
-                        double position=Number(await player.Command("get_property","time-pos"),0);
-                        bool paused=Object.Equals(await player.Command("get_property","pause"),true);
-                        double volume=Number(await player.Command("get_property","volume"),100);
+                        double position,volume;bool paused;
+                        if(TryPlaybackSnapshot(own,out snapshot) && new[]{"time-pos","pause","volume"}.All(snapshot.ContainsKey)){
+                            position=Number(Json.Str(snapshot,"time-pos"),0);
+                            paused=Json.Str(snapshot,"pause").Equals("true",StringComparison.OrdinalIgnoreCase);
+                            volume=Number(Json.Str(snapshot,"volume"),100);
+                        }else{
+                            var controls=await Task.WhenAll(player.Command("get_property","time-pos"),
+                                player.Command("get_property","pause"),player.Command("get_property","volume"));
+                            position=Number(controls[0],0);paused=Object.Equals(controls[1],true);volume=Number(controls[2],100);
+                        }
                         if(player.Session!=own){trace.Event("CANCELLED: player session changed");return;}ct.ThrowIfCancellationRequested();
-                        resumeSession="";info=await StreamOpenRecovery.Open(info,settings.AutoRecover,()=>backend.Resolve(mediaUrl,false,ct,Append,false,true),async refreshed=>{var next=Media.From(refreshed,false);await player.Start(settings,next,false,Append,next.IsLive?0:position,paused,volume,dialog.Speed,trace);if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}},()=>backend.InvalidateStreamCache(mediaUrl),ct,()=>{trace.Event("stream open failed after settings change; one fresh metadata retry");Append(L.T("Stream opening failed. Refreshing links and retrying once…"));});resumeSession=player.Session;latestPlayback.Clear();if(playbackWindow!=null)await player.Command("script-message","lowtube-status-visible","yes");
+                        resumeSession="";info=await StreamOpenRecovery.Open(info,settings.AutoRecover,()=>backend.AlternatePlayback(info,false),backend.CanRefreshPlayback?(Func<Task<Dictionary<string,object>>>)(()=>backend.RefreshPlayback(mediaUrl,false,info,ct,Append)):null,async refreshed=>{var next=Media.From(refreshed,false);await player.Start(settings,next,false,Append,next.IsLive?0:position,paused,volume,dialog.Speed,trace,ct);if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}},()=>backend.InvalidateStreamCache(mediaUrl),ct,()=>{trace.Event("stream open failed after settings change; trying alternate playback");Append(L.T("Stream opening failed. Trying another stream…"));});resumeSession=player.Session;latestPlayback.Clear();if(playbackWindow!=null)await player.Command("script-message","lowtube-status-visible","yes");
                         if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}
+                        backend.RememberOpenedPlayback(mediaUrl,false,info);
                         playbackDetails=PlaybackDetails(info);Append(playbackDetails);
                         Append(L.T("Video settings applied at {0}.",Ui.Time(position)));
                         }catch(Exception e){trace.Failure(e);throw;}finally{StartupTrace.Flush();}
@@ -449,7 +536,8 @@ namespace LowTube {
         void OpenFolder(){Directory.CreateDirectory(settings.DownloadFolder);Process.Start(new ProcessStartInfo(settings.DownloadFolder){UseShellExecute=true});}
         void UpdateAccountLabel(){accountLabel.Text=L.T(settings.Auth=="saved" && SavedSession.Exists?"Saved YouTube session":"Account: disconnected");}
         async void Account(){
-            string oldStamp=SavedSession.Stamp;feedModal=true;await PauseFeeds();
+            feedModal=true;CancelSelectedPreload();await CancelStartupRefresh();
+            string oldStamp=SavedSession.Stamp;await PauseFeeds();
             try{using(var dialog=new AccountForm(settings)){dialog.ShowDialog(this);Backend.ClearMetadataCache();SaveSettings();UpdateAccountLabel();}}finally{feedModal=false;recommendationCache.Clear();QueueFeedRefresh();}
             if(SavedSession.Exists && oldStamp!=SavedSession.Stamp)await Work(L.T("Synchronizing..."),async ct=>{await SyncFeeds(ct);});
         }
@@ -477,7 +565,7 @@ namespace LowTube {
                 flow.Controls.Add(Ui.Label("Background work: up to 4 requests per interval, with 120/60/30-second pauses. Date lookup: at most 1 per interval, visible videos only.",620));
                 var resumePlayback=new CheckBox{Text=L.T("Resume from last position"),Checked=settings.ResumePlayback,AutoSize=true};flow.Controls.Add(resumePlayback);
                 var autoRecover=new CheckBox{Text=L.T("Automatically restore interrupted streams (up to 2 attempts)"),Checked=settings.AutoRecover,AutoSize=true};flow.Controls.Add(autoRecover);
-                var preload=new CheckBox{Text=L.T("Prepare the next video 20 seconds before the end"),Checked=settings.PreloadNext,AutoSize=true};flow.Controls.Add(preload);
+                var preload=new CheckBox{Text=L.T("Prepare selected and upcoming videos"),Checked=settings.PreloadNext,AutoSize=true};flow.Controls.Add(preload);
                 flow.Controls.Add(Ui.Label("Theme",620));
                 var theme=Ui.Combo(new[]{L.T("Light"),L.T("Dark")},L.T(settings.Theme=="dark"?"Dark":"Light"),280);flow.Controls.Add(theme);
                 flow.Controls.Add(Ui.Label("Guest recommendations topic",620));
@@ -498,10 +586,10 @@ namespace LowTube {
                 flow.Controls.Add(Ui.Label("Video and separate audio each have a buffer. The memory cap can limit the requested seconds. A larger buffer does not increase the startup threshold.",620));
                 var report=Ui.Button("Startup report",delegate{ShowReport(L.T("Startup report"),StartupTrace.Report());});flow.Controls.Add(report);
                 var fresh=Ui.Button("Clear stream cache",delegate{Backend.ClearMetadataCache();MessageBox.Show(form,L.T("Stream cache cleared. The next playback will fetch fresh metadata."));});flow.Controls.Add(fresh);
-                var update=new Button{Text=L.T("Update components (after closing LowTube)"),AutoSize=true};update.Click+=delegate{MessageBox.Show(form,L.T("Close LowTube and run SETUP.cmd again to update yt-dlp, mpv, FFmpeg, Node.js and QuickJS. Internet access is required."));};flow.Controls.Add(update);
-                var clear=new Button{Text=L.T("Clear local history"),AutoSize=true};clear.Click+=delegate{history.Clear();watched.Clear();resumePoints.Clear();SaveResume();Json.Save(Path.Combine(Paths.Data,"history.json"),history);ShowVideos(history,L.T("Local history cleared"));};flow.Controls.Add(clear);
+                var update=new Button{Text=L.T("Update components (after closing LowTube)"),AutoSize=true};update.Click+=delegate{MessageBox.Show(form,L.T("Close LowTube and run SETUP.cmd again to update yt-dlp, mpv, FFmpeg, Node.js. Internet access is required."));};flow.Controls.Add(update);
+                var clear=new Button{Text=L.T("Clear local history"),AutoSize=true};clear.Click+=delegate{history.Clear();watched.Clear();resumePoints.Clear();SaveResume();SaveHistory();ShowVideos(history,L.T("Local history cleared"));};flow.Controls.Add(clear);
                 var help=new Button{Text=L.T("Open instructions"),AutoSize=true};help.Click+=delegate{Process.Start(new ProcessStartInfo(Path.Combine(Paths.Root,"README_"+(L.Language=="en"?"EN":L.Language=="ru"?"RU":"UK")+".txt")){UseShellExecute=true});};flow.Controls.Add(help);
-                var save=new Button{Text=L.T("Save"),AutoSize=true};save.Click+=delegate{try{string full=Path.GetFullPath(folder.Text.Trim());Directory.CreateDirectory(full);settings.DownloadFolder=full;buffer.Write(settings);settings.ResumePlayback=resumePlayback.Checked;settings.AutoRecover=autoRecover.Checked;settings.PreloadNext=preload.Checked;settings.DownloadLimitKiB=(int)downloadRate.Value;QueueChanged();settings.PageSize=(int)pageSizeInput.Value;settings.FeedPreset=feedPreset.SelectedIndex;nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);settings.Language=codes[language.SelectedIndex];settings.Theme=theme.SelectedIndex==1?"dark":"light";settings.DiscoveryTopic=topic.Text.Trim();settings.DiscoveryLanguage=LocalFeeds.LanguageCodes[recommendationLanguage.SelectedIndex];L.Set(settings.Language);Theme.Set(settings.Theme);SaveSettings();form.Close();}catch(Exception e){MessageBox.Show(form,e.Message);}};var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=45,Padding=new Padding(16,0,0,0)};footer.Controls.Add(save);form.Controls.Add(footer);form.AcceptButton=save;Ui.Attach(form);form.ShowDialog(this);
+                var save=new Button{Text=L.T("Save"),AutoSize=true};save.Click+=delegate{try{string full=Path.GetFullPath(folder.Text.Trim());Directory.CreateDirectory(full);settings.DownloadFolder=full;buffer.Write(settings);settings.ResumePlayback=resumePlayback.Checked;settings.AutoRecover=autoRecover.Checked;settings.PreloadNext=preload.Checked;if(!settings.PreloadNext)CancelSelectedPreload();settings.DownloadLimitKiB=(int)downloadRate.Value;QueueChanged();settings.PageSize=(int)pageSizeInput.Value;settings.FeedPreset=feedPreset.SelectedIndex;nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);settings.Language=codes[language.SelectedIndex];settings.Theme=theme.SelectedIndex==1?"dark":"light";settings.DiscoveryTopic=topic.Text.Trim();settings.DiscoveryLanguage=LocalFeeds.LanguageCodes[recommendationLanguage.SelectedIndex];L.Set(settings.Language);Theme.Set(settings.Theme);SaveSettings();form.Close();}catch(Exception e){MessageBox.Show(form,e.Message);}};var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=45,Padding=new Padding(16,0,0,0)};footer.Controls.Add(save);form.Controls.Add(footer);form.AcceptButton=save;Ui.Attach(form);form.ShowDialog(this);
             }
             }finally{feedModal=false;}
             if(PageSize!=previousSize){
@@ -603,7 +691,9 @@ namespace LowTube {
         }
     }
     public static class Program {
+        internal static bool NodeFirst { get; private set; }
         [STAThread] public static void Main(string[] args) {
+            NodeFirst=args.Contains("--node-first",StringComparer.Ordinal);
             StartupTrace.Begin();Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);StartupTrace.Mark("Windows styles ready");
             try{Application.Run(new MainForm());}catch(Exception e){MessageBox.Show(e.Message,L.T("LowTube — startup error"));}
         }

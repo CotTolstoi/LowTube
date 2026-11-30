@@ -13,24 +13,39 @@ namespace LowTube {
     public sealed class VideoGrid : ScrollableControl {
         List<Video> items=new List<Video>();
         readonly Dictionary<string,Image> images=new Dictionary<string,Image>();
-        readonly Queue<string> order=new Queue<string>();
-        readonly HashSet<string> pending=new HashSet<string>();
+        readonly LinkedList<string> order=new LinkedList<string>();
+        HashSet<string> pending=new HashSet<string>();
         readonly HashSet<string> failed=new HashSet<string>();
         readonly SemaphoreSlim slots=new SemaphoreSlim(2);
-        CancellationTokenSource lifetime=new CancellationTokenSource();
-        int selected=-1, columns=1, cellWidth=280, cellHeight=235, generation;
+        CancellationTokenSource pageRequests=new CancellationTokenSource();
+        int selected=-1, columns=1, cellWidth=280, cellHeight=235;
+        bool disposed;
         public event Action Activated;
+        public event Action SelectionChanged;
         public event Action<Video,Point> ContextRequested;
         public Func<Video,double> WatchProgress;
         public Video Selected {get{return selected>=0 && selected<items.Count?items[selected]:null;}}
         public VideoGrid(){DoubleBuffered=true;AutoScroll=true;TabStop=true;SetStyle(ControlStyles.Selectable,true);}
-        public void SetVideos(IEnumerable<Video> source,bool preserve=false){
-            generation++;items=source.Where(v=>v!=null).ToList();selected=-1;failed.Clear();
-            // Thumbnails never accumulate across pages or persist to disk.
-            if(preserve){var keep=new HashSet<string>(items.Select(v=>v.Id));foreach(string id in images.Keys.Where(id=>!keep.Contains(id)).ToArray()){images[id].Dispose();images.Remove(id);}order.Clear();foreach(string id in images.Keys)order.Enqueue(id);}
-            else{foreach(var img in images.Values)img.Dispose();images.Clear();order.Clear();}AutoScrollPosition=Point.Empty;Arrange();
+        public void SetVideos(IEnumerable<Video> source){
+            CancelPageRequests();
+            items=source.Where(v=>v!=null).ToList();selected=-1;failed.Clear();
+            AutoScrollPosition=Point.Empty;Arrange();
         }
-        public void SelectVideo(Video video){selected=items.IndexOf(video);Invalidate();}
+        void CancelPageRequests(){
+            pageRequests.Cancel();pageRequests.Dispose();
+            pageRequests=new CancellationTokenSource();
+            pending=new HashSet<string>();
+        }
+        protected override void OnVisibleChanged(EventArgs e){
+            base.OnVisibleChanged(e);
+            if(!Visible && !disposed)CancelPageRequests();
+        }
+        public void SelectVideo(Video video){ChangeSelection(items.IndexOf(video));Invalidate();}
+        void ChangeSelection(int index){
+            if(selected==index)return;
+            selected=index;
+            if(SelectionChanged!=null)SelectionChanged();
+        }
         void Arrange(){
             int width=Math.Max(230,ClientSize.Width-SystemInformation.VerticalScrollBarWidth-12);
             columns=Math.Max(1,width/260);cellWidth=width/columns;cellHeight=(cellWidth-20)*9/16+91;
@@ -40,13 +55,23 @@ namespace LowTube {
         protected override void OnScroll(ScrollEventArgs e){base.OnScroll(e);Invalidate();}
         Rectangle Card(int i){return new Rectangle(8+(i%columns)*cellWidth,8+(i/columns)*cellHeight+AutoScrollPosition.Y,cellWidth-16,cellHeight-12);}
         protected override void OnPaint(PaintEventArgs e){
-            base.OnPaint(e);e.Graphics.Clear(Theme.Window);
+            base.OnPaint(e);
+            using(var background=new SolidBrush(Theme.Window))e.Graphics.FillRectangle(background,e.ClipRectangle);
             if(items.Count==0){TextRenderer.DrawText(e.Graphics,L.T("Search for videos or open Recommendations"),Font,ClientRectangle,Theme.Text,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);return;}
-            for(int i=0;i<items.Count;i++){
-                Rectangle card=Card(i);if(!card.IntersectsWith(ClientRectangle))continue;
+            var clip=e.ClipRectangle;
+            int first,end;
+            CardRange(clip,out first,out end);
+            using(var surface=new SolidBrush(Theme.Surface))
+            for(int i=first;i<end;i++){
+                Rectangle card=Card(i);var outlineBounds=card;outlineBounds.Inflate(5,5);
+                if(!outlineBounds.IntersectsWith(clip))continue;
                 var video=items[i];var picture=new Rectangle(card.X,card.Y,card.Width,card.Width*9/16);
-                using(var brush=new SolidBrush(Theme.Surface))e.Graphics.FillRectangle(brush,picture);
-                Image img;if(images.TryGetValue(video.Id,out img))e.Graphics.DrawImage(img,picture);
+                e.Graphics.FillRectangle(surface,picture);
+                Image img;
+                if(images.TryGetValue(video.Id,out img)){
+                    e.Graphics.DrawImage(img,picture);
+                    order.Remove(video.Id);order.AddLast(video.Id);
+                }
                 else {TextRenderer.DrawText(e.Graphics,"▶",Font,picture,Theme.Text,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);Queue(video.Id);}
                 string badgeText=video.Kind=="playlist"?L.T("Playlist"):video.LiveStatus=="is_live"?L.T("LIVE"):video.Kind=="shorts"?L.T("Shorts"):video.Duration;
                 if(!String.IsNullOrWhiteSpace(badgeText) && badgeText!="—"){
@@ -62,16 +87,37 @@ namespace LowTube {
                 if(i==selected)using(var pen=new Pen(Color.FromArgb(220,30,40),2)){var outline=card;outline.Inflate(3,3);e.Graphics.DrawRectangle(pen,outline);}
             }
         }
+        void CardRange(Rectangle area,out int first,out int end){
+            int offset=AutoScrollPosition.Y+8;
+            first=Math.Min(items.Count,Math.Max(0,(area.Top-offset-5)/cellHeight)*columns);
+            end=Math.Min(items.Count,(Math.Max(0,area.Bottom-offset+5)/cellHeight+1)*columns);
+        }
         async void Queue(string id){
-            if(!Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{11}$") || pending.Contains(id) || failed.Contains(id) || lifetime.IsCancellationRequested)return;
-            pending.Add(id);int own=generation;var ct=lifetime.Token;Image image=null;
-            try {
+            if(disposed || !Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{11}$") || failed.Contains(id) || !pending.Add(id))return;
+            var requests=pending;var ct=pageRequests.Token;Image image=null;
+            try{
                 await slots.WaitAsync(ct);
-                try {if(own!=generation)return;image=await Task.Run(()=>Fetch(id,ct),ct);}finally{slots.Release();}
-                if(IsDisposed || ct.IsCancellationRequested || own!=generation){if(image!=null)image.Dispose();return;}
-                if(image!=null){while(images.Count>=64){string old=order.Dequeue();images[old].Dispose();images.Remove(old);}images[id]=image;order.Enqueue(id);image=null;}else failed.Add(id);
-            }catch(Exception){if(!IsDisposed && own==generation)failed.Add(id);if(image!=null)image.Dispose();}
-            finally{pending.Remove(id);if(!IsDisposed)Invalidate();}
+                try{
+                    ct.ThrowIfCancellationRequested();
+                    int first,end;CardRange(ClientRectangle,out first,out end);
+                    if(!items.Skip(first).Take(end-first).Any(v=>v.Id==id))return;
+                    image=await Task.Run(()=>Fetch(id,ct),ct);
+                }finally{slots.Release();}
+                if(disposed || ct.IsCancellationRequested)return;
+                if(image==null){failed.Add(id);return;}
+                if(images.Count>=64){
+                    string old=order.First.Value;order.RemoveFirst();
+                    images[old].Dispose();images.Remove(old);
+                }
+                images[id]=image;order.AddLast(id);image=null;
+                int start,stop;CardRange(ClientRectangle,out start,out stop);
+                for(int i=start;i<stop;i++)if(items[i].Id==id)Invalidate(Card(i));
+            }catch(Exception){
+                if(!disposed && !ct.IsCancellationRequested)failed.Add(id);
+            }finally{
+                requests.Remove(id);
+                if(image!=null)image.Dispose();
+            }
         }
         static Image Fetch(string id,CancellationToken ct){
             var req=(HttpWebRequest)WebRequest.Create("https://i.ytimg.com/vi/"+id+"/mqdefault.jpg");req.Timeout=8000;req.ReadWriteTimeout=8000;req.AllowAutoRedirect=false;
@@ -81,7 +127,7 @@ namespace LowTube {
             }
         }
         protected override void OnMouseDown(MouseEventArgs e){
-            Focus();selected=-1;for(int i=0;i<items.Count;i++)if(Card(i).Contains(e.Location)){selected=i;break;}Invalidate();base.OnMouseDown(e);
+            Focus();int hit=-1;for(int i=0;i<items.Count;i++)if(Card(i).Contains(e.Location)){hit=i;break;}ChangeSelection(hit);Invalidate();base.OnMouseDown(e);
         }
         protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);if(e.Button==MouseButtons.Right && Selected!=null && ContextRequested!=null)ContextRequested(Selected,e.Location);}
 
@@ -91,10 +137,17 @@ namespace LowTube {
             base.OnKeyDown(e);if(items.Count==0)return;
             if(e.KeyCode==Keys.Enter){if(Selected!=null && Activated!=null)Activated();e.Handled=true;return;}
             int change=e.KeyCode==Keys.Left?-1:e.KeyCode==Keys.Right?1:e.KeyCode==Keys.Up?-columns:e.KeyCode==Keys.Down?columns:0;
-            if(change==0)return;selected=selected<0?0:Math.Max(0,Math.Min(items.Count-1,selected+change));
+            if(change==0)return;ChangeSelection(selected<0?0:Math.Max(0,Math.Min(items.Count-1,selected+change)));
             var card=Card(selected);int scroll=-AutoScrollPosition.Y;if(card.Top<0)scroll+=card.Top-8;else if(card.Bottom>ClientSize.Height)scroll+=card.Bottom-ClientSize.Height+8;
             AutoScrollPosition=new Point(0,Math.Max(0,scroll));Invalidate();e.Handled=true;
         }
-        protected override void Dispose(bool disposing){if(disposing){lifetime.Cancel();foreach(var img in images.Values)img.Dispose();images.Clear();}base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){
+            if(disposing && !disposed){
+                disposed=true;pageRequests.Cancel();pageRequests.Dispose();
+                foreach(var img in images.Values)img.Dispose();
+                images.Clear();order.Clear();
+            }
+            base.Dispose(disposing);
+        }
     }
 }

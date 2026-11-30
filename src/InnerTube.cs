@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -31,6 +32,8 @@ namespace LowTube {
         readonly Func<InnerTubeRequest,CancellationToken,Task<string>> send;
         readonly InnerTubeBackoff backoff;
         readonly Dictionary<string,ListState> lists=new Dictionary<string,ListState>();
+        readonly Dictionary<string,Dictionary<string,object>> browseEndpoints=new Dictionary<string,Dictionary<string,object>>();
+        readonly Queue<string> endpointOrder=new Queue<string>();
         CookieContainer cookies=new CookieContainer(512,128,8192);
         Dictionary<string,object> context;
         string version="",visitor="",sessionIndex="0",pageId="";
@@ -63,26 +66,40 @@ namespace LowTube {
             }
         }
         public static void ClearCache(){lock(cacheGate)clients.Clear();}
+        internal Task Warm(CancellationToken ct){return Operation(ct,null,token=>Task.FromResult(true));}
+        static string Seconds(TimeSpan duration){return duration.TotalSeconds.ToString("0.000",CultureInfo.InvariantCulture)+" s";}
         async Task<T> Operation<T>(CancellationToken ct,Action<string> progress,Func<CancellationToken,Task<T>> action){
+            var clock=Stopwatch.StartNew();
             ct.ThrowIfCancellationRequested();await gate.WaitAsync(ct);
-            var clock=System.Diagnostics.Stopwatch.StartNew();
+            var queued=clock.Elapsed;
+            var configuredAt=queued;
             try{
                 using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct)){
                     timeout.CancelAfter(TimeSpan.FromSeconds(150));
                     try{
-                        await Configure(timeout.Token);T result=await action(timeout.Token);timeout.Token.ThrowIfCancellationRequested();return result;
+                        await Configure(timeout.Token);
+                        configuredAt=clock.Elapsed;
+                        T result=await action(timeout.Token);
+                        timeout.Token.ThrowIfCancellationRequested();
+                        return result;
                     }catch(Exception e){
                         ct.ThrowIfCancellationRequested();if(timeout.IsCancellationRequested)throw new TimeoutException(L.T("The server did not respond in time. Retry or update components."));
                         if(e is WebException || (e is IOException && !(e is InvalidDataException)))throw new InnerTubeException(InnerTubeFailure.Network,L.T("InnerTube request failed. Check your connection and retry."));
                         throw;
                     }
                 }
-            }finally{gate.Release();if(progress!=null)progress(L.T("InnerTube operation: {0:0.0} s",clock.Elapsed.TotalSeconds));}
+            }finally{
+                gate.Release();
+                if(progress!=null){
+                    StartupTrace.Mark("InnerTube timing: queue="+Seconds(queued)+", setup="+Seconds(configuredAt-queued)+", total="+Seconds(clock.Elapsed));
+                    progress(L.T("InnerTube operation: {0:0.0} s",clock.Elapsed.TotalSeconds));
+                }
+            }
         }
         async Task Configure(CancellationToken ct){
             if(context!=null && DateTime.UtcNow-configured<TimeSpan.FromMinutes(15))return;
             backoff.ThrowIfPaused();
-            context=null;lists.Clear();cookies=new CookieContainer(512,128,8192);
+            context=null;lists.Clear();browseEndpoints.Clear();endpointOrder.Clear();cookies=new CookieContainer(512,128,8192);
             if(authenticated){
                 string text;
                 if(settings.Auth=="saved")text=SavedSession.ReadCookies();
@@ -146,9 +163,15 @@ namespace LowTube {
                     if(auth.Length>0){request.Headers["Authorization"]=auth;request.Headers["X-Origin"]=Origin;request.Headers["X-Goog-AuthUser"]=sessionIndex;if(pageId.Length>0)request.Headers["X-Goog-PageId"]=pageId;}
                 }
             }
+            var clock=Stopwatch.StartNew();
+            string requestKind=body!=null && body.ContainsKey("continuation")?"continuation":
+                path.StartsWith("/?",StringComparison.Ordinal)?"bootstrap":
+                path.StartsWith("/watch?",StringComparison.Ordinal)?"watch":
+                path.StartsWith("/youtubei/v1/",StringComparison.Ordinal)?path.Substring(13).Split('?')[0]:"catalogue";
             try{return await send(request,ct);}
             catch(InnerTubeException error){backoff.Observe(error);throw;}
             catch(WebException){ct.ThrowIfCancellationRequested();throw new InnerTubeException(InnerTubeFailure.Network,L.T("InnerTube request failed. Check your connection and retry."));}
+            finally{StartupTrace.Mark("InnerTube "+requestKind+" HTTP: "+Seconds(clock.Elapsed));}
         }
         async Task<Dictionary<string,object>> Api(string api,Dictionary<string,object> body,CancellationToken ct){
             if(!new[]{"browse","search","navigation/resolve_url"}.Contains(api))throw new ArgumentException("Invalid catalogue endpoint.");
@@ -240,7 +263,7 @@ namespace LowTube {
             int requests=0;
             try{
                 if(state==null){
-                    state=new ListState();Dictionary<string,object> body;string search="",parameters="";
+                    state=new ListState();Dictionary<string,object> body,resolvedEndpoint=null;string search="",parameters="";
                     var match=Regex.Match(target,@"^ytsearch\d*:(.*)$",RegexOptions.Singleline);
                     if(match.Success)search=match.Groups[1].Value;
                     else if(target.StartsWith(":yt",StringComparison.Ordinal)){
@@ -255,13 +278,23 @@ namespace LowTube {
                         string playlist=QueueRules.PlaylistUrl(target);state.Api="browse";
                         if(playlist.Length>0)body=new Dictionary<string,object>{{"browseId","VL"+Query(new Uri(playlist),"list")}};
                         else{
-                            var endpoint=await Endpoint(target,ct);requests++;
-                            body=new Dictionary<string,object>(InnerTubeJson.Map(InnerTubeJson.At(endpoint,"browseEndpoint")));
-                            if(body.Count==0)throw new InvalidOperationException(L.T("InnerTube returned an unsupported response. Retry later."));
+                            Dictionary<string,object> endpoint;
+                            if(!browseEndpoints.TryGetValue(target,out endpoint)){
+                                var resolved=await Endpoint(target,ct);requests++;
+                                endpoint=InnerTubeJson.Map(InnerTubeJson.At(resolved,"browseEndpoint"));
+                                if(endpoint.Count==0)throw new InvalidOperationException(L.T("InnerTube returned an unsupported response. Retry later."));
+                                resolvedEndpoint=endpoint;
+                            }
+                            body=new Dictionary<string,object>(endpoint);
                         }
                     }
                     fetch:
                     var root=await Api(state.Api,body,ct);requests++;if(account)RequireAccount();Append(state,root,visibleKind,first);
+                    if(resolvedEndpoint!=null){
+                        if(endpointOrder.Count>=64)browseEndpoints.Remove(endpointOrder.Dequeue());
+                        browseEndpoints.Add(target,resolvedEndpoint);
+                        endpointOrder.Enqueue(target);
+                    }
                     if(lists.Count>=4)lists.Remove(lists.OrderBy(x=>x.Value.Created).First().Key);lists[key]=state;
                 }
                 while(!state.Ended && (target==":ytchannels" && visibleKind==null?state.Channels.Count:state.Offset+state.Items.Count)<first+size){

@@ -25,8 +25,7 @@ namespace LowTube {
             var button=NavButton("Local playlists",OpenLocalPlaylists);locked.Remove(button);nav.Controls.Add(button);
         }
         void RecordWatched(double pos,double duration,bool complete=false){WatchedRules.Record(watched,mediaUrl,pos,duration,mediaLive,complete);cards.Invalidate();}
-        void SaveWatched(){try{Json.Save(WatchedPath,watched.Values.OrderByDescending(x=>x.Updated).Take(5000).ToList());}catch(Exception e){Error(e);}}
-        void ClearWatched(Video video){watched.Remove(ResumeRules.Key(video.Url));resumePoints.RemoveAll(x=>x.Key==ResumeRules.Key(video.Url));SaveResume();SaveWatched();cards.Invalidate();}
+        void ClearWatched(Video video){watched.Remove(ResumeRules.Key(video.Url));resumePoints.RemoveAll(x=>x.Key==ResumeRules.Key(video.Url));SaveResume();cards.Invalidate();}
         void ShowVideoContext(Video video,Control owner,Point point){
             if(video==null)return;var menu=new ContextMenuStrip();
             Action<string,Action> item=(name,action)=>{var entry=menu.Items.Add(L.T(name));entry.Click+=delegate{try{action();}catch(Exception e){Error(e);}};};

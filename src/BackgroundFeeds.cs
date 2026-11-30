@@ -21,7 +21,7 @@ namespace LowTube {
         readonly HashSet<string> dateAttempts=new HashSet<string>();
         readonly Dictionary<string,DateTime> headChecks=new Dictionary<string,DateTime>();
         readonly CancellationTokenSource feedLifetime=new CancellationTokenSource();
-        CancellationTokenSource feedRequest;Task feedActive;
+        CancellationTokenSource feedRequest,catalogueWarmup;Task feedActive;
         System.Windows.Forms.Timer feedTimer;
         DateTime nextFeedRefresh=DateTime.MinValue,nextFeedJob=DateTime.MinValue;
         bool feedsReady,feedModal;int feedViewVersion,activeFeedPriority=9;
@@ -41,7 +41,22 @@ namespace LowTube {
                 try{if(DateTime.UtcNow>=nextFeedRefresh && feedActive==null)QueueFeedRefresh();await RunFeedJob();}
                 catch(Exception e){if(!closing)Append(L.T("Background update failed: {0}",e.Message));}
             };feedTimer.Start();
+            var warm=WarmCatalogue();
             if(currentTarget==":local-subscriptions" || currentTarget==":youtube-subscriptions")try{await SubscriptionView(currentTarget==":youtube-subscriptions",page);}catch(Exception e){Error(e);}
+            await warm;
+        }
+        async Task WarmCatalogue(){
+            if(operation!=null || closing || closePending)return;
+            using(var own=CancellationTokenSource.CreateLinkedTokenSource(feedLifetime.Token)){
+                catalogueWarmup=own;
+                own.CancelAfter(TimeSpan.FromSeconds(8));
+                try{
+                    var backend=new Backend(FeedSettings());
+                    await Task.Run(()=>backend.WarmCatalogue(own.Token));
+                }catch(OperationCanceledException){}
+                catch(Exception e){StartupTrace.Mark("InnerTube warmup failed: "+e.GetType().Name);}
+                finally{if(catalogueWarmup==own)catalogueWarmup=null;}
+            }
         }
         void QueueSessionRefreshSync(){
             string stamp=SavedSession.Stamp;var config=FeedSettings();
@@ -58,16 +73,22 @@ namespace LowTube {
         bool MatchesFeedView(FeedJob job){return job.Target==currentTarget && job.ViewKind==ContentKind && job.ViewPage==page;}
         void FeedNotice(FeedJob job,string text){Append(text);if(MatchesFeedView(job) && operation==null)status.Text=text;}
         void BeginFeedView(string label){
+            CancelSelectedPreload();
             // Only the currently requested view may bypass the automatic budget.
             foreach(var job in feedJobs.Where(x=>FeedQueuePolicy.IsManual(x.Priority)))job.Priority=job.Action==null?2:1;
             string text=L.T("Feed requested: {0}",label);status.Text=text;Append(text);
         }
-        void WakeFeedRequest(){
+        async void WakeFeedRequest(){
             if(!feedsReady){Append(L.T("Waiting for feed service initialization."));return;}
             if(feedActive!=null && feedRequest!=null && (!FeedQueuePolicy.IsManual(activeFeedPriority) || !activeFeedBatch.Any(MatchesFeedView))){
                 foreach(var job in activeFeedBatch.Where(x=>FeedQueuePolicy.IsManual(x.Priority)))job.Priority=job.Action==null?2:1;
                 Append(L.T("Pausing background work for the requested list."));feedRequest.Cancel();
             }
+            var active=feedActive;
+            try{
+                if(active!=null)await active;
+                if(feedJobs.Any(job=>FeedQueuePolicy.IsManual(job.Priority) && MatchesFeedView(job)))await RunFeedJob();
+            }catch(Exception e){if(!closing)Append(L.T("Background update failed: {0}",e.Message));}
         }
         void PromoteSubscriptionRequest(bool youtube,string kind,int viewPage){
             string scope=FeedScope(youtube),filter=ChannelFilterId;
@@ -111,7 +132,7 @@ namespace LowTube {
             if(feedActive!=null || operation!=null || recovering || preparingNext || feedModal || !feedsReady || closing || feedJobs.Count==0)return;
             var first=feedJobs.OrderBy(x=>x.Priority).First();
             bool demand=FeedQueuePolicy.IsManual(first.Priority);
-            if(!demand && BufferNeedsNetwork())return;
+            if(!demand && (selectionPreload!=null || BufferNeedsNetwork()))return;
             bool date=first.Key.StartsWith("date:",StringComparison.Ordinal);
             if(!demand && (DateTime.UtcNow<nextFeedJob || !feedBudget.CanStart(DateTime.UtcNow,FeedPreset.Get(settings.FeedPreset).Minutes,date)))return;
             if(!demand)feedBudget.Start(date);var clock=System.Diagnostics.Stopwatch.StartNew();
@@ -164,10 +185,13 @@ namespace LowTube {
             QueueMissingDates(rows.Skip(wantedPage*size).Take(size),scope,3);
         }
         void ShowVideosPreserving(IEnumerable<Video> rows,string label){
-            var selected=SelectedVideo();string url=selected==null?"":selected.Url;var scroll=cards.AutoScrollPosition;int top=videos.TopItem==null?0:videos.TopItem.Index;
-            displayRows=rows.Where(v=>v!=null).ToList();displayedLabel=label;ApplyContentFilters(true);var replacement=displayRows.FirstOrDefault(v=>v.Url==url);cards.SelectVideo(replacement);cards.AutoScrollPosition=new System.Drawing.Point(-scroll.X,-scroll.Y);
-            foreach(ListViewItem item in videos.Items)if(((Video)item.Tag).Url==url)item.Selected=true;
-            if(videos.Items.Count>0 && top<videos.Items.Count)videos.TopItem=videos.Items[top];
+            var selected=SelectedVideo();string url=selected==null?null:selected.Url;
+            var scroll=settings.CardView?cards.AutoScrollPosition:System.Drawing.Point.Empty;
+            int top=settings.CardView || videos.TopItem==null?0:videos.TopItem.Index;
+            ShowVideos(rows,label);
+            SelectRenderedVideo(url);
+            if(settings.CardView)cards.AutoScrollPosition=new System.Drawing.Point(-scroll.X,-scroll.Y);
+            else if(top<videos.Items.Count)videos.TopItem=videos.Items[top];
         }
         void QueueMissingDates(IEnumerable<Video> rows,string scope,int priority=4){
             if(feedJobs.Count(x=>x.Key.StartsWith("date:",StringComparison.Ordinal))>=25)return;
