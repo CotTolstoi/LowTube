@@ -145,7 +145,7 @@ namespace LowTube {
                 // Offline fixture triggers yt-dlp's normal cookie save, without contacting YouTube.
                 Json.Save(info,new{id="session-export",title="session-export",extractor="generic",webpage_url="https://www.youtube.com/",url="https://www.youtube.com/",ext="mp4"});
                 var args=new[]{"--ignore-config","--no-plugin-dirs","--no-js-runtimes","--cookies-from-browser",browserArgument,"--cookies",lease.FilePath,"--load-info-json",info,"--skip-download","--quiet","--no-warnings"};
-                var result=await Runner.Run(Paths.Tool("yt-dlp"),args,ct,90,true,null);ct.ThrowIfCancellationRequested();
+                var result=await ExtractorRuntime.Run(args,ct,90,true,null);ct.ThrowIfCancellationRequested();
                 if(result.Code!=0 || !File.Exists(lease.FilePath))throw new InvalidOperationException(BrowserSessions.CaptureError(result.Error));
                 return Filter(File.ReadAllText(lease.FilePath,Encoding.UTF8));
             }
