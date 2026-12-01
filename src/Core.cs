@@ -12,22 +12,12 @@ using System.Threading.Tasks;
 
 namespace LowTube {
     public static class JavaScriptRuntime {
-        public static string Normalize(string value) {
-            switch((value??"").Trim().ToLowerInvariant()) {
-                case "node22": return "node22";
-                case "deno": return "deno";
-                case "quickjs-classic": return "quickjs-classic";
-                case "quickjs": return "quickjs";
-                default: return "node22";
-            }
-        }
-        public static string Profile { get { return Normalize(Environment.GetEnvironmentVariable("LOWTUBE_JS_RUNTIME")); } }
+        public const string Profile="node22";
+        public static string Executable { get { return Path.Combine(Paths.Root,"tools","js","node22","node.exe"); } }
         public static string Argument {
             get {
-                string profile=Profile;
-                if(profile=="quickjs")return "quickjs:"+Paths.Tool("qjs");
-                string exe=profile=="node22"?"node.exe":profile=="deno"?"deno.exe":"qjs.exe";
-                return (profile=="node22"?"node":profile=="deno"?"deno":"quickjs")+":"+Path.Combine(Paths.Root,"tools","js",profile,exe);
+                if(!File.Exists(Executable))throw new FileNotFoundException(L.T("Not found: ")+"node"+L.T(".exe. Run SETUP.cmd in the LowTube folder."));
+                return "node:"+Executable;
             }
         }
     }
@@ -67,6 +57,7 @@ namespace LowTube {
         public string BrowserProfile = "";
         public string CookiesFile = "";
         public bool AuthMedia = false;
+        public string GuestPlaybackClients = "visionos,tv_samsung";
         public string DownloadFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "LowTube");
         public string DownloadFormat = "MP4 (H.264 + AAC)";
         public int DownloadHeight = 720;
@@ -99,6 +90,7 @@ namespace LowTube {
         public string Url = "";
         public string Duration = "";
         public string Date = "";
+        internal Video Copy(){return (Video)MemberwiseClone();}
         public static Video From(Dictionary<string, object> d) {
             string id = Json.Str(d, "id");
             string kind=ContentFeeds.Kind(d);
@@ -141,12 +133,17 @@ namespace LowTube {
         public static readonly string Root=AppDomain.CurrentDomain.BaseDirectory;
         public static readonly string Data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LowTube");
         public static string Tool(string name) {
+            string path=FindTool(name);
+            if(path!=null)return path;
+            throw new FileNotFoundException(L.T("Not found: ")+name+L.T(".exe. Run SETUP.cmd in the LowTube folder."));
+        }
+        public static string FindTool(string name) {
             string direct=Path.Combine(Root,"tools",name+".exe");
             string nested=Path.Combine(Root,"tools",name=="ffprobe"?"ffmpeg":name,name+".exe");
             if(name=="yt-dlp" && File.Exists(nested))return nested;
             if(File.Exists(direct)) return direct;
             if(File.Exists(nested)) return nested;
-            throw new FileNotFoundException(L.T("Not found: ")+name+L.T(".exe. Run SETUP.cmd in the LowTube folder."));
+            return null;
         }
     }
     public static class Rules {
@@ -318,17 +315,52 @@ namespace LowTube {
         readonly StartupTrace.Attempt trace;
         readonly InnerTubeClient catalogue;
         static readonly FormatCache metadata=new FormatCache();
+        Dictionary<string,object> embeddedRoot,embeddedSelection;
+        bool usedGuestNodeFallback;
+        const string GuestFastSuffix="\nguest-nojs";
+        const string GuestFastMarker="_lowtube_guest_nojs";
+        internal bool CanRefreshPlayback {get{return !usedGuestNodeFallback;}}
         public static void ClearMetadataCache(){metadata.Clear();InnerTubeClient.ClearCache();}
-        string CacheKey(string url){return String.Join("\n",new[]{url,JavaScriptRuntime.Profile,settings.AuthMedia.ToString(),settings.Auth,settings.FirefoxProfile,settings.BrowserName,settings.BrowserProfile,settings.CookiesFile,SavedSession.Stamp,File.Exists(settings.CookiesFile)?File.GetLastWriteTimeUtc(settings.CookiesFile).Ticks.ToString():""});}
-        public void InvalidateStreamCache(string url){metadata.Remove(CacheKey(Rules.YouTubeUrl(url)));}
+        string CacheKey(string url){
+            string id=ResumeRules.Key(url);
+            string mediaKey=(id.Length==0?url:id)+"\n"+JavaScriptRuntime.Profile;
+            if(!settings.AuthMedia || settings.Auth=="none")return mediaKey;
+            if(settings.Auth=="saved")return mediaKey+"\nsaved\n"+SavedSession.Stamp;
+            if(settings.Auth=="file"){
+                string stamp=File.Exists(settings.CookiesFile)?File.GetLastWriteTimeUtc(settings.CookiesFile).Ticks.ToString():"";
+                return mediaKey+"\nfile\n"+settings.CookiesFile+"\n"+stamp;
+            }
+            return mediaKey+"\n"+settings.Auth+"\n"+BrowserSessions.Browser(settings)+"\n"+BrowserSessions.Profile(settings);
+        }
+        bool GuestMedia {get{return !settings.AuthMedia || settings.Auth=="none";}}
+        string GuestNodeClients {
+            get {
+                string configured=(settings.GuestPlaybackClients??"").Trim();
+                return Regex.IsMatch(configured,@"^[a-z0-9_]+(?:,[a-z0-9_]+)*$")?configured:"";
+            }
+        }
+        static string ClientCacheSuffix(string clients){return clients.Length==0?"":"\nplayer_client="+clients;}
+        internal static object GuestWorkerOptions(Settings settings){
+            var backend=new Backend(settings);
+            return new{fast=backend.MetadataArguments(false,true,""),node=backend.MetadataArguments(false,false,backend.GuestNodeClients)};
+        }
+        public void InvalidateStreamCache(string url){
+            string key=CacheKey(Rules.YouTubeUrl(url));
+            metadata.Remove(key);
+            metadata.Remove(key+ClientCacheSuffix(GuestNodeClients));
+            metadata.Remove(key+"\nembedded");
+            metadata.Remove(key+GuestFastSuffix);
+        }
         public Backend(Settings s,StartupTrace.Attempt attempt=null):this(s,attempt,null){}
         public Backend(Settings s,StartupTrace.Attempt attempt,InnerTubeClient catalogue) { settings=s;trace=attempt;this.catalogue=catalogue; }
         InnerTubeClient Catalogue(bool authenticated,bool discovery=false){return catalogue??InnerTubeClient.For(settings,authenticated,discovery);}
-        List<string> Common(bool auth) {
-            return ExtractorArguments(settings,auth,Path.GetDirectoryName(Paths.Tool("ffmpeg")),JavaScriptRuntime.Argument);
+        List<string> Common(bool auth,bool noJs=false) {
+            return ExtractorArguments(settings,auth,Path.GetDirectoryName(Paths.Tool("ffmpeg")),noJs?null:JavaScriptRuntime.Argument);
         }
         static List<string> ExtractorArguments(Settings settings,bool auth,string ffmpegDirectory,string javascript) {
-            var a=new List<string>{"--ignore-config","--no-plugin-dirs","--encoding","utf-8","--no-colors","--socket-timeout","25","--retries","2","--extractor-retries","2","--no-js-runtimes","--js-runtimes",javascript,"--ffmpeg-location",ffmpegDirectory};
+            string retries=javascript==null?"0":"2";
+            var a=new List<string>{"--ignore-config","--no-plugin-dirs","--encoding","utf-8","--no-colors","--socket-timeout",javascript==null?"8":"25","--retries",retries,"--extractor-retries",retries,"--no-js-runtimes","--ffmpeg-location",ffmpegDirectory};
+            if(javascript!=null)a.AddRange(new[]{"--js-runtimes",javascript});
             if(auth && (settings.Auth=="firefox" || settings.Auth=="browser")) {
                 a.AddRange(new[]{"--cookies-from-browser",BrowserSessions.Argument(BrowserSessions.Browser(settings),BrowserSessions.Profile(settings))});
             } else if(auth && settings.Auth=="file") {
@@ -342,13 +374,14 @@ namespace LowTube {
             var clock=Stopwatch.StartNew();
             RunResult r;
             int cookieIndex=a.IndexOf("LOWTUBE_SAVED_SESSION");
-            if(cookieIndex>=0){if(trace!=null)trace.Event("saved session preparation started");using(var lease=new SavedSession.Lease(true)){if(trace!=null)trace.Event("saved session ready");a[cookieIndex]=lease.FilePath;r=await Runner.Run(Paths.Tool("yt-dlp"),a,ct,timeout,capture,progress,trace);}}
-            else r=await Runner.Run(Paths.Tool("yt-dlp"),a,ct,timeout,capture,progress,trace);
+            if(cookieIndex>=0){if(trace!=null)trace.Event("saved session preparation started");using(var lease=new SavedSession.Lease(true)){if(trace!=null)trace.Event("saved session ready");a[cookieIndex]=lease.FilePath;r=await ExtractorRuntime.Run(a,ct,timeout,capture,progress,trace);}}
+            else r=await ExtractorRuntime.Run(a,ct,timeout,capture,progress,trace);
             StartupTrace.Mark("yt-dlp operation: "+clock.Elapsed.TotalSeconds.ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+" s");
             if(progress!=null)progress(L.T("yt-dlp operation: {0:0.0} s",clock.Elapsed.TotalSeconds));
             if(r.Code!=0 && (!partial || String.IsNullOrWhiteSpace(r.Output))) throw new InvalidOperationException(String.IsNullOrWhiteSpace(r.Error)?L.T("yt-dlp exited with code ")+r.Code:r.Error);
             return r;
         }
+        internal Task WarmCatalogue(CancellationToken ct){return Catalogue(settings.Auth!="none" && settings.AuthMedia).Warm(ct);}
         public async Task<List<Video>> Browse(string target,int page,bool account,CancellationToken ct,Action<string> progress,bool guestOnly=false,int pageSize=0) {
             if(account && settings.Auth=="none") throw new InvalidOperationException(L.T("Connect a browser session in Account first."));
             int size=Paging.Size(pageSize==0?settings.PageSize:pageSize);
@@ -410,29 +443,150 @@ namespace LowTube {
         public Task<Dictionary<string,object>> Resolve(string url,bool audio,CancellationToken ct,Action<string> progress,bool formatsOnly=false) {
             return Resolve(url,audio,ct,progress,formatsOnly,false);
         }
-        public async Task<Dictionary<string,object>> Resolve(string url,bool audio,CancellationToken ct,Action<string> progress,bool formatsOnly,bool fresh) {
-            ct.ThrowIfCancellationRequested();string key=CacheKey(Rules.YouTubeUrl(url));
-            if(fresh)metadata.Remove(key);
-            var root=fresh?null:metadata.Get(key);
-            bool cached=root!=null;int extractedBytes=0;
-            if(root!=null){if(trace!=null)trace.Event("format cache HIT (no yt-dlp process)");if(progress!=null)progress(L.T("Using recent stream metadata (memory cache)."));}
+        public Task<Dictionary<string,object>> Resolve(string url,bool audio,CancellationToken ct,Action<string> progress,bool formatsOnly,bool fresh) {
+            return Resolve(url,audio,ct,progress,formatsOnly,fresh,false,false);
+        }
+        string PlaybackSelection(bool audio){return audio+"|"+settings.Height+"|"+settings.H264+"|"+settings.Fps30;}
+        Dictionary<string,object> VerifiedEmbedded(string url,bool audio){
+            return metadata.GetVerifiedPlayback(CacheKey(url)+"\nembedded",PlaybackSelection(audio));
+        }
+        bool CanTryGuestFast(string url,bool audio){
+            return !Program.NodeFirst && !audio && settings.AutoRecover && GuestMedia && settings.Height<=720 &&
+                ResumeRules.Key(url).Length>0 && !new Uri(url).AbsolutePath.StartsWith("/live/",StringComparison.OrdinalIgnoreCase) &&
+                metadata.Get(CacheKey(url)+ClientCacheSuffix(GuestNodeClients))==null;
+        }
+        internal async Task<Dictionary<string,object>> ResolvePlayback(string url,bool audio,CancellationToken ct,Action<string> progress,bool fresh=false,bool allowGuestFast=true) {
+            ct.ThrowIfCancellationRequested();
+            url=Rules.YouTubeUrl(url);
+            var verified=fresh?null:VerifiedEmbedded(url,audio);
+            if(verified!=null){
+                if(trace!=null)trace.Event("using verified embedded playback from memory");
+                return ReportSelected(FormatPicker.Select(verified,settings,audio,true,null));
+            }
+            if(!fresh && allowGuestFast && CanTryGuestFast(url,audio)){
+                try{
+                    var fast=await GetFormats(url,false,false,ct,progress,true,"",trace!=null?GuestExtractor.Use.Foreground:GuestExtractor.Use.Cli);
+                    if(!FormatPicker.IsLive(fast.Root) && !fast.ChallengeFailed){
+                        var selected=FormatPicker.Select(fast.Root,settings,audio,false,false);
+                        if(FormatPicker.FrameCoverage(Json.Items(selected,"requested_formats").First(),settings.Height)==1){
+                            selected[GuestFastMarker]=true;
+                            return ReportSelected(selected);
+                        }
+                    }
+                }catch(InvalidOperationException){}catch(TimeoutException){}
+                ct.ThrowIfCancellationRequested();
+                usedGuestNodeFallback=true;
+                if(trace!=null)trace.Event("guest fast path did not provide requested playback; enabling Node.js");
+                return await Resolve(url,audio,ct,progress,false,true,true,false);
+            }
+            return await Resolve(url,audio,ct,progress,false,fresh,true,false);
+        }
+        internal void RememberOpenedPlayback(string url,bool audio,Dictionary<string,object> selection){
+            if(embeddedRoot==null || !Object.ReferenceEquals(selection,embeddedSelection))return;
+            metadata.VerifyPlayback(CacheKey(Rules.YouTubeUrl(url))+"\nembedded",embeddedRoot,PlaybackSelection(audio));
+        }
+        internal Dictionary<string,object> AlternatePlayback(Dictionary<string,object> initial,bool audio) {
+            if(FormatPicker.IsLive(initial))return null;
+            bool hls=!FormatPicker.UsesHls(initial);
+            try{return ReportAlternate(FormatPicker.Select(initial,settings,audio,false,hls));}
+            catch(FormatSelectionException){
+                if(!hls || audio)return null;
+                // Some HLS manifests have video only. Try the separate direct
+                // track explicitly before spending another extractor request.
+                try{return ReportAlternate(FormatPicker.Select(initial,settings,false,false,true,true));}
+                catch(FormatSelectionException){return null;}
+            }
+        }
+        Dictionary<string,object> ReportAlternate(Dictionary<string,object> alternate){
+            if(trace!=null)trace.Event("retry using alternate stream from existing metadata");
+            return ReportSelected(alternate);
+        }
+        internal Task<Dictionary<string,object>> RefreshPlayback(string url,bool audio,Dictionary<string,object> initial,CancellationToken ct,Action<string> progress) {
+            // The same client may return the same rejected CDN route. The embedded
+            // client can offer HLS for public VOD, but has more limited availability.
+            bool embedded=!initial.ContainsKey(GuestFastMarker) && !FormatPicker.UsesHls(initial) && !FormatPicker.IsLive(initial) && Json.Str(initial,"availability")=="public";
+            return Resolve(url,audio,ct,progress,false,true,true,embedded);
+        }
+        internal Task PrimePlayback(string url,CancellationToken ct){
+            ct.ThrowIfCancellationRequested();
+            url=Rules.YouTubeUrl(url);
+            if(VerifiedEmbedded(url,false)!=null)return Task.FromResult(false);
+            bool noJs=CanTryGuestFast(url,false);
+            return GetFormats(url,false,false,ct,null,noJs,!noJs && GuestMedia?GuestNodeClients:"",
+                GuestMedia?GuestExtractor.Use.Prefetch:GuestExtractor.Use.Cli);
+        }
+        Task<ExtractedFormats> GetFormats(string url,bool embedded,bool fresh,CancellationToken ct,Action<string> progress,bool noJs=false,string clients="",GuestExtractor.Use use=GuestExtractor.Use.Cli){
+            string key=CacheKey(url)+(noJs?GuestFastSuffix:embedded?"\nembedded":ClientCacheSuffix(clients));
+            return metadata.GetOrExtract(key,fresh,ct,token=>Extract(url,embedded,token,progress,noJs,clients,use),source=>{
+                bool cached=source=="cache";
+                if(trace!=null)trace.Event(cached?"format cache HIT (no yt-dlp process)":source=="pending"?"joined active yt-dlp extraction":"format cache MISS (absent, expired or evicted)");
+                if(cached && progress!=null)progress(L.T("Using recent stream metadata (memory cache)."));
+            });
+        }
+        async Task<Dictionary<string,object>> Resolve(string url,bool audio,CancellationToken ct,Action<string> progress,bool formatsOnly,bool fresh,bool playback,bool embedded) {
+            ct.ThrowIfCancellationRequested();
+            url=Rules.YouTubeUrl(url);
+            string clients=playback && !audio && !embedded && GuestMedia?GuestNodeClients:"";
+            var use=playback && !audio && GuestMedia && trace!=null?GuestExtractor.Use.Foreground:GuestExtractor.Use.Cli;
+            var extraction=await GetFormats(url,embedded,fresh,ct,progress,false,clients,use);
+            ct.ThrowIfCancellationRequested();
+            var root=extraction.Root;
+            if(extraction.ChallengeFailed && !FormatPicker.HasMedia(root,!formatsOnly && audio))
+                throw new InvalidOperationException(L.T("yt-dlp could not solve YouTube's JavaScript challenge or retrieve a stream. Run UPDATE_YTDLP.cmd and try again."));
+            bool preferHls=playback && !FormatPicker.IsLive(root) && (embedded || (settings.AuthMedia && settings.Auth!="none"));
+            try{
+                var selected=formatsOnly?root:FormatPicker.Select(root,settings,audio,preferHls,null);
+                if(embedded && playback){embeddedRoot=root;embeddedSelection=selected;}
+                return ReportSelected(selected);
+            }catch(FormatSelectionException){
+                // A complete set of formats won't change by immediately running
+                // yt-dlp again with the same options and the same quality cap.
+                if(fresh || FormatPicker.HasMedia(root,audio))throw;
+            }
+            if(trace!=null)trace.Event("no playable media returned; refreshing once");
+            if(progress!=null)progress(L.T("No suitable formats returned. Checking once more…"));
+            return await Resolve(url,audio,ct,progress,formatsOnly,true,playback,embedded);
+        }
+        Dictionary<string,object> ReportSelected(Dictionary<string,object> selected){
+            if(trace!=null){
+                trace.Event("format selection complete; height="+Rules.Number(selected,"height")+"; fps="+Rules.Number(selected,"fps"));
+                foreach(var stream in Json.Items(selected,"requested_formats"))trace.Event("selected stream: "+StreamOpenRecovery.FormatLabel(stream));
+            }
+            return selected;
+        }
+        List<string> MetadataArguments(bool embedded,bool noJs,string clients){
+            var args=Common(!noJs && settings.AuthMedia,noJs);
+            if(noJs && trace!=null)trace.Event("guest extraction without JavaScript");
+            if(trace!=null)args.Add("--verbose");
+            if(embedded){
+                if(trace!=null)trace.Event("retrying with YouTube embedded player client");
+                args.AddRange(new[]{"--extractor-args","youtube:player_client=web_embedded"});
+            }else if(clients.Length>0){
+                if(trace!=null)trace.Event("guest Node.js playback client order: "+clients);
+                args.AddRange(new[]{"--extractor-args","youtube:player_client="+clients});
+            }
+            args.AddRange(new[]{"--no-playlist","--dump-single-json","--skip-download","--ignore-no-formats-error"});
+            return args;
+        }
+        async Task<ExtractedFormats> Extract(string url,bool embedded,CancellationToken ct,Action<string> progress,bool noJs,string clients,GuestExtractor.Use use){
+            var args=MetadataArguments(embedded,noJs,clients);
+            args.AddRange(new[]{"--",url});
+            var clock=Stopwatch.StartNew();
+            var result=await GuestExtractor.Shared.TryExtract(args,use,ct,noJs?12:240,trace);
+            if(result==null)result=await Execute(args,ct,noJs?12:240,true,progress);
             else{
-                if(trace!=null)trace.Event("format cache MISS (absent, expired or evicted)");
-                var a=Common(settings.AuthMedia);if(trace!=null)a.Add("--verbose");
-                a.AddRange(new[]{"--no-playlist","--dump-single-json","--skip-download","--ignore-no-formats-error","--",Rules.YouTubeUrl(url)});
-                var r=await Execute(a,ct,240,true,progress);if(trace!=null)trace.Event("metadata parsing started");root=await Task.Run(()=>Json.Object(r.Output));ct.ThrowIfCancellationRequested();
-                if(Json.Str(root,"live_status")=="is_upcoming")throw new InvalidOperationException(L.T("This live stream has not started yet."));if(trace!=null)trace.Event("metadata parsing complete");
-                extractedBytes=Encoding.UTF8.GetByteCount(r.Output);
+                if(trace!=null)trace.Event("extractor worker returned; code="+result.Code+"; elapsed="+clock.Elapsed.TotalSeconds.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture)+" s");
+                if(result.Code!=0)throw new InvalidOperationException(String.IsNullOrWhiteSpace(result.Error)?L.T("yt-dlp exited with code ")+result.Code:result.Error);
             }
-            Dictionary<string,object> selected=null;bool retryFormats=false;
-            try{selected=formatsOnly?root:FormatPicker.Select(root,settings,audio);}
-            catch(InvalidOperationException){
-                metadata.Remove(key);ct.ThrowIfCancellationRequested();
-                if(!fresh)retryFormats=true;else throw;
-            }
-            if(retryFormats){if(trace!=null)trace.Event("format selection failed; refreshing once");if(progress!=null)progress(L.T("No suitable formats returned. Checking once more…"));return await Resolve(url,audio,ct,progress,formatsOnly,true);}
-            if(!cached && extractedBytes>0 && Json.Items(root,"formats").Any())metadata.Put(key,root,extractedBytes);
-            if(trace!=null){trace.Event("format selection complete; height="+Rules.Number(selected,"height")+"; fps="+Rules.Number(selected,"fps"));foreach(var stream in Json.Items(selected,"requested_formats"))trace.Event("selected stream: "+StreamOpenRecovery.FormatLabel(stream));}return selected;
+            if(trace!=null)trace.Event("metadata parsing started");
+            var root=Json.Object(result.Output);
+            ct.ThrowIfCancellationRequested();
+            if(Json.Str(root,"live_status")=="is_upcoming")throw new InvalidOperationException(L.T("This live stream has not started yet."));
+            if(trace!=null)trace.Event("metadata parsing complete");
+            bool challengeFailed=result.Error.IndexOf("challenge solving failed",StringComparison.OrdinalIgnoreCase)>=0
+                || result.Error.IndexOf("Signature solving failed",StringComparison.OrdinalIgnoreCase)>=0
+                || result.Error.IndexOf("[jsc] Error solving",StringComparison.OrdinalIgnoreCase)>=0;
+            return new ExtractedFormats(root,Encoding.UTF8.GetByteCount(result.Output),challengeFailed);
         }
 
         public async Task Download(string url,string kind,CancellationToken ct,Action<string> progress,DownloadSelection selection=null) {

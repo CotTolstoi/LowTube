@@ -63,7 +63,6 @@ namespace LowTube {
             public static double CorePercent(double cpuSeconds,double elapsedSeconds){return elapsedSeconds>0?Math.Max(0,cpuSeconds)/elapsedSeconds*100:0;}
             public static string Label(string name,bool isRoot){
                 if(isRoot)return "yt-dlp";
-                if(String.Equals(name,"qjs",StringComparison.OrdinalIgnoreCase) || String.Equals(name,"quickjs",StringComparison.OrdinalIgnoreCase) || String.Equals(name,"qjs-windows-x86_64",StringComparison.OrdinalIgnoreCase))return "QuickJS";
                 if(String.Equals(name,"node",StringComparison.OrdinalIgnoreCase))return "Node.js";
                 if(String.Equals(name,"deno",StringComparison.OrdinalIgnoreCase))return "Deno";
                 return "extractor helper";
@@ -79,7 +78,7 @@ namespace LowTube {
                         process=Process.GetProcessById(id);IntPtr pinned=process.Handle;
                         string label=Label(process.ProcessName,id==root);
                         var w=new Watched{Process=process,Handle=pinned,Label=label,Id=id,PreviousWall=clock.Elapsed.TotalSeconds};
-                        watched.Add(id,w);process=null;if(label=="QuickJS" || label=="Node.js" || label=="Deno")jsSeen++;
+                        watched.Add(id,w);process=null;if(label=="Node.js")jsSeen++;
                         trace.Event(label+" observed; PID="+id);
                     }catch(ArgumentException){}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
                     finally{if(process!=null)process.Dispose();}
@@ -106,7 +105,8 @@ namespace LowTube {
             }
         }
         public static Attempt StartAttempt(string action,Settings s,bool audio){
-            var a=new Attempt();a.Event(action+" requested; JS-runtime="+JavaScriptRuntime.Profile+"; audio="+audio+"; height<="+s.Height+"; H264="+s.H264+"; FPS30="+s.Fps30+"; session="+(s.AuthMedia?s.Auth:"none (media auth disabled)"));return a;
+            string mode=Program.NodeFirst?"node-first":"guest-fast";
+            var a=new Attempt();a.Event(action+" requested; mode="+mode+"; JS-runtime="+JavaScriptRuntime.Profile+"; audio="+audio+"; height<="+s.Height+"; H264="+s.H264+"; FPS30="+s.Fps30+"; session="+(s.AuthMedia?s.Auth:"none (media auth disabled)"));return a;
         }
         // Only fixed labels enter the report. Never retain raw yt-dlp debug text,
         // arguments, video IDs, paths, headers, cookies or signed stream URLs.
@@ -124,7 +124,6 @@ namespace LowTube {
             if(lower.Contains("downloading") && lower.Contains("player"))return "yt-dlp: requesting player resources";
             if(lower.Contains("running node:"))return "yt-dlp: Node.js launch command issued";
             if(lower.Contains("running deno:"))return "yt-dlp: Deno launch command issued";
-            if(lower.Contains("running quickjs:"))return "yt-dlp: QuickJS launch command issued";
             if(lower.Contains("solving js challenges"))return "yt-dlp: JavaScript solving started";
             if(lower.Contains("[jsc") && lower.Contains("cache"))return "yt-dlp: JavaScript cache stage";
             if(lower.Contains("[jsc"))return "yt-dlp: JavaScript provider diagnostic";
@@ -142,7 +141,7 @@ namespace LowTube {
             }
         }
         public static void Mark(string phase){lock(gate){lines.Add(DateTime.UtcNow.ToString("HH:mm:ss.fff")+" UTC | "+(DateTime.UtcNow-processStart).TotalSeconds.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture)+" s | "+phase);if(lines.Count>600)lines.RemoveAt(0);if(!pendingSave){pendingSave=true;saver.Change(500,Timeout.Infinite);}}}
-        public static string Report(){lock(gate)return "LowTube 0.12.2 — startup timings (no URLs or cookies)\r\n"+String.Join("\r\n",lines);}
+        public static string Report(){lock(gate)return "LowTube 0.12.3 — startup timings (no URLs or cookies)\r\n"+String.Join("\r\n",lines);}
         public static void Flush(){Save();}
         public static Task Save(){return Task.Run(delegate{try{lock(gate){Directory.CreateDirectory(Paths.Data);File.WriteAllText(Path.Combine(Paths.Data,"startup.txt"),Report(),new UTF8Encoding(false));}}catch(IOException){}catch(UnauthorizedAccessException){}});}
     }
