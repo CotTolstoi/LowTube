@@ -9,7 +9,7 @@ Checked 2026-10-09. Third-party tools are downloaded by the setup script, not bu
 | Windows mpv builds | https://github.com/shinchiro/mpv-winbuild-cmake/releases | Baseline x86_64 player binaries |
 | Windows FFmpeg / ffprobe builds | https://github.com/yt-dlp/FFmpeg-Builds/releases | Complete win64 shared package, including both executables and their DLLs |
 | FFmpeg | https://ffmpeg.org/legal.html — LGPL/GPL depending on build | Stream merging, remuxing and audio conversion |
-| QuickJS-NG | https://github.com/quickjs-ng/quickjs — MIT | JavaScript challenge runtime |
+| Node.js 22 | https://nodejs.org/ — MIT and bundled third-party licenses | JavaScript challenge runtime |
 | Vulkan loader runtime | https://vulkan.lunarg.com/sdk/home#windows — see official runtime licenses | Mandatory startup DLL for the selected mpv build; GPU rendering still uses D3D11/OpenGL |
 | 7-Zip | https://github.com/ip7z/7zip and https://www.7-zip.org/license.txt — see distribution license | Temporary extraction of .7z packages |
 
@@ -28,7 +28,7 @@ Technical references:
 - Baseline versus AVX x86_64-v3: https://github.com/shinchiro/mpv-winbuild-cmake/wiki/Difference-between-x86_64-and-x86_64-v3
 - yt-dlp formats, feeds, cookies, postprocessing: https://github.com/yt-dlp/yt-dlp
 - Authentication limitations: https://github.com/yt-dlp/yt-dlp/wiki/Extractors
-- QuickJS and embedded EJS support: https://github.com/yt-dlp/yt-dlp/wiki/EJS
+- Node.js and embedded EJS support: https://github.com/yt-dlp/yt-dlp/wiki/EJS
 - Server-side watched-state reliability is not assumed: https://github.com/yt-dlp/yt-dlp/issues/8236
 
 The UI is an independent client; it is not endorsed by Google, YouTube, NVIDIA or the component maintainers.

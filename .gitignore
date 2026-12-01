@@ -1,0 +1,9 @@
+/LowTube.exe
+/LowTube-*.zip
+/LowTube.exe.pre-*.bak
+/tools/
+/download-cache/
+/.setup-*/
+/setup-diagnostics.txt
+/HANDOFF.md
+/RELEASE_NOTES_*.md

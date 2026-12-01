@@ -2,9 +2,8 @@
 setlocal
 cd /d "%~dp0"
 set "LOWTUBE_PLAYBACK_DEBUG=1"
-set "LOWTUBE_JS_RUNTIME=node22"
 if not exist "%~dp0tools\js\node22\node.exe" (
- echo Extract LowTube_Runtime_Node22_x64.zip into this folder first.
+ echo Run SETUP.cmd to install Node.js 22.
  pause
  exit /b 1
 )
