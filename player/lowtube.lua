@@ -90,7 +90,11 @@ end)
 mp.register_script_message('lowtube-status-visible',function(value) status_visible=value=='yes';progress_sample(true) end)
 -- Exactly one upcoming entry. Native mpv prefetch opens its main stream; external
 -- audio is attached at on_load, before track selection. No second decoder/player.
-local pending_next, restore_cache, transition_controls
+local pending_load, pending_next, restore_cache, transition_controls
+local function attach_audio(data)
+ local audio=data.audio
+ mp.set_property_native('file-local-options/audio-files',audio and audio~='' and {audio} or {})
+end
 local function cancel_next(ticket)
  if pending_next and (not ticket or pending_next.session==ticket) then
   pending_next=nil;transition_controls=nil
@@ -99,6 +103,13 @@ local function cancel_next(ticket)
  end
 end
 mp.register_script_message('lowtube-cancel-next',function(ticket) cancel_next(ticket);mp.commandv('script-message','lowtube-next-cancelled',ticket) end)
+mp.register_script_message('lowtube-play-next',function(owner,ticket)
+ if pending_next and pending_next.owner==owner and pending_next.session==ticket and progress_session==owner then
+  mp.commandv('playlist-next','weak')
+ else
+  mp.commandv('script-message','lowtube-play-next-declined',ticket)
+ end
+end)
 mp.register_script_message('lowtube-stage',function(payload)
  local data=require('mp.utils').parse_json(payload)
  if not data or data.owner~=progress_session or not progress_active then
@@ -114,18 +125,25 @@ mp.register_script_message('lowtube-stage',function(payload)
 end)
 mp.add_hook('on_unload',50,function()
  if pending_next then
-  transition_controls={pause=mp.get_property_native('pause'),volume=mp.get_property_native('volume'),speed=mp.get_property_native('speed')}
+  transition_controls={pause=mp.get_property_native('pause'),speed=mp.get_property_native('speed')}
  end
 end)
 mp.add_hook('on_load',50,function()
- if not pending_next or mp.get_property_native('path')~=pending_next.url then return end
+ local path=mp.get_property_native('path')
+ -- loadfile's option map accepts strings. Set the external audio list before track selection.
+ if pending_load and path==pending_load.url then
+  local data=pending_load;pending_load=nil
+  attach_audio(data)
+  return
+ end
+ if not pending_next or path~=pending_next.url then return end
  local data=pending_next;pending_next=nil;restore_cache=data
  if transition_controls then
   for name,value in pairs(transition_controls) do mp.set_property_native('file-local-options/'..name,value) end
   transition_controls=nil
  end
  progress_active=false;last_progress=nil;progress_session=data.session;progress_ticks=0
- mp.set_property_native('file-local-options/audio-files',data.audio~='' and {data.audio} or {})
+ attach_audio(data)
  mp.set_property_native('prefetch-playlist',false)
  mp.commandv('script-message','lowtube-next-start',data.session)
 end)
@@ -143,6 +161,7 @@ mp.register_event('shutdown',function() progress_sample(true) end)
 -- Keep the idle process, not the previous stream or its demuxer buffer.
 local function stop_idle()
  local stopped_session=progress_session
+ pending_load=nil
  progress_sample(true);progress_active=false;progress_session='';last_progress=nil;restore_cache=nil
  clear()
  -- Identify the closed session before playlist changes can produce late EOF/errors.
@@ -162,10 +181,9 @@ mp.register_script_message('lowtube-load', function(payload)
  opts.safe_seek = data.safe_seek
  opts.language = data.language
  text = labels[opts.language] or labels.en
- -- audio-files is carried in loadfile's per-file options by the host. Do not
- -- set it globally here: mpv keeps runtime option changes across replacements.
+ pending_load=data
  local result, err = mp.command_native({name='loadfile', url=data.url, flags='replace', options=data.options})
- if result == nil and err then mp.commandv('script-message', 'lowtube-load-error') end
+ if result == nil and err then pending_load=nil;mp.commandv('script-message', 'lowtube-load-error', progress_session) end
 end)
 
 -- Small settings menu. No timers or drawing while closed.

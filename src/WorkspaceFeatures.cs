@@ -16,31 +16,51 @@ namespace LowTube {
         TextBox playbackText;
         Label notice;
         string resumeSession="";bool mediaLive,advancingQueue,queueCancelled,closePending,stoppingPlayer;
+        PlaybackWrites playbackWrites;
+        readonly System.Windows.Forms.Timer playerSettingsTimer=new System.Windows.Forms.Timer{Interval=750};
+        void SchedulePlayerSettings(){playerSettingsTimer.Stop();playerSettingsTimer.Start();}
+        async Task FlushPlayerSettings(){
+            player.CaptureWindowSize(settings);SaveSettings();await playbackWrites.Flush();
+        }
         DateTime lastResumeWrite=DateTime.MinValue;
         Dictionary<string,object> latestPlayback=new Dictionary<string,object>();
         readonly System.Windows.Forms.Timer featureTimer=new System.Windows.Forms.Timer{Interval=1000};
         string ResumePath {get{return Path.Combine(Paths.Data,"resume.json");}}
         string QueuePath {get{return Path.Combine(Paths.Data,"watch-queue.json");}}
         void InitializeWorkspace(FlowLayoutPanel nav,FlowLayoutPanel actions,FlowLayoutPanel controls,TableLayoutPanel layout){
+            playbackWrites=new PlaybackWrites(error=>{
+                if(!IsDisposed && IsHandleCreated)try{BeginInvoke(new Action(()=>Error(error)));}catch(InvalidOperationException){}
+            });
             resumePoints=Json.Load(ResumePath,new List<ResumePoint>())??new List<ResumePoint>();
             watchQueue=QueueRules.Clean(Json.Load(QueuePath,new List<WatchEntry>()));
             downloads=new DownloadManager(Path.Combine(Paths.Data,"downloads.json"),()=>settings,Error);
-            foreach(var pair in new[]{new KeyValuePair<string,Action>("Watch queue",OpenQueue),new KeyValuePair<string,Action>("Downloads",OpenDownloads),new KeyValuePair<string,Action>("Playback status",OpenPlaybackStatus)}){
-                var b=NavButton(pair.Key,pair.Value);locked.Remove(b);nav.Controls.Add(b);
-            }
-            actions.Controls.Add(Button(L.T("Add to queue"),AddToQueue,false));
-            actions.Controls.Add(Button(L.T("Browse playlist"),async delegate{try{var v=SelectedVideo();string url=v==null?search.Text:v.Url;if(ContentFeeds.IsPlaylist(url)){changingFilters=true;contentType.SelectedIndex=0;changingFilters=false;await Browse(Rules.YouTubeUrl(url),v==null?L.T("Playlist"):v.Title,currentAccount,0);}}catch(Exception e){Error(e);}},true));
-            controls.Controls.Add(Button(L.T("Next in queue"),async delegate{await AdvanceQueue(true);},false));
-            controls.Controls.Add(Button(L.T("Start over"),async delegate{try{if(player.Running){await player.Command("seek",0,"absolute");ResumeRules.Record(resumePoints,mediaUrl,mediaTitle,0,0,mediaLive);SaveResume();}}catch(Exception e){Error(e);}},false));
+            var queueButton=NavButton("Queue",OpenQueue);SetCompactTip(queueButton,"Watch queue");
+            var downloadsButton=NavButton("Files",OpenDownloads);SetCompactTip(downloadsButton,"Downloads");
+            var playbackStatus=NavButton("Playback info",OpenPlaybackStatus);SetCompactTip(playbackStatus,"Playback status");
+            foreach(var button in new[]{queueButton,downloadsButton,playbackStatus})locked.Remove(button);
+            AddNavPair(nav,queueButton,downloadsButton);nav.Controls.Add(playbackStatus);
+            actions.Controls.Add(CompactButton("Add to queue",AddToQueue,false));
+            actions.Controls.Add(CompactButton("Browse playlist",async delegate{try{var v=SelectedVideo();string url=v==null?search.Text:v.Url;if(ContentFeeds.IsPlaylist(url)){changingFilters=true;contentType.SelectedIndex=0;changingFilters=false;await Browse(Rules.YouTubeUrl(url),v==null?L.T("Playlist"):v.Title,currentAccount,0);}}catch(Exception e){Error(e);}},true));
+            controls.Controls.Add(CompactButton("Next in queue",async delegate{await AdvanceQueue(true);},false));
+            controls.Controls.Add(CompactButton("Start over",async delegate{try{if(player.Running){await player.Command("seek",0,"absolute");ResumeRules.Record(resumePoints,mediaUrl,mediaTitle,0,0,mediaLive);SaveResume();}}catch(Exception e){Error(e);}},false));
             // A persistent non-modal notice is separate from feed status, which changes during browsing.
-            layout.Controls.Remove(status);var bottom=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
+            layout.Controls.Remove(status);var bottom=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty,MinimumSize=new Size(0,25)};
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             status.AutoEllipsis=true;bottom.Controls.Add(status,0,0);
-            notice=new Label{Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleRight,Cursor=Cursors.Hand,Tag="data"};bottom.Controls.Add(notice,1,0);layout.Controls.Add(bottom,0,7);
+            notice=new Label{Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleRight,Cursor=Cursors.Hand,Tag="data"};bottom.Controls.Add(notice,1,0);layout.Controls.Add(bottom,0,8);
             var noticeHelp=new ToolTip();notice.MouseEnter+=delegate{noticeHelp.SetToolTip(notice,notice.Text);};Disposed+=delegate{noticeHelp.Dispose();};
             notice.Click+=delegate{if(notice.Text.Length>0)ShowReport(L.T("Details"),notice.Text+Environment.NewLine+log.Text);};
             InitializeLibraryFeatures(nav);
             player.Progress+=OnPlaybackProgress;
+            player.AudioControlsChanged+=(volume,mute)=>{
+                if(closing || IsDisposed)return;
+                if((!volume.HasValue || volume.Value==settings.PlayerVolume) && (!mute.HasValue || mute.Value==settings.PlayerMuted))return;
+                if(volume.HasValue)settings.PlayerVolume=volume.Value;
+                if(mute.HasValue)settings.PlayerMuted=mute.Value;
+                SchedulePlayerSettings();
+            };
+            playerSettingsTimer.Tick+=delegate{SaveSettings();};
+            Disposed+=delegate{playerSettingsTimer.Dispose();};
             player.NextRequested+=delegate{
                 if(closing || closePending || !IsHandleCreated)return;
                 try{BeginInvoke(new Action(async delegate{if(!closing && !closePending)await AdvanceQueue(true);}));}catch(InvalidOperationException){}
@@ -51,17 +71,31 @@ namespace LowTube {
             featureTimer.Tick+=delegate{
                 if(closing)return;
                 if(settings.PlayerOnTop && settings.AboveFullscreen && player.Running){if(mediaAudio){if(audioWindow!=null)RaiseForm(audioWindow);}else player.RaiseTopmost();}
+                if(player.CaptureWindowSize(settings))SchedulePlayerSettings();
                 RefreshDownloadRows();RefreshPlaybackStatus();CheckPreparedTransition();
             };featureTimer.Start();Disposed+=delegate{featureTimer.Dispose();};
         }
         void Notify(string text){if(closing || notice==null)return;notice.Text=Rules.Redact(text);}
-        void CancelPlaybackWork(){CancelRecovery();queueCancelled=true;if(operation!=null && (playbackStarting || videoSettingsOpen || advancingQueue))operation.Cancel();}
+        void CancelPlaybackWork(){playRequest++;CancelSelectedPreload();CancelRecovery();queueCancelled=true;if(operation!=null && (playbackStarting || videoSettingsOpen || advancingQueue))operation.Cancel();}
         async void OnPlayerStopped(){
             if(closing || closePending)return;
             CancelPlaybackWork();resumeSession="";CloseAudioWindow();now.Text=L.T("Player stopped");
-            await InvalidatePrepared();
+            await FlushPlayerSettings();await InvalidatePrepared();
         }
-        void SaveResume(){try{Json.Save(ResumePath,resumePoints);SaveWatched();}catch(Exception e){Error(e);}}
+        void SaveResume(){
+            var resume=resumePoints.ToArray();
+            var watch=watched.Values.ToArray();
+            string resumePath=ResumePath, watchedPath=WatchedPath;
+            playbackWrites.Queue(resumePath,()=>{
+                Json.Save(resumePath,resume);
+                Json.Save(watchedPath,watch.OrderByDescending(x=>x.Updated).Take(5000).ToList());
+            });
+        }
+        void SaveHistory(){
+            var snapshot=history.Select(v=>v.Copy()).ToArray();
+            string path=Path.Combine(Paths.Data,"history.json");
+            playbackWrites.Queue(path,()=>Json.Save(path,snapshot));
+        }
         void SaveQueue(){try{Json.Save(QueuePath,watchQueue);}catch(Exception e){Error(e);}QueueChanged();RefreshQueueRows();}
         void OnPlaybackProgress(Dictionary<string,object> sample){
             if(closing || IsDisposed || !IsHandleCreated)return;
@@ -72,6 +106,11 @@ namespace LowTube {
             if(position>=0){RecordWatched(position,duration);ResumeRules.Record(resumePoints,mediaUrl,mediaTitle,position,duration,mediaLive);if((DateTime.UtcNow-lastResumeWrite).TotalSeconds>=5){SaveResume();lastResumeWrite=DateTime.UtcNow;}}
             ObserveContinuity(sample);
             RefreshPlaybackStatus();
+        }
+        bool TryPlaybackSnapshot(string session,out Dictionary<string,object> snapshot){
+            snapshot=latestPlayback;
+            return session!=null && Json.Str(snapshot,"session")==session &&
+                lastPlaybackSampleUtc>=DateTime.UtcNow.AddMilliseconds(-250);
         }
         async Task CapturePosition(){
             string own=resumeSession,url=mediaUrl,title=mediaTitle;bool live=mediaLive;
@@ -85,10 +124,13 @@ namespace LowTube {
         }
         async Task CloseWorkspace(FormClosingEventArgs e){
             if(closing)return;e.Cancel=true;if(closePending)return;closePending=true;if(startupSessionRefresh!=null)startupSessionRefresh.Cancel();
-            featureTimer.Stop();CancelRecovery();await InvalidatePrepared();if(recovering){player.Stop();await recoveryTask;}StopFeeds();if(operation!=null)operation.Cancel();
-            await CapturePosition();resumeSession="";closing=true;
+            featureTimer.Stop();extractorWarmup.Stop();extractorWarmup.Dispose();CancelSelectedPreload();CancelRecovery();await InvalidatePrepared();if(recovering){player.Stop();await recoveryTask;}StopFeeds();if(operation!=null)operation.Cancel();
+            await Task.Run(()=>GuestExtractor.Shared.Shutdown());
+            await CapturePosition();await FlushPlayerSettings();resumeSession="";closing=true;
+            await startupRefreshTask;
+            SaveResume();await playbackWrites.Flush();
             try{await downloads.Shutdown();}catch(Exception){}
-            SaveQueue();CloseAudioWindow();player.Dispose();try{SaveSettings();}catch(Exception){}
+            SaveQueue();CloseAudioWindow();player.Dispose();await playbackWrites.Flush();
             Close();
         }
         void AddToQueue(){
@@ -127,7 +169,7 @@ namespace LowTube {
         async Task AdvanceQueue(bool explicitRequest){
             if(advancingQueue || closing || closePending || operation!=null || initializing)return;
             if(!explicitRequest && !settings.AutoNext)return;
-            advancingQueue=true;queueCancelled=false;int failures=0,emptyPages=0;
+            advancingQueue=true;CancelSelectedPreload();queueCancelled=false;int failures=0,emptyPages=0;
             try{
                 while(!closing && !closePending && !queueCancelled){
                     var entry=watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error));
@@ -151,6 +193,8 @@ namespace LowTube {
                         }
                         SaveQueue();continue;
                     }
+                    if(explicitRequest && await AdvancePrepared(entry))return;
+                    if(queueCancelled || closing || closePending)return;
                     string before=player.Session;queuePlaybackCancelled=false;await Play(mediaAudio,entry.Video,true);
                     if(queuePlaybackCancelled || queueCancelled)return;
                     if(player.Running && player.Session!=before){watchQueue.Remove(entry);SaveQueue();return;}

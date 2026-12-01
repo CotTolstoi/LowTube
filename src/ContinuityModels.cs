@@ -12,7 +12,11 @@ namespace LowTube {
             string key=ResumeRules.Key(url);if(live || key.Length==0 || Double.IsNaN(position) || Double.IsInfinity(position) || position<0 || Double.IsNaN(duration) || Double.IsInfinity(duration))return;
             WatchedVideo previous;values.TryGetValue(key,out previous);
             values[key]=new WatchedVideo{Key=key,Position=position,Duration=duration>0?duration:previous==null?0:previous.Duration,Complete=complete,Updated=DateTime.UtcNow.Ticks};
-            if(values.Count>5000)values.Remove(values.Values.OrderBy(x=>x.Updated).First().Key);
+            if(values.Count>5000){
+                WatchedVideo oldest=null;
+                foreach(var value in values.Values)if(oldest==null || value.Updated<oldest.Updated)oldest=value;
+                values.Remove(oldest.Key);
+            }
         }
     }
     public sealed class LocalPlaylist { public string Id=Guid.NewGuid().ToString("N"),Name="";public List<Video> Items=new List<Video>(); }

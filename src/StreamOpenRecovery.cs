@@ -7,30 +7,43 @@ using System.Threading.Tasks;
 namespace LowTube {
     public sealed class StreamOpenException : InvalidOperationException {
         public readonly string Reason;
-        public bool CanRefresh {get{return Reason=="loading failed" || Reason=="unrecognized file format" || Reason=="no audio or video data played" || Reason=="unknown";}}
+        public bool CanRefresh {get{return Reason=="missing external audio" || Reason=="loading failed" || Reason=="unrecognized file format" || Reason=="no audio or video data played" || Reason=="unknown";}}
         public StreamOpenException(string reason):this(Normalize(reason),true){}
         StreamOpenException(string reason,bool normalized):base(L.T("Could not open the selected stream. mpv reason: {0}.",Caption(reason))){Reason=reason;}
         static string Normalize(string reason){
-            switch(reason){case "loading failed":case "unrecognized file format":case "no audio or video data played":case "audio output initialization failed":case "video output initialization failed":return reason;default:return "unknown";}
+            switch(reason){case "missing external audio":case "loading failed":case "unrecognized file format":case "no audio or video data played":case "audio output initialization failed":case "video output initialization failed":return reason;default:return "unknown";}
         }
         static string Caption(string reason){
-            switch(reason){case "loading failed":return L.T("Stream loading failed");case "unrecognized file format":return L.T("Media format was not recognized");case "no audio or video data played":return L.T("No media data could be played");case "audio output initialization failed":return L.T("Audio output initialization failed");case "video output initialization failed":return L.T("Video output initialization failed");default:return L.T("Unknown playback error");}
+            switch(reason){case "missing external audio":return L.T("No external audio track was selected");case "loading failed":return L.T("Stream loading failed");case "unrecognized file format":return L.T("Media format was not recognized");case "no audio or video data played":return L.T("No media data could be played");case "audio output initialization failed":return L.T("Audio output initialization failed");case "video output initialization failed":return L.T("Video output initialization failed");default:return L.T("Unknown playback error");}
         }
         public static StreamOpenException FromEvent(Dictionary<string,object> message){return new StreamOpenException(Json.Str(message,"file_error",Json.Str(message,"error")));}
     }
     public static class StreamOpenRecovery {
-        // A user-initiated start may refresh its URLs once. Resolve errors, output
-        // errors and cancellation never enter an unbounded extractor/player loop.
-        public static async Task<Dictionary<string,object>> Open(Dictionary<string,object> initial,bool enabled,Func<Task<Dictionary<string,object>>> refresh,Func<Dictionary<string,object>,Task> open,Action invalidate,CancellationToken ct,Action retry=null){
+        public static Task<Dictionary<string,object>> Open(Dictionary<string,object> initial,bool enabled,Func<Task<Dictionary<string,object>>> refresh,Func<Dictionary<string,object>,Task> open,Action invalidate,CancellationToken ct,Action retry=null){
+            return Open(initial,enabled,null,refresh,open,invalidate,ct,retry);
+        }
+        // Retry one alternate from the same metadata and at most one new extraction.
+        internal static async Task<Dictionary<string,object>> Open(Dictionary<string,object> initial,bool enabled,Func<Dictionary<string,object>> alternate,
+            Func<Task<Dictionary<string,object>>> refresh,Func<Dictionary<string,object>,Task> open,Action invalidate,CancellationToken ct,Action retry=null){
             var info=initial;
-            for(int attempt=0;;attempt++){
+            bool refreshed=false;
+            while(true){
                 ct.ThrowIfCancellationRequested();
+                Dictionary<string,object> candidate=null;
                 try{await open(info);ct.ThrowIfCancellationRequested();return info;}
                 catch(StreamOpenException error){
-                    invalidate();ct.ThrowIfCancellationRequested();
-                    if(!enabled || attempt!=0 || !error.CanRefresh)throw;
+                    if(error.CanRefresh)invalidate();
+                    ct.ThrowIfCancellationRequested();
+                    if(!enabled || refreshed || !error.CanRefresh)throw;
+                    candidate=alternate==null?null:alternate();
+                    alternate=null;
+                    if(candidate==null && refresh==null)throw;
                 }
-                if(retry!=null)retry();ct.ThrowIfCancellationRequested();info=await refresh();
+                if(retry!=null)retry();
+                ct.ThrowIfCancellationRequested();
+                if(candidate!=null){info=candidate;continue;}
+                refreshed=true;
+                info=await refresh();
             }
         }
         // Labels only. These hints are for diagnosis, never recovery decisions.

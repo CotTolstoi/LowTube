@@ -59,3 +59,10 @@ playback-debug*.txt
 __pycache__/
 *.pyc
 *.zip.sha256.txt
+/LowTube.exe
+/LowTube-*.zip
+/LowTube.exe.pre-*.bak
+/setup-diagnostics.txt
+/HANDOFF.md
+/RELEASE_NOTES_*.md
+/tools/

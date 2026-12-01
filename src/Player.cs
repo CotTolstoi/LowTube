@@ -73,7 +73,7 @@ namespace LowTube {
     }
     public class Media {
         public string VideoUrl="", AudioUrl="", Title="", TlsCaFile="";
-        public bool IsLive;
+        public bool IsLive, MissingCdnCa;
         public Dictionary<string,object> Headers=new Dictionary<string,object>();
         static string StreamUrl(string url) {
             Uri u;
@@ -90,16 +90,25 @@ namespace LowTube {
         }
         public static Media From(Dictionary<string,object> root,bool audio) {
             var m=new Media { Title=Json.Str(root,"title","LowTube"),IsLive=Json.Str(root,"live_status")=="is_live" || Json.Str(root,"is_live").Equals("True",StringComparison.OrdinalIgnoreCase) };
-            string ca=Path.Combine(Paths.Root,"tools","yt-dlp","_internal","certifi","cacert.pem");bool certAvailable=File.Exists(ca);
-            object h; if(root.TryGetValue("http_headers",out h) && h is Dictionary<string,object>) m.Headers=(Dictionary<string,object>)h;
+            string ca=ExtractorRuntime.CaFile();bool certAvailable=ca.Length!=0;
+            var headers=new Dictionary<string,object>(StringComparer.OrdinalIgnoreCase);
+            foreach(var header in InnerTubeJson.Map(InnerTubeJson.At(root,"http_headers")))headers[header.Key]=header.Value;
+            m.Headers=headers;
             var streams=Json.Items(root,"requested_formats").ToList();
             if(streams.Count==0) streams.Add(root);
             foreach(var stream in streams) {
                 string url=Json.Str(stream,"url"); if(url.Length==0) continue;
                 string vc=Json.Str(stream,"vcodec"),ac=Json.Str(stream,"acodec");
-                if(audio) { if(ac.Length>0 && ac!="none") { m.VideoUrl=PlayerUrl(url,Json.Str(stream,"protocol"),m.IsLive,certAvailable); break; } }
-                else if(vc!="none" && vc.Length>0) m.VideoUrl=PlayerUrl(url,Json.Str(stream,"protocol"),m.IsLive,certAvailable);
-                else if(ac!="none") m.AudioUrl=PlayerUrl(url,Json.Str(stream,"protocol"),m.IsLive,certAvailable);
+                string protocol=Json.Str(stream,"protocol");
+                if(audio?ac.Length>0 && ac!="none":vc.Length>0 && vc!="none"){
+                    m.VideoUrl=PlayerUrl(url,protocol,m.IsLive,certAvailable);
+                    m.MissingCdnCa|=!certAvailable && PlayerUrl(url,protocol,m.IsLive,true).StartsWith("lavf://",StringComparison.Ordinal);
+                    foreach(var header in InnerTubeJson.Map(InnerTubeJson.At(stream,"http_headers")))headers[header.Key]=header.Value;
+                    if(audio)break;
+                }else if(!audio && ac.Length>0 && ac!="none"){
+                    m.AudioUrl=PlayerUrl(url,protocol,m.IsLive,certAvailable);
+                    m.MissingCdnCa|=!certAvailable && PlayerUrl(url,protocol,m.IsLive,true).StartsWith("lavf://",StringComparison.Ordinal);
+                }
             }
             if(m.VideoUrl.Length==0) throw new InvalidDataException(audio?L.T("A separate audio stream is unavailable."):L.T("No video stream matches these settings. Check available formats or disable H.264 only. "));
             if(m.VideoUrl.StartsWith("lavf://",StringComparison.Ordinal) || m.AudioUrl.StartsWith("lavf://",StringComparison.Ordinal))m.TlsCaFile=ca;
@@ -113,6 +122,7 @@ namespace LowTube {
         ProcessJob job;
         string pipe;
         NamedPipeClientStream events;
+        volatile PlayerIpc ipc;
         public event Action SettingsRequested;
         public event Action<string,string> QuickSettingRequested;
         public event Action<string,bool> PlaybackEnded;
@@ -123,7 +133,8 @@ namespace LowTube {
         public event Action Stopped;
         string nextOwner,nextTicket;
         TaskCompletionSource<bool> staged,cancelledNext;
-        string cancellingTicket;
+        string cancellingTicket,manualNextTicket;
+        TaskCompletionSource<bool> manualNext;
         public bool HasPrepared(string owner){return nextOwner==owner && nextTicket!=null;}
         readonly SemaphoreSlim gate=new SemaphoreSlim(1,1);
         string session,activeRenderer,replacingSession,activeEntry;
@@ -131,7 +142,9 @@ namespace LowTube {
         int stopGeneration;
         StartupTrace.Attempt activeTrace;
         Stopwatch mediaClock;
-        bool loadObserved,playbackObserved,awaitingEntry;
+        bool loadObserved,playbackObserved,awaitingEntry,loadPaused;
+        bool nextNeedsAudio, preparedOpening, preparedNeedsAudio, preparedAudioVerified, fullscreen;
+        IntPtr sizedWindow;
         int diagnosticLines;
         TaskCompletionSource<bool> ready,loaded;
         public string Session { get { return session; } }
@@ -156,7 +169,7 @@ namespace LowTube {
                 a.Add("--script="+Path.Combine(Paths.Root,"player","lowtube.lua"));
                 a.Add("--script-opts=lowtube-safe_seek="+(s.SafeSeeking?"yes":"no")+",lowtube-language="+L.Language);
                 a.Add("--hr-seek="+(s.SafeSeeking?"yes":"default"));
-                a.AddRange(new[]{"--vo=gpu","--gpu-context="+(effectiveRenderer=="opengl"?"win":"d3d11"),"--autofit=85%"});
+                a.AddRange(new[]{"--vo=gpu","--gpu-context="+(effectiveRenderer=="opengl"?"win":"d3d11"),"--autofit=85%","--auto-window-resize=no","--keepaspect-window=no"});
                 if(effectiveRenderer=="d3d11") a.Add("--d3d11-flip="+(s.D3D11Flip?"yes":"no"));
             }
             if(!audio && m.AudioUrl.Length>0) a.Add("--audio-file="+m.AudioUrl);
@@ -169,7 +182,7 @@ namespace LowTube {
             if(Double.IsNaN(volume) || Double.IsInfinity(volume))volume=100;
             if(Double.IsNaN(speed) || Double.IsInfinity(speed))speed=1;
             if(position>0)a.Add("--start="+position.ToString("0.###",CultureInfo.InvariantCulture));
-            a.Add("--pause="+(paused?"yes":"no"));a.Add("--volume="+Math.Max(0,Math.Min(100,volume)).ToString("0.###",CultureInfo.InvariantCulture));
+            a.Add("--pause="+(paused?"yes":"no"));a.Add("--volume="+Math.Max(0,Math.Min(130,volume)).ToString("0.###",CultureInfo.InvariantCulture));
             a.Add("--speed="+Math.Max(0.25,Math.Min(2,speed)).ToString("0.###",CultureInfo.InvariantCulture));
             a.Add("--"); a.Add(m.VideoUrl); return a;
         }
@@ -182,11 +195,12 @@ namespace LowTube {
             Shutdown();
             if(!File.Exists(Path.Combine(Paths.Root,"player","lowtube.lua")) || !File.Exists(Path.Combine(Paths.Root,"player","lowtube_osc.lua")))throw new FileNotFoundException(L.T("Missing player script. Extract the complete LowTube archive."));
             pipe="lowtube-"+Guid.NewGuid().ToString("N");string own=pipe;
-            var args=BuildArgs(s,new Media{Title="LowTube",VideoUrl="unused"},false,@"\\.\pipe\"+pipe);
+            var args=BuildArgs(s,new Media{Title="LowTube",VideoUrl="unused"},false,@"\\.\pipe\"+pipe,volume:s.PlayerVolume);
             args.RemoveRange(args.Count-2,2);
+            args.Add("--mute="+(s.PlayerMuted?"yes":"no"));
             args.RemoveAll(x=>x.StartsWith("--force-window=") || x.StartsWith("--pause="));
             args.AddRange(new[]{"--idle=yes","--force-window=no","--terminal=no","--audio-display=no","--gapless-audio=weak"});
-            ready=new TaskCompletionSource<bool>();
+            ready=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var info=new ProcessStartInfo(Paths.Tool("mpv"),Rules.Arguments(args)){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true,StandardErrorEncoding=Encoding.UTF8,StandardOutputEncoding=Encoding.UTF8,WorkingDirectory=Paths.Root};
             var p=new Process{StartInfo=info};var group=new ProcessJob();var clock=Stopwatch.StartNew();
             try{
@@ -195,18 +209,16 @@ namespace LowTube {
                 Drain(p.StandardOutput,progress);Drain(p.StandardError,progress);Listen(own,p,clock,progress);
                 if(await Task.WhenAny(ready.Task,Task.Delay(90000))!=ready.Task)throw new TimeoutException(L.T("mpv did not respond."));
                 await ready.Task;
+                await Task.WhenAll(Command("observe_property",1,"volume"),Command("observe_property",2,"mute"),Command("observe_property",3,"fullscreen"));
             }catch{group.Dispose();Shutdown();throw;}
         }
-        static Dictionary<string,object> LoadOptions(Settings s,Media media,bool audio,double position,bool paused,double volume,double speed){
+        static Dictionary<string,object> LoadOptions(Settings s,Media media,bool audio,double position,bool paused,double speed){
             var opts=new Dictionary<string,object>();
-            foreach(string arg in BuildArgs(s,media,audio,"unused",position,paused,volume,speed)){
+            foreach(string arg in BuildArgs(s,media,audio,"unused",position,paused,speed:speed)){
                 if(!arg.StartsWith("--") || arg.IndexOf('=')<0)continue;
                 int eq=arg.IndexOf('=');string key=arg.Substring(2,eq-2);
-                if(new[]{"title","cache-secs","demuxer-max-bytes","demuxer-max-back-bytes","cache-pause-wait","hwdec","hr-seek","ontop","border","user-agent","referrer","tls-ca-file","tls-verify","start","pause","volume","speed","af","vd-lavc-threads","scale","cscale","dscale","video-sync","framedrop","deband","interpolation","deinterlace","audio-pitch-correction","d3d11va-zero-copy"}.Contains(key))opts[key]=arg.Substring(eq+1);
+                if(new[]{"title","cache-secs","demuxer-max-bytes","demuxer-max-back-bytes","cache-pause-wait","hwdec","hr-seek","ontop","border","user-agent","referrer","tls-ca-file","tls-verify","start","pause","speed","af","vd-lavc-threads","scale","cscale","dscale","video-sync","framedrop","deband","interpolation","deinterlace","audio-pitch-correction","d3d11va-zero-copy"}.Contains(key))opts[key]=arg.Substring(eq+1);
             }
-            // External audio belongs to this file only. A global runtime option
-            // survives mpv playlist replacements and can leak the previous track.
-            opts["audio-files"]=!audio && media.AudioUrl.Length>0?new object[]{media.AudioUrl}:new object[0];
             opts["vid"]=audio?"no":"auto";if(!media.IsLive || position>0)opts["start"]=Math.Max(0,position).ToString("0.###",CultureInfo.InvariantCulture);
             return opts;
         }
@@ -214,18 +226,41 @@ namespace LowTube {
             await gate.WaitAsync();try{
                 if(!Running || session!=owner)throw new OperationCanceledException();
                 if(activeRenderer!=PlayerTuning.ProcessKey(s))throw new InvalidOperationException("Prefetch requires the current rendering context.");
-                var options=LoadOptions(s,media,audio,position,false,100,1);
+                var options=LoadOptions(s,media,audio,position,false,1);
                 // Preserve current user controls at transition; cap the prefetched demuxer.
-                options.Remove("pause");options.Remove("volume");options.Remove("speed");
+                options.Remove("pause");options.Remove("speed");
                 options["demuxer-max-bytes"]=Math.Min(16,Rules.CacheMiB(s))+"MiB";
                 options["demuxer-max-back-bytes"]="0";
+                nextNeedsAudio=!audio && media.AudioUrl.Length>0;
                 nextOwner=owner;nextTicket=ticket;staged=new TaskCompletionSource<bool>();
                 await Command("script-message","lowtube-stage",Json.Serializer().Serialize(new{session=ticket,owner=owner,url=media.VideoUrl,audio=media.AudioUrl,options=options,cache_mib=Rules.CacheMiB(s),back_mib=Rules.BackCacheMiB(s)}));
                 if(await Task.WhenAny(staged.Task,Task.Delay(5000))!=staged.Task)throw new TimeoutException("Prefetch acknowledgement timed out.");
                 await staged.Task;
             }finally{gate.Release();}
         }
+        internal async Task<bool> PlayPreparedNext(string owner,string ticket){
+            await gate.WaitAsync();
+            try{
+                if(Running && session==ticket)return preparedAudioVerified;
+                if(!Running || session!=owner || !HasPrepared(owner) || nextTicket!=ticket ||
+                    staged==null || staged.Task.Status!=TaskStatus.RanToCompletion)return false;
+                manualNextTicket=ticket;
+                var completion=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                manualNext=completion;
+                await Command("script-message","lowtube-play-next",owner,ticket);
+                using(var timer=new CancellationTokenSource()){
+                    if(await Task.WhenAny(completion.Task,Task.Delay(8000,timer.Token))!=completion.Task)return false;
+                    timer.Cancel();
+                    return await completion.Task;
+                }
+            }finally{manualNextTicket=null;manualNext=null;gate.Release();}
+        }
+        void FinishManualNext(bool opened){
+            var completion=manualNext;
+            if(completion!=null)completion.TrySetResult(opened);
+        }
         public async Task CancelNext(){
+            FinishManualNext(false);
             if(nextTicket==null)return;
             await gate.WaitAsync();try{
                 string ticket=nextTicket;if(ticket==null)return;
@@ -238,26 +273,40 @@ namespace LowTube {
                 if(nextTicket==ticket){nextOwner=null;nextTicket=null;}
             }finally{cancellingTicket=null;gate.Release();}
         }
-        public async Task Start(Settings s,Media media,bool audio,Action<string> onError,double position=0,bool paused=false,double volume=100,double speed=1,StartupTrace.Attempt trace=null){
+        public async Task Start(Settings s,Media media,bool audio,Action<string> onError,double position=0,bool paused=false,double speed=1,StartupTrace.Attempt trace=null,CancellationToken ct=default(CancellationToken)){
             int generation=stopGeneration;bool opening=false;
-            await gate.WaitAsync();try{Exception failure=null;try{
+            await gate.WaitAsync(ct);try{Exception failure=null;try{
                 if(generation!=stopGeneration)throw new OperationCanceledException();
                 if(trace!=null)trace.Event(Alive && activeRenderer==PlayerTuning.ProcessKey(s)?"mpv reuse requested":"mpv process preparation required");
+                CaptureWindowSize(s);
                 await PrepareCore(s,onError);
                 if(trace!=null){trace.Event("mpv IPC ready for this attempt; PID="+process.Id);trace.Event("buffer configuration: target="+Rules.CacheSeconds(s)+" s; initial="+Rules.StartCacheSeconds(s)+" s; cap="+Rules.CacheMiB(s)+" MiB per demuxer");}
+                ct.ThrowIfCancellationRequested();
                 if(generation!=stopGeneration)throw new OperationCanceledException();
                 nextOwner=null;nextTicket=null;if(staged!=null)staged.TrySetCanceled();
-                var opts=LoadOptions(s,media,audio,position,paused,volume,speed);
+                var opts=LoadOptions(s,media,audio,position,paused,speed);
                 playbackLog.Begin(s,audio);
                 playbackLog.Event("performance: "+PlayerTuning.Signature(s));
                 activeTrace=trace;diagnosticLines=0;mediaClock=Stopwatch.StartNew();loadObserved=false;playbackObserved=false;
-                if(trace!=null)trace.Event("mpv stream load requested; position="+position.ToString("0.###",CultureInfo.InvariantCulture)+"; paused="+paused);
-                replacingSession=session;loaded=new TaskCompletionSource<bool>();playing=true;session=Guid.NewGuid().ToString("N");activeEntry=null;awaitingEntry=true;opening=true;
+                if(trace!=null){
+                    if(media.MissingCdnCa)trace.Event("mpv CDN transport=https; reason=ca_missing");
+                    else if(media.TlsCaFile.Length!=0)trace.Event("mpv CDN transport=lavf; CA verified path");
+                    trace.Event("mpv stream load requested; position="+position.ToString("0.###",CultureInfo.InvariantCulture)+"; paused="+paused);
+                }
+                preparedOpening=false;replacingSession=session;loadPaused=paused;loaded=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);playing=true;session=Guid.NewGuid().ToString("N");activeEntry=null;awaitingEntry=true;opening=true;
                 string payload=Json.Serializer().Serialize(new{session=session,url=media.VideoUrl,audio=media.AudioUrl,options=opts,language=s.Language,safe_seek=s.SafeSeeking,debug=PlaybackTrace.Enabled});
                 await Command("script-message","lowtube-load",payload);
-                if(await Task.WhenAny(loaded.Task,Task.Delay(60000))!=loaded.Task)throw new TimeoutException(L.T("mpv did not respond."));
-                await loaded.Task;
-                if(!audio){await SyncMenu(s,false);await FocusWhenReady(generation);}
+                using(var waiting=CancellationTokenSource.CreateLinkedTokenSource(ct)){
+                    if(await Task.WhenAny(loaded.Task,Task.Delay(60000,waiting.Token))!=loaded.Task){
+                        ct.ThrowIfCancellationRequested();
+                        throw new TimeoutException(L.T("mpv did not respond."));
+                    }
+                    waiting.Cancel();
+                    await loaded.Task;
+                }
+                ct.ThrowIfCancellationRequested();
+                if(!audio && media.AudioUrl.Length>0)await VerifyAudioTrack(trace);
+                if(!audio){await SyncMenu(s,false);await FocusWhenReady(s,generation);}
                 if(generation!=stopGeneration)throw new OperationCanceledException();
             }catch(Exception e){failure=e;}
             if(failure!=null){
@@ -275,15 +324,22 @@ namespace LowTube {
                     try{await Task.Run(delegate{client.Connect(1200);});}
                     catch(TimeoutException){}
                     if(!client.IsConnected){client.Dispose();await Task.Delay(250);continue;}
-                    if(pipe!=own){client.Dispose();return;}
-                    connected=true;
-                    if(ready!=null)ready.TrySetResult(true);
-                    StartupTrace.Mark("mpv IPC ready: "+clock.Elapsed.TotalSeconds.ToString("0.0",CultureInfo.InvariantCulture)+" s");
-                    using(client)using(var reader=new StreamReader(client,Encoding.UTF8,false,4096,true)){
+                    using(var connection=new PlayerIpc(client))
+                    using(var reader=new StreamReader(client,Encoding.UTF8,false,4096,true)){
+                        lock(lifecycle){
+                            if(pipe!=own)return;
+                            ipc=connection;connected=true;
+                            if(ready!=null)ready.TrySetResult(true);
+                        }
+                        StartupTrace.Mark("mpv IPC ready: "+clock.Elapsed.TotalSeconds.ToString("0.0",CultureInfo.InvariantCulture)+" s");
                         string line;
                         while(pipe==own && (line=await reader.ReadLineAsync())!=null){
+                            if(pipe!=own)break;
                             if(line.Length>1024*1024)continue;
-                            var message=Json.Object(line);string kind=Json.Str(message,"event");
+                            var message=Json.Object(line);
+                            if(connection.ReceiveReply(message))continue;
+                            string kind=Json.Str(message,"event");
+                            if(kind=="property-change"){UpdateProperty(message);continue;}
                             // A quit ends the entire process, including any pending replacement load.
                             // Handle it before entry filtering so it cannot become an IPC recovery failure.
                             if(kind=="end-file" && Json.Str(message,"reason")=="quit"){
@@ -297,27 +353,38 @@ namespace LowTube {
                             if(new[]{"file-loaded","seek","playback-restart","end-file","video-reconfig","audio-reconfig"}.Contains(kind))playbackLog.Event(kind);
                             if(kind=="file-loaded"){
                                 loadObserved=true;if(activeTrace!=null)activeTrace.Event("mpv file-loaded (streams opened)");
-                                if(loaded!=null)loaded.TrySetResult(true);
+                                if(loadPaused && loaded!=null)loaded.TrySetResult(true);
+                                if(preparedOpening){preparedOpening=false;CompletePreparedOpen(session,preparedNeedsAudio);}
                             }
                             if(kind=="playback-restart" && loadObserved && !playbackObserved){
                                 playbackObserved=true;
                                 if(activeTrace!=null)activeTrace.Event("mpv playback-restart; load-to-ready="+mediaClock.Elapsed.TotalSeconds.ToString("0.000",CultureInfo.InvariantCulture)+" s (mpv readiness, not measured screen frame)");
+                                if(loaded!=null)loaded.TrySetResult(true);
                             }
                             if(kind=="end-file"){
                                 string reason=Json.Str(message,"reason");
                                 if(activeTrace!=null && new[]{"eof","stop","quit","error","redirect"}.Contains(reason))activeTrace.Event("mpv end-file: "+reason+(reason=="stop" && !loadObserved?" (may be previous stream during replacement)":""));
+                                if((reason=="error" || reason=="eof" || reason=="stop") && session==manualNextTicket)FinishManualNext(false);
                                 if(reason=="error"){playing=false;var failure=StreamOpenException.FromEvent(message);if(activeTrace!=null)activeTrace.Event("mpv stream error: "+failure.Reason);if(loaded!=null)loaded.TrySetException(failure);progress(failure.Message);if(PlaybackFailed!=null)PlaybackFailed(session,failure.Message);}
-                                else if(reason=="eof" && (loaded==null || loaded.Task.IsCompleted)){playing=false;if(PlaybackEnded!=null)PlaybackEnded(session,HasPrepared(session));}
-                                else if(reason=="stop" && (loaded==null || loaded.Task.IsCompleted))playing=false;
+                                else if(reason=="eof"){
+                                    playing=false;
+                                    if(loaded!=null && loaded.TrySetException(new StreamOpenException("no audio or video data played")))continue;
+                                    if(PlaybackEnded!=null)PlaybackEnded(session,HasPrepared(session));
+                                }else if(reason=="stop"){
+                                    playing=false;
+                                    if(loaded!=null)loaded.TrySetCanceled();
+                                }
                             }
                             if(kind=="client-message"){
                                 object raw;var args=message.TryGetValue("args",out raw)?raw as object[]:null;
                                 if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-next-cancelled") && Convert.ToString(args[1])==cancellingTicket && cancelledNext!=null)cancelledNext.TrySetResult(true);
                                 if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-stage-ready") && Convert.ToString(args[1])==nextTicket && staged!=null)staged.TrySetResult(true);
                                 if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-stage-error") && Convert.ToString(args[1])==nextTicket && staged!=null)staged.TrySetException(new IOException("Prefetch unavailable."));
+                                if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-play-next-declined") &&
+                                    Object.Equals(args[1],manualNextTicket) && session!=manualNextTicket)FinishManualNext(false);
                                 if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-next-start") && Convert.ToString(args[1])==nextTicket){
                                     session=nextTicket;nextOwner=null;nextTicket=null;playing=true;loaded=null;activeTrace=null;loadObserved=false;playbackObserved=false;
-                                    if(PreparedStarted!=null)PreparedStarted(session);
+                                    preparedNeedsAudio=nextNeedsAudio;preparedAudioVerified=false;preparedOpening=true;
                                 }
                                 if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-progress") && Progress!=null)Progress(Json.Object(Convert.ToString(args[1])));
                                 if(args!=null && args.Length==1 && Object.Equals(args[0],"lowtube-debug-mark"))playbackLog.Event("USER MARK F8");
@@ -328,7 +395,7 @@ namespace LowTube {
                                         NativeStopped();
                                     }
                                 }
-                                if(args!=null && args.Length==1 && Object.Equals(args[0],"lowtube-load-error") && loaded!=null)loaded.TrySetException(new StreamOpenException("unknown"));
+                                if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-load-error") && Object.Equals(args[1],session) && loaded!=null)loaded.TrySetException(new StreamOpenException("unknown"));
                                 if(args!=null && args.Length==3 && Object.Equals(args[0],"lowtube-quick") && QuickSettingRequested!=null)QuickSettingRequested(Convert.ToString(args[1]),Convert.ToString(args[2]));
                                 if(args!=null && args.Length==1 && Object.Equals(args[0],"lowtube-settings") && SettingsRequested!=null)SettingsRequested();
                                 if(args!=null && args.Length==1 && Object.Equals(args[0],"lowtube-next-request") && NextRequested!=null)NextRequested();
@@ -364,36 +431,81 @@ namespace LowTube {
             }finally{gate.Release();}
         }
         public async Task<object> Command(params object[] command) {
-            if(!Alive) throw new InvalidOperationException(L.T("Player is not running."));
-            string name=pipe;
-            return await Task.Run(delegate {
-                using(var client=new NamedPipeClientStream(".",name,PipeDirection.InOut,PipeOptions.Asynchronous)) {
-                    client.Connect(1500);
-                    using(var writer=new StreamWriter(client,new UTF8Encoding(false),1024,true))
-                    using(var reader=new StreamReader(client,Encoding.UTF8,false,1024,true)) {
-                        writer.AutoFlush=true; writer.WriteLine(Json.Serializer().Serialize(new { command=command,request_id=1 }));
-                        for(int i=0;i<20;i++) {
-                            var task=reader.ReadLineAsync();
-                            if(!task.Wait(1500)) throw new TimeoutException(L.T("mpv did not respond."));
-                            string line=task.Result; if(line==null) break;
-                            var reply=Json.Object(line);
-                            if(Json.Str(reply,"request_id")!="1") continue;
-                            if(Json.Str(reply,"error")!="success") throw new InvalidOperationException("mpv: "+Json.Str(reply,"error"));
-                            object result; return reply.TryGetValue("data",out result)?result:null;
-                        }
-                        return null;
-                    }
-                }
-            });
+            var connection=ipc;
+            if(connection==null || !Alive)throw new InvalidOperationException(L.T("Player is not running."));
+            return await connection.Send(command).ConfigureAwait(false);
         }
         public Task SyncMenu(Settings s,bool busy){return Command("script-message","lowtube-menu-state",Json.Serializer().Serialize(new{height=s.Height,h264=s.H264,fps=s.Fps30,language=s.Language,busy=busy}));}
+        async Task VerifyAudioTrack(StartupTrace.Attempt trace){
+            var tracks=await Command("get_property","track-list") as System.Collections.IEnumerable;
+            if(tracks!=null && tracks.Cast<object>().OfType<Dictionary<string,object>>().Any(t=>Json.Str(t,"type")=="audio" && Object.Equals(t.ContainsKey("selected")?t["selected"]:null,true))){
+                if(trace!=null)trace.Event("mpv external audio track selected");
+                return;
+            }
+            if(trace!=null)trace.Event("mpv stream error: missing external audio");
+            throw new StreamOpenException("missing external audio");
+        }
+        async void CompletePreparedOpen(string ticket,bool needsAudio){
+            bool opened=true;
+            try{if(needsAudio)await VerifyAudioTrack(null);}
+            catch(Exception){opened=false;}
+            if(session!=ticket)return;
+            preparedAudioVerified=opened;
+            if(ticket==manualNextTicket){FinishManualNext(opened);return;}
+            if(PreparedStarted!=null)PreparedStarted(ticket);
+            if(!opened && PlaybackFailed!=null)PlaybackFailed(ticket,"missing external audio");
+        }
+        public event Action<double?,bool?> AudioControlsChanged;
+        void UpdateProperty(Dictionary<string,object> message){
+            object value;message.TryGetValue("data",out value);
+            switch(Json.Str(message,"name")){
+                case "fullscreen":fullscreen=Object.Equals(value,true);break;
+                case "mute":if(value is bool && AudioControlsChanged!=null)AudioControlsChanged(null,(bool)value);break;
+                case "volume":
+                    double volume;
+                    if(Double.TryParse(Json.Str(message,"data"),NumberStyles.Float,CultureInfo.InvariantCulture,out volume) &&
+                        !Double.IsNaN(volume) && !Double.IsInfinity(volume) && AudioControlsChanged!=null)
+                        AudioControlsChanged(Math.Max(0,Math.Min(130,volume)),null);
+                    break;
+            }
+        }
+        [StructLayout(LayoutKind.Sequential)] struct WindowRect { public int Left,Top,Right,Bottom; }
+        [DllImport("user32.dll")]static extern bool GetWindowRect(IntPtr window,out WindowRect rect);
+        [DllImport("user32.dll")]static extern bool IsZoomed(IntPtr window);
+        [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr window);
+        IntPtr NormalWindow(){
+            var p=process;
+            if(p==null || fullscreen)return IntPtr.Zero;
+            p.Refresh();var window=p.MainWindowHandle;
+            return window!=IntPtr.Zero && IsWindowVisible(window) && !IsIconic(window) && !IsZoomed(window)?window:IntPtr.Zero;
+        }
+        public bool CaptureWindowSize(Settings settings){
+            try{
+                var window=NormalWindow();WindowRect rect;
+                if(window==IntPtr.Zero || window!=sizedWindow || !GetWindowRect(window,out rect))return false;
+                int width=rect.Right-rect.Left,height=rect.Bottom-rect.Top;
+                if(width<=0 || height<=0 || (width==settings.PlayerWindowWidth && height==settings.PlayerWindowHeight))return false;
+                settings.PlayerWindowWidth=width;settings.PlayerWindowHeight=height;return true;
+            }catch(InvalidOperationException){return false;}
+        }
+        void RestoreWindowSize(Settings settings){
+            var window=NormalWindow();
+            if(window==IntPtr.Zero || window==sizedWindow)return;
+            sizedWindow=window;
+            WindowRect rect;
+            if(settings.PlayerWindowWidth<=0 || settings.PlayerWindowHeight<=0 || !GetWindowRect(window,out rect))return;
+            var area=System.Windows.Forms.Screen.FromHandle(window).WorkingArea;
+            int width=Math.Min(settings.PlayerWindowWidth,area.Width),height=Math.Min(settings.PlayerWindowHeight,area.Height);
+            int x=Math.Max(area.Left,Math.Min(rect.Left,area.Right-width)),y=Math.Max(area.Top,Math.Min(rect.Top,area.Bottom-height));
+            SetWindowPos(window,IntPtr.Zero,x,y,width,height,0x14);
+        }
         [DllImport("user32.dll")]static extern bool ShowWindowAsync(IntPtr window,int command);
         [DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int width,int height,uint flags);
         [DllImport("user32.dll")]static extern bool IsIconic(IntPtr window);
         [DllImport("user32.dll")]static extern bool AllowSetForegroundWindow(int processId);
-        async Task FocusWhenReady(int generation){
+        async Task FocusWhenReady(Settings settings,int generation){
             for(int i=0;i<15 && generation==stopGeneration && Running;i++){
-                process.Refresh();if(process.MainWindowHandle!=IntPtr.Zero){FocusWindow();return;}await Task.Delay(100);
+                process.Refresh();if(process.MainWindowHandle!=IntPtr.Zero){RestoreWindowSize(settings);FocusWindow();return;}await Task.Delay(100);
             }
         }
         [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr window);
@@ -403,6 +515,7 @@ namespace LowTube {
             if(playing && activeTrace!=null)activeTrace.Event("stop requested");
             Interlocked.Increment(ref stopGeneration);playing=false;session=null;replacingSession=null;nextOwner=null;nextTicket=null;if(staged!=null)staged.TrySetCanceled();
             if(loaded!=null)loaded.TrySetCanceled();
+            FinishManualNext(false);
         }
         void NativeStopped(){
             if(session==null && replacingSession==null)return;
@@ -415,7 +528,7 @@ namespace LowTube {
         }
         void Shutdown() {
             lock(lifecycle){
-            playing=false;pipe=null;if(ready!=null)ready.TrySetCanceled();if(loaded!=null)loaded.TrySetCanceled();if(events!=null){events.Dispose();events=null;}
+            playing=false;pipe=null;sizedWindow=IntPtr.Zero;fullscreen=false;FinishManualNext(false);var connection=ipc;ipc=null;if(connection!=null)connection.Dispose();if(ready!=null)ready.TrySetCanceled();if(loaded!=null)loaded.TrySetCanceled();if(events!=null){events.Dispose();events=null;}
             if(job!=null) { job.Dispose(); job=null; }
             if(process!=null) { try { if(!process.HasExited) process.Kill(); } catch(InvalidOperationException){} process.Dispose(); process=null; }
         }

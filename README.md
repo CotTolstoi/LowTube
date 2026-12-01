@@ -21,7 +21,7 @@ YouTube changes can affect catalogue access and stream extraction. Saved session
 On Windows 10 x64 with .NET Framework 4.8:
 
 1. Get the project source from the `lowtube-main` branch of [CotTolstoi/LowTube](https://github.com/CotTolstoi/LowTube/tree/lowtube-main).
-2. Run `SETUP.cmd`. It downloads the pinned media and JavaScript runtime dependencies listed in `tools/versions.json`, verifies their SHA-256 values, and builds the application.
+2. Run `SETUP.cmd`. It downloads and verifies the media and JavaScript runtime dependencies. Setup records the installed versions and SHA-256 digests in `tools/versions.json`. Setup builds the app from source when a prebuilt EXE is absent.
 3. Run `START.cmd`.
 
 The large third-party tools are not stored in this source tree. Setup needs an internet connection. User settings, cookies, sessions, history, and downloads are stored outside the project under `%LOCALAPPDATA%\LowTube`.

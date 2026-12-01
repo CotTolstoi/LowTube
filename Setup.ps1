@@ -1,8 +1,9 @@
-﻿param([switch]$Update,[switch]$YtDlpOnly)
+﻿param([switch]$Update,[switch]$YtDlpOnly,[switch]$Rebuild)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $root = $PSScriptRoot
+$downloadAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 $headers = @{ 'User-Agent' = 'LowTube-Setup/0.1'; 'Accept' = 'application/vnd.github+json' }
 $stage = Join-Path $root ('.setup-' + [Guid]::NewGuid().ToString('N'))
 $toolStage = Join-Path $stage 'tools'
@@ -20,8 +21,11 @@ function Asset($release, [string]$pattern) {
     return $found[0]
 }
 function Fetch($asset, [string]$destination) {
-    $uri = [Uri]$asset.browser_download_url
-    if ($uri.Scheme -ne 'https' -or $uri.Host -notin @('github.com','sdk.lunarg.com','nodejs.org')) { throw 'Unexpected download host.' }
+    $urls = @($asset.browser_download_url) + @($asset.fallback_urls | Where-Object { $_ })
+    foreach ($url in $urls) {
+        $uri = [Uri]$url
+        if ($uri.Scheme -ne 'https' -or $uri.UserInfo -or $uri.Host -notin @('github.com','sdk.lunarg.com','nodejs.org','www.python.org','files.pythonhosted.org','mirrors.huaweicloud.com')) { throw "Unexpected download URL: $url" }
+    }
     if ($asset.digest -notmatch '^sha256:[a-fA-F0-9]{64}$') { throw "Publisher SHA256 digest missing for $($asset.name). Download manually after verification." }
     $parent = Split-Path -Parent $destination
     New-Item -ItemType Directory -Force -Path $parent | Out-Null
@@ -29,30 +33,56 @@ function Fetch($asset, [string]$destination) {
     $expected = $asset.digest.Substring(7).ToLowerInvariant()
     $cached = Join-Path $cache ($expected + '-' + [IO.Path]::GetFileName($asset.name))
     $valid = (Test-Path -LiteralPath $cached -PathType Leaf) -and ((Get-FileHash -Algorithm SHA256 -LiteralPath $cached).Hash.ToLowerInvariant() -eq $expected)
+    $source = $urls[0]
+    $manual = Join-Path $cache ([IO.Path]::GetFileName($asset.name))
+    if (-not $valid -and (Test-Path -LiteralPath $manual -PathType Leaf) -and (Get-FileHash -Algorithm SHA256 -LiteralPath $manual).Hash -eq $expected) {
+        Copy-Item -LiteralPath $manual -Destination $cached -Force
+        $valid = $true
+    }
     if (-not $valid) {
-        Write-Host "Downloading $($asset.name)..."
         $partial = $cached + '.part'
-        Invoke-WebRequest -UseBasicParsing -Uri $uri.AbsoluteUri -OutFile $partial -TimeoutSec 900
-        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $partial).Hash.ToLowerInvariant() -ne $expected) {
-            Remove-Item -LiteralPath $partial -Force
-            throw "SHA256 mismatch: $($asset.name). Download was not used."
+        $curl = Join-Path $env:WINDIR 'System32\curl.exe'
+        foreach ($source in $urls) {
+            try {
+                Write-Host "Downloading $($asset.name) from $source"
+                try { Invoke-WebRequest -UseBasicParsing -Uri $source -UserAgent $downloadAgent -OutFile $partial -TimeoutSec 900 }
+                catch {
+                    Write-Host "PowerShell download failed: $source ($($_.Exception.Message))"
+                    if (-not (Test-Path -LiteralPath $curl -PathType Leaf)) { throw }
+                    & $curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 900 --user-agent $downloadAgent --output $partial -- $source
+                    if ($LASTEXITCODE -ne 0) { throw "curl.exe failed with exit $LASTEXITCODE" }
+                }
+                if ((Get-FileHash -Algorithm SHA256 -LiteralPath $partial).Hash -ne $expected) { throw 'SHA256 mismatch' }
+                Move-Item -LiteralPath $partial -Destination $cached -Force
+                $valid = $true
+                break
+            } catch { Write-Host "Download failed: $source ($($_.Exception.Message))" }
+            finally { if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force } }
         }
-        Move-Item -LiteralPath $partial -Destination $cached -Force
+        if (-not $valid) { throw "Could not download $($asset.name) from: $($urls -join ', '). Expected SHA-256: $expected. Place the verified file at $manual and re-run SETUP.cmd." }
     } else { Write-Host "Using verified cache: $($asset.name)" }
     Copy-Item -LiteralPath $cached -Destination $destination -Force
     $hash = $expected
-    $script:versions += [pscustomobject]@{ asset=$asset.name; url=$uri.AbsoluteUri; sha256=$hash }
+    $script:versions += [pscustomobject]@{ asset=$asset.name; url=$source; sha256=$hash }
 }
 function InstallNode22 {
-    $index = Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json' -TimeoutSec 60
-    $release = @($index | Where-Object { $_.version -match '^v22\.' })[0]
-    if (-not $release -or $release.version -notmatch '^v22\.\d+\.\d+$') { throw 'Could not find a Node.js 22 release.' }
-    $base = 'https://nodejs.org/dist/' + $release.version + '/'
-    $name = 'node-' + $release.version + '-win-x64.zip'
-    $sums = (Invoke-WebRequest -UseBasicParsing -Uri ($base + 'SHASUMS256.txt') -TimeoutSec 60).Content
-    $match = [regex]::Match($sums, '(?m)^([a-fA-F0-9]{64})\s+' + [regex]::Escape($name) + '\s*$')
-    if (-not $match.Success) { throw 'Node.js publisher checksum missing.' }
-    $asset = @{name=$name;digest=('sha256:'+$match.Groups[1].Value);browser_download_url=($base+$name)}
+    try {
+        $index = Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json' -UserAgent $downloadAgent -TimeoutSec 30
+        $version = @($index | Where-Object { $_.version -match '^v22\.' })[0].version
+        if ($version -notmatch '^v22\.\d+\.\d+$') { throw 'Could not find a Node.js 22 release.' }
+        $name = "node-$version-win-x64.zip"
+        $sums = (Invoke-WebRequest -UseBasicParsing -Uri "https://nodejs.org/dist/$version/SHASUMS256.txt" -UserAgent $downloadAgent -TimeoutSec 30).Content
+        $match = [regex]::Match($sums, '(?m)^([a-fA-F0-9]{64})\s+' + [regex]::Escape($name) + '\s*$')
+        if (-not $match.Success) { throw 'Node.js publisher checksum missing.' }
+        $nodeSha = $match.Groups[1].Value
+    } catch {
+        $version = 'v22.23.5'
+        $name = "node-$version-win-x64.zip"
+        # Verified against the Node.js publisher checksum for this exact ZIP.
+        $nodeSha = '4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3'
+        Write-Host "Node.js release metadata unavailable. Using verified $version ($($_.Exception.Message))."
+    }
+    $asset = @{name=$name;digest=("sha256:$nodeSha");browser_download_url="https://nodejs.org/dist/$version/$name";fallback_urls=@("https://nodejs.org/download/release/$version/$name","https://mirrors.huaweicloud.com/nodejs/$version/$name")}
     $archive = Join-Path $stage 'node22.zip'
     Fetch $asset $archive
     $extract = Join-Path $stage 'node22-extracted'
@@ -74,13 +104,51 @@ function FindOne([string]$directory,[string]$filename) {
     if ($files.Count -ne 1) { throw "Expected one $filename in $directory; found $($files.Count)." }
     return $files[0].FullName
 }
-function InstallYtDirectory([string]$archive,[string]$destination) {
-    $extract = Join-Path $stage 'yt-extracted'
-    Expand-Archive -LiteralPath $archive -DestinationPath $extract
-    $exe = FindOne $extract 'yt-dlp.exe'
-    if ((PeMachine $exe) -ne 0x8664) { throw 'The yt-dlp package is not x64.' }
-    # Keep the entire onedir distribution, including its _internal dependencies.
-    Copy-Item -LiteralPath (Split-Path -Parent $exe) -Destination $destination -Recurse
+function WheelMetadata([string]$package,[string]$version) {
+    $route = if ($version) { "$package/$version" } else { $package }
+    Invoke-RestMethod -Uri "https://pypi.org/pypi/$route/json" -TimeoutSec 60
+}
+function WheelPin($metadata,[string]$package) {
+    $pins = @($metadata.info.requires_dist | ForEach-Object {
+        if ($_ -match ('^'+[regex]::Escape($package)+'==([0-9.]+)\s*;')) { $Matches[1] }
+    } | Select-Object -Unique)
+    if ($pins.Count -ne 1) { throw "Expected one upstream version pin for $package." }
+    return $pins[0]
+}
+function InstallWheel($metadata,[string]$pattern,[string]$destination) {
+    $wheels = @($metadata.urls | Where-Object filename -match $pattern)
+    if ($wheels.Count -ne 1) { throw "Expected one compatible wheel for $($metadata.info.name)." }
+    $wheel = $wheels[0]
+    $path = Join-Path $stage ([IO.Path]::GetFileName($wheel.filename))
+    Fetch @{name=$wheel.filename; browser_download_url=$wheel.url; digest=('sha256:'+$wheel.digests.sha256)} $path
+    [IO.Compression.ZipFile]::ExtractToDirectory($path,$destination)
+}
+function InstallExtractor([string]$destination) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $python = Join-Path $destination 'python'
+    $packages = Join-Path $destination 'packages'
+    New-Item -ItemType Directory -Path $python,$packages -Force | Out-Null
+    $name = 'python-3.14.10-embed-amd64.zip'
+    $archive = Join-Path $stage $name
+    Fetch @{
+        name=$name
+        browser_download_url="https://www.python.org/ftp/python/3.14.10/$name"
+        digest='sha256:90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'
+    } $archive
+    Expand-Archive -LiteralPath $archive -DestinationPath $python
+    if ((PeMachine (Join-Path $python 'python.exe')) -ne 0x8664) { throw 'CPython is not x64.' }
+    Add-Content -LiteralPath (Join-Path $python 'python314._pth') -Value '..\packages' -Encoding ascii
+    $yt = WheelMetadata 'yt-dlp' ''
+    InstallWheel $yt '-py3-none-any\.whl$' $packages
+    foreach ($package in @('yt-dlp-ejs','certifi','pycryptodomex')) {
+        $version = WheelPin $yt $package
+        $pattern = if ($package -eq 'pycryptodomex') { '-cp\d+-abi3-win_amd64\.whl$' } else { '-py3-none-any\.whl$' }
+        InstallWheel (WheelMetadata $package $version) $pattern $packages
+    }
+    Copy-Item -LiteralPath (Join-Path $root 'yt-dlp-worker.py') -Destination (Join-Path $destination 'worker.py')
+    $exe = Join-Path $python 'python.exe'
+    CheckComponent $exe '-I -B -m yt_dlp --version'
+    CheckComponent $exe '-I -B -c "import certifi, sqlite3, ssl, yt_dlp_ejs; from Cryptodome.Cipher import AES; AES.new(bytes(16), AES.MODE_ECB).encrypt(bytes(16)); assert __import__(''os'').path.isfile(certifi.where())"'
 }
 function CommitYtDirectory([string]$source,[string]$destination) {
     $backup = $destination + '.previous-' + [Guid]::NewGuid().ToString('N')
@@ -186,32 +254,27 @@ try {
     if (-not $framework -or $framework.Release -lt 528040) { throw 'Install .NET Framework 4.8 first: https://dotnet.microsoft.com/download/dotnet-framework/net48' }
     if (Get-Process -Name LowTube -ErrorAction SilentlyContinue) { throw 'Close LowTube before installing or updating components.' }
     Write-Host 'LowTube setup. LowTube itself does not require administrator rights.'
-    if ($YtDlpOnly) { Write-Host 'Updates only yt-dlp to the official unpacked x64 package for faster HDD startup.' }
-    else { Write-Host 'Downloads yt-dlp, QuickJS-NG, mpv, FFmpeg and 7-Zip from GitHub, and Node.js 22 from nodejs.org.' }
+    if ($YtDlpOnly) { Write-Host 'Updates the portable yt-dlp bundle and its matching dependencies.' }
+    else { Write-Host 'Downloads the portable yt-dlp bundle, mpv, FFmpeg, 7-Zip and Node.js 22.' }
     Write-Host 'Uses baseline x86_64 builds, never x86_64-v3. SHA256 is verified before execution.'
     if (-not $YtDlpOnly) { Write-Host 'Checks the Vulkan loader required by mpv. Verified downloads are cached.' }
     @('LowTube setup diagnostics', ('UTC: ' + [DateTime]::UtcNow.ToString('o')), ('OS: ' + [Environment]::OSVersion.VersionString)) | Set-Content -LiteralPath $diagnostic -Encoding UTF8
     New-Item -ItemType Directory -Force -Path $toolStage | Out-Null
     $vulkanDll = $null
     if (-not $YtDlpOnly) { $vulkanDll = PrepareVulkan }
-    $yt = Latest 'yt-dlp/yt-dlp'
-    Fetch (Asset $yt '^yt-dlp_win\.zip$') (Join-Path $stage 'yt-dlp.zip')
-    InstallYtDirectory (Join-Path $stage 'yt-dlp.zip') (Join-Path $toolStage 'yt-dlp')
+    InstallExtractor (Join-Path $toolStage 'yt-dlp')
     if ($YtDlpOnly) {
-        CheckComponent (Join-Path $toolStage 'yt-dlp\yt-dlp.exe') '--version'
         $versions | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $toolStage 'yt-dlp\lowtube-version.json') -Encoding UTF8
         $tools = Join-Path $root 'tools'
         New-Item -ItemType Directory -Force -Path $tools | Out-Null
         CommitYtDirectory (Join-Path $toolStage 'yt-dlp') (Join-Path $tools 'yt-dlp')
-        Write-Host 'Ready. Unpacked yt-dlp installed. mpv, FFmpeg and QuickJS were not changed.' -ForegroundColor Green
+        Write-Host 'Ready. Portable yt-dlp installed. mpv, FFmpeg and Node.js were not changed.' -ForegroundColor Green
         return
     }
     # Preserve optional JavaScript runtimes during a complete component update.
     $existingJs = Join-Path $root 'tools\js'
     if (Test-Path -LiteralPath $existingJs) { Copy-Item -LiteralPath $existingJs -Destination (Join-Path $toolStage 'js') -Recurse }
     InstallNode22
-    $qjs = Latest 'quickjs-ng/quickjs' 
-    Fetch (Asset $qjs '^qjs-windows-x86_64\.exe$') (Join-Path $toolStage 'qjs.exe')
     $seven = Latest 'ip7z/7zip'
     Fetch (Asset $seven '^7zr\.exe$') (Join-Path $stage '7zr.exe')
     $mpv = Latest 'shinchiro/mpv-winbuild-cmake'
@@ -241,8 +304,6 @@ try {
         if ($entry.FullName -ne $ffDir) { Copy-Item -LiteralPath $entry.FullName -Destination (Join-Path $toolStage 'ffmpeg') -Recurse }
     }
     $checks = @(
-        @{file='yt-dlp\yt-dlp.exe'; arg='--version'},
-        @{file='qjs.exe'; arg='--help'},
         @{file='js\node22\node.exe'; arg='--version'},
         @{file='mpv\mpv.exe'; arg='--version'},
         @{file='ffmpeg\ffmpeg.exe'; arg='-version'},
@@ -253,8 +314,13 @@ try {
         CheckComponent $exe $check.arg
     }
     $versions | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $toolStage 'versions.json') -Encoding UTF8
-    & (Join-Path $root 'Build.ps1')
-    if (-not (Test-Path -LiteralPath (Join-Path $root 'LowTube.exe'))) { throw 'Client build did not produce LowTube.exe.' }
+    $client = Join-Path $root 'LowTube.exe'
+    if ($Rebuild -or -not (Test-Path -LiteralPath $client -PathType Leaf)) {
+        $build = Join-Path $root 'Build.ps1'
+        if (-not (Test-Path -LiteralPath $build -PathType Leaf)) { throw 'LowTube.exe is missing and Build.ps1 is not present.' }
+        & $build
+        if (-not (Test-Path -LiteralPath $client -PathType Leaf)) { throw 'Client build did not produce LowTube.exe.' }
+    } else { Write-Host 'Keeping the packaged LowTube.exe. Pass -Rebuild to compile from source.' }
     $destination = Join-Path $root 'tools'
     $backup = Join-Path $root ('tools.previous-' + [Guid]::NewGuid().ToString('N'))
     $moved = $false

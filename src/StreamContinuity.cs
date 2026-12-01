@@ -5,9 +5,10 @@ using System.Threading;
 using System.Threading.Tasks;
 namespace LowTube {
     public sealed partial class MainForm {
-        sealed class PreparedItem { public string Owner,Ticket;public WatchEntry Entry;public Media Media;public Dictionary<string,object> Info;public bool Audio; }
+        sealed class PreparedItem { public string Owner,Ticket;public WatchEntry Entry;public Media Media;public Dictionary<string,object> Info;public bool Audio;public DateTime ExpiresAt; }
         PreparedItem prepared;
-        CancellationTokenSource preloadCancel,recoveryCancel;
+        CancellationTokenSource preloadCancel,recoveryCancel,selectionPreload;
+        string selectionPreloadId;
         Task recoveryTask=Task.FromResult(false);
         bool preparingNext,recovering,cancellingPreloadForBuffer;
         string preloadAttempt="";
@@ -17,6 +18,41 @@ namespace LowTube {
         readonly List<string> continuityEvents=new List<string>();
         DateTime stalledSince=DateTime.MinValue;
         double lastStallPosition=-1;
+        void CancelSelectedPreload(){
+            var previous=selectionPreload;
+            selectionPreload=null;selectionPreloadId=null;
+            if(previous!=null)previous.Cancel();
+        }
+        bool CanWarmSelectedVideo(){
+            return settings.PreloadNext && !initializing && !closing && !closePending && !stoppingPlayer &&
+                operation==null && !advancingQueue && !recovering && !preparingNext && !feedModal &&
+                feedActive==null && startupSessionRefresh==null && !BufferNeedsNetwork();
+        }
+        async void WarmSelectedVideo(){
+            var video=SelectedVideo();
+            string id=video==null?null:ResumeRules.Key(video.Url);
+            if(String.IsNullOrEmpty(id) || video.Kind=="playlist" || video.Kind=="live" ||
+                video.LiveStatus=="is_live" || video.LiveStatus=="is_upcoming" || !CanWarmSelectedVideo()){
+                CancelSelectedPreload();return;
+            }
+            if(selectionPreloadId==id)return;
+            CancelSelectedPreload();
+            var own=new CancellationTokenSource();
+            selectionPreload=own;selectionPreloadId=id;
+            try{
+                await Task.Delay(650,own.Token);
+                if(!CanWarmSelectedVideo())return;
+                own.CancelAfter(12000);
+                StartupTrace.Mark("selected video stream preparation started");
+                await new Backend(FeedSettings()).PrimePlayback(video.Url,own.Token);
+                StartupTrace.Mark("selected video stream preparation completed");
+            }catch(OperationCanceledException){}
+            catch(Exception e){StartupTrace.Mark("selected video stream preparation failed: "+e.GetType().Name);}
+            finally{
+                if(selectionPreload==own){selectionPreload=null;selectionPreloadId=null;}
+                own.Dispose();
+            }
+        }
         void EventNote(string code){continuityEvents.Add(DateTime.UtcNow.ToString("HH:mm:ss.fff")+" "+DiagnosticReport.Atom(code));if(continuityEvents.Count>200)continuityEvents.RemoveAt(0);}
         void CancelRecovery(){waitingPrepared="";continuityGeneration++;if(recoveryCancel!=null)recoveryCancel.Cancel();stalledSince=DateTime.MinValue;}
         async Task ResetContinuity(){CancelRecovery();if(recovering){player.Stop();await recoveryTask;}await InvalidatePrepared();recoveryBudget.Reset();preloadAttempt="";}
@@ -43,7 +79,7 @@ namespace LowTube {
             if(closing || closePending || playbackStarting || recovering || videoSettingsOpen || stoppingPlayer || resumeSession.Length==0)return;
             double pos=Number(Json.Str(sample,"time-pos"),-1),duration=Number(Json.Str(sample,"duration"),0);
             bool paused=Json.Str(sample,"pause")=="True",seeking=Json.Str(sample,"seeking")=="True",buffering=Json.Str(sample,"paused-for-cache")=="True";
-            if(buffering && !paused && !seeking)PauseAutomaticFeedsForBuffer();
+            if(buffering && !paused && !seeking){CancelSelectedPreload();PauseAutomaticFeedsForBuffer();}
             if(buffering && !paused && !seeking && (preparingNext || prepared!=null) && !cancellingPreloadForBuffer)CancelPreloadForBuffer();
             if(!paused && !seeking && buffering && pos>=0){
                 if(Math.Abs(pos-lastStallPosition)>0.25 || stalledSince==DateTime.MinValue)stalledSince=DateTime.UtcNow;
@@ -58,6 +94,7 @@ namespace LowTube {
             finally{cancellingPreloadForBuffer=false;}
         }
         async void PrepareNext(){
+            CancelSelectedPreload();
             string owner=resumeSession;preloadAttempt=owner;preparingNext=true;bool failed=false;
             var cancelNext=new CancellationTokenSource();preloadCancel=cancelNext;cancelNext.CancelAfter(25000);var ct=cancelNext.Token;
             try{
@@ -73,10 +110,10 @@ namespace LowTube {
                     if(batch.HasMore){entry.Page++;added.Add(entry);}watchQueue.InsertRange(index,added);SaveQueue();
                     entry=watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error));if(entry==null || entry.Playlist)return;
                 }
-                var info=await new Backend(snapshot).Resolve(entry.Video.Url,mediaAudio,ct,Append);ct.ThrowIfCancellationRequested();
+                var info=await new Backend(snapshot).ResolvePlayback(entry.Video.Url,mediaAudio,ct,Append);ct.ThrowIfCancellationRequested();
                 if(resumeSession!=owner || !player.Running || operation!=null || !settings.AutoNext || !settings.PreloadNext || !Object.ReferenceEquals(watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error)),entry))return;
                 var media=Media.From(info,mediaAudio);if(media.IsLive)return;
-                var item=new PreparedItem{Owner=owner,Ticket=Guid.NewGuid().ToString("N"),Entry=entry,Media=media,Info=info,Audio=mediaAudio};prepared=item;
+                var item=new PreparedItem{Owner=owner,Ticket=Guid.NewGuid().ToString("N"),Entry=entry,Media=media,Info=info,Audio=mediaAudio,ExpiresAt=FormatCache.SafeExpiry(info,DateTime.UtcNow)};prepared=item;
                 double position=snapshot.ResumePlayback?ResumeRules.Position(resumePoints,entry.Video.Url,false):0;
                 await player.StageNext(snapshot,media,item.Audio,position,owner,item.Ticket);
                 if(ct.IsCancellationRequested){await InvalidatePrepared();return;}
@@ -85,6 +122,31 @@ namespace LowTube {
             catch(Exception e){EventNote("prefetch unavailable "+e.GetType().Name);failed=true;}
             finally{if(preloadCancel==cancelNext)preloadCancel=null;cancelNext.Dispose();preparingNext=false;}
             if(failed)await InvalidatePrepared();
+        }
+        async Task<bool> AdvancePrepared(WatchEntry entry){
+            var item=prepared;
+            if(item==null || !Object.ReferenceEquals(item.Entry,entry) || item.Audio!=mediaAudio ||
+                item.ExpiresAt<=DateTime.UtcNow)return false;
+            if(player.Session!=item.Owner && player.Session!=item.Ticket)return false;
+            await CapturePosition();
+            if(queueCancelled || closing || closePending || stoppingPlayer)return false;
+            if(player.Session!=item.Ticket && (!Object.ReferenceEquals(prepared,item) ||
+                !Object.ReferenceEquals(watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error)),entry)))return false;
+            bool opened=false;
+            try{opened=await player.PlayPreparedNext(item.Owner,item.Ticket);}
+            catch(System.IO.IOException){}
+            catch(TimeoutException){}
+            catch(InvalidOperationException){}
+            if(opened && player.Running && player.Session==item.Ticket){
+                AdoptPrepared(item.Ticket);
+                EventNote("manual next used prepared stream");
+                return true;
+            }
+            if(Object.ReferenceEquals(prepared,item)){
+                prepared=null;
+                if(player.Session==item.Ticket)new Backend(settings).InvalidateStreamCache(entry.Video.Url);
+            }
+            return false;
         }
         void AdoptPrepared(string ticket){
             var item=prepared;if(item==null || item.Ticket!=ticket || closing || closePending || stoppingPlayer || player.Session!=ticket || !player.Running)return;
@@ -99,11 +161,12 @@ namespace LowTube {
             var window=new AudioForm(player,Json.Str(info,"id"),mediaTitle,Json.Str(info,"channel",Json.Str(info,"uploader")),OnPlayerStopped,CapturePosition);
             window.TopMost=settings.PlayerOnTop;audioWindow=window;window.FormClosed+=delegate{if(audioWindow==window)audioWindow=null;};window.Show();
         }
-        void RememberVideo(Dictionary<string,object> info,string url){var v=Video.From(info);v.Url=url;v.Date=DateTime.Now.ToString("dd.MM.yyyy HH:mm");history.RemoveAll(x=>x==null || x.Url==url);history.Insert(0,v);history=history.Take(500).ToList();try{Json.Save(System.IO.Path.Combine(Paths.Data,"history.json"),history);}catch(Exception e){Error(e);}}
+        void RememberVideo(Dictionary<string,object> info,string url){var v=Video.From(info);v.Url=url;v.Date=DateTime.Now.ToString("dd.MM.yyyy HH:mm");history.RemoveAll(x=>x==null || x.Url==url);history.Insert(0,v);history=history.Take(500).ToList();SaveHistory();}
         void RequestRecovery(string reason){
             if(closing || closePending || recovering || stoppingPlayer || playbackStarting || videoSettingsOpen || resumeSession.Length==0 || player.Session!=resumeSession)return;
             EventNote("stream failure "+reason);
             if(!settings.AutoRecover || recoveryBudget.Attempts>=2){Notify(L.T("Stream recovery stopped. Check the connection, quality or browser session, then press Play."));return;}
+            CancelSelectedPreload();
             recoveryTask=RecoverStream();
         }
         async Task RecoverStream(){
@@ -111,14 +174,13 @@ namespace LowTube {
             int generation=continuityGeneration;var own=new CancellationTokenSource();recoveryCancel=own;
             double position=Number(Json.Str(latestPlayback,"time-pos"),ResumeRules.Position(resumePoints,url,live));
             bool paused=Json.Str(latestPlayback,"pause")=="True";
-            double volume=Number(Json.Str(latestPlayback,"volume"),100),speed=Number(Json.Str(latestPlayback,"speed"),1);
+            double speed=Number(Json.Str(latestPlayback,"speed"),1);
             try{
                 await InvalidatePrepared();await PauseFeeds();
                 if(player.Running && player.Session==owner){
                     try{
                         position=Number(await player.Command("get_property","time-pos"),position);
                         paused=Object.Equals(await player.Command("get_property","pause"),true);
-                        volume=Number(await player.Command("get_property","volume"),volume);
                         speed=Number(await player.Command("get_property","speed"),speed);
                     }catch(Exception){}
                 }
@@ -131,11 +193,11 @@ namespace LowTube {
                         await Task.Delay(recoveryBudget.Attempts==1?1000:3000,own.Token);
                         Dictionary<string,object> info;
                         using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(own.Token)){
-                            timeout.CancelAfter(45000);info=await new Backend(settings).Resolve(url,audio,timeout.Token,Append,false,true);
+                            timeout.CancelAfter(45000);info=await new Backend(settings).ResolvePlayback(url,audio,timeout.Token,Append,true);
                         }
                         own.Token.ThrowIfCancellationRequested();if(generation!=continuityGeneration || owner!=resumeSession)return;
                         var media=Media.From(info,audio);
-                        await player.Start(settings,media,audio,Append,live?0:position,paused,volume,speed,StartupTrace.StartAttempt("stream recovery",settings,audio));
+                        await player.Start(settings,media,audio,Append,live?0:position,paused,speed,StartupTrace.StartAttempt("stream recovery",settings,audio),own.Token);
                         if(own.IsCancellationRequested || generation!=continuityGeneration || owner!=resumeSession){player.Stop();own.Token.ThrowIfCancellationRequested();return;}
                         resumeSession=player.Session;mediaTitle=media.Title;mediaLive=media.IsLive;latestPlayback.Clear();preloadAttempt="";stalledSince=DateTime.MinValue;
                         CloseAudioWindow();OpenCompactPlayer(info);if(playbackWindow!=null)await player.Command("script-message","lowtube-status-visible","yes");

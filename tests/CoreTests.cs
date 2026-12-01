@@ -201,7 +201,7 @@ public static class CoreTests {
             if(arguments.Length==1 && arguments[0]=="--process-monitor"){
                 if(Environment.OSVersion.Platform!=PlatformID.Win32NT){Console.WriteLine("SKIP: native process monitor integration needs Windows");return 0;}
                 string monitorTemp=Path.Combine(Path.GetTempPath(),"lowtube-monitor-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(monitorTemp);
-                string exe=System.Reflection.Assembly.GetExecutingAssembly().Location,qjs=Path.Combine(monitorTemp,"qjs.exe");File.Copy(exe,qjs);
+                string exe=System.Reflection.Assembly.GetExecutingAssembly().Location,qjs=Path.Combine(monitorTemp,"node.exe");File.Copy(exe,qjs);
                 try{
                     StartupTrace.Begin();var monitorAttempt=StartupTrace.StartAttempt("synthetic monitor test",new Settings(),false);
                     using(var parent=new Process{StartInfo=new ProcessStartInfo(exe,Rules.Arguments(new[]{"--monitor-parent",qjs})){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true}})
@@ -212,7 +212,7 @@ public static class CoreTests {
                             if(!parent.WaitForExit(15000)){job.Kill();throw new Exception("Synthetic process timed out");}
                         }
                     }
-                    string report=StartupTrace.Report();Check(report.Contains("QuickJS observed;") && report.Contains("QuickJS exited; code=0"),"Windows job monitor detects synthetic QuickJS start and exit");
+                    string report=StartupTrace.Report();Check(report.Contains("Node.js observed;") && report.Contains("Node.js exited; code=0"),"Windows job monitor detects synthetic Node.js start and exit");
                     Check(report.Contains("CPU-total=") && report.Contains("peak-RAM-observed="),"Windows monitor returns resource metrics");
                     Check(!report.Contains(monitorTemp),"native process monitor excludes executable paths");Console.WriteLine("Native Windows monitor checks passed");return 0;
                 }finally{Directory.Delete(monitorTemp,true);}
@@ -231,17 +231,11 @@ public static class CoreTests {
             var av1=Json.Object("{\"format_id\":\"401\",\"url\":\"https://example.invalid/v\",\"vcodec\":\"av01\",\"acodec\":\"none\",\"ext\":\"mp4\",\"height\":2160,\"fps\":60}");
             Check(Rules.Downloadable(av1,"MP4",false,false) && !Rules.Downloadable(av1,"MP4",false,true),"4K MP4 AV1 allowed only when H264 restriction removed");
             Check(Rules.Downloadable(av1,"MKV",false,false),"4K native AV1 can be saved to MKV");
-            Check(JavaScriptRuntime.Normalize(null)=="node22","default runtime preserved");
-            Check(JavaScriptRuntime.Normalize(" NODE22 ")=="node22","Node profile normalization");
-            Check(JavaScriptRuntime.Normalize("../../evil")=="node22","unknown profile cannot inject a path");
-            string oldRuntime=Environment.GetEnvironmentVariable("LOWTUBE_JS_RUNTIME");
-            try {
-                foreach(string profile in new[]{"node22","deno","quickjs-classic"}) {
-                    Environment.SetEnvironmentVariable("LOWTUBE_JS_RUNTIME",profile);
-                    string expected=profile=="node22"?"node:":profile=="deno"?"deno:":"quickjs:";
-                    Check(JavaScriptRuntime.Argument.StartsWith(expected),"runtime argument "+profile);
-                }
-            } finally {Environment.SetEnvironmentVariable("LOWTUBE_JS_RUNTIME",oldRuntime);}
+            foreach(string profile in new[]{"node22","deno","quickjs-classic","../../evil"}){
+                var legacy=Json.Serializer().Deserialize<Settings>("{\"JavaScriptRuntime\":\""+profile+"\",\"Height\":480}");
+                Check(legacy.Height==480 && JavaScriptRuntime.Profile=="node22","legacy runtime setting ignored: "+profile);
+            }
+            Check(JavaScriptRuntime.Executable==Path.Combine(Paths.Root,"tools","js","node22","node.exe"),"Node.js uses the bundled executable");
             Check(StartupTrace.ProcessMonitor.Label("node",false)=="Node.js","Node monitor label");
             Check(StartupTrace.ProcessMonitor.Label("deno",false)=="Deno","Deno monitor label");
             Check(Rules.YouTubeUrl("https://youtu.be/abcdefghijk") == "https://youtu.be/abcdefghijk","short YouTube URL");
@@ -411,13 +405,13 @@ public static class CoreTests {
             Check(StartupTrace.Stage("[youtube] [jsc:quickjs] Solving JS challenges")=="yt-dlp: JavaScript solving started","diagnostics identify JS challenge work");
             Check(StartupTrace.ProcessMonitor.CorePercent(2,2)==100 && StartupTrace.ProcessMonitor.CorePercent(4,2)==200,"CPU percentage is per logical core, not machine-wide");
             Check(StartupTrace.ProcessMonitor.CorePercent(-1,2)==0 && StartupTrace.ProcessMonitor.CorePercent(1,0)==0,"CPU metric handles zero intervals and counter resets");
-            Check(StartupTrace.ProcessMonitor.Label("qjs",false)=="QuickJS" && StartupTrace.ProcessMonitor.Label("PRIVATE_PROGRAM",false)=="extractor helper","process labels do not expose arbitrary executable names");
-            Check(StartupTrace.Stage("[debug] [jsc:quickjs] Running QuickJS: SECRET_PATH SECRET_ARGUMENT")=="yt-dlp: QuickJS launch command issued","QuickJS launch is distinguished without exposing arguments");
+            Check(StartupTrace.ProcessMonitor.Label("node",false)=="Node.js" && StartupTrace.ProcessMonitor.Label("PRIVATE_PROGRAM",false)=="extractor helper","process labels do not expose arbitrary executable names");
+            Check(StartupTrace.Stage("[debug] [jsc:node] Running Node: SECRET_PATH SECRET_ARGUMENT")=="yt-dlp: Node.js launch command issued","Node.js launch is distinguished without exposing arguments");
             Check(StartupTrace.Stage("[debug] [jsc] Providers: quickjs")=="yt-dlp: JavaScript provider diagnostic","provider discovery is not labelled as actual JS solving");
             StartupTrace.Begin();var attemptOne=StartupTrace.StartAttempt("test",new Settings(),false);attemptOne.Event("format cache HIT");
             var attemptTwo=StartupTrace.StartAttempt("test",new Settings(),true);attemptTwo.Failure(new OperationCanceledException("SECRET"));
             string timingReport=StartupTrace.Report();Check(timingReport.Contains("attempt #1") && timingReport.Contains("attempt #2") && timingReport.Contains("CANCELLED") && !timingReport.Contains("SECRET"),"attempts are numbered separately and cancellation messages are not leaked");
-            Check(timingReport.StartsWith("LowTube 0.12.2"),"diagnostic header matches the patch version");
+            Check(timingReport.StartsWith("LowTube 0.12.3"),"diagnostic header matches the patch version");
             if(arguments.Length==1) {
                 var selectors=new Dictionary<string,string>();var clean=new Settings();
                 selectors["play_h264"]=Rules.PlaybackFormat(clean,false);selectors["audio_only"]=Rules.PlaybackFormat(clean,true);

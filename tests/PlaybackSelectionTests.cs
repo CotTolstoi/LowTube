@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
 using LowTube;
@@ -30,12 +30,43 @@ public static class PlaybackSelectionTests {
   var drm=Video("drm",1080);drm["has_drm"]=true;
   Check(Pick(Root(audio,Video("360",360),invalid,drm,Video("zero",0)),settings)=="360+a","invalid heights and DRM cannot displace lower playable stream");
   Check(settings.Height==1080 && settings.H264 && !settings.Fps30 && !root.ContainsKey("requested_formats"),"fallback preserves saved settings and cached metadata");
+  var backend=typeof(Backend);
+  var retry=backend.GetMethod("ShouldRetryFullExtraction",BindingFlags.NonPublic|BindingFlags.Static);
+  var guest=backend.GetMethod("ResolveGuestStages",BindingFlags.NonPublic|BindingFlags.Static);
+  settings.Height=720;
+  var fpsMiss=Root(audio,Video("720fps",720,false,"avc1",60));
+  settings.Fps30=true;
+  FormatSelectionException miss=null;
+  try{Pick(fpsMiss,settings);}catch(FormatSelectionException e){miss=e;}
+  Check(miss!=null && !(bool)retry.Invoke(null,new object[]{miss,false}),"full extraction format-policy miss skips redundant retry");
+  Check((bool)retry.Invoke(null,new object[]{new FormatSelectionException("missing",true),false}) &&
+      !(bool)retry.Invoke(null,new object[]{new FormatSelectionException("missing",true),true}),"missing formats allow exactly one full refresh");
+  Func<System.Threading.Tasks.Task<Dictionary<string,object>>> noJs=()=>System.Threading.Tasks.Task.FromResult(FormatPicker.Select(fpsMiss,settings,false));
+  int nodeCalls=0;
+  Func<System.Threading.Tasks.Task<Dictionary<string,object>>> node=()=>{nodeCalls++;return System.Threading.Tasks.Task.FromResult(FormatPicker.Select(Root(audio,Video("720node",720)),settings,false));};
+  var playback=(System.Threading.Tasks.Task<Dictionary<string,object>>)guest.Invoke(null,new object[]{noJs,node,System.Threading.CancellationToken.None});
+  Check(Json.Str(playback.GetAwaiter().GetResult(),"format_id")=="720node+a" && nodeCalls==1,"guest no-JS policy miss escalates to Node.js once");
+  settings.Height=1080;settings.Auth="saved";settings.AuthMedia=true;
+  var direct=Video("137",1080);direct["protocol"]="https";
+  audio["protocol"]="https";audio["format_id"]="140";
+  var hls=Video("230",720);hls["protocol"]="m3u8";
+  var hlsAudio=new Dictionary<string,object>(audio);hlsAudio["format_id"]="234";hlsAudio["protocol"]="m3u8";
+  var select=typeof(FormatPicker).GetMethod("Select",BindingFlags.NonPublic|BindingFlags.Static);
+  var complete=Root(audio,direct,hls,hlsAudio);
+  var selected=(Dictionary<string,object>)select.Invoke(null,new object[]{complete,settings,false,true,null,true});
+  Check(Json.Str(selected,"format_id")=="137+140","saved mode preserves higher direct resolution");
+  var alternate=backend.GetMethod("AlternatePlayback",BindingFlags.Instance|BindingFlags.NonPublic);
+  var resolver=new Backend(settings);
+  Check(Json.Str((Dictionary<string,object>)alternate.Invoke(resolver,new object[]{selected,false}),"format_id")=="230+234","saved mode falls back to complete HLS");
+  var incomplete=Root(audio,direct,hls);
+  selected=(Dictionary<string,object>)select.Invoke(null,new object[]{incomplete,settings,false,true,null,true});
+  Check(alternate.Invoke(resolver,new object[]{selected,false})==null,"HLS fallback rejects 230+140");
+  direct["height"]=720;
+  selected=(Dictionary<string,object>)select.Invoke(null,new object[]{complete,settings,false,true,null,true});
+  Check(Json.Str(selected,"format_id")=="230+234","equal quality prefers complete HLS");
   var loadOptions=typeof(Player).GetMethod("LoadOptions",BindingFlags.NonPublic|BindingFlags.Static);
-  var options=(Dictionary<string,object>)loadOptions.Invoke(null,new object[]{new Settings(),new Media{VideoUrl="https://example.invalid/video",AudioUrl="https://example.invalid/audio-current"},false,0d,false,100d,1d});
-  var files=options["audio-files"] as object[];
-  Check(files!=null && files.Length==1 && (string)files[0]=="https://example.invalid/audio-current","external audio is scoped to the requested video file");
-  options=(Dictionary<string,object>)loadOptions.Invoke(null,new object[]{new Settings(),new Media{VideoUrl="https://example.invalid/video"},false,0d,false,100d,1d});
-  files=options["audio-files"] as object[];Check(files!=null && files.Length==0,"video without a separate audio track clears inherited audio per file");
+  var options=(Dictionary<string,object>)loadOptions.Invoke(null,new object[]{new Settings(),new Media{AudioUrl="https://example.invalid/audio"},false,0d,false,1d});
+  Check(!options.ContainsKey("volume") && !options.ContainsKey("audio-files"),"IPC file options leave volume global and audio attachment to the Lua load hook");
   Console.WriteLine("TOTAL: "+count+" playback selection checks passed");return 0;
  }catch(Exception e){Console.Error.WriteLine(e);return 1;}}
 }
