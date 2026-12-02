@@ -8,6 +8,7 @@ foreach ($relative in @('Setup.ps1','scripts\Build-Release.ps1')) {
     if ($errors.Count) { throw ("PowerShell parser rejected " + $relative + ": " + ($errors -join '; ')) }
     Write-Host "PASS: PowerShell AST $relative"
 }
+& (Join-Path $root 'tests\Test-SetupLock.ps1')
 & (Join-Path $root 'Build-All.ps1')
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $references = @('/reference:System.dll','/reference:System.Core.dll','/reference:System.Xml.dll','/reference:System.Security.dll','/reference:System.Drawing.dll','/reference:System.Windows.Forms.dll',('/reference:' + (Join-Path $root 'LowTube.exe')))

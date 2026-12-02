@@ -11,6 +11,7 @@ $versions = @()
 $cache = Join-Path $root 'download-cache'
 $diagnostic = Join-Path $root 'setup-diagnostics.txt'
 $keepStage = $false
+$installLock = $null
 
 function Latest([string]$repo) {
     return Invoke-RestMethod -Uri ('https://api.github.com/repos/' + $repo + '/releases/latest') -Headers $headers -TimeoutSec 60
@@ -150,12 +151,34 @@ function InstallExtractor([string]$destination) {
     CheckComponent $exe '-I -B -m yt_dlp --version'
     CheckComponent $exe '-I -B -c "import certifi, sqlite3, ssl, yt_dlp_ejs; from Cryptodome.Cipher import AES; AES.new(bytes(16), AES.MODE_ECB).encrypt(bytes(16)); assert __import__(''os'').path.isfile(certifi.where())"'
 }
-function CommitYtDirectory([string]$source,[string]$destination) {
+function OpenInstallLock {
+    $lockPath = Join-Path $root '.setup.lock'
+    try {
+        # Delete-on-close releases and removes the lock in one Windows filesystem operation.
+        return [IO.FileStream]::new($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,
+            [IO.FileShare]::None,4096,[IO.FileOptions]::DeleteOnClose)
+    } catch [IO.IOException] {
+        if (($_.Exception.HResult -band 0xffff) -in @(32,33)) {
+            throw 'Another LowTube Setup is already running in this folder. Wait for it to finish and retry.'
+        }
+        throw
+    }
+}
+function CommitToolsDirectory([string]$source,[string]$destination) {
     $backup = $destination + '.previous-' + [Guid]::NewGuid().ToString('N')
-    $moved = $false
-    if (Test-Path -LiteralPath $destination) { Move-Item -LiteralPath $destination -Destination $backup; $moved=$true }
-    try { Move-Item -LiteralPath $source -Destination $destination }
-    catch { if ($moved) { Move-Item -LiteralPath $backup -Destination $destination }; throw }
+    $moved = [IO.Directory]::Exists($destination)
+    if ($moved) { [IO.Directory]::Move($destination,$backup) }
+    try {
+        # Directory.Move rejects an occupied destination instead of moving into it.
+        [IO.Directory]::Move($source,$destination)
+    } catch {
+        $installError = $_
+        if ($moved) {
+            try { [IO.Directory]::Move($backup,$destination) }
+            catch { throw "Tools swap failed. Previous tools remain at $backup. Restore them after resolving the destination conflict. Swap error: $($installError.Exception.Message). Rollback error: $($_.Exception.Message)" }
+        }
+        throw $installError
+    }
     if ($moved) { Remove-Item -LiteralPath $backup -Recurse -Force }
 }
 function FfmpegBin([string]$directory) {
@@ -248,6 +271,7 @@ function CheckComponent([string]$exe, [string]$argument) {
 }
 
 try {
+    $installLock = OpenInstallLock
     if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows 10/11 x64 is required.' }
     if (-not [Environment]::Is64BitProcess) { throw 'Run SETUP.cmd using 64-bit Windows PowerShell.' }
     $framework = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction SilentlyContinue
@@ -272,7 +296,7 @@ try {
         $versions | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $toolStage 'yt-dlp\lowtube-version.json') -Encoding UTF8
         $tools = Join-Path $root 'tools'
         New-Item -ItemType Directory -Force -Path $tools | Out-Null
-        CommitYtDirectory (Join-Path $toolStage 'yt-dlp') (Join-Path $tools 'yt-dlp')
+        CommitToolsDirectory (Join-Path $toolStage 'yt-dlp') (Join-Path $tools 'yt-dlp')
         Write-Host 'Ready. Portable yt-dlp installed. mpv, FFmpeg and Node.js were not changed.' -ForegroundColor Green
         return
     }
@@ -326,18 +350,20 @@ try {
         & $build
         if (-not (Test-Path -LiteralPath $client -PathType Leaf)) { throw 'Client build did not produce LowTube.exe.' }
     } else { Write-Host 'Keeping the packaged LowTube.exe. Pass -Rebuild to compile from source.' }
-    $destination = Join-Path $root 'tools'
-    $backup = Join-Path $root ('tools.previous-' + [Guid]::NewGuid().ToString('N'))
-    $moved = $false
-    if (Test-Path -LiteralPath $destination) { Move-Item -LiteralPath $destination -Destination $backup; $moved=$true }
-    try { Move-Item -LiteralPath $toolStage -Destination $destination }
-    catch { if ($moved) { Move-Item -LiteralPath $backup -Destination $destination }; throw }
-    if ($moved) { Remove-Item -LiteralPath $backup -Recurse -Force }
+    CommitToolsDirectory $toolStage (Join-Path $root 'tools')
     Write-Host 'Ready. Start LowTube.exe or START.cmd.' -ForegroundColor Green
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
-    if (Test-Path -LiteralPath $diagnostic) { $_.Exception.Message | Add-Content -LiteralPath $diagnostic -Encoding UTF8 }
+    if ($installLock -and (Test-Path -LiteralPath $diagnostic)) {
+        $_.Exception.Message | Add-Content -LiteralPath $diagnostic -Encoding UTF8 -ErrorAction SilentlyContinue
+    }
     exit 1
 } finally {
-    if ((Test-Path -LiteralPath $stage) -and -not $keepStage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+    try {
+        if ($installLock -and (Test-Path -LiteralPath $stage) -and -not $keepStage) {
+            Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    } finally {
+        if ($installLock) { $installLock.Dispose() }
+    }
 }

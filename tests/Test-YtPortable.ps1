@@ -4,7 +4,7 @@ $root=Split-Path -Parent $PSScriptRoot
 $tokens=$null;$errors=$null
 $ast=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Setup.ps1'),[ref]$tokens,[ref]$errors)
 if($errors.Count){throw ($errors | Out-String)}
-foreach($name in @('Asset','FindOne','PeMachine','InstallYtDirectory','CommitYtDirectory')){
+foreach($name in @('Asset','FindOne','PeMachine','InstallYtDirectory','CommitToolsDirectory')){
  $node=$ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]},$false)|Where-Object Name -eq $name
  . ([scriptblock]::Create($node.Extent.Text))
 }
@@ -30,10 +30,10 @@ try{
  New-Item -ItemType Directory -Path $dest -Force | Out-Null
  [IO.File]::WriteAllText((Join-Path $dest 'old.txt'),'old')
  [IO.File]::WriteAllText((Join-Path $tools 'mpv-marker.txt'),'keep')
- CommitYtDirectory $source $dest
+ CommitToolsDirectory $source $dest
  Assert ((Test-Path -LiteralPath (Join-Path $dest 'yt-dlp.exe')) -and -not (Test-Path -LiteralPath (Join-Path $dest 'old.txt'))) 'Targeted update replaces the old yt-dlp directory'
  Assert ([IO.File]::ReadAllText((Join-Path $tools 'mpv-marker.txt')) -eq 'keep') 'Unrelated components are preserved'
  $bad=Join-Path $stage 'does-not-exist';$failed=$false
- try{CommitYtDirectory $bad $dest}catch{$failed=$true}
+ try{CommitToolsDirectory $bad $dest}catch{$failed=$true}
  Assert ($failed -and (Test-Path -LiteralPath (Join-Path $dest 'yt-dlp.exe'))) 'Failed replacement restores the previous working yt-dlp directory'
 }finally{Remove-Item -LiteralPath $stage -Recurse -Force}
