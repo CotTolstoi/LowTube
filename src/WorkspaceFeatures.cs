@@ -68,10 +68,13 @@ namespace LowTube {
             player.PreparedStarted+=ticket=>{if(!closing && IsHandleCreated)BeginInvoke(new Action(delegate{AdoptPrepared(ticket);}));};
             player.Stopped+=()=>{if(!closing && IsHandleCreated){if(InvokeRequired)BeginInvoke(new Action(delegate{if(player.Session==null)OnPlayerStopped();}));else OnPlayerStopped();}};
             player.PlaybackFailed+=(failedSession,message)=>{if(!closing && IsHandleCreated)BeginInvoke(new Action(delegate{if(failedSession==resumeSession)RequestRecovery("mpv error");}));};
-            featureTimer.Tick+=delegate{
+            featureTimer.Tick+=async delegate{
                 if(closing)return;
                 if(settings.PlayerOnTop && settings.AboveFullscreen && player.Running){if(mediaAudio){if(audioWindow!=null)RaiseForm(audioWindow);}else player.RaiseTopmost();}
-                if(player.CaptureWindowSize(settings))SchedulePlayerSettings();
+                if(player.CaptureWindowSize(settings)){
+                    SchedulePlayerSettings();
+                    try{await player.UpdateWindowAutofit(settings);}catch(IOException){}catch(InvalidOperationException){}catch(TimeoutException){}catch(OperationCanceledException){}
+                }
                 RefreshDownloadRows();RefreshPlaybackStatus();CheckPreparedTransition();
             };featureTimer.Start();Disposed+=delegate{featureTimer.Dispose();};
         }

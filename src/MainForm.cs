@@ -50,7 +50,7 @@ namespace LowTube {
             settings=Json.Load(Path.Combine(Paths.Data,"settings.json"),new Settings())??new Settings();
             L.Set(settings.Language);Theme.Set(settings.Theme);
             history=new List<Video>();StartupTrace.Mark("settings loaded");
-            Text=L.T("LowTube 0.12.3 — lightweight YouTube client");
+            Text=L.T("LowTube 0.12.4 — lightweight YouTube client");
             Size=new Size(1200,820); StartPosition=FormStartPosition.CenterScreen;
             Font=new Font("Segoe UI",9F); BackColor=Color.FromArgb(245,247,250);
             AutoScaleMode=AutoScaleMode.Dpi;

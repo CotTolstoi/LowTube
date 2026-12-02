@@ -31,5 +31,5 @@
 - `hybrid/metrics.lua`: periodic mpv samples for comparison.
 
 Build dependency order: LowTube.exe -> LowTube.Benchmark.exe, LowTube.Hybrid.exe, LowTube.Hybrid.Compare.exe.
-AssemblyVersion stays 0.11.0.0 while AssemblyFileVersion is 0.12.3.0 (window title in `MainForm.cs` and `StartupTrace.cs` report string currently still say 0.12.2). Preserve binary/API compatibility intentionally. Existing Backend public method signatures are retained; VideoMetadata, targeted stream cache invalidation and the explicit catalogue-client constructor overload are additive.
+``MainForm.cs` and `StartupTrace.cs` report string currently still say 0.12.2). Preserve binary/API compatibility intentionally. Existing Backend public method signatures are retained; VideoMetadata, targeted stream cache invalidation and the explicit catalogue-client constructor overload are additive.
 No .sln/.csproj existed in the current project. Scripts invoke C# compiler directly; do not assume a modern dotnet-build app.

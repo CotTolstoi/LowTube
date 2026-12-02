@@ -20,7 +20,7 @@ namespace LowTube {
             {"No results on this page.",new[]{"На цій сторінці немає результатів.","На этой странице нет результатов."}},
             {"Sign in with Google in browser",new[]{"Увійти через Google у браузері","Войти через Google в браузере"}},
             {"Open YouTube, sign in with your Google account in the browser, then return here and connect your browser session.",new[]{"Відкрий YouTube, увійди в акаунт Google у браузері, потім повернись сюди та підключи сесію браузера.","Открой YouTube, войди в аккаунт Google в браузере, затем вернись сюда и подключи сессию браузера."}},
-            {"LowTube 0.12.3 — lightweight YouTube client",new[]{"LowTube 0.12.3 — легкий YouTube-клієнт","LowTube 0.12.3 — лёгкий YouTube-клиент"}},
+            {"LowTube 0.12.4 — lightweight YouTube client",new[]{"LowTube 0.12.4 — легкий YouTube-клієнт","LowTube 0.12.4 — лёгкий YouTube-клиент"}},
             {"LowTube 0.12.0 — lightweight YouTube client",new[]{"LowTube 0.12.0 — легкий YouTube-клієнт","LowTube 0.12.0 — лёгкий YouTube-клиент"}},
             {"Toggle navigation",new[]{"Згорнути навігацію","Свернуть навигацию"}},
             {"Playback options",new[]{"Параметри відтворення","Параметры воспроизведения"}},

@@ -4,7 +4,7 @@
 
 Репозиторій використовує окремі гілки (або worktree) для платформ і експериментів:
 
-- `lowtube-main` (tracking `origin/lowtube-main`) — стабільний Windows-клієнт `0.12.3`.
+- `lowtube-main` (tracking `origin/lowtube-main`) — ``0.12.3`.
 - `android-main` (від `codex/android-shorts-continuation`) — Android-клієнт (`android/`).
 - `experiment/new-ui-0124` — відкладений експеримент docked WinForms UI.
 

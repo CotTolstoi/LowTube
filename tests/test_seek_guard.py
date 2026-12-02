@@ -12,6 +12,7 @@ def fixture(paused=False,video=True,enabled=True):
  now=0
  local mp={}
  function mp.get_property_native(k) return props[k] end
+ observers={};function mp.observe_property(k,t,fn) observers[k]=fn end
  function mp.set_property_native(k,v) props[k]=v end
  function mp.get_property_number(k,d) return tonumber(props[k]) or d end
  function mp.get_osd_size() return 1280,720 end
@@ -142,3 +143,16 @@ start=len(g.commands);g.props['path']='stream-c';g.hooks['on_load']();check(len(
 next_item['session']='d';g.messages['lowtube-stage']('{}');g.bindings['q']()
 check(g.props['prefetch-playlist'] is False,'user Stop cancels native prefetch')
 print('TOTAL:',n,'Lua checks passed including native playlist prefetch')
+
+
+# Cover sub-pixel rounding edges in normal windows without cropping fullscreen.
+lua,g=fixture()
+g.props['osd-dimensions']=lua.table_from({'w':800,'h':450,'mt':1})
+g.events['file-loaded']()
+check(0 < g.props['video-zoom'] < .01,'normal window crops only the renderer rounding edge')
+g.props['fullscreen']=True;g.observers['fullscreen']()
+check(g.props['video-zoom']==0,'fullscreen restores normal uncropped scaling')
+g.props['fullscreen']=False;g.props['osd-dimensions']['mt']=60;g.observers['fullscreen']()
+check(g.props['video-zoom']==0,'genuine aspect bars remain outside the rounding correction')
+g.props['video-zoom']=.25;g.props['osd-dimensions']['mt']=1;g.observers['osd-dimensions']()
+check(g.props['video-zoom']==.25,'edge correction respects explicit zoom')

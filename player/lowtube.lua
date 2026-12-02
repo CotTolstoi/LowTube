@@ -156,6 +156,36 @@ mp.register_event('file-loaded',function()
  progress_active=true;progress_sample(true)
 end)
 mp.register_event('end-file',function() progress_sample(true);progress_active=false end)
+-- Integer renderer rounding can leave a one-pixel edge at an otherwise fitted aspect.
+-- Cover only those rounding pixels, preserving aspect and respecting user zoom.
+local edge_zoom, edge_w, edge_h
+local function clear_edge_fit()
+ if edge_zoom and mp.get_property_number('video-zoom',0)==edge_zoom then
+  mp.set_property_native('video-zoom',0)
+ end
+ edge_zoom=nil;edge_w=nil;edge_h=nil
+end
+local function fit_pixel_edges()
+ if not progress_active or mp.get_property_native('fullscreen') or mp.get_property_native('window-maximized') then
+  clear_edge_fit()
+  return
+ end
+ local rect=mp.get_property_native('osd-dimensions')
+ if not rect or not rect.w or not rect.h or rect.w<1 or rect.h<1 then return end
+ if edge_zoom and edge_w==rect.w and edge_h==rect.h then return end
+ if edge_zoom then clear_edge_fit();return end
+ if mp.get_property_number('video-zoom',0)~=0 then return end
+ local margin=math.max(rect.ml or 0,rect.mr or 0,rect.mt or 0,rect.mb or 0)
+ if margin<=0 or margin>2 then return end
+ edge_w,edge_h=rect.w,rect.h
+ edge_zoom=math.log(1+2*margin/math.min(rect.w,rect.h))/math.log(2)
+ mp.set_property_native('video-zoom',edge_zoom)
+end
+mp.observe_property('osd-dimensions','native',fit_pixel_edges)
+mp.observe_property('fullscreen','bool',fit_pixel_edges)
+mp.observe_property('window-maximized','bool',fit_pixel_edges)
+mp.register_event('file-loaded',fit_pixel_edges)
+mp.register_event('end-file',clear_edge_fit)
 mp.register_event('shutdown',function() progress_sample(true) end)
 
 -- Keep the idle process, not the previous stream or its demuxer buffer.
