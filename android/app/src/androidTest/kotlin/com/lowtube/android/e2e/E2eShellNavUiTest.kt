@@ -33,8 +33,19 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lowtube.android.AppLocale
+import com.lowtube.android.Channel
 import com.lowtube.android.MainActivity
+import com.lowtube.android.MiniPlayerHost
+import com.lowtube.android.Player
 import com.lowtube.android.R
+import com.lowtube.android.model.ChannelAboutInfo
+import com.lowtube.android.model.ChannelBrowsePage
+import com.lowtube.android.model.ChannelTabEndpoint
+import com.lowtube.android.model.ChannelTabKind
+import com.lowtube.android.ui.channel.ChannelScreen
+import com.lowtube.android.ui.channel.ChannelViewModel
+import com.lowtube.android.ui.playback.MINI_PLAYER_CLOSE_TEST_TAG
+import com.lowtube.android.ui.playback.MiniPlayerBar
 import com.lowtube.android.data.AccountMessageStore
 import com.lowtube.android.data.AccountSessionDependencies
 import com.lowtube.android.data.AccountSubscriptionStore
@@ -211,7 +222,6 @@ class E2eShellNavUiTest {
             compose.waitForIdle()
             val tabRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
             val tabs = listOf(
-                R.string.search_tab,
                 R.string.recommendations_tab,
                 R.string.subscriptions_tab,
                 R.string.profile,
@@ -224,8 +234,9 @@ class E2eShellNavUiTest {
             }
             E2eUiHarness.assertNoEqualizerUi(compose)
 
-            // Select Search, open More menu, verify all 5 destinations, navigate to Settings & back
-            compose.onNode(hasText(ctx.getString(R.string.search_tab)) and tabRole).performClick()
+            // Select Home ("For You"), verify search bar is present, open More menu, verify all 5 destinations, navigate to Settings & back
+            compose.onNode(hasText(ctx.getString(R.string.recommendations_tab)) and tabRole).performClick()
+            compose.onNode(hasSetTextAction()).assertExists()
             compose.onNodeWithText(ctx.getString(R.string.more_menu), substring = true).performClick()
             compose.onNodeWithText(ctx.getString(R.string.library)).assertExists()
             compose.onNodeWithText(ctx.getString(R.string.watch_queue)).assertExists()
@@ -235,9 +246,9 @@ class E2eShellNavUiTest {
             compose.waitForIdle()
             E2eUiHarness.assertNoEqualizerUi(compose)
 
-            compose.onNodeWithText(ctx.getString(R.string.back)).performClick()
+            compose.onNodeWithContentDescription(ctx.getString(R.string.back)).performClick()
             compose.waitForIdle()
-            compose.onNode(hasText(ctx.getString(R.string.search_tab)) and tabRole).assertIsSelected()
+            compose.onNode(hasText(ctx.getString(R.string.recommendations_tab)) and tabRole).assertIsSelected()
         } finally {
             E2eUiHarness.clearSearchHistory(ctx, historyName)
             libEnv.close()
@@ -807,13 +818,73 @@ class E2eShellNavUiTest {
 
                 darkMode = false
                 compose.waitForIdle()
-                assertEquals(Color(0xFF00506E), lightPrimary)
+                assertEquals(Color(0xFFCC0000), lightPrimary)
+                assertEquals(Color(0xFFFFFFFF), lightBg)
                 assertTrue(lightBg != null && lightBg != darkBg)
                 E2eUiHarness.assertNoEqualizerUi(compose)
             } finally {
                 Locale.setDefault(previousLocale)
             }
         }
+    }
+
+    @Test
+    fun t1_f06_channelScreenTabs() {
+        val ctx = compose.activity
+        val longDesc = "Channel E2E description " + "L".repeat(600)
+        val vm = ChannelViewModel(
+            object : InnerTubeSearchRepository(context = null) {
+                override suspend fun loadChannelTab(
+                    input: String,
+                    tab: ChannelTabKind?,
+                    tabEndpoint: ChannelTabEndpoint?,
+                    continuation: String?,
+                    language: String,
+                ): ChannelBrowsePage {
+                    val active = tab ?: ChannelTabKind.HOME
+                    return ChannelBrowsePage(
+                        channelId = "UC1234567890123456789012",
+                        canonicalUrl = "https://www.youtube.com/@e2ech",
+                        header = ChannelHeader("UC1234567890123456789012", "E2E Channel", subscriberCountText = "99K"),
+                        activeTab = active,
+                        tabs = emptyList(),
+                        items = emptyList(),
+                        about = if (active == ChannelTabKind.ABOUT) ChannelAboutInfo(description = longDesc, country = "Ukraine") else null,
+                    )
+                }
+            },
+        )
+        compose.setContent {
+            LowTubeTheme {
+                ChannelScreen(channelUrl = "https://www.youtube.com/@e2ech", viewModel = vm)
+            }
+        }
+        compose.onNodeWithTag(CHANNEL_HEADER_TEST_TAG).assertIsDisplayed()
+        compose.onNodeWithText(ctx.getString(R.string.channel_tab_about)).performScrollTo().performClick()
+        compose.onNodeWithText(longDesc).assertExists()
+        E2eUiHarness.assertNoEqualizerUi(compose)
+    }
+
+    @Test
+    fun t1_f14_miniPlayerHost() {
+        val sample = VideoItem("miniE2e0001", "Host E2E Video", channel = "E2E", url = "https://www.youtube.com/watch?v=miniE2e0001")
+        var currentRoute by mutableStateOf<Any>(Channel("https://www.youtube.com/@e2ech"))
+        compose.setContent {
+            LowTubeTheme {
+                MiniPlayerHost(
+                    activeVideo = sample.takeIf { currentRoute != Player },
+                    dockAboveMainBottomBar = false,
+                    mainBottomBarHeight = androidx.compose.ui.unit.Dp.Hairline,
+                    miniPlayerSlot = { video, mod -> MiniPlayerBar(video = video, onOpenPlayer = {}, modifier = mod) },
+                ) {
+                    androidx.compose.material3.Text("HostBody")
+                }
+            }
+        }
+        compose.onNodeWithTag(MINI_PLAYER_CLOSE_TEST_TAG).assertIsDisplayed()
+        currentRoute = Player
+        compose.waitForIdle()
+        compose.onNodeWithTag(MINI_PLAYER_CLOSE_TEST_TAG).assertDoesNotExist()
     }
 }
 
@@ -881,7 +952,7 @@ class E2eMainIntentUiTest {
             ctx.acceptExternalYoutubeIntent(Intent(Intent.ACTION_VIEW, Uri.parse(validPlaylist)))
         }
         E2eUiHarness.waitForText(compose, validPlaylist, timeoutMs = 10_000L)
-        compose.onNode(hasText(ctx.getString(R.string.search_tab)) and tabRole).assertIsSelected()
+        compose.onNode(hasText(ctx.getString(R.string.recommendations_tab)) and tabRole).assertIsSelected()
         compose.onNodeWithText(ctx.getString(R.string.add_playlist_to_queue_action)).assertExists()
 
         val sharedWatch = "https://youtu.be/aqz-KE-bpKQ"
@@ -894,7 +965,7 @@ class E2eMainIntentUiTest {
             )
         }
         E2eUiHarness.waitForText(compose, sharedWatch, timeoutMs = 10_000L)
-        compose.onNode(hasText(ctx.getString(R.string.search_tab)) and tabRole).assertIsSelected()
+        compose.onNode(hasText(ctx.getString(R.string.recommendations_tab)) and tabRole).assertIsSelected()
         compose.onNodeWithText(ctx.getString(R.string.add_playlist_to_queue_action)).assertDoesNotExist()
     }
 }

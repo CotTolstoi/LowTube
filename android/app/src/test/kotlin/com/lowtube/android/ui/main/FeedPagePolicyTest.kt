@@ -17,4 +17,25 @@ class FeedPagePolicyTest {
         assertTrue(FeedPagePolicy.hasBufferedResults(availableCount = 21, displayLimit = 20))
         assertFalse(FeedPagePolicy.hasBufferedResults(availableCount = 20, displayLimit = 20))
     }
+
+    @Test
+    fun homeInfinitePrefetchTriggersAtHomeDistanceWhileDefaultRemainsFour() {
+        assertEquals(4, FeedAutoPaginationPolicy.DEFAULT_PREFETCH_DISTANCE)
+        assertEquals(8, FeedAutoPaginationPolicy.HOME_INFINITE_PREFETCH_DISTANCE)
+        assertFalse(FeedAutoPaginationPolicy.shouldPrefetch(lastVisibleIndex = 11, itemCount = 20))
+        assertTrue(
+            FeedAutoPaginationPolicy.shouldPrefetch(
+                lastVisibleIndex = 12,
+                itemCount = 20,
+                prefetchDistance = FeedAutoPaginationPolicy.HOME_INFINITE_PREFETCH_DISTANCE,
+            ),
+        )
+        assertFalse(
+            FeedAutoPaginationPolicy.shouldPrefetch(
+                lastVisibleIndex = 11,
+                itemCount = 20,
+                prefetchDistance = FeedAutoPaginationPolicy.HOME_INFINITE_PREFETCH_DISTANCE,
+            ),
+        )
+    }
 }

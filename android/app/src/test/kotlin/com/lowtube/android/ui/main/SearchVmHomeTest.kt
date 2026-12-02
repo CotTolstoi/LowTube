@@ -65,6 +65,7 @@ class SearchVmHomeTest {
         vm.loadMore(pageSize = 1)
         assertEquals(listOf(null, "cont-2"), tokens)
         assertEquals(listOf(p1, p2), vm.state.value.items)
+        assertEquals(2, vm.state.value.displayLimit)
         assertEquals("cont-3", vm.state.value.continuation)
         assertTrue(vm.state.value.homeUsingPersonalizedSource)
     }
@@ -97,6 +98,7 @@ class SearchVmHomeTest {
 
         val state = vm.state.value
         assertEquals(listOf(p1, g1), state.items)
+        assertEquals(2, state.displayLimit)
         assertEquals("gen-cont-2", state.continuation)
         assertFalse(state.homeUsingPersonalizedSource)
         assertEquals("Fallback notice", state.homeNotice)

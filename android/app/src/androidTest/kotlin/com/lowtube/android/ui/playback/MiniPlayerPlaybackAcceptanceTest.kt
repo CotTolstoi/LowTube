@@ -5,8 +5,8 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -101,10 +101,10 @@ class MiniPlayerPlaybackAcceptanceTest {
             val pauseLabel = composeTestRule.activity.getString(com.lowtube.android.R.string.mini_player_pause)
             val playLabel = composeTestRule.activity.getString(com.lowtube.android.R.string.mini_player_play)
             composeTestRule.waitUntil(10_000) {
-                composeTestRule.onAllNodesWithText(pauseLabel).fetchSemanticsNodes().isNotEmpty()
+                composeTestRule.onAllNodesWithContentDescription(pauseLabel).fetchSemanticsNodes().isNotEmpty()
             }
             val beforePause = playbackSnapshot().second
-            composeTestRule.onNodeWithText(pauseLabel).performClick()
+            composeTestRule.onNodeWithContentDescription(pauseLabel).performClick()
             withTimeout(5_000) {
                 while (playbackSnapshot().first) delay(50)
             }
@@ -112,7 +112,7 @@ class MiniPlayerPlaybackAcceptanceTest {
             delay(750)
             assertTrue("Mini-player pause should freeze media time", playbackSnapshot().second <= pausedAt + 250)
 
-            composeTestRule.onNodeWithText(playLabel).performClick()
+            composeTestRule.onNodeWithContentDescription(playLabel).performClick()
             withTimeout(10_000) {
                 while (true) {
                     val (playing, position) = playbackSnapshot()

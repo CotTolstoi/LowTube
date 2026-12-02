@@ -4,9 +4,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -105,17 +106,20 @@ class PlaybackQueueBackgroundAcceptanceTest {
 
             compose.activityRule.scenario.recreate()
             val openPlayer = compose.activity.getString(R.string.mini_player_open)
-            compose.waitUntil(15_000) {
-                compose.onAllNodesWithText(openPlayer).fetchSemanticsNodes().isNotEmpty()
+            val openMiniPlayerMatcher = SemanticsMatcher("miniPlayerOpen=$openPlayer") { node ->
+                node.config.getOrNull(SemanticsActions.OnClick)?.label == openPlayer
             }
-            compose.onNodeWithText(openPlayer).performClick()
+            compose.waitUntil(15_000) {
+                compose.onAllNodes(openMiniPlayerMatcher).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(openMiniPlayerMatcher).performClick()
             compose.waitForIdle()
             compose.runOnUiThread {
                 activeController.seekToNextMediaItem()
                 compose.activity.onBackPressedDispatcher.onBackPressed()
             }
             compose.waitUntil(15_000) {
-                compose.onAllNodesWithText(openPlayer).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(openMiniPlayerMatcher).fetchSemanticsNodes().isNotEmpty()
             }
 
             withTimeout(15_000) {

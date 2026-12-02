@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import com.lowtube.android.Channel as ChannelRoute
 import com.lowtube.android.DecoderBenchmark
 import com.lowtube.android.Downloads
 import com.lowtube.android.Library
@@ -303,8 +304,8 @@ class E2eTier3PairwiseTest {
 
     @Test
     fun t3_p01_shellAndChannelKeys() = runTest {
-        val routes = setOf(Main, Settings, Library, Queue, Downloads, DecoderBenchmark, PlayerRoute)
-        assertEquals(7, routes.size)
+        val routes = setOf(Main, Settings, Library, Queue, Downloads, DecoderBenchmark, PlayerRoute, ChannelRoute("https://www.youtube.com/@pair"))
+        assertEquals(8, routes.size)
 
         val parser = InnerTubeSearchRepository(context = null)
         val channelPage = parser.parseSearchPage(

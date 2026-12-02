@@ -1,8 +1,13 @@
 package com.lowtube.android.playback
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -11,6 +16,8 @@ import com.lowtube.android.R
 import com.lowtube.android.data.LocalLibraryRepository
 import com.lowtube.android.data.PlaybackSessionStore
 import com.lowtube.android.model.VideoItem
+import com.lowtube.android.ui.playback.MINI_PLAYER_CLOSE_TEST_TAG
+import com.lowtube.android.ui.playback.MINI_PLAYER_PLAY_PAUSE_TEST_TAG
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -65,22 +72,32 @@ class PlaybackSessionRestorationAcceptanceTest {
             assertNotNull("The queue row should still exist before Media3 reaches READY", row)
             assertEquals("Queue ownership should be restored with its exact row ID", row?.rowId, saved?.queueRowId)
 
+            val openLabel = compose.activity.getString(R.string.mini_player_open)
+            val playLabel = compose.activity.getString(R.string.mini_player_play)
+            val pauseLabel = compose.activity.getString(R.string.mini_player_pause)
+            val openMiniPlayerMatcher = SemanticsMatcher("miniPlayerOpen=$openLabel") { node ->
+                node.config.getOrNull(SemanticsActions.OnClick)?.label == openLabel
+            }
             compose.waitUntil(10_000L) {
                 compose.onAllNodesWithText(fixtureVideo().title).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText(fixtureVideo().title).assertExists()
-            compose.onNodeWithText(compose.activity.getString(R.string.mini_player_open)).assertExists()
-            compose.onNodeWithText(compose.activity.getString(R.string.search_tab)).assertExists()
+            compose.onNode(openMiniPlayerMatcher).assertExists()
+            compose.onNodeWithTag(MINI_PLAYER_PLAY_PAUSE_TEST_TAG).assertExists()
+            compose.onNodeWithTag(MINI_PLAYER_CLOSE_TEST_TAG).assertExists()
+            compose.onNodeWithText(compose.activity.getString(R.string.recommendations_tab)).assertExists()
             compose.waitUntil(5_000L) {
-                compose.onAllNodesWithText(compose.activity.getString(R.string.mini_player_play))
+                compose.onAllNodesWithContentDescription(playLabel)
                     .fetchSemanticsNodes().isNotEmpty()
             }
-            assertTrue("The restored mini-player should offer Play, not autoplay", compose.onAllNodesWithText(
-                compose.activity.getString(R.string.mini_player_play),
-            ).fetchSemanticsNodes().isNotEmpty())
-            assertTrue("The restored mini-player must not show its active Pause control", compose.onAllNodesWithText(
-                compose.activity.getString(R.string.mini_player_pause),
-            ).fetchSemanticsNodes().isEmpty())
+            assertTrue(
+                "The restored mini-player should offer Play, not autoplay",
+                compose.onAllNodesWithContentDescription(playLabel).fetchSemanticsNodes().isNotEmpty(),
+            )
+            assertTrue(
+                "The restored mini-player must not show its active Pause control",
+                compose.onAllNodesWithContentDescription(pauseLabel).fetchSemanticsNodes().isEmpty(),
+            )
         } finally {
             library.close()
         }

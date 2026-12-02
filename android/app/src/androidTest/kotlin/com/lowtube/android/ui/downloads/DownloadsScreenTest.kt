@@ -6,6 +6,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -164,7 +165,7 @@ class DownloadsScreenTest {
                 composeTestRule.onAllNodesWithText(empty).fetchSemanticsNodes().isNotEmpty()
             }
             composeTestRule.onNodeWithText(empty).assertIsDisplayed()
-            composeTestRule.onNodeWithText(context.getString(R.string.back)).performClick()
+            composeTestRule.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
             assertTrue("Back action should be forwarded from Downloads", backRequested)
         } finally {
             repository.close()

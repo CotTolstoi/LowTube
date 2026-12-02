@@ -721,6 +721,32 @@ object E2eFixtures {
     ): String =
         """{"endpoint":{"browseEndpoint":{"browseId":"${jsonEscape(channelId)}","canonicalBaseUrl":"${jsonEscape(canonicalUrl)}"}}}"""
 
+    fun innerTubeChannelTabsJson(
+        channelId: String,
+        title: String,
+        homeItems: List<VideoItem>,
+        subscriberCountText: String = "100K",
+    ): String {
+        val itemsJson = homeItems.joinToString(",") { videoRendererJson(it) }
+        val basePath = "/channel/${jsonEscape(channelId)}"
+        return """{"header":{"c4TabbedHeaderRenderer":{"channelId":"${jsonEscape(channelId)}","title":"${jsonEscape(title)}","subscriberCountText":{"simpleText":"${jsonEscape(subscriberCountText)}"}}},"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"title":"Home","selected":true,"endpoint":{"browseEndpoint":{"browseId":"${jsonEscape(channelId)}","canonicalBaseUrl":"$basePath/featured"}},"content":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[{"shelfRenderer":{"title":{"simpleText":"Videos"},"endpoint":{"browseEndpoint":{"browseId":"${jsonEscape(channelId)}","canonicalBaseUrl":"$basePath/videos"}},"content":{"horizontalListRenderer":{"items":[$itemsJson]}}}}]}}]}}}},{"tabRenderer":{"title":"Videos","selected":false,"endpoint":{"browseEndpoint":{"browseId":"${jsonEscape(channelId)}","canonicalBaseUrl":"$basePath/videos"}}}},{"tabRenderer":{"title":"Shorts","selected":false,"endpoint":{"browseEndpoint":{"browseId":"${jsonEscape(channelId)}","canonicalBaseUrl":"$basePath/shorts"}}}},{"tabRenderer":{"title":"Live","selected":false,"endpoint":{"browseEndpoint":{"browseId":"${jsonEscape(channelId)}","canonicalBaseUrl":"$basePath/streams"}}}},{"tabRenderer":{"title":"Playlists","selected":false,"endpoint":{"browseEndpoint":{"browseId":"${jsonEscape(channelId)}","canonicalBaseUrl":"$basePath/playlists"}}}},{"tabRenderer":{"title":"About","selected":false,"endpoint":{"browseEndpoint":{"browseId":"${jsonEscape(channelId)}","canonicalBaseUrl":"$basePath/about"}}}}]}}}"""
+    }
+
+    fun innerTubeChannelAboutJson(
+        channelId: String,
+        title: String,
+        description: String,
+        country: String = "Ukraine",
+        joinedDateText: String = "Joined Jan 1, 2020",
+        viewCountText: String = "1,234,567 views",
+        videoCountText: String = "42 videos",
+        linkTitle: String = "Website",
+        linkUrl: String = "https://example.org",
+    ): String {
+        val encodedRedirect = "https://www.youtube.com/redirect?q=${java.net.URLEncoder.encode(linkUrl, "UTF-8")}"
+        return """{"header":{"c4TabbedHeaderRenderer":{"channelId":"${jsonEscape(channelId)}","title":"${jsonEscape(title)}"}},"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"title":"About","selected":true,"endpoint":{"browseEndpoint":{"browseId":"${jsonEscape(channelId)}","canonicalBaseUrl":"/channel/${jsonEscape(channelId)}/about"}},"content":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[{"channelAboutFullMetadataRenderer":{"description":{"simpleText":"${jsonEscape(description)}"},"country":{"simpleText":"${jsonEscape(country)}"},"joinedDateText":{"simpleText":"${jsonEscape(joinedDateText)}"},"viewCountText":{"simpleText":"${jsonEscape(viewCountText)}"},"videoCountText":{"simpleText":"${jsonEscape(videoCountText)}"},"canonicalChannelUrl":"https://www.youtube.com/channel/${jsonEscape(channelId)}","primaryLinks":[{"title":{"simpleText":"${jsonEscape(linkTitle)}"},"navigationEndpoint":{"urlEndpoint":{"url":"${jsonEscape(encodedRedirect)}"}}}]}}]}}]}}}}]}}}"""
+    }
+
     fun innerTubeNextJson(
         videoId: String,
         upNext: List<VideoItem> = emptyList(),

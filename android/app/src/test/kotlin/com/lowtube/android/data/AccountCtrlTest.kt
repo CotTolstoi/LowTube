@@ -3,6 +3,7 @@ package com.lowtube.android.data
 import android.content.Context
 import android.net.Uri
 import com.lowtube.android.model.YouTubeSubscription
+import com.lowtube.android.ui.main.isAllowedYouTubeLoginHost
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -11,6 +12,7 @@ import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -439,5 +441,167 @@ class AccountCtrlTest {
         assertTrue(expired.isFailure)
         assertFalse(ctrl.state.value.browserSessionConnected)
         assertNull(ctrl.state.value.activeLibraryAccountKey)
+    }
+
+    @Test
+    fun normalizeGoogleWebClientIdCollapsesDuplicateSuffix() {
+        assertEquals(
+            "262766295435-d2i7l9n5dt4j84h0fstbc3ojtnor36b9.apps.googleusercontent.com",
+            normalizeGoogleWebClientId(
+                "  262766295435-d2i7l9n5dt4j84h0fstbc3ojtnor36b9.apps.googleusercontent.com.apps.googleusercontent.com  ",
+            ),
+        )
+        assertEquals(
+            "262766295435-d2i7l9n5dt4j84h0fstbc3ojtnor36b9.apps.googleusercontent.com",
+            normalizeGoogleWebClientId(
+                "262766295435-d2i7l9n5dt4j84h0fstbc3ojtnor36b9.apps.googleusercontent.com",
+            ),
+        )
+        assertEquals("", normalizeGoogleWebClientId("   "))
+    }
+
+    @Test
+    fun webViewCookieParserExtractsOnlyAllowedAuthCookies() {
+        val parsed = YouTubeWebViewCookieParser.parse(
+            listOf(
+                "VISITOR_INFO1_LIVE=ignore; LOGIN_INFO=login-val; PREF=tz=UTC",
+                "SAPISID=sapi-1; __Secure-1PAPISID=sapi-2; SID=sid-1",
+            ),
+        )
+        assertNotNull(parsed)
+        val names = parsed!!.cookies.map { it.name }.toSet()
+        assertEquals(setOf("LOGIN_INFO", "SAPISID", "__Secure-1PAPISID", "SID"), names)
+        assertTrue(parsed.isAuthenticated())
+
+        assertNull(YouTubeWebViewCookieParser.parse(listOf("LOGIN_INFO=only-login; VISITOR_INFO1_LIVE=x")))
+        assertNull(YouTubeWebViewCookieParser.parse(listOf("SAPISID=only-sapisid")))
+    }
+
+    @Test
+    fun loadPersonalizedHomePrefersBrowserSessionWhenBothConnected() = runBlocking {
+        val nowSec = 1_700_000_000L
+        val futureSec = nowSec + 86_400L
+        val session = YouTubeBrowserSession(
+            listOf(
+                YouTubeBrowserCookie(".youtube.com", "/", "LOGIN_INFO", "li-home", futureSec, true),
+                YouTubeBrowserCookie(".youtube.com", "/", "SAPISID", "sa-home", futureSec, true),
+            ),
+        )
+        val browserStore = FakeBrowserStore(nowSec).apply { stored = session }
+        var oauthAuthorizeCalls = 0
+        val gateway = FakeAuthGateway().apply {
+            onSignIn = { GoogleSignInResult.Success(GoogleAccountProfile("u@example.com", "u@example.com", "U")) }
+            onAuthorize = { _, _ ->
+                oauthAuthorizeCalls++
+                error("OAuth should not be called for personalized home when browser session is connected")
+            }
+        }
+        val ctrl = createController(gateway = gateway, browserStore = browserStore, nowSec = nowSec)
+        ctrl.signInWithGoogle()
+
+        server.enqueue(
+            contentType = "text/html",
+            body = """<html><script>ytcfg.set({"INNERTUBE_CLIENT_VERSION":"2.20261119.01.00","INNERTUBE_API_KEY":"AIza0123456789abcdefghijklmnopqrstuv","LOGGED_IN":true});</script></html>""",
+        )
+        server.enqueue(
+            body = """{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"richGridRenderer":{"contents":[{"richItemRenderer":{"content":{"videoRenderer":{"videoId":"dQw4w9WgXcQ","title":{"runs":[{"text":"Browser Home Pick"}]}}}}}]}}}}]}}}""",
+        )
+
+        val homeResult = ctrl.loadPersonalizedHome()
+        assertTrue(homeResult.isSuccess)
+        assertEquals("Browser Home Pick", homeResult.getOrThrow().items.single().title)
+        assertEquals(0, oauthAuthorizeCalls)
+    }
+
+    @Test
+    fun loginHostAllowlistAcceptsRegionalGoogleAndRejectsUnsafeUrls() {
+        assertTrue(isAllowedYouTubeLoginHost("https://accounts.google.com/ServiceLogin"))
+        assertTrue(isAllowedYouTubeLoginHost("https://accounts.google.com.ua/ServiceLogin?hl=uk"))
+        assertTrue(isAllowedYouTubeLoginHost("https://accounts.google.co.uk/CheckCookie"))
+        assertTrue(isAllowedYouTubeLoginHost("https://www.youtube.com/signin"))
+        assertTrue(isAllowedYouTubeLoginHost("https://m.youtube.com/"))
+        assertFalse(isAllowedYouTubeLoginHost("http://www.youtube.com/"))
+        assertFalse(isAllowedYouTubeLoginHost("https://evil.example.com/"))
+    }
+
+    @Test
+    fun browserSessionConfigurationIsCachedAcrossHomeContinuations() = runBlocking {
+        val nowSec = 1_700_000_000L
+        val futureSec = nowSec + 86_400L
+        val session = YouTubeBrowserSession(
+            listOf(
+                YouTubeBrowserCookie(".youtube.com", "/", "LOGIN_INFO", "li-cache", futureSec, true),
+                YouTubeBrowserCookie(".youtube.com", "/", "SAPISID", "sa-cache", futureSec, true),
+            ),
+        )
+        val browserStore = FakeBrowserStore(nowSec).apply { stored = session }
+        var configFetchCount = 0
+        server.handler = { req ->
+            when {
+                req.path == "/" -> {
+                    configFetchCount++
+                    LocalHttpResponse(
+                        200,
+                        """<html><script>ytcfg.set({"INNERTUBE_CLIENT_VERSION":"2.20261119.01.00","INNERTUBE_API_KEY":"AIza0123456789abcdefghijklmnopqrstuv","LOGGED_IN":true,"VISITOR_DATA":"vis-1"});</script></html>""",
+                        "text/html",
+                    )
+                }
+                req.path == "/youtubei/v1/browse" -> {
+                    LocalHttpResponse(
+                        200,
+                        """{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"richGridRenderer":{"contents":[{"richItemRenderer":{"content":{"videoRenderer":{"videoId":"dQw4w9WgXcQ","title":{"runs":[{"text":"Home Pick"}]}}}}}]}}}}]}}}""",
+                    )
+                }
+                else -> LocalHttpResponse(404, "{}")
+            }
+        }
+        val ctrl = createController(browserStore = browserStore, nowSec = nowSec)
+
+        assertTrue(ctrl.loadPersonalizedHome(pageToken = null).isSuccess)
+        assertTrue(ctrl.loadPersonalizedHome(pageToken = "cont-2").isSuccess)
+        assertEquals(1, configFetchCount)
+    }
+
+    @Test
+    fun browserSessionHandlesPlaylistCreateRenameDeleteAddAndComment() = runBlocking {
+        val nowSec = 1_700_000_000L
+        val futureSec = nowSec + 86_400L
+        val session = YouTubeBrowserSession(
+            listOf(
+                YouTubeBrowserCookie(".youtube.com", "/", "LOGIN_INFO", "li-pl", futureSec, true),
+                YouTubeBrowserCookie(".youtube.com", "/", "SAPISID", "sa-pl", futureSec, true),
+            ),
+        )
+        val browserStore = FakeBrowserStore(nowSec).apply { stored = session }
+        val ctrl = createController(browserStore = browserStore, nowSec = nowSec)
+
+        server.handler = { req ->
+            when (req.path) {
+                "/" -> LocalHttpResponse(
+                    200,
+                    """<html><script>ytcfg.set({"INNERTUBE_CLIENT_VERSION":"2.20261119.01.00","INNERTUBE_API_KEY":"AIza0123456789abcdefghijklmnopqrstuv","LOGGED_IN":true});</script></html>""",
+                    "text/html",
+                )
+                "/youtubei/v1/playlist/create" -> LocalHttpResponse(200, """{"playlistId":"PL1234567890abcdef"}""")
+                "/youtubei/v1/browse/edit_playlist" -> LocalHttpResponse(200, """{"status":"STATUS_SUCCEEDED"}""")
+                "/youtubei/v1/playlist/delete" -> LocalHttpResponse(200, """{}""")
+                "/youtubei/v1/next" -> LocalHttpResponse(
+                    200,
+                    """{"engagementPanels":[{"createCommentEndpoint":{"createCommentParams":"cp-token-1"}}]}""",
+                )
+                "/youtubei/v1/comment/create_comment" -> LocalHttpResponse(200, """{}""")
+                else -> LocalHttpResponse(404, "{}")
+            }
+        }
+
+        val created = ctrl.createPlaylist("Browser Picks")
+        assertTrue(created.isSuccess)
+        val playlist = created.getOrThrow()
+        assertEquals("PL1234567890abcdef", playlist.id)
+
+        assertTrue(ctrl.renamePlaylist(playlist, "Renamed Picks").isSuccess)
+        assertTrue(ctrl.addToPlaylist(playlist.id, "dQw4w9WgXcQ").isSuccess)
+        assertTrue(ctrl.deletePlaylist(playlist.id).isSuccess)
+        assertTrue(ctrl.postComment("dQw4w9WgXcQ", "UC" + "a".repeat(22), "Nice video").isSuccess)
     }
 }

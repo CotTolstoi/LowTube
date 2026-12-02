@@ -37,9 +37,9 @@ class SearchScrollPaginationAcceptanceTest {
         )
 
         val activity = composeTestRule.activity
-        val searchTab = hasText(activity.getString(R.string.search_tab)) and
+        val recommendationsTab = hasText(activity.getString(R.string.recommendations_tab)) and
             SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        composeTestRule.onNode(searchTab).performClick()
+        composeTestRule.onNode(recommendationsTab).performClick()
 
         val viewModel = ViewModelProvider(activity)[SearchViewModel::class.java]
         activity.runOnUiThread { viewModel.search(QUERY, language = "en", pageSize = 25) }
@@ -81,16 +81,12 @@ class SearchScrollPaginationAcceptanceTest {
         fun scrollPosition() = resultsList.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
         val searchPosition = scrollPosition()
         assertTrue("Search must have scrolled before tab navigation", searchPosition > 0f)
-        val recommendationsTab = hasText(activity.getString(R.string.recommendations_tab)) and
+        val subscriptionsTab = hasText(activity.getString(R.string.subscriptions_tab)) and
             SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        composeTestRule.onNode(subscriptionsTab).performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNode(recommendationsTab).performClick()
-        composeTestRule.waitUntil(30_000) {
-            val state = viewModel.state.value
-            state.isHome && !state.loading
-        }
-        assertTrue("Recommendations did not load", viewModel.state.value.items.isNotEmpty())
-        assertEquals("Recommendations should start at the top", 0f, scrollPosition(), 0f)
-        composeTestRule.onNode(searchTab).performClick()
+        composeTestRule.waitForIdle()
         assertEquals("Search scroll position should survive a tab round trip", searchPosition, scrollPosition(), 0f)
 
         val newQuery = "European Space Agency"

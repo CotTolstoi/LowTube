@@ -1,6 +1,7 @@
 package com.lowtube.android.e2e
 
 import androidx.media3.common.Player
+import com.lowtube.android.Channel as ChannelRoute
 import com.lowtube.android.DecoderBenchmark
 import com.lowtube.android.Downloads
 import com.lowtube.android.Library
@@ -40,6 +41,7 @@ import com.lowtube.android.data.YouTubeCookieFileParser
 import com.lowtube.android.data.YouTubeDataApiRepository
 import com.lowtube.android.data.retryAfterSeconds
 import com.lowtube.android.model.ChannelHeader
+import com.lowtube.android.model.ChannelTabKind
 import com.lowtube.android.model.SearchPage
 import com.lowtube.android.model.VideoItem
 import com.lowtube.android.model.YouTubePlaylist
@@ -293,9 +295,11 @@ class E2eBrowseAccountTest {
 
     @Test
     fun t1_f01_navKeysDistinct() {
-        val destinations = listOf(Main, Settings, Library, Queue, Downloads, DecoderBenchmark, PlayerRoute)
-        assertEquals(7, destinations.toSet().size)
+        val channelRoute = ChannelRoute("https://www.youtube.com/@test")
+        val destinations = listOf(Main, Settings, Library, Queue, Downloads, DecoderBenchmark, PlayerRoute, channelRoute)
+        assertEquals(8, destinations.toSet().size)
         assertEquals(Main, Main)
+        assertEquals(channelRoute, ChannelRoute("https://www.youtube.com/@test"))
         assertNotEquals(Main, Downloads)
     }
 
@@ -309,10 +313,11 @@ class E2eBrowseAccountTest {
             Downloads.serializer().descriptor,
             DecoderBenchmark.serializer().descriptor,
             PlayerRoute.serializer().descriptor,
+            ChannelRoute.serializer().descriptor,
         )
         val names = descriptors.map { it.serialName }
         assertTrue(names.all { it.isNotBlank() })
-        assertEquals(7, names.toSet().size)
+        assertEquals(8, names.toSet().size)
     }
 
     @Test
@@ -350,7 +355,7 @@ class E2eBrowseAccountTest {
 
     @Test
     fun t2_f01_navKeySerialNoArgs() {
-        val descriptors = listOf(
+        val noArgDescriptors = listOf(
             Main.serializer().descriptor,
             Settings.serializer().descriptor,
             Library.serializer().descriptor,
@@ -359,10 +364,14 @@ class E2eBrowseAccountTest {
             DecoderBenchmark.serializer().descriptor,
             PlayerRoute.serializer().descriptor,
         )
-        descriptors.forEach { desc ->
+        noArgDescriptors.forEach { desc ->
             assertEquals(0, desc.elementsCount)
             assertFalse(desc.isNullable)
         }
+        val channelDesc = ChannelRoute.serializer().descriptor
+        assertEquals(1, channelDesc.elementsCount)
+        assertEquals("url", channelDesc.getElementName(0))
+        assertFalse(channelDesc.isNullable)
     }
 
     @Test
@@ -1121,6 +1130,36 @@ class E2eBrowseAccountTest {
     }
 
     @Test
+    fun t1_f06_channelTabsAbout() {
+        val parser = InnerTubeSearchRepository(context = null)
+        val homeJson = E2eFixtures.innerTubeChannelTabsJson(
+            channelId = "UC1234567890123456789012",
+            title = "E2E Tab Channel",
+            homeItems = listOf(sampleVideo("chHome00001")),
+        )
+        val homePage = parser.parseChannelBrowsePage(org.json.JSONObject(homeJson), ChannelTabKind.HOME)
+        assertEquals(ChannelTabKind.HOME, homePage.activeTab)
+        assertEquals(6, homePage.tabs.size)
+        assertTrue(homePage.homeSections.isNotEmpty())
+        assertEquals("chHome00001", homePage.items.first().id)
+
+        val longDesc = "Channel bio " + "A".repeat(650)
+        val aboutJson = E2eFixtures.innerTubeChannelAboutJson(
+            channelId = "UC1234567890123456789012",
+            title = "E2E Tab Channel",
+            description = longDesc,
+            country = "Ukraine",
+            linkTitle = "Homepage",
+            linkUrl = "https://example.org/lowtube",
+        )
+        val aboutPage = parser.parseChannelBrowsePage(org.json.JSONObject(aboutJson), ChannelTabKind.ABOUT)
+        assertEquals(ChannelTabKind.ABOUT, aboutPage.activeTab)
+        assertEquals(longDesc, aboutPage.about?.description)
+        assertEquals("Ukraine", aboutPage.about?.country)
+        assertEquals("https://example.org/lowtube", aboutPage.about?.links?.firstOrNull()?.url)
+    }
+
+    @Test
     fun t1_f06_channelSubScopeAndUrl() = runTest {
         val chId = "UC1234567890123456789012"
         harness.requireBearerToken("tok-manage")
@@ -1479,15 +1518,15 @@ class E2eBrowseAccountTest {
 
     @Test
     fun t2_f08_e04BrowserBlockedPlCrud() = runTest {
-        val browserCtrl = newController(browserStore = FakeBrowserSessionStorage(testBrowserSession()))
+        val guestCtrl = newController()
         val pl = YouTubePlaylist("PL1234567890", "Test", 1)
-        assertTrue(browserCtrl.createPlaylist("X").isFailure)
-        assertTrue(browserCtrl.renamePlaylist(pl, "Y").isFailure)
-        assertTrue(browserCtrl.setPlaylistPrivacy(pl, "public").isFailure)
-        assertTrue(browserCtrl.deletePlaylist(pl.id).isFailure)
-        assertTrue(browserCtrl.addToPlaylist(pl.id, "dQw4w9WgXcQ").isFailure)
-        assertTrue(browserCtrl.removeFromPlaylist(pl.id, "item1").isFailure)
-        assertTrue(browserCtrl.movePlaylistItem(pl.id, "item1", "dQw4w9WgXcQ", 0).isFailure)
+        assertTrue(guestCtrl.createPlaylist("X").isFailure)
+        assertTrue(guestCtrl.renamePlaylist(pl, "Y").isFailure)
+        assertTrue(guestCtrl.setPlaylistPrivacy(pl, "public").isFailure)
+        assertTrue(guestCtrl.deletePlaylist(pl.id).isFailure)
+        assertTrue(guestCtrl.addToPlaylist(pl.id, "dQw4w9WgXcQ").isFailure)
+        assertTrue(guestCtrl.removeFromPlaylist(pl.id, "item1").isFailure)
+        assertTrue(guestCtrl.movePlaylistItem(pl.id, "item1", "dQw4w9WgXcQ", 0).isFailure)
 
         val googleCtrl = newController(
             prefsStore = InMemoryAccountPreferencesStore(

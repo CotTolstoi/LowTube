@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -350,7 +351,7 @@ class E2eLibraryQueueUiTest {
 
             // Trigger Move down on PL Video 1 -> hits manualSortRequired failure cleanly without reordering
             scrollLibraryDetailTo(hasText("PL Video 1"))
-            compose.onAllNodesWithText("↓ ${ctx.getString(R.string.move_down)}")[0].performClick()
+            compose.onAllNodesWithText(ctx.getString(R.string.move_down))[0].performClick()
             compose.waitForIdle()
             assertEquals(1, moveAttempts)
             scrollLibraryDetailTo(hasText("PL Video 2"))
@@ -416,7 +417,7 @@ class E2eLibraryQueueUiTest {
 
             // Move first entry down and verify persistence
             grid.performScrollToNode(hasTestTag("queue-entry-${frontRow.rowId}"))
-            compose.onAllNodesWithText("↓")[0].performClick()
+            compose.onAllNodesWithContentDescription(ctx.getString(R.string.move_down))[0].performClick()
             compose.waitForIdle()
             assertEquals("q0000000001", repo.queue().first().video.id)
 

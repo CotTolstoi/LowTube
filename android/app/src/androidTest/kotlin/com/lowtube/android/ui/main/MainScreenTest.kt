@@ -2,6 +2,7 @@ package com.lowtube.android.ui.main
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.SemanticsMatcher
@@ -39,10 +40,10 @@ class MainScreenTest {
     @Test
     fun mainScreenShowsPrimaryNavigation() {
         assertTrue(
-            composeTestRule.onAllNodesWithText(composeTestRule.activity.getString(R.string.search_tab))
+            composeTestRule.onAllNodesWithText(composeTestRule.activity.getString(R.string.recommendations_tab))
                 .fetchSemanticsNodes().isNotEmpty(),
         )
-        composeTestRule.onNodeWithText(composeTestRule.activity.getString(R.string.recommendations_tab)).assertExists()
+        composeTestRule.onNode(hasSetTextAction()).assertExists()
         composeTestRule.onNodeWithText(composeTestRule.activity.getString(R.string.subscriptions_tab)).assertExists()
         composeTestRule.onNodeWithText(composeTestRule.activity.getString(R.string.profile)).assertExists()
         composeTestRule.onNodeWithText(composeTestRule.activity.getString(R.string.more_menu), substring = true).assertExists()
@@ -52,7 +53,6 @@ class MainScreenTest {
     fun primaryTabsAndMoreMenuRemainReachableOnApi23() {
         val activity = composeTestRule.activity
         val tabLabels = listOf(
-            R.string.search_tab,
             R.string.recommendations_tab,
             R.string.subscriptions_tab,
             R.string.profile,
@@ -76,9 +76,9 @@ class MainScreenTest {
     @Test
     fun recreatedSearchKeepsEditedDraftAndSubmittedQuery() {
         val activity = composeTestRule.activity
-        val searchTab = hasText(activity.getString(R.string.search_tab)) and
+        val recommendationsTab = hasText(activity.getString(R.string.recommendations_tab)) and
             SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        composeTestRule.onNode(searchTab).performClick()
+        composeTestRule.onNode(recommendationsTab).performClick()
 
         val viewModel = ViewModelProvider(activity)[SearchViewModel::class.java]
         composeTestRule.runOnIdle { viewModel.search("NASA", language = "en") }
@@ -86,7 +86,7 @@ class MainScreenTest {
         composeTestRule.onNode(hasSetTextAction()).performTextReplacement(draft)
 
         composeTestRule.activityRule.scenario.recreate()
-        composeTestRule.onNode(searchTab).assertIsSelected()
+        composeTestRule.onNode(recommendationsTab).assertIsSelected()
         composeTestRule.onNode(hasSetTextAction() and hasText(draft)).assertExists()
         assertEquals("NASA", viewModel.state.value.query)
     }
@@ -99,9 +99,9 @@ class MainScreenTest {
         )
         val activity = composeTestRule.activity
         val tabRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        val searchTab = hasText(activity.getString(R.string.search_tab)) and tabRole
         val recommendationsTab = hasText(activity.getString(R.string.recommendations_tab)) and tabRole
-        composeTestRule.onNode(searchTab).performClick()
+        val subscriptionsTab = hasText(activity.getString(R.string.subscriptions_tab)) and tabRole
+        composeTestRule.onNode(recommendationsTab).performClick()
 
         val viewModel = ViewModelProvider(activity)[SearchViewModel::class.java]
         composeTestRule.runOnIdle { viewModel.search("https://www.youtube.com/watch?v=6kp91gVA9To", language = "en") }
@@ -109,10 +109,10 @@ class MainScreenTest {
         val before = viewModel.state.value
         assertTrue("Public video did not resolve: ${before.error}", before.items.any { it.id == "6kp91gVA9To" })
 
+        composeTestRule.onNode(subscriptionsTab).performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNode(recommendationsTab).performClick()
-        composeTestRule.waitUntil(5_000) { viewModel.state.value.isHome }
-        composeTestRule.onNode(searchTab).performClick()
-        composeTestRule.onNode(searchTab).assertIsSelected()
+        composeTestRule.onNode(recommendationsTab).assertIsSelected()
         val restored = viewModel.state.value
         assertEquals(before.query, restored.query)
         assertEquals(before.items, restored.items)
@@ -122,9 +122,9 @@ class MainScreenTest {
     @Test
     fun playlistQueueActionFollowsSubmittedUrlAndIgnoresDraft() {
         val activity = composeTestRule.activity
-        val searchTab = hasText(activity.getString(R.string.search_tab)) and
+        val recommendationsTab = hasText(activity.getString(R.string.recommendations_tab)) and
             SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        composeTestRule.onNode(searchTab).performClick()
+        composeTestRule.onNode(recommendationsTab).performClick()
         val field = composeTestRule.onNode(hasSetTextAction())
         val queueAction = composeTestRule.onNodeWithText(activity.getString(R.string.add_playlist_to_queue_action))
         val url = "https://www.youtube.com/playlist?list=PL12345678901234567890"
@@ -169,30 +169,30 @@ class MainScreenTest {
 
     @Test
     fun settingsBackRestoresSearchTabSelection() {
-        val search = composeTestRule.activity.getString(R.string.search_tab)
+        val homeLabel = composeTestRule.activity.getString(R.string.recommendations_tab)
         val settings = composeTestRule.activity.getString(R.string.settings)
-        val searchTab = hasText(search) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        composeTestRule.onNode(searchTab).performClick()
-        composeTestRule.onNode(searchTab).assertIsSelected()
+        val homeTab = hasText(homeLabel) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        composeTestRule.onNode(homeTab).performClick()
+        composeTestRule.onNode(homeTab).assertIsSelected()
         composeTestRule.onNodeWithText(composeTestRule.activity.getString(R.string.more_menu), substring = true).performClick()
         composeTestRule.onNodeWithText(settings).performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText(composeTestRule.activity.getString(R.string.back)).performClick()
+        composeTestRule.onNodeWithContentDescription(composeTestRule.activity.getString(R.string.back)).performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNode(searchTab).assertIsSelected()
+        composeTestRule.onNode(homeTab).assertIsSelected()
     }
 
     @Test
     fun backDispatcherRestoresSearchTabSelection() {
-        val search = composeTestRule.activity.getString(R.string.search_tab)
-        val searchTab = hasText(search) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        composeTestRule.onNode(searchTab).performClick()
+        val homeLabel = composeTestRule.activity.getString(R.string.recommendations_tab)
+        val homeTab = hasText(homeLabel) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        composeTestRule.onNode(homeTab).performClick()
         composeTestRule.onNodeWithText(composeTestRule.activity.getString(R.string.more_menu), substring = true).performClick()
         composeTestRule.onNodeWithText(composeTestRule.activity.getString(R.string.settings)).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.runOnUiThread { composeTestRule.activity.onBackPressedDispatcher.onBackPressed() }
         composeTestRule.waitForIdle()
-        composeTestRule.onNode(searchTab).assertIsSelected()
+        composeTestRule.onNode(homeTab).assertIsSelected()
     }
 
     @Test
@@ -223,7 +223,7 @@ class MainScreenTest {
                 composeTestRule.onNodeWithTag(FIRST_RUN_FINISH_TAG).performScrollTo().performClick()
                 composeTestRule.waitUntil(10_000L) {
                     settings.getBoolean("first_run_complete", false) &&
-                        composeTestRule.onAllNodesWithText(composeTestRule.activity.getString(R.string.search_tab)).fetchSemanticsNodes().isNotEmpty()
+                        composeTestRule.onAllNodesWithText(composeTestRule.activity.getString(R.string.recommendations_tab)).fetchSemanticsNodes().isNotEmpty()
                 }
             }
             reopenSetupFromSettings()
@@ -240,7 +240,7 @@ class MainScreenTest {
                     settings.getInt("download_height", 720) == selectedDownloadHeight
             }
             composeTestRule.waitUntil(10_000L) {
-                composeTestRule.onAllNodesWithText(activity.getString(R.string.search_tab)).fetchSemanticsNodes().isNotEmpty()
+                composeTestRule.onAllNodesWithText(activity.getString(R.string.recommendations_tab)).fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(!previousPlaybackH264, settings.getBoolean("playback_h264", true))
             assertEquals(!previousDownloadFps30, settings.getBoolean("download_fps30", false))

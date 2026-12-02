@@ -220,78 +220,101 @@ class E2ePlaybackUiTest {
         var speed by mutableFloatStateOf(1f)
         var nextClicked = false
         var followToggled = false
-        withWebmEnv(ctx) { webm, lib, controller ->
-            val video = sampleVideo(
-                id = "e2e-watch-01",
-                title = "Watch Controls Fixture",
-                description = "0:00 Intro\n0:02 Middle",
-            )
-            compose.setContent {
-                LowTubeTheme {
-                    PlaybackScreen(
-                        video = video,
-                        playbackRequestId = 901_003L,
-                        isFollowing = false,
-                        onToggleFollow = {
-                            followToggled = true
-                            true
-                        },
-                        localAudioTrack = null,
-                        localVideoSource = LocalVideoSource(webm.contentUri.toString(), webm.mimeType),
-                        library = lib,
-                        playbackPreferences = PlaybackStreamPreferences(),
-                        playbackSpeed = speed,
-                        resumePlayback = false,
-                        preloadNext = false,
-                        onPlaybackSpeedChanged = { speed = it },
-                        autoNext = false,
-                        hasQueuedItems = true,
-                        queueHeadRowId = null,
-                        onResolveNextQueueEntry = { null },
-                        onIsQueueHead = { false },
-                        onPreloadedQueueEntryStarted = {},
-                        onPlaybackReady = { ready.set(true) },
-                        onAdvanceQueue = { nextClicked = true },
-                        onPreviousVideo = {},
-                        onBack = {},
+        val settings = E2eUiHarness.SettingsSnapshot.captureAndApply(ctx)
+        val session = E2eUiHarness.PlaybackSessionSnapshot.captureAndClear(ctx)
+        val wav = E2eUiHarness.stageWaveFixture(ctx, durationSeconds = 40)
+        val libEnv = E2eUiHarness.openLibrary(ctx)
+        try {
+            E2eUiHarness.withPlaybackController(ctx) { controller ->
+                try {
+                    val video = sampleVideo(
+                        id = "e2e-watch-01",
+                        title = "Watch Controls Fixture",
+                        description = "0:00 Intro\n0:10 Middle\n0:25 Wrap",
                     )
+                    compose.setContent {
+                        LowTubeTheme {
+                            PlaybackScreen(
+                                video = video,
+                                playbackRequestId = 901_003L,
+                                isFollowing = false,
+                                onToggleFollow = {
+                                    followToggled = true
+                                    true
+                                },
+                                localAudioTrack = null,
+                                localVideoSource = LocalVideoSource(wav.contentUri.toString(), wav.mimeType),
+                                library = libEnv.repository,
+                                playbackPreferences = PlaybackStreamPreferences(),
+                                playbackSpeed = speed,
+                                resumePlayback = false,
+                                preloadNext = false,
+                                onPlaybackSpeedChanged = { speed = it },
+                                autoNext = false,
+                                hasQueuedItems = true,
+                                queueHeadRowId = null,
+                                onResolveNextQueueEntry = { null },
+                                onIsQueueHead = { false },
+                                onPreloadedQueueEntryStarted = {},
+                                onPlaybackReady = { ready.set(true) },
+                                onAdvanceQueue = { nextClicked = true },
+                                onPreviousVideo = {},
+                                onBack = {},
+                            )
+                        }
+                    }
+                    compose.waitUntil(15_000L) { ready.get() }
+                    E2eUiHarness.assertBoundedPlaybackAdvances(
+                        controller = controller,
+                        minAdvanceMs = 350L,
+                        maxPositionMs = 4_000L,
+                    )
+
+                    // Start over resets position to 0 while paused
+                    compose.onNodeWithTag(PLAYBACK_START_OVER_TEST_TAG).performScrollTo().performClick()
+                    withTimeout(5_000L) {
+                        while (withContext(Dispatchers.Main.immediate) { controller.currentPosition > 150L }) {
+                            delay(50)
+                        }
+                    }
+
+                    // Chapters, Follow, Next in queue, Speed 1.5x, NO EQ
+                    compose.onNodeWithText(ctx.getString(R.string.video_chapters)).performScrollTo().assertIsDisplayed()
+                    compose.onNodeWithText("0:10  Middle").performScrollTo().performClick()
+                    compose.waitForIdle()
+                    val (chapterPos, chapterState) = withContext(Dispatchers.Main.immediate) {
+                        controller.currentPosition to controller.playbackState
+                    }
+                    assertTrue(
+                        "Seeking to chapter 0:10 must land in [9_500, 35_000) (pos=$chapterPos)",
+                        chapterPos in 9_500L until 35_000L,
+                    )
+                    assertTrue("Chapter seek must not reach STATE_ENDED", chapterState != Player.STATE_ENDED)
+
+                    compose.onNodeWithText(ctx.getString(R.string.follow)).performScrollTo().performClick()
+                    assertTrue(followToggled)
+                    compose.onNodeWithText(ctx.getString(R.string.followed)).assertExists()
+
+                    compose.onNodeWithText(ctx.getString(R.string.next_in_queue)).performScrollTo().performClick()
+                    assertTrue(nextClicked)
+
+                    compose.onNodeWithText("1×").performScrollTo().performClick()
+                    compose.onNodeWithText("1.5×").performClick()
+                    compose.waitForIdle()
+                    assertEquals(1.5f, speed)
+                    assertEquals(1.5f, withContext(Dispatchers.Main.immediate) { controller.playbackParameters.speed })
+                    E2eUiHarness.assertNoEqualizerUi(compose)
+                } finally {
+                    withContext(Dispatchers.Main.immediate + NonCancellable) {
+                        runCatching { controller.playbackParameters = PlaybackParameters.DEFAULT }
+                    }
                 }
             }
-            compose.waitUntil(15_000L) { ready.get() }
-            E2eUiHarness.assertBoundedPlaybackAdvances(
-                controller = controller,
-                minAdvanceMs = 350L,
-                maxPositionMs = 4_000L,
-            )
-
-            // Start over resets position to 0 while paused
-            compose.onNodeWithTag(PLAYBACK_START_OVER_TEST_TAG).performScrollTo().performClick()
-            withTimeout(5_000L) {
-                while (withContext(Dispatchers.Main.immediate) { controller.currentPosition > 150L }) {
-                    delay(50)
-                }
-            }
-
-            // Chapters, Follow, Next in queue, Speed 1.5x, NO EQ
-            compose.onNodeWithText(ctx.getString(R.string.video_chapters)).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("0:02  Middle").performScrollTo().performClick()
-            compose.waitForIdle()
-            val chapterPos = withContext(Dispatchers.Main.immediate) { controller.currentPosition }
-            assertTrue("Seeking to chapter 0:02 must advance position (pos=$chapterPos)", chapterPos >= 1_500L)
-
-            compose.onNodeWithText(ctx.getString(R.string.follow)).performScrollTo().performClick()
-            assertTrue(followToggled)
-            compose.onNodeWithText(ctx.getString(R.string.followed)).assertExists()
-
-            compose.onNodeWithText(ctx.getString(R.string.next_in_queue)).performScrollTo().performClick()
-            assertTrue(nextClicked)
-
-            compose.onNodeWithText("1×").performScrollTo().performClick()
-            compose.onNodeWithText("1.5×").performClick()
-            compose.waitForIdle()
-            assertEquals(1.5f, speed)
-            assertEquals(1.5f, withContext(Dispatchers.Main.immediate) { controller.playbackParameters.speed })
-            E2eUiHarness.assertNoEqualizerUi(compose)
+        } finally {
+            libEnv.close()
+            wav.close()
+            session.close()
+            settings.close()
         }
     }
 
@@ -329,22 +352,32 @@ class E2ePlaybackUiTest {
                             video = video,
                             onOpenPlayer = { opened = true },
                             onDismissPlayer = { dismissed = true },
+                            sharedController = controller,
                         )
                     }
                 }
                 withContext(Dispatchers.Main.immediate) { controller.play() }
-                E2eUiHarness.waitForText(compose, ctx.getString(R.string.mini_player_pause))
-                compose.onNodeWithText(ctx.getString(R.string.mini_player_pause)).performClick()
+                val pauseLabel = ctx.getString(R.string.mini_player_pause)
+                val playLabel = ctx.getString(R.string.mini_player_play)
+                compose.waitUntil(10_000L) {
+                    compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(pauseLabel))
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithContentDescription(pauseLabel).performClick()
                 withTimeout(5_000L) {
                     while (withContext(Dispatchers.Main.immediate) { controller.isPlaying }) delay(50)
                 }
-                E2eUiHarness.waitForText(compose, ctx.getString(R.string.mini_player_play))
-                compose.onNodeWithText(ctx.getString(R.string.mini_player_play)).performClick()
+                compose.waitUntil(10_000L) {
+                    compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(playLabel))
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithContentDescription(playLabel).performClick()
                 E2eUiHarness.assertBoundedPlaybackAdvances(
                     controller = controller,
                     minAdvanceMs = 200L,
                     maxPositionMs = 6_000L,
                 )
+                compose.onNodeWithText(video.channel).assertExists()
                 compose.onNodeWithText(video.title).performClick()
                 assertTrue(opened)
                 compose.onNodeWithTag(MINI_PLAYER_CLOSE_TEST_TAG).performClick()

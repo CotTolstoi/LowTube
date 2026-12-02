@@ -40,5 +40,9 @@ class ChannelBrowseRoutingTest {
         assertNull(channelBrowseTab("https://youtube.com.evil.example/channel/UCabcdefghijklmnopqrstuv"))
         assertNull(channelBrowseTab("https://www.youtube.com/channel/short"))
         assertNull(channelBrowseUrl("https://www.youtube.com/playlist?list=PL123", "shorts"))
+        assertNull(channelBrowseTab("https://user:pass@www.youtube.com/@nasa"))
+        assertNull(channelBrowseTab("https://user@www.youtube.com/@nasa"))
+        assertNull(channelBrowseTab("https://www.youtube.com:8443/@nasa"))
+        assertNull(channelBrowseTab("http://www.youtube.com:8080/@nasa"))
     }
 }

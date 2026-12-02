@@ -8,7 +8,7 @@ import org.junit.Test
 
 class ShortsSessionContinuationTest {
     @Test
-    fun skipsPagesWithoutNewShortsAndDeduplicatesAgainstTheCurrentSession() = runBlocking {
+    fun skipsEmptyPages() = runBlocking {
         val existing = video("existing", "shorts")
         val pages = listOf(
             SearchPage(listOf(video("regular", "video"), existing), "next-2"),
@@ -28,7 +28,7 @@ class ShortsSessionContinuationTest {
     }
 
     @Test
-    fun stopsOnARepeatedContinuationToken() = runBlocking {
+    fun stopsOnRepeatedToken() = runBlocking {
         var requests = 0
         val result = loadShortsContinuation(emptyList(), "same-token") {
             requests++
@@ -41,7 +41,7 @@ class ShortsSessionContinuationTest {
     }
 
     @Test
-    fun boundsEmptyPagesPerGesture() = runBlocking {
+    fun boundsEmptyPages() = runBlocking {
         var requests = 0
         val result = loadShortsContinuation(emptyList(), "next-1") {
             requests++
@@ -54,7 +54,7 @@ class ShortsSessionContinuationTest {
     }
 
     @Test
-    fun keepsTheSessionWithinItsItemLimit() = runBlocking {
+    fun keepsWithinItemLimit() = runBlocking {
         val existing = listOf(video("one", "shorts"), video("two", "shorts"))
         val result = loadShortsContinuation(existing, "next", maxItems = 3) {
             SearchPage(listOf(video("three", "shorts"), video("four", "shorts")), null)
