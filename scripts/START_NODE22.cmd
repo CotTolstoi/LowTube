@@ -1,14 +1,14 @@
 @echo off
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0.." || exit /b 1
 if not exist "%~dp0JS_RUNTIME_SMOKE.js" goto missing
-if not exist "%~dp0LowTube.exe" goto missing
-if not exist "%~dp0tools\js\node22\node.exe" goto missing
+if not exist ".\LowTube.exe" goto missing
+if not exist ".\tools\js\node22\node.exe" goto missing
 echo Checking Node22...
-"%~dp0tools\js\node22\node.exe" "%~dp0JS_RUNTIME_SMOKE.js"
+".\tools\js\node22\node.exe" "%~dp0JS_RUNTIME_SMOKE.js"
 if errorlevel 1 goto failed
 set "LOWTUBE_LAUNCH_TIME=%TIME%"
-start "" /wait "%~dp0LowTube.exe"
+start "" /wait ".\LowTube.exe"
 if exist "%LOCALAPPDATA%\LowTube\startup.txt" copy /y "%LOCALAPPDATA%\LowTube\startup.txt" "%LOCALAPPDATA%\LowTube\startup-node22.txt" >nul
 exit /b
 :missing

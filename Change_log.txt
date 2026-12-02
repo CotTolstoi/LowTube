@@ -2,7 +2,7 @@ LowTube change log
 
 For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
-guidance is in README_UK.txt and the account documentation.
+guidance is in docs/README_UK.txt and the account documentation.
 
 ## 0.12.4
 - The mpv window follows the video aspect ratio within the last saved normal

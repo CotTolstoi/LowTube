@@ -170,7 +170,7 @@ namespace LowTube {
                     if(closing)return;history=loaded.Where(v=>v!=null).Take(500).ToList();HistoryView(0);
                     string missing=await Task.Run(delegate{foreach(string name in new[]{"yt-dlp","mpv","ffmpeg","ffprobe"})try{if(name!="yt-dlp" || !ExtractorRuntime.Embedded)Paths.Tool(name);}catch(FileNotFoundException){return name;}return File.Exists(JavaScriptRuntime.Executable)?"":"node";});
                     if(closing)return;if(missing.Length>0)Append(L.T("Close LowTube and run SETUP.cmd first. Internet access is required to install components."));
-                    else if(!ExtractorRuntime.Embedded && !File.Exists(Path.Combine(Paths.Root,"tools","yt-dlp","yt-dlp.exe")))Append(L.T("For faster HDD startup, close LowTube and run UPDATE_YTDLP.cmd once."));
+                    else if(!ExtractorRuntime.Embedded && !File.Exists(Path.Combine(Paths.Root,"tools","yt-dlp","yt-dlp.exe")))Append(L.T("For faster HDD startup, close LowTube and run scripts/UPDATE_YTDLP.cmd once."));
                 }catch(Exception e){if(!closing)Error(e);}
                 finally{initializing=false;if(!closing && !closePending){foreach(var control in locked)control.Enabled=true;UpdatePageButtons();StartupTrace.Mark("history and tool checks ready");}}
                 if(!closing && !closePending){

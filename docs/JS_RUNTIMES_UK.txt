@@ -7,7 +7,7 @@ Node.js 22 — стандартний рушій JavaScript для yt-dlp. Quick
 Відтворення гостьових відео може початися без JavaScript. Якщо потрібен
 JavaScript, yt-dlp використовує Node.js.
 
-START_NODE22.cmd перевіряє Node.js перед запуском LowTube. Після закриття
+scripts/START_NODE22.cmd перевіряє Node.js перед запуском LowTube. Після закриття
 програми він копіює звіт у %LOCALAPPDATA%\LowTube\startup-node22.txt.
 Звичайний звіт %LOCALAPPDATA%\LowTube\startup.txt перезаписується
 під час кожного запуску.

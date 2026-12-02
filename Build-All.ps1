@@ -12,6 +12,7 @@ function Compile-Tool([string]$output, [string[]]$sources, [string[]]$extra) {
 }
 $benchmark = @(Get-ChildItem -LiteralPath (Join-Path $root 'benchmark') -Filter '*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
 Compile-Tool -output 'LowTube.Benchmark.exe' -sources $benchmark -extra @('/reference:System.Management.dll')
+Copy-Item -LiteralPath (Join-Path $root 'benchmark\LowTube.Benchmark.exe.config') -Destination (Join-Path $root 'LowTube.Benchmark.exe.config') -Force
 Compile-Tool -output 'LowTube.Hybrid.exe' -sources @((Join-Path $root 'hybrid\Hybrid.cs')) -extra @()
 Compile-Tool -output 'LowTube.Hybrid.Compare.exe' -sources @((Join-Path $root 'hybrid\Compare.cs')) -extra @()
 Write-Host 'All four executables built. External tools are needed only for runtime playback/extraction.'

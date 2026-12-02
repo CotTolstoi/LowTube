@@ -40,15 +40,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Run-Checks.ps1
 Useful launchers:
 
 - `START.cmd` — LowTube desktop app.
-- `BENCHMARK.cmd` — playback configuration benchmark.
-- `HYBRID_EXPERIMENT.cmd` and `HYBRID_BENCHMARK.cmd` — separate experimental decoding tools.
+- [`benchmark/BENCHMARK.cmd`](benchmark/BENCHMARK.cmd) — playback configuration benchmark.
+- [`hybrid/HYBRID_EXPERIMENT.cmd`](hybrid/HYBRID_EXPERIMENT.cmd) and [`hybrid/HYBRID_BENCHMARK.cmd`](hybrid/HYBRID_BENCHMARK.cmd) — experimental decoding tools.
+- [`scripts/`](scripts/) — Node.js preflight, playback diagnostics and yt-dlp update launchers.
 
 ## Project notes
 
 - The application targets Windows 10 x64. Windows 7, Linux, and Android are not supported by this stable desktop branch.
 - The YouTube catalogue client uses internal InnerTube endpoints, which may change without notice.
 - Browser session import is local. Never commit cookies, session files, OAuth secrets, local diagnostics, build outputs, or downloaded dependencies.
-- See [README_UK.txt](README_UK.txt), [HARDWARE_MODES.md](HARDWARE_MODES.md), and `handoff/` for more details and validation notes.
+- See [Ukrainian guide](docs/README_UK.txt), [hardware modes](docs/HARDWARE_MODES.md), and `handoff/` for more details and validation notes.
 
 ## License
 

@@ -1,6 +1,6 @@
 # LowTube — instructions for coding agents
 
-Read `README_CODEX_UK.md`, `handoff/PROJECT_STATE.md` and `handoff/ARCHITECTURE.md` before changes.
+Read `docs/README_CODEX_UK.md`, `handoff/PROJECT_STATE.md` and `handoff/ARCHITECTURE.md` before changes.
 The `lowtube-main` branch is the stable C# 5 / .NET Framework 4.8 Windows Forms application (`0.12.3`), not WPF, Electron or a new app.
 Active Android development lives on a separate branch (`android-main` / `codex/android-shorts-continuation`); do not mix Windows and Android work in one branch without an explicit request.
 
@@ -18,7 +18,7 @@ Active Android development lives on a separate branch (`android-main` / `codex/a
 
 ## Git workflow
 
-- Follow `GIT_WORKFLOW_UK.md`. Start by checking `git status --short --branch`; preserve any existing local changes.
+- Follow `docs/GIT_WORKFLOW_UK.md`. Start by checking `git status --short --branch`; preserve any existing local changes.
 - In this branch, `lowtube-main` tracks `origin/lowtube-main` on `CotTolstoi/LowTube`. Use one task branch from `lowtube-main` per Windows code or documentation task; merge completed task branches only after review and relevant validation.
 - Never merge or pull unrelated histories (`origin/main`, `origin/0.12.3`, or `origin/android`) into `lowtube-main`.
 - Stage explicit reviewed paths, not the whole workspace by default. Never add user settings, cookies, saved sessions, OAuth credentials, browser profiles, downloads, local diagnostics, build outputs, setup caches or release archives.

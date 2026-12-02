@@ -17,7 +17,7 @@ function Latest([string]$repo) {
 }
 function Asset($release, [string]$pattern) {
     $found = @($release.assets | Where-Object { $_.name -match $pattern })
-    if ($found.Count -ne 1) { throw "Expected one asset for $pattern; found $($found.Count). See README_UK.txt for manual setup." }
+    if ($found.Count -ne 1) { throw "Expected one asset for $pattern; found $($found.Count). See docs/README_UK.txt for manual setup." }
     return $found[0]
 }
 function Fetch($asset, [string]$destination) {

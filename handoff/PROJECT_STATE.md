@@ -6,7 +6,7 @@
 - Code inspection confirms all 0.12.3 fixes below (`FormatSelectionException`, `lavf://` 8 MiB range transport, per-file `audio-files` + OSC Next / `N`, OSC close / `reason == "quit"`, `lockupViewModel`, 5000-item filtered paging, startup session refresh) are present in `src/` and `player/`.
 - Outstanding verification / minor discrepancies:
   - `src/AssemblyInfo.cs` reports `AssemblyFileVersion("0.12.3.0")`, while `src/MainForm.cs` (line 47) and `src/StartupTrace.cs` (line 145) still display `"0.12.2"` strings.
-  - `README_EN.txt`, `README_UK.txt`, `README_RU.txt`, and `VALIDATION.txt` still describe `0.9.0` and need updating before packaging a new distribution.
+  - `docs/README_EN.txt`, `docs/README_UK.txt`, `docs/README_RU.txt`, and `docs/VALIDATION.txt` still describe `0.9.0` and need updating before packaging a new distribution.
   - Live YouTube reproduction of the intermittent missing-formats failure, live playlist resolution switching / A/V sync, live Google OAuth sign-in, and physical GPU/audio validation on the target old hardware remain unverified in this cleanup pass (no build or runtime tests were run during documentation cleanup).
 
 # State and next work — 2026-11-06

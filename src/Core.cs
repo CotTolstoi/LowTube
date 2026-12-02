@@ -542,7 +542,7 @@ namespace LowTube {
             ct.ThrowIfCancellationRequested();
             var root=extraction.Root;
             if(extraction.ChallengeFailed && !FormatPicker.HasMedia(root,!formatsOnly && audio))
-                throw new InvalidOperationException(L.T("yt-dlp could not solve YouTube's JavaScript challenge or retrieve a stream. Run UPDATE_YTDLP.cmd and try again."));
+                throw new InvalidOperationException(L.T("yt-dlp could not solve YouTube's JavaScript challenge or retrieve a stream. Run scripts/UPDATE_YTDLP.cmd and try again."));
             bool preferHls=playback && !FormatPicker.IsLive(root) && (embedded || (settings.AuthMedia && settings.Auth!="none"));
             try{
                 var selected=formatsOnly?root:FormatPicker.Select(root,settings,audio,preferHls,null,preferHls && settings.Auth=="saved" && settings.AuthMedia);

@@ -60,6 +60,7 @@ __pycache__/
 *.pyc
 *.zip.sha256.txt
 /LowTube.exe
+/LowTube.Benchmark.exe.config
 /LowTube-*.zip
 /LowTube.exe.pre-*.bak
 /setup-diagnostics.txt
