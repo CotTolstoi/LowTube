@@ -49,22 +49,16 @@ import com.lowtube.android.ui.playback.MiniPlayerBar
 import com.lowtube.android.data.AccountMessageStore
 import com.lowtube.android.data.AccountSessionDependencies
 import com.lowtube.android.data.AccountSubscriptionStore
-import com.lowtube.android.data.AuthTokenResult
 import com.lowtube.android.data.BrowserSessionStorage
 import com.lowtube.android.data.DownloadStreamPreferences
 import com.lowtube.android.data.FirstRunSetupPreferences
 import com.lowtube.android.data.FirstRunSetupSelection
-import com.lowtube.android.data.GoogleAccountProfile
-import com.lowtube.android.data.GoogleAuthGateway
-import com.lowtube.android.data.GoogleSignInResult
-import com.lowtube.android.data.InMemoryAccountPreferencesStore
 import com.lowtube.android.data.InnerTubeSearchRepository
 import com.lowtube.android.data.LocalSearchHistoryRepository
 import com.lowtube.android.data.PlaybackStreamPreferences
 import com.lowtube.android.data.SearchHistoryPolicy
 import com.lowtube.android.data.YouTubeAccountHistoryRepository
 import com.lowtube.android.data.YouTubeBrowserSession
-import com.lowtube.android.data.YouTubeDataApiRepository
 import com.lowtube.android.model.ChannelHeader
 import com.lowtube.android.model.SearchPage
 import com.lowtube.android.model.VideoItem
@@ -178,14 +172,13 @@ class E2eShellNavUiTest {
                         )
                     } else {
                         LowTubeSearchScreen(
-                            googleAccountName = "",
-                            googleAccountEmail = "",
-                            googleAccountMessage = "",
-                            googleSignInBusy = false,
+                            accountMessage = "",
+                            youtubeBrowserSessionConnected = false,
+                            sessionImportBusy = false,
                             youtubeSyncBusy = false,
                             youtubeSyncMessage = "",
-                            onGoogleSignIn = {},
-                            onGoogleSignOut = {},
+                            onImportYouTubeBrowserSession = {},
+                            onSignOut = {},
                             onSyncYouTubeSubscriptions = {},
                             onOpenSettings = { showSettings = true },
                             onOpenLibrary = {},
@@ -262,7 +255,6 @@ class E2eShellNavUiTest {
         val ctx = compose.activity
         var applied: FirstRunSetupSelection? = null
         var previewedScale = 1.0f
-        var signInClicked = false
         E2eUiHarness.SettingsSnapshot.captureAndApply(ctx).use {
             compose.setContent {
                 LowTubeTheme {
@@ -272,18 +264,12 @@ class E2eShellNavUiTest {
                         darkTheme = true,
                         playbackPreferences = PlaybackStreamPreferences(),
                         downloadPreferences = DownloadStreamPreferences(),
-                        googleSignInConfigured = true,
-                        onGoogleSignIn = { signInClicked = true },
                         onPreviewUiScale = { previewedScale = it },
                         onApply = { applied = it },
                         onSkip = {},
                     )
                 }
             }
-            compose.onNodeWithText(ctx.getString(R.string.account_sign_in))
-                .performScrollTo()
-                .assertIsDisplayed()
-                .performClick()
             compose.onNodeWithText("Українська").performScrollTo().performClick()
             compose.onNodeWithText("115%").performScrollTo().performClick()
             compose.onNodeWithTag(FIRST_RUN_PLAYBACK_H264_TAG).performScrollTo().performClick()
@@ -291,7 +277,6 @@ class E2eShellNavUiTest {
             compose.onNodeWithTag(FIRST_RUN_FINISH_TAG).performClick()
 
             compose.runOnIdle {
-                assertTrue(signInClicked)
                 assertEquals(1.15f, previewedScale)
                 val sel = applied
                 assertNotNull(sel)
@@ -346,14 +331,13 @@ class E2eShellNavUiTest {
                 compose.setContent {
                     LowTubeTheme {
                         LowTubeSearchScreen(
-                            googleAccountName = "",
-                            googleAccountEmail = "",
-                            googleAccountMessage = "",
-                            googleSignInBusy = false,
+                            accountMessage = "",
+                            youtubeBrowserSessionConnected = false,
+                            sessionImportBusy = false,
                             youtubeSyncBusy = false,
                             youtubeSyncMessage = "",
-                            onGoogleSignIn = {},
-                            onGoogleSignOut = {},
+                            onImportYouTubeBrowserSession = {},
+                            onSignOut = {},
                             onSyncYouTubeSubscriptions = {},
                             onOpenSettings = {},
                             onOpenLibrary = {},
@@ -452,17 +436,16 @@ class E2eShellNavUiTest {
                 compose.setContent {
                     LowTubeTheme {
                         LowTubeSearchScreen(
-                            googleAccountName = "E2E",
-                            googleAccountEmail = "e2e@example.com",
-                            googleAccountMessage = "",
-                            googleSignInBusy = false,
+                            accountMessage = "",
+                            youtubeBrowserSessionConnected = true,
+                            sessionImportBusy = false,
                             youtubeSyncBusy = false,
                             youtubeSyncMessage = "",
                             onRequestYouTubeHomePage = { _, cb ->
                                 cb(Result.success(SearchPage(listOf(stubVideo("pers0000001", "Personalized Feed Video")), null)))
                             },
-                            onGoogleSignIn = {},
-                            onGoogleSignOut = {},
+                            onImportYouTubeBrowserSession = {},
+                            onSignOut = {},
                             onSyncYouTubeSubscriptions = {},
                             onOpenSettings = {},
                             onOpenLibrary = {},
@@ -521,17 +504,16 @@ class E2eShellNavUiTest {
                 compose.setContent {
                     LowTubeTheme {
                         LowTubeSearchScreen(
-                            googleAccountName = "E2E",
-                            googleAccountEmail = "e2e@example.com",
-                            googleAccountMessage = "",
-                            googleSignInBusy = false,
+                            accountMessage = "",
+                            youtubeBrowserSessionConnected = true,
+                            sessionImportBusy = false,
                             youtubeSyncBusy = false,
                             youtubeSyncMessage = "",
                             onRequestYouTubeHomePage = { _, cb ->
                                 cb(Result.failure(IOException("Private home unavailable")))
                             },
-                            onGoogleSignIn = {},
-                            onGoogleSignOut = {},
+                            onImportYouTubeBrowserSession = {},
+                            onSignOut = {},
                             onSyncYouTubeSubscriptions = {},
                             onOpenSettings = {},
                             onOpenLibrary = {},
@@ -971,18 +953,6 @@ class E2eMainIntentUiTest {
 }
 
 private fun mainTestAccountDeps(server: E2eUiHarness.UiLoopbackServer): AccountSessionDependencies {
-    val gateway = object : GoogleAuthGateway {
-        override suspend fun signIn(activityContext: Context?, filterByAuthorized: Boolean) =
-            GoogleSignInResult.Success(
-                GoogleAccountProfile("sub-1", "ui-e2e@example.com", "UI E2E", ""),
-            )
-
-        override suspend fun authorizeYouTubeScope(scope: String) = AuthTokenResult.Success("tok-1")
-        override suspend fun authorizeYouTubeScope(scope: String, accountEmail: String?) =
-            AuthTokenResult.Success("tok-1")
-
-        override suspend fun signOut(currentEmail: String?) {}
-    }
     val browserStore = object : BrowserSessionStorage {
         var stored: YouTubeBrowserSession? = null
         override fun read(uri: Uri) = stored ?: throw IOException("empty")
@@ -1021,13 +991,9 @@ private fun mainTestAccountDeps(server: E2eUiHarness.UiLoopbackServer): AccountS
         override fun clearYouTubeAccountSubscriptions(accountEmail: String) {}
     }
     return AccountSessionDependencies(
-        authGateway = gateway,
-        dataApiRepo = YouTubeDataApiRepository(server.baseUrl()),
         accountHistoryRepo = YouTubeAccountHistoryRepository(server.baseUrl()),
         browserSessionStore = browserStore,
         messageStore = msgStore,
-        preferencesStore = InMemoryAccountPreferencesStore(),
         subscriptionStore = subStore,
-        googleSignInConfigured = true,
     )
 }

@@ -39,19 +39,13 @@ import com.lowtube.android.benchmark.DecoderBenchmarkEngine
 import com.lowtube.android.benchmark.DecoderBenchmarkScreen
 import com.lowtube.android.data.AccountMessageStore
 import com.lowtube.android.data.AccountSessionController
-import com.lowtube.android.data.AuthTokenResult
 import com.lowtube.android.data.BrowserSessionStorage
 import com.lowtube.android.data.DownloadStreamPreferences
-import com.lowtube.android.data.GoogleAccountProfile
-import com.lowtube.android.data.GoogleAuthGateway
-import com.lowtube.android.data.GoogleSignInResult
-import com.lowtube.android.data.InMemoryAccountPreferencesStore
 import com.lowtube.android.data.LocalLibraryTransferRepository
 import com.lowtube.android.data.PlaybackStreamPreferences
 import com.lowtube.android.data.YouTubeAccountHistoryRepository
 import com.lowtube.android.data.YouTubeBrowserSession
 import com.lowtube.android.data.YouTubeCookieFileParser
-import com.lowtube.android.data.YouTubeDataApiRepository
 import com.lowtube.android.e2e.E2eUiHarness.UiHttpResponse
 import com.lowtube.android.model.DownloadStatus
 import com.lowtube.android.model.SearchPage
@@ -107,20 +101,6 @@ class E2eLibraryQueueUiTest {
         playlistItemId = playlistItemId,
         playlistPosition = playlistPosition,
     )
-
-    private class FakeAuth(
-        var email: String = "e2e@example.com",
-        var name: String = "E2E User",
-    ) : GoogleAuthGateway {
-        override suspend fun signIn(activityContext: Context?, filterByAuthorized: Boolean) =
-            GoogleSignInResult.Success(GoogleAccountProfile("sub-$email", email, name, ""))
-
-        override suspend fun authorizeYouTubeScope(scope: String) = AuthTokenResult.Success("tok-$email")
-        override suspend fun authorizeYouTubeScope(scope: String, accountEmail: String?) =
-            AuthTokenResult.Success("tok-${accountEmail ?: email}")
-
-        override suspend fun signOut(currentEmail: String?) {}
-    }
 
     private class FakeBrowserStore : BrowserSessionStorage {
         var stored: YouTubeBrowserSession? = null
@@ -586,75 +566,6 @@ class E2eLibraryQueueUiTest {
     }
 
     @Test
-    fun t1_f18_r3GoogleAuthAndPl() = runBlocking {
-        val ctx = compose.activity
-        val server = E2eUiHarness.UiLoopbackServer()
-        val auth = FakeAuth(email = "r3@example.com", name = "R3 User")
-        val browserStore = FakeBrowserStore()
-        val msgStore = FakeMsgStore()
-
-        server.setHandler("GET", "/youtube/v3/playlists") {
-            UiHttpResponse.json(
-                """{"items":[{"id":"PLr3000000001","snippet":{"title":"Cloud Favorites"},"contentDetails":{"itemCount":2},"status":{"privacyStatus":"private"}}]}""",
-            )
-        }
-        server.setHandler("POST", "/youtube/v3/playlists") {
-            UiHttpResponse.json(
-                """{"id":"PLr3000000002","snippet":{"title":"Created In R3"},"contentDetails":{"itemCount":0},"status":{"privacyStatus":"private"}}""",
-            )
-        }
-        server.setHandler("GET", "/youtube/v3/subscriptions") {
-            UiHttpResponse.json(
-                """{"items":[{"snippet":{"title":"Synced Channel","resourceId":{"channelId":"UC1234567890123456789012"}}}]}""",
-            )
-        }
-
-        E2eUiHarness.openLibrary(ctx).use { libEnv ->
-            try {
-                val controller = AccountSessionController(
-                    authGateway = auth,
-                    dataApiRepo = YouTubeDataApiRepository(server.baseUrl()),
-                    accountHistoryRepo = YouTubeAccountHistoryRepository(server.baseUrl()),
-                    browserSessionStore = browserStore,
-                    libraryRepo = libEnv.repository,
-                    messageStore = msgStore,
-                    preferencesStore = InMemoryAccountPreferencesStore(),
-                    googleSignInConfigured = true,
-                )
-                assertTrue(controller.signInWithGoogle().isSuccess)
-                assertTrue(controller.syncAccountSubscriptions().isSuccess)
-                val playlists = controller.loadAccountPlaylists().getOrThrow()
-                val created = controller.createPlaylist("Created In R3").getOrThrow()
-                assertEquals(1, playlists.size)
-                assertEquals("PLr3000000002", created.id)
-
-                compose.setContent {
-                    val state by controller.state.collectAsStateWithLifecycle()
-                    LowTubeTheme {
-                        ProfileTab(
-                            accountName = state.googleDisplayName,
-                            accountEmail = state.googleEmail,
-                            accountMessage = state.statusNotice.orEmpty(),
-                            googleSignInConfigured = state.googleSignInConfigured,
-                            signInBusy = state.googleSignInBusy,
-                            onSignIn = {},
-                            onSignOut = {},
-                        )
-                    }
-                }
-                E2eUiHarness.waitForText(compose, "R3 User")
-                E2eUiHarness.waitForText(compose, "r3@example.com")
-
-                controller.signOut()
-                E2eUiHarness.waitForText(compose, ctx.getString(R.string.account_guest))
-                assertTrue(libEnv.repository.channels("r3@example.com").isEmpty())
-            } finally {
-                server.close()
-            }
-        }
-    }
-
-    @Test
     fun t1_f18_r3BrowserAndE10() = runBlocking {
         val ctx = compose.activity
         val server = E2eUiHarness.UiLoopbackServer()
@@ -684,14 +595,10 @@ class E2eLibraryQueueUiTest {
         E2eUiHarness.openLibrary(ctx).use { libEnv ->
             try {
                 val controller = AccountSessionController(
-                    authGateway = FakeAuth(),
-                    dataApiRepo = YouTubeDataApiRepository(server.baseUrl()),
                     accountHistoryRepo = YouTubeAccountHistoryRepository(server.baseUrl()),
                     browserSessionStore = browserStore,
                     libraryRepo = libEnv.repository,
                     messageStore = FakeMsgStore(),
-                    preferencesStore = InMemoryAccountPreferencesStore(),
-                    googleSignInConfigured = false,
                 )
                 assertTrue(controller.importBrowserSession(session).isSuccess)
                 val wlPage = controller.loadWatchLater().getOrThrow()
@@ -701,12 +608,10 @@ class E2eLibraryQueueUiTest {
                     val state by controller.state.collectAsStateWithLifecycle()
                     LowTubeTheme {
                         ProfileTab(
-                            accountName = state.googleDisplayName,
-                            accountEmail = state.googleEmail,
                             accountMessage = state.statusNotice.orEmpty(),
                             browserSessionConnected = state.browserSessionConnected,
-                            signInBusy = state.googleSignInBusy,
-                            onSignIn = {},
+                            sessionImportBusy = state.sessionImportBusy,
+                            onImportYouTubeBrowserSession = {},
                             onSignOut = {},
                         )
                     }
@@ -729,65 +634,74 @@ class E2eLibraryQueueUiTest {
     fun t2_f18_r3SwitchIsolatesE11() = runBlocking {
         val ctx = compose.activity
         val server = E2eUiHarness.UiLoopbackServer()
-        val auth = FakeAuth(email = "first@example.com", name = "First User")
-        server.setHandler("GET", "/youtube/v3/subscriptions") {
-            val channelId = if (auth.email == "first@example.com") {
-                "UC1234567890123456789012"
-            } else {
-                "UC2234567890123456789012"
-            }
-            UiHttpResponse.json(
-                """{"items":[{"snippet":{"title":"Sub for ${auth.email}","resourceId":{"channelId":"$channelId"}}}]}""",
-            )
-        }
+        val nowSec = System.currentTimeMillis() / 1000L
+        val exp = nowSec + 3_600L
+        val session1 = YouTubeCookieFileParser.parse(
+            """
+            # Netscape HTTP Cookie File
+            .youtube.com	TRUE	/	TRUE	$exp	LOGIN_INFO	login-1
+            .youtube.com	TRUE	/	TRUE	$exp	SAPISID	sapisid-1
+            .youtube.com	TRUE	/	TRUE	$exp	SID	sid-1
+            """.trimIndent(),
+            nowSec,
+        )
+        val session2 = YouTubeCookieFileParser.parse(
+            """
+            # Netscape HTTP Cookie File
+            .youtube.com	TRUE	/	TRUE	$exp	LOGIN_INFO	login-2
+            .youtube.com	TRUE	/	TRUE	$exp	SAPISID	sapisid-2
+            .youtube.com	TRUE	/	TRUE	$exp	SID	sid-2
+            """.trimIndent(),
+            nowSec,
+        )
+        val ytCfgHtml = """
+            <html><script>ytcfg.set({"INNERTUBE_CLIENT_VERSION":"2.20261119.01.00","INNERTUBE_API_KEY":"AIza0123456789abcdefghijklmnopqrstuv","VISITOR_DATA":"v1","SESSION_INDEX":"0","LOGGED_IN":true});</script></html>
+        """.trimIndent()
+        val sub1Json = """{"contents":{"browseResultsRenderer":{"contents":[{"channelRenderer":{"channelId":"UC1234567890123456789012","title":{"simpleText":"Sub One"}}}]}}}"""
+        val sub2Json = """{"contents":{"browseResultsRenderer":{"contents":[{"channelRenderer":{"channelId":"UC2234567890123456789012","title":{"simpleText":"Sub Two"}}}]}}}"""
+        server.setHandler("GET", "/") { UiHttpResponse.html(ytCfgHtml) }
+        server.enqueue("POST", "/youtubei/v1/browse", UiHttpResponse.json(sub1Json)) // verify 1
+        server.enqueue("POST", "/youtubei/v1/browse", UiHttpResponse.json(sub1Json)) // subs 1
+        server.enqueue("POST", "/youtubei/v1/browse", UiHttpResponse.json(sub2Json)) // verify 2
+        server.enqueue("POST", "/youtubei/v1/browse", UiHttpResponse.json(sub2Json)) // subs 2
+
         E2eUiHarness.openLibrary(ctx).use { libEnv ->
             try {
                 val controller = AccountSessionController(
-                    authGateway = auth,
-                    dataApiRepo = YouTubeDataApiRepository(server.baseUrl()),
                     accountHistoryRepo = YouTubeAccountHistoryRepository(server.baseUrl()),
                     browserSessionStore = FakeBrowserStore(),
                     libraryRepo = libEnv.repository,
                     messageStore = FakeMsgStore(),
-                    preferencesStore = InMemoryAccountPreferencesStore(),
-                    googleSignInConfigured = true,
+                    nowSeconds = { nowSec },
                 )
                 compose.setContent {
                     val state by controller.state.collectAsStateWithLifecycle()
                     LowTubeTheme {
                         ProfileTab(
-                            accountName = state.googleDisplayName,
-                            accountEmail = state.googleEmail,
                             accountMessage = state.statusNotice.orEmpty(),
-                            googleSignInConfigured = state.googleSignInConfigured,
-                            signInBusy = state.googleSignInBusy,
-                            onSignIn = {},
+                            browserSessionConnected = state.browserSessionConnected,
+                            sessionImportBusy = state.sessionImportBusy,
+                            onImportYouTubeBrowserSession = {},
                             onSignOut = {},
                         )
                     }
                 }
 
-                assertTrue(controller.signInWithGoogle().isSuccess)
+                val firstKey = controller.importBrowserSession(session1).getOrThrow()
                 assertTrue(controller.syncAccountSubscriptions().isSuccess)
-                E2eUiHarness.waitForText(compose, "First User")
-                E2eUiHarness.waitForText(compose, "first@example.com")
-                assertEquals(1, libEnv.repository.channels("first@example.com").size)
+                E2eUiHarness.waitForText(compose, ctx.getString(R.string.account_browser_session_name))
+                assertEquals(listOf("UC1234567890123456789012"), libEnv.repository.channels(firstKey).map { it.id })
 
-                // Switch to second account -> clears first on signOut and isolates second
+                // Switch to second session -> clears first on signOut and isolates second
                 controller.signOut()
                 E2eUiHarness.waitForText(compose, ctx.getString(R.string.account_guest))
-                assertTrue(libEnv.repository.channels("first@example.com").isEmpty())
+                assertTrue(libEnv.repository.channels(firstKey).isEmpty())
 
-                auth.email = "second@example.com"
-                auth.name = "Second User"
-                assertTrue(controller.signInWithGoogle().isSuccess)
+                val secondKey = controller.importBrowserSession(session2).getOrThrow()
                 assertTrue(controller.syncAccountSubscriptions().isSuccess)
-                E2eUiHarness.waitForText(compose, "Second User")
-                E2eUiHarness.waitForText(compose, "second@example.com")
-                assertTrue(compose.onAllNodesWithText("first@example.com").fetchSemanticsNodes().isEmpty())
-                assertEquals("second@example.com", controller.state.value.googleEmail)
-                assertTrue(libEnv.repository.channels("first@example.com").isEmpty())
-                assertEquals(1, libEnv.repository.channels("second@example.com").size)
+                E2eUiHarness.waitForText(compose, ctx.getString(R.string.account_browser_session_name))
+                assertTrue(libEnv.repository.channels(firstKey).isEmpty())
+                assertEquals(listOf("UC2234567890123456789012"), libEnv.repository.channels(secondKey).map { it.id })
             } finally {
                 server.close()
             }

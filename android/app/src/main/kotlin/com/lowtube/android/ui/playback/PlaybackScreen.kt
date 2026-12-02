@@ -95,18 +95,17 @@ fun PlaybackScreen(
     video: VideoItem,
     playbackRequestId: Long,
     browserRatingAvailable: Boolean = false,
-    googleRatingAvailable: Boolean = false,
     onRateYouTubeVideo: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, done ->
         done(Result.failure(IllegalStateException("Import an active YouTube browser session first.")))
     },
     onSaveBrowserYouTubeWatchLater: (String, (Result<Unit>) -> Unit) -> Unit = { _, done ->
         done(Result.failure(IllegalStateException("Import an active YouTube browser session first.")))
     },
-    onPostGoogleYouTubeComment: (String, String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, _, done ->
-        done(Result.failure(IllegalStateException("Sign in with Google before commenting.")))
+    onPostYouTubeComment: (String, String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, _, done ->
+        done(Result.failure(IllegalStateException("Import an active YouTube browser session before commenting.")))
     },
-    onReplyGoogleYouTubeComment: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, done ->
-        done(Result.failure(IllegalStateException("Sign in with Google before replying.")))
+    onReplyYouTubeComment: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, done ->
+        done(Result.failure(IllegalStateException("Import an active YouTube browser session before replying.")))
     },
     isFollowing: Boolean,
     onToggleFollow: (VideoItem) -> Boolean,
@@ -154,7 +153,6 @@ fun PlaybackScreen(
     onQueueChanged: () -> Unit = {},
     onPlayQueueEntry: (QueueEntry) -> Unit = {},
     onPlayNext: ((VideoItem) -> Unit)? = null,
-    googleAccountEmail: String = "",
     youtubeWatchLaterBusy: Boolean = false,
     localPlaylists: List<LocalPlaylist> = emptyList(),
     youtubeAccountPlaylists: List<YouTubePlaylist> = emptyList(),
@@ -162,7 +160,7 @@ fun PlaybackScreen(
     onLoadYouTubeAccountPlaylists: () -> Unit = {},
     onSaveToLocalPlaylist: (VideoItem, String) -> Unit = { _, _ -> },
     onAddVideoToYouTubePlaylist: (VideoItem, String) -> Unit = { _, _ -> },
-    onRequestGoogleSignIn: (() -> Unit)? = null,
+    onRequestSessionSignIn: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val latestPauseWatchHistory by rememberUpdatedState(pauseWatchHistory)
@@ -1032,7 +1030,7 @@ fun PlaybackScreen(
     }
 
     val rateVideoAction: (String) -> Unit = { requested ->
-        if (!browserRatingAvailable && !googleRatingAvailable) {
+        if (!browserRatingAvailable) {
             showGuestRatingPrompt = true
             ratingMessage = context.getString(R.string.youtube_rate_sign_in_required)
             if (immersiveShorts) {
@@ -1360,7 +1358,7 @@ fun PlaybackScreen(
                             commentsSheetOpen = true
                             if (!commentsLoaded) loadComments()
                         },
-                        onRequestGoogleSignIn = onRequestGoogleSignIn,
+                        onRequestSessionSignIn = onRequestSessionSignIn,
                         onBrowseChannel = onBrowseChannel,
                         onToggleFollow = { displayedFollowState = onToggleFollow(watchedVideo) },
                         onSeekToChapter = { controller?.seekTo(it) },
@@ -1419,7 +1417,7 @@ fun PlaybackScreen(
     }
 
     if (commentsSheetOpen) {
-        val canPostGoogleComment = (googleRatingAvailable || browserRatingAvailable) && YOUTUBE_CHANNEL_ID_REGEX.matches(watchedVideo.channelId)
+        val canPostComment = browserRatingAvailable && YOUTUBE_CHANNEL_ID_REGEX.matches(watchedVideo.channelId)
         WatchCommentsSheet(
             commentsCountText = commentsCountText,
             comments = comments,
@@ -1436,8 +1434,8 @@ fun PlaybackScreen(
                 loadComments()
             },
             onLoadMore = { loadComments(commentsContinuation) },
-            canPostGoogleComment = canPostGoogleComment,
-            onRequestGoogleSignIn = onRequestGoogleSignIn,
+            canPostComment = canPostComment,
+            onRequestSessionSignIn = onRequestSessionSignIn,
             commentDraft = commentDraft,
             onCommentDraftChange = {
                 commentDraft = it
@@ -1450,7 +1448,7 @@ fun PlaybackScreen(
                 if (submitted.isBlank() || commentPostBusy) return@submit
                 commentPostBusy = true
                 commentPostMessage = ""
-                onPostGoogleYouTubeComment(watchedVideo.id, watchedVideo.channelId, submitted) { result ->
+                onPostYouTubeComment(watchedVideo.id, watchedVideo.channelId, submitted) { result ->
                     result.onSuccess {
                         commentDraft = ""
                         commentPostMessage = context.getString(R.string.youtube_comment_sent)
@@ -1482,7 +1480,7 @@ fun PlaybackScreen(
                 if (submitted.isBlank() || replyBusy) return@replySubmit
                 replyBusy = true
                 replyMessage = ""
-                onReplyGoogleYouTubeComment(commentId, submitted) { result ->
+                onReplyYouTubeComment(commentId, submitted) { result ->
                     result.onSuccess {
                         replyDraft = ""
                         replyMessage = context.getString(R.string.youtube_comment_reply_sent)
@@ -1556,7 +1554,6 @@ fun PlaybackScreen(
         SaveToPlaylistDialog(
             video = watchedVideo,
             localPlaylists = effectivePlaylists,
-            googleAccountEmail = googleAccountEmail,
             youtubeBrowserSessionConnected = browserRatingAvailable,
             youtubeWatchLaterBusy = youtubeWatchLaterBusy,
             youtubeAccountPlaylists = youtubeAccountPlaylists,

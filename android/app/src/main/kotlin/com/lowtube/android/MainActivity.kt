@@ -3,7 +3,6 @@ package com.lowtube.android
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
-import android.content.IntentSender
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
@@ -13,7 +12,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -29,13 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.google.android.gms.auth.api.identity.Identity
-import com.lowtube.android.data.AccountOperationKey
 import com.lowtube.android.data.AccountSessionController
 import com.lowtube.android.data.AccountSessionDependencies
-import com.lowtube.android.data.AuthTokenResult
 import com.lowtube.android.data.DownloadStreamPreferences
 import com.lowtube.android.data.FirstRunSetupPreferences
 import com.lowtube.android.data.LocalAccountSessionController
@@ -43,16 +37,11 @@ import com.lowtube.android.data.LocalLibraryRepository
 import com.lowtube.android.data.PlaybackDecoderMode
 import com.lowtube.android.data.PlaybackStreamPreferences
 import com.lowtube.android.data.UiScaleOptions
-import com.lowtube.android.data.accountAuthorizationError
-import com.lowtube.android.data.googleAuthorizationCancelledMessage
 import com.lowtube.android.ui.main.YouTubeBrowserLoginDialog
 import com.lowtube.android.ui.onboarding.FirstRunSetupScreen
 import com.lowtube.android.ui.playback.PlaybackPictureInPicturePolicy
 import com.lowtube.android.ui.theme.LowTubeTheme
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -71,34 +60,9 @@ class MainActivity : ComponentActivity() {
   private var ownedLibraryRepository: LocalLibraryRepository? = null
   private lateinit var accountController: AccountSessionController
 
-  private val resolutionMutex = Mutex()
-  private var pendingAuthorizationResolution: CompletableDeferred<AuthTokenResult>? = null
-
   private val youtubeCookieFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) {
       lifecycleScope.launch { accountController.importBrowserCookies(uri = uri) }
-    }
-  }
-
-  private val youtubeAuthorizationLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-    val deferred = pendingAuthorizationResolution
-    pendingAuthorizationResolution = null
-    if (deferred == null) return@registerForActivityResult
-    if (result.resultCode != RESULT_OK) {
-      deferred.complete(AuthTokenResult.Cancelled(googleAuthorizationCancelledMessage(this, null)))
-      return@registerForActivityResult
-    }
-    try {
-      val data = result.data ?: throw IllegalStateException("YouTube authorization returned no result.")
-      val authorization = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data)
-      val token = authorization.accessToken.orEmpty()
-      if (token.isBlank()) {
-        deferred.complete(AuthTokenResult.Error("Google returned no YouTube access token."))
-      } else {
-        deferred.complete(AuthTokenResult.Success(token))
-      }
-    } catch (failure: Exception) {
-      deferred.complete(AuthTokenResult.Error(accountAuthorizationError(this, failure), failure))
     }
   }
 
@@ -119,7 +83,6 @@ class MainActivity : ComponentActivity() {
       context = this,
       subscriptionStore = subscriptionStore,
       dependencies = dependencies,
-      resolutionLauncher = ::resolveAuthorizationIntentSender,
     )
     darkTheme = preferences.getBoolean("dark_theme", true)
     uiScale = UiScaleOptions.normalize(preferences.getFloat("ui_scale", UiScaleOptions.DEFAULT))
@@ -136,7 +99,6 @@ class MainActivity : ComponentActivity() {
       }
     })
     setContent {
-      val accountState by accountController.state.collectAsStateWithLifecycle()
       SideEffect {
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
         insetsController.isAppearanceLightStatusBars = !darkTheme
@@ -181,31 +143,6 @@ class MainActivity : ComponentActivity() {
                     DownloadStreamPreferences.DEFAULT_AUDIO_BITRATE_KBPS,
                   ),
                 ),
-                googleAccountName = accountState.googleDisplayName,
-                googleAccountEmail = accountState.googleEmail,
-                googleAccountMessage = accountState.statusNotice.orEmpty(),
-                googleSignInConfigured = accountState.googleSignInConfigured,
-                googleSignInBusy = accountState.googleSignInBusy,
-                youtubeSyncBusy = AccountOperationKey.SUBSCRIPTIONS in accountState.activeOperations,
-                youtubeMessage = accountState.firstRunYouTubeMessage,
-                onGoogleSignIn = {
-                  lifecycleScope.launch { accountController.signInWithGoogle(this@MainActivity) }
-                },
-                onGoogleSignOut = {
-                  lifecycleScope.launch { accountController.signOut() }
-                },
-                onConnectYouTube = {
-                  accountController.clearFirstRunMessage()
-                  lifecycleScope.launch {
-                    val result = accountController.syncAccountSubscriptions(AppLocale.language(this@MainActivity))
-                    accountController.setFirstRunMessage(
-                      result.fold(
-                        onSuccess = { subscriptions -> getString(R.string.onboarding_youtube_connected, subscriptions.size) },
-                        onFailure = { getString(R.string.onboarding_youtube_connect_failed) },
-                      ),
-                    )
-                  }
-                },
                 onPreviewUiScale = { uiScale = it },
                 onApply = { selection ->
                   FirstRunSetupPreferences.save(preferences, selection)
@@ -224,11 +161,8 @@ class MainActivity : ComponentActivity() {
                 },
               )
             } else MainNavigation(
-              onGoogleSignIn = {
-                lifecycleScope.launch { accountController.signInWithGoogle(this@MainActivity) }
-              },
               onImportYouTubeBrowserSession = ::selectYouTubeBrowserSession,
-              onGoogleSignOut = {
+              onSignOut = {
                 lifecycleScope.launch { accountController.signOut() }
               },
               onDarkThemeChanged = { enabled ->
@@ -281,28 +215,13 @@ class MainActivity : ComponentActivity() {
   }
 
   override fun onDestroy() {
-    pendingAuthorizationResolution?.complete(AuthTokenResult.Cancelled("Activity destroyed during authorization."))
-    pendingAuthorizationResolution = null
     ownedLibraryRepository?.close()
     ownedLibraryRepository = null
     super.onDestroy()
   }
 
-  private suspend fun resolveAuthorizationIntentSender(intentSender: IntentSender): AuthTokenResult =
-    resolutionMutex.withLock {
-      val deferred = CompletableDeferred<AuthTokenResult>()
-      pendingAuthorizationResolution = deferred
-      try {
-        youtubeAuthorizationLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
-      } catch (failure: Exception) {
-        if (pendingAuthorizationResolution === deferred) pendingAuthorizationResolution = null
-        return@withLock AuthTokenResult.Error("Could not open the YouTube permission request.", failure)
-      }
-      deferred.await()
-    }
-
   private fun selectYouTubeBrowserSession() {
-    if (accountController.state.value.googleSignInBusy) return
+    if (accountController.state.value.sessionImportBusy) return
     val transferFile = File(filesDir, WINDOWS_SESSION_TRANSFER_FILE_NAME)
     if (transferFile.isFile) {
       lifecycleScope.launch { accountController.importBrowserCookies(transferFile = transferFile) }

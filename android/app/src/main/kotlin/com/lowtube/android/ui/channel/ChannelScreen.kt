@@ -83,7 +83,6 @@ internal fun ChannelScreen(
     channelUrl: String,
     pageSize: Int = FeedPagePolicy.DEFAULT_PAGE_SIZE,
     localPlaylists: List<LocalPlaylist> = emptyList(),
-    googleAccountEmail: String = "",
     youtubeBrowserSessionConnected: Boolean = false,
     youtubeWatchLaterBusy: Boolean = false,
     youtubeAccountPlaylists: List<YouTubePlaylist> = emptyList(),
@@ -486,7 +485,6 @@ internal fun ChannelScreen(
         SaveToPlaylistDialog(
             video = video,
             localPlaylists = localPlaylists,
-            googleAccountEmail = googleAccountEmail,
             youtubeBrowserSessionConnected = youtubeBrowserSessionConnected,
             youtubeWatchLaterBusy = youtubeWatchLaterBusy,
             youtubeAccountPlaylists = youtubeAccountPlaylists,

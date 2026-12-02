@@ -118,18 +118,13 @@ private const val MAX_YOUTUBE_HISTORY_PAGES = 64
 
 @Composable
 fun MainNavigation(
-    googleAccountName: String = "",
-    googleAccountEmail: String = "",
-    googleAccountAvatarUrl: String = "",
-    googleAccountMessage: String = "",
+    accountMessage: String = "",
     youtubeBrowserSessionConnected: Boolean = false,
-    googleSignInConfigured: Boolean = false,
     youtubeBrowserLibraryKey: String = "",
-    googleSignInBusy: Boolean = false,
+    sessionImportBusy: Boolean = false,
     youtubeSyncBusy: Boolean = false,
-    onGoogleSignIn: (() -> Unit)? = null,
     onImportYouTubeBrowserSession: () -> Unit = {},
-    onGoogleSignOut: () -> Unit = {},
+    onSignOut: () -> Unit = {},
     onRequestYouTubeSync: ((Result<List<YouTubeSubscription>>) -> Unit) -> Unit = { completion ->
         completion(Result.failure(IllegalStateException("YouTube subscription sync is unavailable.")))
     },
@@ -160,11 +155,8 @@ fun MainNavigation(
     onRequestYouTubePlaylistVideos: (String, (Result<List<VideoItem>>) -> Unit) -> Unit = { _, completion ->
         completion(Result.failure(IllegalStateException("YouTube playlist videos are unavailable.")))
     },
-    onRequestYouTubeHistoryPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, completion ->
-        completion(Result.failure(IllegalStateException("YouTube history is unavailable.")))
-    },
     onRequestYouTubeHomePage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, completion ->
-        completion(Result.failure(IllegalStateException("Google account recommendations are unavailable.")))
+        completion(Result.failure(IllegalStateException("YouTube account recommendations are unavailable.")))
     },
     onBrowserSessionExpired: (String) -> Unit = {},
     onRequestYouTubeCookieHistoryPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, completion ->
@@ -176,9 +168,6 @@ fun MainNavigation(
     onRequestBrowserYouTubeSubscriptions: ((Result<List<YouTubeSubscription>>) -> Unit) -> Unit = { completion ->
         completion(Result.failure(IllegalStateException("Browser session subscriptions are unavailable.")))
     },
-    onChangeYouTubeSubscription: (String, Boolean, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
-        completion(Result.failure(IllegalStateException("YouTube subscription changes are unavailable.")))
-    },
     onChangeBrowserYouTubeSubscription: (String, Boolean, String, (Result<Unit>) -> Unit) -> Unit = { _, _, _, completion ->
         completion(Result.failure(IllegalStateException("Browser session subscription changes are unavailable.")))
     },
@@ -188,14 +177,11 @@ fun MainNavigation(
     onRateBrowserYouTubeVideo: (String, String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, _, completion ->
         completion(Result.failure(IllegalStateException("Browser session video ratings are unavailable.")))
     },
-    onRateGoogleYouTubeVideo: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
-        completion(Result.failure(IllegalStateException("Google account video ratings are unavailable.")))
+    onPostYouTubeComment: (String, String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, _, completion ->
+        completion(Result.failure(IllegalStateException("YouTube comments require an active browser session.")))
     },
-    onPostGoogleYouTubeComment: (String, String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, _, completion ->
-        completion(Result.failure(IllegalStateException("Google account comments are unavailable.")))
-    },
-    onReplyGoogleYouTubeComment: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
-        completion(Result.failure(IllegalStateException("Google account comment replies are unavailable.")))
+    onReplyYouTubeComment: (String, String, (Result<Unit>) -> Unit) -> Unit = { _, _, completion ->
+        completion(Result.failure(IllegalStateException("YouTube comment replies require an active browser session.")))
     },
     onDarkThemeChanged: (Boolean) -> Unit = {},
     onLanguageChanged: (String) -> Unit = {},
@@ -225,30 +211,20 @@ fun MainNavigation(
     val scope = rememberCoroutineScope()
     val preferences = remember(context) { context.getSharedPreferences("lowtube_settings", android.content.Context.MODE_PRIVATE) }
     val controllerState: AccountSessionState? = accountController?.state?.collectAsStateWithLifecycle()?.value
-    val activeAccountName = controllerState?.googleDisplayName ?: googleAccountName
-    val activeAccountEmail = controllerState?.googleEmail ?: googleAccountEmail
-    val activeAccountAvatarUrl = controllerState?.googlePictureUrl ?: googleAccountAvatarUrl
-    val activeAccountMessage = controllerState?.statusNotice ?: googleAccountMessage
+    val activeAccountMessage = controllerState?.statusNotice ?: accountMessage
     val activeBrowserSessionConnected = controllerState?.browserSessionConnected ?: youtubeBrowserSessionConnected
-    val activeGoogleSignInConfigured = controllerState?.googleSignInConfigured ?: googleSignInConfigured
     val activeBrowserLibraryKey = controllerState?.browserLibraryKey ?: youtubeBrowserLibraryKey
-    val activeGoogleSignInBusy = controllerState?.googleSignInBusy ?: googleSignInBusy
+    val activeSessionImportBusy = controllerState?.sessionImportBusy ?: sessionImportBusy
     val activeOperations = controllerState?.activeOperations ?: if (youtubeSyncBusy) AccountOperationKey.entries.toSet() else emptySet()
     val subscriptionsOpBusy = AccountOperationKey.SUBSCRIPTIONS in activeOperations
     val playlistsOpBusy = AccountOperationKey.PLAYLISTS in activeOperations
     val historyOpBusy = AccountOperationKey.HISTORY in activeOperations
     val watchLaterOpBusy = AccountOperationKey.WATCH_LATER in activeOperations
-    val currentGoogleAccountEmail by rememberUpdatedState(activeAccountEmail)
     val currentBrowserSessionConnected by rememberUpdatedState(activeBrowserSessionConnected)
-    val youtubeLibraryAccountKey = remember(activeAccountEmail, activeBrowserSessionConnected, activeBrowserLibraryKey) {
-        activeAccountEmail.ifBlank { if (activeBrowserSessionConnected) activeBrowserLibraryKey else "" }
+    val youtubeLibraryAccountKey = remember(activeBrowserSessionConnected, activeBrowserLibraryKey) {
+        if (activeBrowserSessionConnected) activeBrowserLibraryKey else ""
     }
     val currentYoutubeLibraryAccountKey by rememberUpdatedState(youtubeLibraryAccountKey)
-    val effectiveOnGoogleSignIn: () -> Unit = onGoogleSignIn ?: {
-        if (accountController != null) {
-            scope.launch { accountController.signInWithGoogle(context) }
-        }
-    }
     val effectiveOnRequestYouTubeHomePage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { continuation, completion ->
         if (accountController != null) {
             scope.launch { completion(accountController.loadPersonalizedHome(continuation, AppLocale.language(context))) }
@@ -347,8 +323,6 @@ fun MainNavigation(
     val effectiveOnRateVideo: (String, String, (Result<Unit>) -> Unit) -> Unit = { videoId, rating, completion ->
         if (accountController != null) {
             scope.launch { completion(accountController.rateVideo(videoId, rating, AppLocale.language(context))) }
-        } else if (activeAccountEmail.isNotBlank()) {
-            onRateGoogleYouTubeVideo(videoId, rating, completion)
         } else {
             onRateBrowserYouTubeVideo(videoId, rating, youtubeLibraryAccountKey, completion)
         }
@@ -357,14 +331,14 @@ fun MainNavigation(
         if (accountController != null) {
             scope.launch { completion(accountController.postComment(videoId, channelId, text)) }
         } else {
-            onPostGoogleYouTubeComment(videoId, channelId, text, completion)
+            onPostYouTubeComment(videoId, channelId, text, completion)
         }
     }
     val effectiveOnReplyComment: (String, String, (Result<Unit>) -> Unit) -> Unit = { parentId, text, completion ->
         if (accountController != null) {
             scope.launch { completion(accountController.postReply(parentId, text)) }
         } else {
-            onReplyGoogleYouTubeComment(parentId, text, completion)
+            onReplyYouTubeComment(parentId, text, completion)
         }
     }
     val effectiveOnBrowserSessionExpired: (String) -> Unit = { expectedKey ->
@@ -405,55 +379,7 @@ fun MainNavigation(
         library.channels(youtubeLibraryAccountKey).filter { it.fromYouTubeAccount }.map { it.id }.toSet()
     }
     val toggleFollowChannel: (VideoItem) -> Boolean = { video ->
-        if (activeAccountEmail.isNotBlank()) {
-            val channelId = video.channelId
-            val pending = pendingYouTubeSubscriptionChanges[channelId]
-            if (pending != null) {
-                pending || channelId in followedChannels
-            } else {
-                val current = channelId in youtubeFollowedChannels
-                val requested = !current
-                pendingYouTubeSubscriptionChanges = pendingYouTubeSubscriptionChanges + (channelId to requested)
-                val completeToggle: (Result<Unit>) -> Unit = { result ->
-                    result.onSuccess {
-                        if (accountController == null) {
-                            runCatching {
-                                library.setYouTubeAccountSubscription(
-                                    activeAccountEmail,
-                                    channelId,
-                                    video.channel.ifBlank { channelId },
-                                    requested,
-                                )
-                            }
-                                .onSuccess { libraryRevision++ }
-                                .onFailure { Toast.makeText(context, R.string.youtube_subscription_change_failed, Toast.LENGTH_LONG).show() }
-                        } else {
-                            libraryRevision++
-                        }
-                    }.onFailure { failure ->
-                        if (failure.message?.contains("cancel", ignoreCase = true) != true) {
-                            Toast.makeText(context, R.string.youtube_subscription_change_failed, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                    pendingYouTubeSubscriptionChanges = pendingYouTubeSubscriptionChanges - channelId
-                }
-                if (accountController != null) {
-                    scope.launch {
-                        completeToggle(
-                            accountController.changeSubscription(
-                                channelId = channelId,
-                                subscribe = requested,
-                                title = video.channel.ifBlank { channelId },
-                                language = AppLocale.language(context),
-                            ),
-                        )
-                    }
-                } else {
-                    onChangeYouTubeSubscription(channelId, requested, completeToggle)
-                }
-                requested || channelId in followedChannels
-            }
-        } else if (currentBrowserSessionConnected && currentYoutubeLibraryAccountKey.isNotBlank()) {
+        if (currentBrowserSessionConnected && currentYoutubeLibraryAccountKey.isNotBlank()) {
             val channelId = video.channelId
             val pending = pendingYouTubeSubscriptionChanges[channelId]
             if (pending != null) {
@@ -516,10 +442,10 @@ fun MainNavigation(
                 .getOrDefault(video.channelId in followedChannels)
         }
     }
-    var youtubeSyncMessage by remember(activeAccountEmail, activeBrowserSessionConnected, activeBrowserLibraryKey) {
+    var youtubeSyncMessage by remember(activeBrowserSessionConnected, activeBrowserLibraryKey) {
         mutableStateOf("")
     }
-    var youtubeFeedRefreshBusy by remember(activeAccountEmail, activeBrowserSessionConnected, activeBrowserLibraryKey) {
+    var youtubeFeedRefreshBusy by remember(activeBrowserSessionConnected, activeBrowserLibraryKey) {
         mutableStateOf(false)
     }
     var youtubeFeedRefreshJob by remember { mutableStateOf<Job?>(null) }
@@ -531,7 +457,7 @@ fun MainNavigation(
     var youtubeHistoryMessage by remember { mutableStateOf("") }
     var youtubeHistoryBusy by remember { mutableStateOf(false) }
     var youtubeHistoryPageCount by remember { mutableIntStateOf(0) }
-    LaunchedEffect(activeAccountEmail, activeBrowserSessionConnected, activeBrowserLibraryKey) {
+    LaunchedEffect(activeBrowserSessionConnected, activeBrowserLibraryKey) {
         youtubeFeedRefreshJob?.cancel()
         youtubeFeedRefreshJob = null
         youtubePlaylists = emptyList()
@@ -544,29 +470,23 @@ fun MainNavigation(
         youtubeHistoryPageCount = 0
     }
     val loadYouTubeHistory: (Boolean) -> Unit = { reload ->
-        if (activeAccountEmail.isBlank() && !activeBrowserSessionConnected) {
+        if (!activeBrowserSessionConnected) {
             youtubeHistoryMessage = context.getString(R.string.youtube_history_sign_in_required)
         } else if (!youtubeHistoryBusy && !historyOpBusy) {
             val continuation = if (reload) null else youtubeHistoryContinuation
             if (reload || continuation != null) {
-                val requestedAccount = activeAccountEmail
-                val requestedBrowserSession = activeAccountEmail.isBlank() && activeBrowserSessionConnected
-                val requestedBrowserLibraryKey = if (requestedBrowserSession) youtubeLibraryAccountKey else ""
+                val requestedBrowserLibraryKey = youtubeLibraryAccountKey
                 youtubeHistoryBusy = true
                 youtubeHistoryMessage = ""
                 val requestHistoryPage: (((Result<SearchPage>) -> Unit) -> Unit) = if (accountController != null) {
                     { completion -> scope.launch { completion(accountController.loadHistory(continuation, AppLocale.language(context))) } }
-                } else if (requestedBrowserSession) {
-                    { completion -> onRequestYouTubeCookieHistoryPage(continuation, completion) }
                 } else {
-                    { completion -> onRequestYouTubeHistoryPage(continuation, completion) }
+                    { completion -> onRequestYouTubeCookieHistoryPage(continuation, completion) }
                 }
                 requestHistoryPage { result ->
                     youtubeHistoryBusy = false
-                    val sameIdentity = if (requestedBrowserSession) {
-                        currentBrowserSessionConnected && currentGoogleAccountEmail.isBlank() &&
-                            currentYoutubeLibraryAccountKey == requestedBrowserLibraryKey
-                    } else currentGoogleAccountEmail.equals(requestedAccount, ignoreCase = true)
+                    val sameIdentity = currentBrowserSessionConnected &&
+                        currentYoutubeLibraryAccountKey == requestedBrowserLibraryKey
                     if (!sameIdentity) {
                         youtubeHistoryItems = emptyList()
                         youtubeHistoryContinuation = null
@@ -987,17 +907,13 @@ fun MainNavigation(
     val localPlaylists = remember(library, libraryRevision, backStack.size) { library.playlists() }
     val loadYouTubePlaylists: () -> Unit = {
         if (!youtubePlaylistsBusy && !playlistsOpBusy) {
-            val requestedEmail = activeAccountEmail
-            val requestedBrowserSession = activeAccountEmail.isBlank() && activeBrowserSessionConnected
-            val requestedBrowserLibraryKey = if (requestedBrowserSession) youtubeLibraryAccountKey else ""
+            val requestedBrowserLibraryKey = if (activeBrowserSessionConnected) youtubeLibraryAccountKey else ""
             youtubePlaylistsBusy = true
             youtubePlaylistsMessage = ""
             effectiveOnRequestYouTubePlaylists { result ->
                 youtubePlaylistsBusy = false
-                val sameIdentity = if (requestedBrowserSession) {
-                    currentBrowserSessionConnected && currentGoogleAccountEmail.isBlank() &&
-                        currentYoutubeLibraryAccountKey == requestedBrowserLibraryKey
-                } else currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)
+                val sameIdentity = currentBrowserSessionConnected &&
+                    currentYoutubeLibraryAccountKey == requestedBrowserLibraryKey
                 if (sameIdentity) {
                     result.onSuccess { playlists ->
                         youtubePlaylists = playlists
@@ -1013,10 +929,10 @@ fun MainNavigation(
         }
     }
     val activeAccountOwnerKey: () -> String = {
-        activeAccountEmail.ifBlank { if (activeBrowserSessionConnected) youtubeLibraryAccountKey else "" }
+        if (activeBrowserSessionConnected) youtubeLibraryAccountKey else ""
     }
     val currentAccountOwnerKey: () -> String = {
-        currentGoogleAccountEmail.ifBlank { if (currentBrowserSessionConnected) currentYoutubeLibraryAccountKey else "" }
+        if (currentBrowserSessionConnected) currentYoutubeLibraryAccountKey else ""
     }
     val createYouTubePlaylist: (String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { title, completion ->
         val requestedOwner = activeAccountOwnerKey()
@@ -1235,8 +1151,6 @@ fun MainNavigation(
         entryProvider = entryProvider {
             entry<Main> {
                 LowTubeSearchScreen(
-                    googleAccountName = activeAccountName,
-                    googleAccountEmail = activeAccountEmail,
                     youtubeAccountPlaylists = youtubePlaylists,
                     youtubeAccountPlaylistsBusy = youtubePlaylistsBusy || playlistsOpBusy,
                     onLoadYouTubeAccountPlaylists = loadYouTubePlaylists,
@@ -1250,16 +1164,13 @@ fun MainNavigation(
                         }
                     },
                     youtubeLibraryAccountKey = youtubeLibraryAccountKey,
-                    googleAccountAvatarUrl = activeAccountAvatarUrl,
-                    googleAccountMessage = activeAccountMessage,
+                    accountMessage = activeAccountMessage,
                     youtubeBrowserSessionConnected = activeBrowserSessionConnected,
-                    googleSignInConfigured = activeGoogleSignInConfigured,
-                    googleSignInBusy = activeGoogleSignInBusy,
+                    sessionImportBusy = activeSessionImportBusy,
                     youtubeWatchLaterBusy = watchLaterOpBusy,
                     onHomePersonalizedSourceChanged = { homeUsingPersonalizedSource = it },
-                    onGoogleSignIn = effectiveOnGoogleSignIn,
                     onImportYouTubeBrowserSession = onImportYouTubeBrowserSession,
-                    onGoogleSignOut = {
+                    onSignOut = {
                         youtubeFeedRefreshJob?.cancel()
                         youtubeFeedRefreshJob = null
                         youtubeFeedRefreshBusy = false
@@ -1274,25 +1185,22 @@ fun MainNavigation(
                                 libraryRevision++
                             }
                         } else {
-                            listOf(activeAccountEmail, activeBrowserLibraryKey, youtubeLibraryAccountKey)
+                            listOf(activeBrowserLibraryKey, youtubeLibraryAccountKey)
                                 .filter(String::isNotBlank)
                                 .distinct()
                                 .forEach(library::clearYouTubeAccountSubscriptions)
                             libraryRevision++
-                            onGoogleSignOut()
+                            onSignOut()
                         }
                     },
                     youtubeSyncBusy = subscriptionsOpBusy || youtubeFeedRefreshBusy,
                     youtubeSyncMessage = youtubeSyncMessage,
                     onSyncYouTubeSubscriptions = {
                         youtubeSyncMessage = ""
-                        val browserSessionSync = currentGoogleAccountEmail.isBlank() && currentBrowserSessionConnected
-                        val requestedOwner = if (browserSessionSync) currentYoutubeLibraryAccountKey else currentGoogleAccountEmail
+                        val requestedOwner = currentYoutubeLibraryAccountKey
                         val completeSync: (Result<List<YouTubeSubscription>>) -> Unit = complete@{ result ->
-                            val sameIdentity = if (browserSessionSync) {
-                                currentGoogleAccountEmail.isBlank() && currentBrowserSessionConnected &&
-                                    currentYoutubeLibraryAccountKey == requestedOwner
-                            } else currentGoogleAccountEmail.equals(requestedOwner, ignoreCase = true)
+                            val sameIdentity = currentBrowserSessionConnected &&
+                                currentYoutubeLibraryAccountKey == requestedOwner
                             if (!sameIdentity) {
                                 return@complete
                             }
@@ -1309,10 +1217,8 @@ fun MainNavigation(
                                         youtubeSyncMessage = context.getString(R.string.youtube_sync_feed_loading, subscriptions.size)
                                         youtubeFeedRefreshJob = scope.launch {
                                             val identityStillMatches = {
-                                                if (browserSessionSync) {
-                                                    currentGoogleAccountEmail.isBlank() && currentBrowserSessionConnected &&
-                                                        currentYoutubeLibraryAccountKey == requestedOwner
-                                                } else currentGoogleAccountEmail.equals(requestedOwner, ignoreCase = true)
+                                                currentBrowserSessionConnected &&
+                                                    currentYoutubeLibraryAccountKey == requestedOwner
                                             }
                                             try {
                                                 val feedRepository = LocalSubscriptionFeedRepository(
@@ -1356,7 +1262,7 @@ fun MainNavigation(
                         }
                         if (accountController != null) {
                             scope.launch { completeSync(accountController.syncAccountSubscriptions(AppLocale.language(context))) }
-                        } else if (browserSessionSync) {
+                        } else if (currentBrowserSessionConnected) {
                             onRequestBrowserYouTubeSubscriptions(completeSync)
                         } else {
                             onRequestYouTubeSync(completeSync)
@@ -1584,16 +1490,16 @@ fun MainNavigation(
             entry<Library> {
                 LibraryScreen(
                     repository = library,
-                    accountEmail = activeAccountEmail,
-                    sessionIdentity = if (currentGoogleAccountEmail.isBlank()) activeBrowserLibraryKey else currentGoogleAccountEmail,
+                    accountEmail = "",
+                    sessionIdentity = activeBrowserLibraryKey,
                     refreshRevision = libraryRevision,
                     feedRefreshPreset = feedRefreshPreset,
-                    youtubePlaylists = if (currentGoogleAccountEmail.isBlank() && activeBrowserSessionConnected) {
+                    youtubePlaylists = if (activeBrowserSessionConnected) {
                         listOf(YouTubePlaylist("WL", context.getString(R.string.youtube_watch_later_playlist), -1)) + youtubePlaylists.filterNot { it.id == "WL" }
                     } else youtubePlaylists,
                     youtubePlaylistsBusy = youtubePlaylistsBusy || playlistsOpBusy,
                     youtubePlaylistsMessage = youtubePlaylistsMessage,
-                        onCreateYouTubePlaylist = createYouTubePlaylist,
+                    onCreateYouTubePlaylist = createYouTubePlaylist,
                     onDeleteYouTubePlaylist = deleteYouTubePlaylist,
                     onRenameYouTubePlaylist = renameYouTubePlaylist,
                     onSetYouTubePlaylistPrivacy = setYouTubePlaylistPrivacy,
@@ -1601,7 +1507,7 @@ fun MainNavigation(
                     onMoveYouTubePlaylistItem = moveYouTubePlaylistItem,
                     onLoadBrowserWatchLaterPage = { continuation, callback ->
                         if (watchLaterOpBusy) callback(Result.failure(IllegalStateException("Another YouTube Watch later request is already in progress.")))
-                        else if (currentGoogleAccountEmail.isBlank() && activeBrowserSessionConnected) {
+                        else if (activeBrowserSessionConnected) {
                             effectiveOnRequestWatchLaterPage(continuation, callback)
                         } else callback(Result.failure(IllegalStateException("Import an active YouTube browser session to read Watch later.")))
                     },
@@ -1696,19 +1602,13 @@ fun MainNavigation(
                     onLoadLikedVideosPage = { continuation, callback ->
                         if (playlistsOpBusy) {
                             callback(Result.failure(IllegalStateException("Another YouTube playlist request is already in progress.")))
-                        } else if (activeAccountEmail.isBlank() && !activeBrowserSessionConnected) {
+                        } else if (!activeBrowserSessionConnected) {
                             callback(Result.failure(IllegalStateException(context.getString(R.string.liked_videos_sign_in_required))))
                         } else {
-                            val requestedEmail = currentGoogleAccountEmail
-                            val requestedBrowser = requestedEmail.isBlank() && currentBrowserSessionConnected
-                            val requestedKey = if (requestedBrowser) currentYoutubeLibraryAccountKey else ""
+                            val requestedKey = currentYoutubeLibraryAccountKey
                             effectiveOnRequestLikedVideosPage(continuation) { result ->
-                                val sameIdentity = if (requestedBrowser) {
-                                    currentBrowserSessionConnected && currentGoogleAccountEmail.isBlank() &&
-                                        currentYoutubeLibraryAccountKey == requestedKey
-                                } else {
-                                    currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)
-                                }
+                                val sameIdentity = currentBrowserSessionConnected &&
+                                    currentYoutubeLibraryAccountKey == requestedKey
                                 if (sameIdentity) callback(result)
                                 else callback(Result.failure(IllegalStateException("The YouTube account changed before Liked videos finished loading.")))
                             }
@@ -1842,7 +1742,6 @@ fun MainNavigation(
                     channelUrl = route.url,
                     pageSize = pageSize,
                     localPlaylists = localPlaylists,
-                    googleAccountEmail = activeAccountEmail,
                     youtubeBrowserSessionConnected = activeBrowserSessionConnected,
                     youtubeWatchLaterBusy = watchLaterOpBusy,
                     youtubeAccountPlaylists = youtubePlaylists,
@@ -2024,11 +1923,10 @@ fun MainNavigation(
                 } else PlaybackScreen(
                     video = video,
                     playbackRequestId = playbackRequestId,
-                    browserRatingAvailable = activeBrowserSessionConnected && activeAccountEmail.isBlank(),
-                    googleRatingAvailable = activeAccountEmail.isNotBlank(),
+                    browserRatingAvailable = activeBrowserSessionConnected,
                     onRateYouTubeVideo = effectiveOnRateVideo,
-                    onPostGoogleYouTubeComment = effectiveOnPostComment,
-                    onReplyGoogleYouTubeComment = effectiveOnReplyComment,
+                    onPostYouTubeComment = effectiveOnPostComment,
+                    onReplyYouTubeComment = effectiveOnReplyComment,
                     onSaveBrowserYouTubeWatchLater = { videoId, completion ->
                         effectiveOnEditWatchLater(videoId, youtubeLibraryAccountKey, true, completion)
                     },
@@ -2172,7 +2070,6 @@ fun MainNavigation(
                         playbackRequestId++
                     },
                     onPlayNext = playVideoNext,
-                    googleAccountEmail = activeAccountEmail,
                     youtubeWatchLaterBusy = watchLaterOpBusy,
                     localPlaylists = localPlaylists,
                     youtubeAccountPlaylists = youtubePlaylists,
@@ -2195,7 +2092,7 @@ fun MainNavigation(
                             }
                         }
                     },
-                    onRequestGoogleSignIn = if (!activeBrowserSessionConnected && activeAccountEmail.isBlank()) onImportYouTubeBrowserSession else null,
+                    onRequestSessionSignIn = if (!activeBrowserSessionConnected) onImportYouTubeBrowserSession else null,
                     inPictureInPictureMode = inPictureInPictureMode,
                     onPictureInPictureEligibilityChanged = onPictureInPictureEligibilityChanged,
                 )

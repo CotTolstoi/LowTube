@@ -142,9 +142,9 @@ class E2eM34UiTest {
             compose.setContent {
                 LowTubeTheme {
                     LowTubeSearchScreen(
-                        googleAccountName = "", googleAccountEmail = "", googleAccountMessage = "",
-                        googleSignInBusy = false, youtubeSyncBusy = false, youtubeSyncMessage = "",
-                        onGoogleSignIn = {}, onGoogleSignOut = {}, onSyncYouTubeSubscriptions = {},
+                        accountMessage = "", youtubeBrowserSessionConnected = false, sessionImportBusy = false,
+                        youtubeSyncBusy = false, youtubeSyncMessage = "",
+                        onImportYouTubeBrowserSession = {}, onSignOut = {}, onSyncYouTubeSubscriptions = {},
                         onOpenSettings = {}, onOpenLibrary = {}, selectedTab = tab,
                         onSelectedTabChanged = { tab = it }, onOpenQueue = {}, onOpenDownloads = {},
                         onPlay = {}, onPlayShorts = { _, _, _, _, _, _, _ -> }, onAddToQueue = {},
@@ -419,7 +419,7 @@ class E2eM34UiTest {
                     comments = listOf(YouTubeComment("c1", "Alice", text = "Hello")),
                     commentsContinuation = null, commentsBusy = false, commentsLoaded = true,
                     commentsMessage = "", commentsNewestFirst = sortNewest, onChangeSort = { sortNewest = it },
-                    onLoadMore = {}, canPostGoogleComment = false, onRequestGoogleSignIn = {},
+                    onLoadMore = {}, canPostComment = false, onRequestSessionSignIn = {},
                     commentDraft = "", onCommentDraftChange = {}, commentPostBusy = false,
                     commentPostMessage = "", onSubmitComment = {}, replyingToCommentId = null,
                     replyDraft = "", onReplyDraftChange = {}, replyBusy = false, replyMessage = "",
@@ -646,7 +646,7 @@ class E2eM34UiTest {
                         activeRating = null, ratingBusy = false, ratingMessage = "",
                         showGuestSignInPrompt = false, onLike = {}, onDislike = {},
                         onSave = { open = true }, onShare = {}, onCopyUrl = {},
-                        onOpenQueue = {}, onRequestGoogleSignIn = {},
+                        onOpenQueue = {}, onRequestSessionSignIn = {},
                     )
                 }
             }

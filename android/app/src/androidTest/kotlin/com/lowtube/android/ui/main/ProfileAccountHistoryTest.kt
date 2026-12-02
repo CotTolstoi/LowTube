@@ -32,17 +32,16 @@ class ProfileAccountHistoryTest {
         composeRule.setContent {
             MaterialTheme {
                 ProfileTab(
-                    accountName = "Account",
-                    accountEmail = "account@example.test",
                     accountMessage = "",
-                    signInBusy = false,
+                    browserSessionConnected = true,
+                    sessionImportBusy = false,
                     youtubeHistoryItems = listOf(video),
                     youtubeHistoryBusy = false,
                     youtubeHistoryMessage = "Loaded 1 videos from YouTube history.",
                     youtubeHistoryHasMore = true,
                     onLoadYouTubeHistory = { requestedReload = it },
                     onPlayHistoryVideo = { playedVideo = it },
-                    onSignIn = {},
+                    onImportYouTubeBrowserSession = {},
                     onSignOut = {},
                     modifier = Modifier,
                 )
@@ -62,11 +61,10 @@ class ProfileAccountHistoryTest {
         composeRule.setContent {
             MaterialTheme {
                 ProfileTab(
-                    accountName = "Account",
-                    accountEmail = "account@example.test",
                     accountMessage = "",
-                    signInBusy = false,
-                    onSignIn = {},
+                    browserSessionConnected = true,
+                    sessionImportBusy = false,
+                    onImportYouTubeBrowserSession = {},
                     onSignOut = {},
                     modifier = Modifier,
                 )

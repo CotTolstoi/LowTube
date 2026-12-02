@@ -129,18 +129,14 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LowTubeSearchScreen(
-    googleAccountName: String,
-    googleAccountEmail: String,
     youtubeAccountPlaylists: List<YouTubePlaylist> = emptyList(),
     youtubeAccountPlaylistsBusy: Boolean = false,
     onLoadYouTubeAccountPlaylists: () -> Unit = {},
     onAddVideoToYouTubePlaylist: (VideoItem, String) -> Unit = { _, _ -> },
-    youtubeLibraryAccountKey: String = googleAccountEmail,
-    googleAccountAvatarUrl: String = "",
-    googleAccountMessage: String,
+    youtubeLibraryAccountKey: String = "",
+    accountMessage: String = "",
     youtubeBrowserSessionConnected: Boolean = false,
-    googleSignInConfigured: Boolean = false,
-    googleSignInBusy: Boolean,
+    sessionImportBusy: Boolean = false,
     youtubeSyncBusy: Boolean,
     youtubeSyncMessage: String,
     youtubeHistoryItems: List<VideoItem> = emptyList(),
@@ -149,14 +145,13 @@ fun LowTubeSearchScreen(
     youtubeHistoryHasMore: Boolean = false,
     onLoadYouTubeHistory: (Boolean) -> Unit = {},
     onRequestYouTubeHomePage: (String?, (Result<com.lowtube.android.model.SearchPage>) -> Unit) -> Unit = { _, completion ->
-        completion(Result.failure(IllegalStateException("Google account recommendations are unavailable.")))
+        completion(Result.failure(IllegalStateException("YouTube account recommendations are unavailable.")))
     },
     onBrowserSessionExpired: (String) -> Unit = {},
     youtubeWatchLaterBusy: Boolean = false,
     onHomePersonalizedSourceChanged: (Boolean) -> Unit = {},
-    onGoogleSignIn: () -> Unit,
     onImportYouTubeBrowserSession: () -> Unit = {},
-    onGoogleSignOut: () -> Unit,
+    onSignOut: () -> Unit = {},
     onSyncYouTubeSubscriptions: () -> Unit,
     onOpenSettings: (String) -> Unit,
     onOpenLibrary: (String) -> Unit,
@@ -253,10 +248,9 @@ fun LowTubeSearchScreen(
     val accountHomePageLoader: (suspend (String?) -> com.lowtube.android.model.SearchPage)? = remember(
         youtubeBrowserSessionConnected,
         youtubeLibraryAccountKey,
-        googleAccountEmail,
         onRequestYouTubeHomePage,
     ) {
-        if (googleAccountEmail.isNotBlank() || (youtubeBrowserSessionConnected && youtubeLibraryAccountKey.isNotBlank())) {
+        if (youtubeBrowserSessionConnected && youtubeLibraryAccountKey.isNotBlank()) {
             { continuation ->
                 suspendCancellableCoroutine { resultContinuation ->
                     onRequestYouTubeHomePage(continuation) { result ->
@@ -679,22 +673,17 @@ fun LowTubeSearchScreen(
                     )
                 }
                 "profile" -> ProfileTab(
-                    accountName = googleAccountName,
-                    accountEmail = googleAccountEmail,
-                    accountAvatarUrl = googleAccountAvatarUrl,
-                    accountMessage = googleAccountMessage,
+                    accountMessage = accountMessage,
                     browserSessionConnected = youtubeBrowserSessionConnected,
-                    googleSignInConfigured = googleSignInConfigured,
-                    signInBusy = googleSignInBusy,
+                    sessionImportBusy = sessionImportBusy,
                     youtubeHistoryItems = youtubeHistoryItems,
                     youtubeHistoryBusy = youtubeHistoryBusy,
                     youtubeHistoryMessage = youtubeHistoryMessage,
                     youtubeHistoryHasMore = youtubeHistoryHasMore,
                     onLoadYouTubeHistory = onLoadYouTubeHistory,
                     onPlayHistoryVideo = onPlay,
-                    onSignIn = onGoogleSignIn,
                     onImportYouTubeBrowserSession = onImportYouTubeBrowserSession,
-                    onSignOut = onGoogleSignOut,
+                    onSignOut = onSignOut,
                     modifier = Modifier.weight(1f),
                     onOpenLibrary = { onOpenLibrary(selectedTab) },
                     onOpenQueue = onOpenQueue,
@@ -1147,7 +1136,6 @@ fun LowTubeSearchScreen(
         SaveToPlaylistDialog(
             video = video,
             localPlaylists = localPlaylists,
-            googleAccountEmail = googleAccountEmail,
             youtubeBrowserSessionConnected = youtubeBrowserSessionConnected,
             youtubeWatchLaterBusy = youtubeWatchLaterBusy,
             youtubeAccountPlaylists = youtubeAccountPlaylists,
@@ -1270,7 +1258,6 @@ private val RECOMMENDATION_FILTERS = setOf("all", "video", "shorts", "live")
 internal fun SaveToPlaylistDialog(
     video: VideoItem,
     localPlaylists: List<LocalPlaylist>,
-    googleAccountEmail: String,
     youtubeBrowserSessionConnected: Boolean,
     youtubeWatchLaterBusy: Boolean,
     youtubeAccountPlaylists: List<YouTubePlaylist>,
@@ -1300,7 +1287,6 @@ internal fun SaveToPlaylistDialog(
                 }
                 SavePlaylistList(
                     localPlaylists = localPlaylists,
-                    googleAccountEmail = googleAccountEmail,
                     youtubeBrowserSessionConnected = youtubeBrowserSessionConnected,
                     youtubeAccountPlaylists = youtubeAccountPlaylists,
                     youtubeAccountPlaylistsBusy = youtubeAccountPlaylistsBusy,
@@ -1523,7 +1509,6 @@ private fun FeedResultsGrid(
 @Composable
 private fun SavePlaylistList(
     localPlaylists: List<LocalPlaylist>,
-    googleAccountEmail: String,
     youtubeBrowserSessionConnected: Boolean,
     youtubeAccountPlaylists: List<YouTubePlaylist>,
     youtubeAccountPlaylistsBusy: Boolean,
@@ -1544,7 +1529,7 @@ private fun SavePlaylistList(
                 }
             }
         }
-        if (googleAccountEmail.isNotBlank() || youtubeBrowserSessionConnected) {
+        if (youtubeBrowserSessionConnected) {
             item(key = "youtube-playlist-heading") { Text(stringResource(R.string.youtube_playlists)) }
             if (youtubeAccountPlaylists.isEmpty()) {
                 item(key = "youtube-playlist-load") {

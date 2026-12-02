@@ -20,7 +20,6 @@ import com.lowtube.android.data.AccountOperationKey
 import com.lowtube.android.data.AccountSessionController
 import com.lowtube.android.data.AccountStrings
 import com.lowtube.android.data.AccountSubscriptionStore
-import com.lowtube.android.data.AuthTokenResult
 import com.lowtube.android.data.BrowserSessionStorage
 import com.lowtube.android.data.DiagnosticReportFormatter
 import com.lowtube.android.data.DiagnosticReportSnapshot
@@ -28,10 +27,6 @@ import com.lowtube.android.data.DownloadJobCounts
 import com.lowtube.android.data.DownloadStreamPreferences
 import com.lowtube.android.data.FirstRunSetupPreferences
 import com.lowtube.android.data.FirstRunSetupSelection
-import com.lowtube.android.data.GoogleAccountProfile
-import com.lowtube.android.data.GoogleAuthGateway
-import com.lowtube.android.data.GoogleSignInResult
-import com.lowtube.android.data.InMemoryAccountPreferencesStore
 import com.lowtube.android.data.InnerTubeSearchRepository
 import com.lowtube.android.data.LocalLibraryTransferRepository
 import com.lowtube.android.data.PlaybackBufferPreferences
@@ -39,13 +34,11 @@ import com.lowtube.android.data.PlaybackDecoderMode
 import com.lowtube.android.data.PlaybackStreamPreferences
 import com.lowtube.android.data.SearchHistoryPolicy
 import com.lowtube.android.data.SettingsTransferRepository
-import com.lowtube.android.data.SharedPreferencesAccountPreferencesStore
 import com.lowtube.android.data.UiScaleOptions
 import com.lowtube.android.data.YouTubeAccountHistoryRepository
 import com.lowtube.android.data.YouTubeBrowserCookie
 import com.lowtube.android.data.YouTubeBrowserSession
 import com.lowtube.android.data.YouTubeCaptionTrackParser
-import com.lowtube.android.data.YouTubeDataApiRepository
 import com.lowtube.android.data.YoutubePlayerScriptCache
 import com.lowtube.android.data.YoutubePlayerScriptScopeNormalizer
 import com.lowtube.android.data.YoutubePlayerTransformLocator
@@ -153,24 +146,6 @@ class E2eTier3PairwiseTest {
         ) = onRecommend(language, topic, discoveryLanguage, continuation)
     }
 
-    private class FakeAuthGateway(
-        var signInHandler: suspend (Boolean) -> GoogleSignInResult = {
-            GoogleSignInResult.Success(GoogleAccountProfile("sub-p", "pair@example.com", "Pair User"))
-        },
-        var authorizeHandler: suspend (String, String?) -> AuthTokenResult = { _, _ ->
-            AuthTokenResult.Success("tok-pair")
-        },
-    ) : GoogleAuthGateway {
-        override suspend fun signIn(activityContext: android.content.Context?, filterByAuthorized: Boolean) =
-            signInHandler(filterByAuthorized)
-
-        override suspend fun authorizeYouTubeScope(scope: String) = authorizeYouTubeScope(scope, null)
-        override suspend fun authorizeYouTubeScope(scope: String, accountEmail: String?) =
-            authorizeHandler(scope, accountEmail)
-
-        override suspend fun signOut(currentEmail: String?) = Unit
-    }
-
     private class FakeBrowserStore(var session: YouTubeBrowserSession? = null) : BrowserSessionStorage {
         var clearCount = 0
         override fun read(uri: android.net.Uri) = throw IOException("unused")
@@ -249,12 +224,9 @@ class E2eTier3PairwiseTest {
     }
 
     private fun newController(
-        auth: FakeAuthGateway = FakeAuthGateway(),
         browserStore: FakeBrowserStore = FakeBrowserStore(),
         subStore: FakeSubStore = FakeSubStore(),
-        prefs: InMemoryAccountPreferencesStore = InMemoryAccountPreferencesStore(),
     ): AccountSessionController {
-        val dataApi = YouTubeDataApiRepository(harness.baseUrl())
         val histApi = YouTubeAccountHistoryRepository(
             baseUrl = harness.baseUrl(),
             client = httpClient,
@@ -262,16 +234,12 @@ class E2eTier3PairwiseTest {
             nowMs = { 1_700_000_000_000L },
         )
         return AccountSessionController(
-            authGateway = auth,
-            dataApiRepo = dataApi,
             accountHistoryRepo = histApi,
             browserSessionStore = browserStore,
             libraryRepo = subStore,
             messageStore = FakeMsgStore(),
-            preferencesStore = prefs,
             stringsProvider = { AccountStrings() },
             languageProvider = { "en" },
-            googleSignInConfigured = true,
             ioDispatcher = dispatcher,
             nowSeconds = { 1_700_000_000L },
         )
@@ -380,17 +348,15 @@ class E2eTier3PairwiseTest {
 
     @Test
     fun t3_p04_homeAndAccountSwitch() = runTest {
-        harness.requireBearerToken("tok-p04", exemptPaths = setOf("/", "/youtubei/v1/browse"))
+        harness.requireSapisidAuth("p-sap")
         harness.enqueue("GET", "/", E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)))
         harness.enqueueJson(
             "POST",
             "/youtubei/v1/browse",
             E2eFixtures.innerTubeBrowseJson(listOf(sampleVideo("pers0000001"), sampleVideo("pers0000002"))),
         )
-        val prefs = InMemoryAccountPreferencesStore(
-            mapOf(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL to "p04@example.com"),
-        )
-        val controller = newController(prefs = prefs)
+        val controller = newController(browserStore = FakeBrowserStore(browserSession("p-sap")))
+        val accountNamespace = controller.state.value.activeLibraryAccountKey!!
         val home = controller.loadPersonalizedHome().getOrThrow()
         val mixed = ForYouMixer.blend(
             exploreItems = home.items,
@@ -400,11 +366,11 @@ class E2eTier3PairwiseTest {
         assertEquals(listOf("pers0000001", "pers0000002", "fol00000001"), mixed.map { it.id })
 
         val vm = SearchViewModel(fakeRepo { _, _, _, _ -> SearchPage(listOf(sampleVideo("guest000001")), null) })
-        vm.loadHome("en", cacheNamespace = "google:p04@example.com", homePageLoader = { SearchPage(mixed, null) })
+        vm.loadHome("en", cacheNamespace = accountNamespace, homePageLoader = { SearchPage(mixed, null) })
         assertTrue(vm.state.value.homeUsingPersonalizedSource)
 
         controller.signOut()
-        vm.clearHomeCache("google:p04@example.com")
+        vm.clearHomeCache(accountNamespace)
         vm.loadHome("en", cacheNamespace = "guest")
         assertFalse(vm.state.value.homeUsingPersonalizedSource)
         assertEquals(listOf("guest000001"), vm.state.value.items.map { it.id })
@@ -412,22 +378,28 @@ class E2eTier3PairwiseTest {
 
     @Test
     fun t3_p05_subsAndMidSyncCancel() = runTest {
-        val gate = CompletableDeferred<AuthTokenResult>()
-        val auth = FakeAuthGateway(authorizeHandler = { _, _ -> gate.await() })
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        harness.enqueue("GET", "/", E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)))
+        harness.setHandler("POST", "/youtubei/v1/browse") {
+            entered.countDown()
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            E2eHttpHarness.MockResponse.json(E2eFixtures.innerTubeBrowseJson(emptyList()))
+        }
+        val session = browserSession("p05-sap")
+        val browserKey = session.libraryKey(1_700_000_000L)
         val subStore = FakeSubStore()
-        val prefs = InMemoryAccountPreferencesStore(
-            mapOf(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL to "p05@example.com"),
-        )
-        val controller = newController(auth = auth, subStore = subStore, prefs = prefs)
-        val job = async { controller.syncAccountSubscriptions() }
-        yield()
+        val controller = newController(browserStore = FakeBrowserStore(session), subStore = subStore)
+        val job = async(Dispatchers.IO) { controller.syncAccountSubscriptions() }
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
         assertTrue(AccountOperationKey.SUBSCRIPTIONS in controller.state.value.activeOperations)
 
         controller.signOut()
+        release.countDown()
         val res = job.await()
         assertTrue(res.isFailure)
         assertTrue(subStore.replaced.isEmpty())
-        assertTrue(subStore.cleared.contains("p05@example.com"))
+        assertTrue(subStore.cleared.contains(browserKey))
     }
 
     @Test
@@ -507,31 +479,10 @@ class E2eTier3PairwiseTest {
     }
 
     @Test
-    fun t3_p09_playlistsOAuthVsBrowser() = runTest {
-        val repo = YouTubeDataApiRepository(harness.baseUrl())
-        harness.enqueueJson(
-            "GET",
-            "/youtube/v3/videos",
-            E2eFixtures.playlistItemsPageJson(listOf(E2eFixtures.PlaylistItemFixture("li-1", "dQw4w9WgXcQ", "Liked Track", 0))),
-        )
-        assertEquals(1, repo.likedVideos("tok-oauth").items.size)
-
-        harness.enqueueJson(
-            "PUT",
-            "/youtube/v3/playlistItems",
-            E2eFixtures.apiErrorJson("manualSortRequired", "Manual sort required"),
-            status = 400,
-        )
-        try {
-            repo.movePlaylistItem("tok-oauth", "PLuser00001", "item-1", "dQw4w9WgXcQ", 0)
-            fail("Expected IOException for manualSortRequired")
-        } catch (e: IOException) {
-            assertTrue(e.message!!.contains("Manual"))
-        }
-
+    fun t3_p09_playlistsBrowserSessionWatchLater() = runTest {
         val session = browserSession()
         val browserCtrl = newController(browserStore = FakeBrowserStore(session))
-        assertTrue(browserCtrl.createPlaylist("Blocked").isFailure)
+        assertTrue(browserCtrl.createPlaylist("Missing Endpoint").isFailure)
 
         harness.requireSapisidAuth("p-sap")
         harness.enqueue("GET", "/", E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)))

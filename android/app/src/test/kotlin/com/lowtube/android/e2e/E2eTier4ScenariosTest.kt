@@ -13,7 +13,6 @@ import com.lowtube.android.data.AccountOperationKey
 import com.lowtube.android.data.AccountSessionController
 import com.lowtube.android.data.AccountStrings
 import com.lowtube.android.data.AccountSubscriptionStore
-import com.lowtube.android.data.AuthTokenResult
 import com.lowtube.android.data.BrowserSessionStorage
 import com.lowtube.android.data.DiagnosticReportFormatter
 import com.lowtube.android.data.DiagnosticReportSnapshot
@@ -21,10 +20,6 @@ import com.lowtube.android.data.DownloadJobCounts
 import com.lowtube.android.data.DownloadStreamPreferences
 import com.lowtube.android.data.FirstRunSetupPreferences
 import com.lowtube.android.data.FirstRunSetupSelection
-import com.lowtube.android.data.GoogleAccountProfile
-import com.lowtube.android.data.GoogleAuthGateway
-import com.lowtube.android.data.GoogleSignInResult
-import com.lowtube.android.data.InMemoryAccountPreferencesStore
 import com.lowtube.android.data.InnerTubeSearchRepository
 import com.lowtube.android.data.LocalLibraryTransferRepository
 import com.lowtube.android.data.PlaybackBufferPreferences
@@ -35,7 +30,6 @@ import com.lowtube.android.data.ResourceUsageSampler
 import com.lowtube.android.data.SearchHistoryPolicy
 import com.lowtube.android.data.SessionEnvelopeCodec
 import com.lowtube.android.data.SettingsTransferRepository
-import com.lowtube.android.data.SharedPreferencesAccountPreferencesStore
 import com.lowtube.android.data.SubscriptionFeedRefreshPolicy
 import com.lowtube.android.data.UiScaleOptions
 import com.lowtube.android.data.YouTubeAccountHistoryRepository
@@ -43,7 +37,6 @@ import com.lowtube.android.data.YouTubeBrowserSession
 import com.lowtube.android.data.YouTubeBrowserSessionExpiredException
 import com.lowtube.android.data.YouTubeCaptionTrackParser
 import com.lowtube.android.data.YouTubeCookieFileParser
-import com.lowtube.android.data.YouTubeDataApiRepository
 import com.lowtube.android.data.YoutubePlayerScriptCache
 import com.lowtube.android.data.YoutubePlayerScriptScopeNormalizer
 import com.lowtube.android.data.YoutubePlayerTransformLocator
@@ -154,27 +147,6 @@ class E2eTier4ScenariosTest {
         ) = onRecommend(language, topic, discoveryLanguage, continuation)
     }
 
-    private class FakeAuthGateway(
-        var signInHandler: suspend (Boolean) -> GoogleSignInResult = {
-            GoogleSignInResult.Success(GoogleAccountProfile("sub-s", "daily@example.com", "Daily Driver"))
-        },
-        var authorizeHandler: suspend (String, String?) -> AuthTokenResult = { _, _ ->
-            AuthTokenResult.Success("tok-daily")
-        },
-        var signOutHandler: suspend (String?) -> Unit = {},
-    ) : GoogleAuthGateway {
-        override suspend fun signIn(activityContext: android.content.Context?, filterByAuthorized: Boolean) =
-            signInHandler(filterByAuthorized)
-
-        override suspend fun authorizeYouTubeScope(scope: String) = authorizeYouTubeScope(scope, null)
-        override suspend fun authorizeYouTubeScope(scope: String, accountEmail: String?) =
-            authorizeHandler(scope, accountEmail)
-
-        override suspend fun signOut(currentEmail: String?) {
-            signOutHandler(currentEmail)
-        }
-    }
-
     private class FakeBrowserStore(var session: YouTubeBrowserSession? = null) : BrowserSessionStorage {
         var clearCount = 0
         override fun read(uri: android.net.Uri) = throw IOException("unused")
@@ -253,13 +225,10 @@ class E2eTier4ScenariosTest {
     }
 
     private fun newController(
-        auth: FakeAuthGateway = FakeAuthGateway(),
         browserStore: FakeBrowserStore = FakeBrowserStore(),
         subStore: FakeSubStore = FakeSubStore(),
         msgStore: FakeMsgStore = FakeMsgStore(),
-        prefs: InMemoryAccountPreferencesStore = InMemoryAccountPreferencesStore(),
     ): AccountSessionController {
-        val dataApi = YouTubeDataApiRepository(harness.baseUrl())
         val histApi = YouTubeAccountHistoryRepository(
             baseUrl = harness.baseUrl(),
             client = httpClient,
@@ -267,16 +236,12 @@ class E2eTier4ScenariosTest {
             nowMs = { 1_700_000_000_000L },
         )
         return AccountSessionController(
-            authGateway = auth,
-            dataApiRepo = dataApi,
             accountHistoryRepo = histApi,
             browserSessionStore = browserStore,
             libraryRepo = subStore,
             messageStore = msgStore,
-            preferencesStore = prefs,
             stringsProvider = { AccountStrings() },
             languageProvider = { "en" },
-            googleSignInConfigured = true,
             ioDispatcher = dispatcher,
             nowSeconds = { 1_700_000_000L },
         )
@@ -445,48 +410,43 @@ class E2eTier4ScenariosTest {
     }
 
     @Test
-    fun t4_s05_googleOAuthDailyDriver() = runTest {
-        harness.requireBearerToken("tok-daily", exemptPaths = setOf("/"))
-        val controller = newController()
-        assertTrue(controller.signInWithGoogle().isSuccess)
+    fun t4_s05_browserSessionDailyDriver() = runTest {
+        val session = YouTubeCookieFileParser.parse(E2eFixtures.netscapeCookiesTxt(sapisid = "s05-sap"), 1_700_000_000L)
+        harness.requireSapisidAuth("s05-sap")
+        harness.setHandler("GET", "/") { E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)) }
+        harness.setHandler("POST", "/youtubei/v1/browse") { req ->
+            if (req.body.contains("FEchannels")) {
+                E2eHttpHarness.MockResponse.json(
+                    """{"contents":{"browseResultsRenderer":{"contents":[{"channelRenderer":{"channelId":"UC1234567890123456789012","title":{"simpleText":"Daily Sub"}}}]}}}""",
+                )
+            } else {
+                E2eHttpHarness.MockResponse.json(E2eFixtures.innerTubeBrowseJson(listOf(sampleVideo("home0000001"))))
+            }
+        }
+        harness.enqueueJson("POST", "/youtubei/v1/playlist/create", """{"playlistId":"PLdaily00001"}""")
+        harness.setHandler("POST", "/youtubei/v1/browse/edit_playlist") { E2eHttpHarness.MockResponse.json("{}") }
+        harness.setHandler("POST", "/youtubei/v1/next") {
+            E2eHttpHarness.MockResponse.json(
+                """{"likeStatusEntity":{"likeStatus":"INDIFFERENT"},"engagementPanels":[{"createCommentEndpoint":{"createCommentParams":"cp-s05"}}],"contents":{"likeBtn":{"likeEndpoint":{"target":{"videoId":"dQw4w9WgXcQ"}},"commandMetadata":{"webCommandMetadata":{"apiUrl":"/youtubei/v1/like/like"}}}}}""",
+            )
+        }
+        harness.enqueueJson("POST", "/youtubei/v1/like/like", "{}")
+        harness.enqueueJson("POST", "/youtubei/v1/comment/create_comment", "{}")
+        harness.enqueueJson("POST", "/youtubei/v1/comment/create_comment_reply", "{}")
 
-        harness.enqueue("GET", "/", E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)))
-        harness.enqueueJson("POST", "/youtubei/v1/browse", E2eFixtures.innerTubeBrowseJson(listOf(sampleVideo("home0000001"))))
+        val controller = newController()
+        assertTrue(controller.importBrowserSession(session).isSuccess)
+
         val home = controller.loadPersonalizedHome().getOrThrow()
         assertEquals(listOf("home0000001"), home.items.map { it.id })
-
-        harness.enqueueJson(
-            "GET",
-            "/youtube/v3/subscriptions",
-            E2eFixtures.subscriptionsPageJson(listOf("UC1234567890123456789012" to "Daily Sub")),
-        )
         assertEquals(1, controller.syncAccountSubscriptions().getOrThrow().size)
 
-        val pl = YouTubePlaylist("PLdaily00001", "Daily Mix", 0, privacyStatus = "private")
-        harness.enqueueJson("POST", "/youtube/v3/playlists", E2eFixtures.playlistCreatedJson(pl.id, pl.title))
         val created = controller.createPlaylist("Daily Mix").getOrThrow()
-
-        harness.enqueueJson("PUT", "/youtube/v3/playlists", E2eFixtures.playlistCreatedJson(pl.id, "Daily Mix v2"))
         val renamed = controller.renamePlaylist(created, "Daily Mix v2").getOrThrow()
         assertEquals("Daily Mix v2", renamed.title)
-
-        harness.enqueueJson("PUT", "/youtube/v3/playlists", E2eFixtures.playlistCreatedJson(pl.id, renamed.title, "unlisted"))
-        assertEquals("unlisted", controller.setPlaylistPrivacy(renamed, "unlisted").getOrThrow().privacyStatus)
-
-        harness.enqueueJson("POST", "/youtube/v3/playlistItems", """{"id":"pli-1"}""")
-        assertTrue(controller.addToPlaylist(pl.id, "dQw4w9WgXcQ").isSuccess)
-
-        harness.enqueueJson("PUT", "/youtube/v3/playlistItems", """{"id":"pli-1"}""")
-        assertTrue(controller.movePlaylistItem(pl.id, "pli-1", "dQw4w9WgXcQ", 0).isSuccess)
-
-        harness.enqueueJson("GET", "/youtube/v3/videos/getRating", E2eFixtures.getRatingJson("dQw4w9WgXcQ", "none"))
-        harness.enqueue("POST", "/youtube/v3/videos/rate", E2eHttpHarness.MockResponse.empty(204))
+        assertTrue(controller.addToPlaylist(created.id, "dQw4w9WgXcQ").isSuccess)
         assertTrue(controller.rateVideo("dQw4w9WgXcQ", "LIKE").isSuccess)
-
-        harness.enqueueJson("POST", "/youtube/v3/commentThreads", E2eFixtures.commentThreadJson("Ugz123", "dQw4w9WgXcQ", "Great video"))
         assertTrue(controller.postComment("dQw4w9WgXcQ", "UC1234567890123456789012", "Great video").isSuccess)
-
-        harness.enqueueJson("POST", "/youtube/v3/comments", E2eFixtures.commentReplyJson("Ugz123.r1", "Ugz123", "Thanks"))
         assertTrue(controller.postReply("Ugz123", "Thanks").isSuccess)
     }
 
@@ -532,31 +492,39 @@ class E2eTier4ScenariosTest {
 
     @Test
     fun t4_s07_accountSwitchSignOutRace() = runTest {
-        val gate = CompletableDeferred<AuthTokenResult>()
-        val auth = FakeAuthGateway(authorizeHandler = { _, _ -> gate.await() })
+        val sessionA = YouTubeCookieFileParser.parse(E2eFixtures.netscapeCookiesTxt(sapisid = "s07-sap-a"), 1_700_000_000L)
+        val aKey = sessionA.libraryKey(1_700_000_000L)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        harness.enqueue("GET", "/", E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)))
+        harness.setHandler("POST", "/youtubei/v1/browse") {
+            entered.countDown()
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            E2eHttpHarness.MockResponse.json(E2eFixtures.innerTubeBrowseJson(emptyList()))
+        }
         val subStore = FakeSubStore()
-        val browserStore = FakeBrowserStore()
-        val prefs = InMemoryAccountPreferencesStore(
-            mapOf(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL to "userA@example.com"),
-        )
-        val controller = newController(auth = auth, browserStore = browserStore, subStore = subStore, prefs = prefs)
+        val browserStore = FakeBrowserStore(sessionA)
+        val controller = newController(browserStore = browserStore, subStore = subStore)
         val vm = SearchViewModel(fakeRepo { _, _, _, _ -> SearchPage(listOf(sampleVideo("guest000001")), null) })
-        vm.loadHome("en", cacheNamespace = "google:userA@example.com", homePageLoader = { SearchPage(listOf(sampleVideo("userA000001")), null) })
+        vm.loadHome("en", cacheNamespace = aKey, homePageLoader = { SearchPage(listOf(sampleVideo("userA000001")), null) })
 
-        val syncJob = async { controller.syncAccountSubscriptions() }
-        yield()
+        val syncJob = async(Dispatchers.IO) { controller.syncAccountSubscriptions() }
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
         assertTrue(AccountOperationKey.SUBSCRIPTIONS in controller.state.value.activeOperations)
 
         controller.signOut()
-        vm.clearHomeCache("google:userA@example.com")
+        vm.clearHomeCache(aKey)
+        release.countDown()
         assertTrue(syncJob.await().isFailure)
         assertTrue(subStore.replaced.isEmpty())
-        assertTrue(subStore.cleared.contains("userA@example.com"))
+        assertTrue(subStore.cleared.contains(aKey))
 
         val sessionB = YouTubeCookieFileParser.parse(E2eFixtures.netscapeCookiesTxt(sapisid = "s07-sap"), 1_700_000_000L)
         harness.requireSapisidAuth("s07-sap")
+        harness.setHandler("POST", "/youtubei/v1/browse") {
+            E2eHttpHarness.MockResponse.json(E2eFixtures.innerTubeBrowseJson(emptyList()))
+        }
         harness.enqueue("GET", "/", E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)))
-        harness.enqueueJson("POST", "/youtubei/v1/browse", E2eFixtures.innerTubeBrowseJson(emptyList()))
         assertTrue(controller.importBrowserSession(sessionB).isSuccess)
         val bKey = controller.state.value.browserLibraryKey
         assertTrue(controller.createPlaylist("Blocked For Browser").isFailure)

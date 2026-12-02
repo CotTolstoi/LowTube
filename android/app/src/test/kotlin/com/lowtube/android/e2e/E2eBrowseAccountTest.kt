@@ -16,21 +16,13 @@ import com.lowtube.android.data.AccountSessionController
 import com.lowtube.android.data.AccountSessionState
 import com.lowtube.android.data.AccountStrings
 import com.lowtube.android.data.AccountSubscriptionStore
-import com.lowtube.android.data.AuthTokenResult
 import com.lowtube.android.data.BrowserSessionStorage
 import com.lowtube.android.data.DownloadStreamPreferences
-import com.lowtube.android.data.GoogleAccountProfile
-import com.lowtube.android.data.GoogleAuthGateway
-import com.lowtube.android.data.GoogleProfileAvatarPolicy
-import com.lowtube.android.data.GoogleSignInResult
-import com.lowtube.android.data.InMemoryAccountPreferencesStore
 import com.lowtube.android.data.InnerTubeSearchRepository
-import com.lowtube.android.data.PlayServicesGoogleAuthGateway
 import com.lowtube.android.data.PlaybackBufferPreferences
 import com.lowtube.android.data.PlaybackDecoderMode
 import com.lowtube.android.data.PlaybackStreamPreferences
 import com.lowtube.android.data.SearchHistoryPolicy
-import com.lowtube.android.data.SharedPreferencesAccountPreferencesStore
 import com.lowtube.android.data.SubscriptionFeedRefreshPolicy
 import com.lowtube.android.data.UiScaleOptions
 import com.lowtube.android.data.YouTubeAccountHistoryRepository
@@ -38,7 +30,6 @@ import com.lowtube.android.data.YouTubeBrowserCookie
 import com.lowtube.android.data.YouTubeBrowserSession
 import com.lowtube.android.data.YouTubeBrowserSessionExpiredException
 import com.lowtube.android.data.YouTubeCookieFileParser
-import com.lowtube.android.data.YouTubeDataApiRepository
 import com.lowtube.android.data.retryAfterSeconds
 import com.lowtube.android.model.ChannelHeader
 import com.lowtube.android.model.ChannelTabKind
@@ -142,48 +133,6 @@ class E2eBrowseAccountTest {
         ): SearchPage = onRecommend(language, topic, discoveryLanguage, continuation)
     }
 
-    private class FakeAuthGateway(
-        var signInHandler: suspend (Boolean) -> GoogleSignInResult = {
-            GoogleSignInResult.Success(
-                GoogleAccountProfile(
-                    subject = "sub-e2e-1",
-                    email = "e2e@example.com",
-                    displayName = "E2E User",
-                    pictureUrl = "https://lh3.googleusercontent.com/a/e2e",
-                ),
-            )
-        },
-        var authorizeHandler: suspend (String, String?) -> AuthTokenResult = { _, _ ->
-            AuthTokenResult.Success("tok-e2e-1")
-        },
-        var signOutHandler: suspend (String?) -> Unit = {},
-    ) : GoogleAuthGateway {
-        val signInCalls = mutableListOf<Boolean>()
-        val requestedScopes = mutableListOf<Pair<String, String?>>()
-        val signOutEmails = mutableListOf<String?>()
-
-        override suspend fun signIn(
-            activityContext: android.content.Context?,
-            filterByAuthorized: Boolean,
-        ): GoogleSignInResult {
-            signInCalls += filterByAuthorized
-            return signInHandler(filterByAuthorized)
-        }
-
-        override suspend fun authorizeYouTubeScope(scope: String): AuthTokenResult =
-            authorizeYouTubeScope(scope, null)
-
-        override suspend fun authorizeYouTubeScope(scope: String, accountEmail: String?): AuthTokenResult {
-            requestedScopes += scope to accountEmail
-            return authorizeHandler(scope, accountEmail)
-        }
-
-        override suspend fun signOut(currentEmail: String?) {
-            signOutEmails += currentEmail
-            signOutHandler(currentEmail)
-        }
-    }
-
     private class FakeBrowserSessionStorage(
         var stored: YouTubeBrowserSession? = null,
     ) : BrowserSessionStorage {
@@ -246,15 +195,11 @@ class E2eBrowseAccountTest {
     }
 
     private fun newController(
-        authGateway: FakeAuthGateway = FakeAuthGateway(),
         browserStore: FakeBrowserSessionStorage = FakeBrowserSessionStorage(),
         subStore: FakeSubscriptionStore = FakeSubscriptionStore(),
         msgStore: FakeMessageStore = FakeMessageStore(),
-        prefsStore: InMemoryAccountPreferencesStore = InMemoryAccountPreferencesStore(),
         nowSeconds: () -> Long = { 1_700_000_000L },
-        resolutionHandler: (suspend (AuthTokenResult.ResolutionRequired) -> AuthTokenResult)? = null,
     ): AccountSessionController {
-        val dataApi = YouTubeDataApiRepository(harness.baseUrl())
         val historyApi = YouTubeAccountHistoryRepository(
             baseUrl = harness.baseUrl(),
             client = httpClient,
@@ -262,19 +207,14 @@ class E2eBrowseAccountTest {
             nowMs = { nowSeconds() * 1000L },
         )
         return AccountSessionController(
-            authGateway = authGateway,
-            dataApiRepo = dataApi,
             accountHistoryRepo = historyApi,
             browserSessionStore = browserStore,
             libraryRepo = subStore,
             messageStore = msgStore,
-            preferencesStore = prefsStore,
             stringsProvider = { AccountStrings() },
             languageProvider = { "en" },
-            googleSignInConfigured = true,
             ioDispatcher = dispatcher,
             nowSeconds = nowSeconds,
-            resolutionHandler = resolutionHandler,
         )
     }
 
@@ -444,15 +384,7 @@ class E2eBrowseAccountTest {
 
     @Test
     fun t2_f01_accountKeyPriority() {
-        val both = AccountSessionState(
-            googleEmail = "user@example.com",
-            browserSessionConnected = true,
-            browserLibraryKey = "browser:1234567890abcdef",
-        )
-        assertEquals("user@example.com", both.activeLibraryAccountKey)
-
         val browserOnly = AccountSessionState(
-            googleEmail = "",
             browserSessionConnected = true,
             browserLibraryKey = "browser:1234567890abcdef",
         )
@@ -466,16 +398,6 @@ class E2eBrowseAccountTest {
     // =========================================================================
     // F02 — First-Run Setup Wizard (5 Tier 1 + 5 Tier 2)
     // =========================================================================
-
-    @Test
-    fun t1_f02_firstRunMsgLifecycle() {
-        val controller = newController()
-        assertEquals("", controller.state.value.firstRunYouTubeMessage)
-        controller.setFirstRunMessage("Connected 5")
-        assertEquals("Connected 5", controller.state.value.firstRunYouTubeMessage)
-        controller.clearFirstRunMessage()
-        assertEquals("", controller.state.value.firstRunYouTubeMessage)
-    }
 
     @Test
     fun t1_f02_playbackHeightsValid() {
@@ -917,37 +839,28 @@ class E2eBrowseAccountTest {
 
     @Test
     fun t1_f05_subOpsDecoupledLocks() = runTest {
-        val subsGate = CompletableDeferred<AuthTokenResult>()
-        val homeGate = CompletableDeferred<AuthTokenResult>()
-        val auth = FakeAuthGateway(
-            authorizeHandler = { scope, _ ->
-                if (scope == PlayServicesGoogleAuthGateway.YOUTUBE_READONLY_SCOPE && !subsGate.isCompleted) {
-                    subsGate.await()
-                } else {
-                    homeGate.await()
-                }
-            },
-        )
-        val prefs = InMemoryAccountPreferencesStore(
-            mapOf(
-                SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL to "e2e@example.com",
-                SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_NAME to "E2E",
-            ),
-        )
-        val controller = newController(authGateway = auth, prefsStore = prefs)
-        val subJob = async { controller.syncAccountSubscriptions() }
-        yield()
+        val subsEntered = java.util.concurrent.CountDownLatch(1)
+        val homeEntered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        harness.setHandler("GET", "/") { E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)) }
+        harness.setHandler("POST", "/youtubei/v1/browse") { req ->
+            if (req.body.contains("FEchannels")) subsEntered.countDown() else homeEntered.countDown()
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            E2eHttpHarness.MockResponse.json(E2eFixtures.innerTubeBrowseJson(emptyList()), status = 404)
+        }
+        val controller = newController(browserStore = FakeBrowserSessionStorage(testBrowserSession()))
+        val subJob = async(Dispatchers.IO) { controller.syncAccountSubscriptions() }
+        assertTrue(subsEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
         assertTrue(AccountOperationKey.SUBSCRIPTIONS in controller.state.value.activeOperations)
 
-        val homeJob = async { controller.loadPersonalizedHome() }
-        yield()
+        val homeJob = async(Dispatchers.IO) { controller.loadPersonalizedHome() }
+        assertTrue(homeEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
         assertEquals(
             setOf(AccountOperationKey.SUBSCRIPTIONS, AccountOperationKey.HOME),
             controller.state.value.activeOperations,
         )
 
-        subsGate.complete(AuthTokenResult.Cancelled("subs cancelled"))
-        homeGate.complete(AuthTokenResult.Cancelled("home cancelled"))
+        release.countDown()
         assertTrue(subJob.await().isFailure)
         assertTrue(homeJob.await().isFailure)
         assertTrue(controller.state.value.activeOperations.isEmpty())
@@ -958,23 +871,14 @@ class E2eBrowseAccountTest {
         val session = testBrowserSession()
         val browserStore = FakeBrowserSessionStorage(session)
         val subStore = FakeSubscriptionStore()
-        val prefs = InMemoryAccountPreferencesStore(
-            mapOf(
-                SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL to "google-user@example.com",
-                SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_NAME to "Google User",
-            ),
-        )
-        val auth = FakeAuthGateway()
-        val controller = newController(authGateway = auth, browserStore = browserStore, subStore = subStore, prefsStore = prefs)
+        val controller = newController(browserStore = browserStore, subStore = subStore)
         val expectedBrowserKey = session.libraryKey(1_700_000_000L)
-        assertEquals("google-user@example.com", controller.state.value.activeLibraryAccountKey)
+        assertEquals(expectedBrowserKey, controller.state.value.activeLibraryAccountKey)
         assertEquals(expectedBrowserKey, controller.state.value.browserLibraryKey)
 
         controller.signOut()
-        assertTrue(subStore.clearedKeys.contains("google-user@example.com"))
         assertTrue(subStore.clearedKeys.contains(expectedBrowserKey))
         assertEquals(1, browserStore.clearCount)
-        assertEquals(listOf("google-user@example.com"), auth.signOutEmails)
         assertNull(controller.state.value.activeLibraryAccountKey)
     }
 
@@ -1011,29 +915,6 @@ class E2eBrowseAccountTest {
     }
 
     @Test
-    fun t2_f05_subsApiHttpErrorMapped() = runTest {
-        val repo = YouTubeDataApiRepository(harness.baseUrl())
-        val expected = mapOf(
-            401 to "YouTube authorization expired. Sync again to renew access.",
-            403 to "YouTube denied access. Check API availability and the youtube.readonly permission.",
-            404 to "The YouTube subscriptions endpoint is unavailable.",
-        )
-        expected.forEach { (code, msg) ->
-            harness.clearRequests()
-            harness.enqueueJson("GET", "/youtube/v3/subscriptions", E2eFixtures.apiErrorJson("err", "fail"), status = code)
-            try {
-                repo.subscriptions("tok-sub")
-                fail("Expected IOException for HTTP $code")
-            } catch (e: IOException) {
-                assertEquals(msg, e.message)
-            }
-            val req = harness.lastRequest("/youtube/v3/subscriptions")
-            assertNotNull(req)
-            assertEquals("Bearer tok-sub", req!!.header("authorization"))
-        }
-    }
-
-    @Test
     fun t2_f05_atom503RetryAfterClamp() {
         harness.enqueueServiceUnavailable("GET", "/feeds/videos.xml", "99999")
         harness.enqueueRateLimited("GET", "/feeds/videos.xml", "0")
@@ -1050,18 +931,22 @@ class E2eBrowseAccountTest {
 
     @Test
     fun t2_f05_e03SignOutCancelsSync() = runTest {
-        val gate = CompletableDeferred<AuthTokenResult>()
-        val auth = FakeAuthGateway(authorizeHandler = { _, _ -> gate.await() })
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        harness.enqueue("GET", "/", E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)))
+        harness.setHandler("POST", "/youtubei/v1/browse") {
+            entered.countDown()
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            E2eHttpHarness.MockResponse.json(E2eFixtures.innerTubeBrowseJson(emptyList()))
+        }
         val subStore = FakeSubscriptionStore()
-        val prefs = InMemoryAccountPreferencesStore(
-            mapOf(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL to "e2e@example.com"),
-        )
-        val controller = newController(authGateway = auth, subStore = subStore, prefsStore = prefs)
-        val syncJob = async { controller.syncAccountSubscriptions() }
-        yield()
+        val controller = newController(browserStore = FakeBrowserSessionStorage(testBrowserSession()), subStore = subStore)
+        val syncJob = async(Dispatchers.IO) { controller.syncAccountSubscriptions() }
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
         assertTrue(AccountOperationKey.SUBSCRIPTIONS in controller.state.value.activeOperations)
 
         controller.signOut()
+        release.countDown()
         val syncResult = syncJob.await()
         assertTrue(syncResult.isFailure)
         assertEquals("The YouTube account changed before the request finished.", syncResult.exceptionOrNull()?.message)
@@ -1074,20 +959,23 @@ class E2eBrowseAccountTest {
         val guestController = newController()
         val guestResult = guestController.syncAccountSubscriptions()
         assertTrue(guestResult.isFailure)
-        assertTrue(guestResult.exceptionOrNull()!!.message!!.contains("Sign in"))
+        assertTrue(guestResult.exceptionOrNull()!!.message!!.contains("Import a YouTube browser session"))
 
-        val gate = CompletableDeferred<AuthTokenResult>()
-        val auth = FakeAuthGateway(authorizeHandler = { _, _ -> gate.await() })
-        val prefs = InMemoryAccountPreferencesStore(
-            mapOf(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL to "e2e@example.com"),
-        )
-        val controller = newController(authGateway = auth, prefsStore = prefs)
-        val first = async { controller.syncAccountSubscriptions() }
-        yield()
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        harness.enqueue("GET", "/", E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)))
+        harness.setHandler("POST", "/youtubei/v1/browse") {
+            entered.countDown()
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            E2eHttpHarness.MockResponse.json(E2eFixtures.innerTubeBrowseJson(emptyList()))
+        }
+        val controller = newController(browserStore = FakeBrowserSessionStorage(testBrowserSession()))
+        val first = async(Dispatchers.IO) { controller.syncAccountSubscriptions() }
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
         val dup = controller.syncAccountSubscriptions()
         assertTrue(dup.isFailure)
         assertEquals("This YouTube account request is already in progress.", dup.exceptionOrNull()?.message)
-        gate.complete(AuthTokenResult.Cancelled("done"))
+        release.countDown()
         first.await()
     }
 
@@ -1160,26 +1048,21 @@ class E2eBrowseAccountTest {
     }
 
     @Test
-    fun t1_f06_channelSubScopeAndUrl() = runTest {
+    fun t1_f06_channelSubMutation() = runTest {
         val chId = "UC1234567890123456789012"
-        harness.requireBearerToken("tok-manage")
-        val auth = FakeAuthGateway(authorizeHandler = { _, _ -> AuthTokenResult.Success("tok-manage") })
+        harness.requireSapisidAuth("e2e-sap-token")
+        harness.enqueue("GET", "/", E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)))
+        harness.enqueueJson("POST", "/youtubei/v1/subscription/unsubscribe", """{}""")
         val subStore = FakeSubscriptionStore()
-        val prefs = InMemoryAccountPreferencesStore(
-            mapOf(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL to "e2e@example.com"),
-        )
-        val controller = newController(authGateway = auth, subStore = subStore, prefsStore = prefs)
+        val session = testBrowserSession()
+        val browserKey = session.libraryKey(1_700_000_000L)
+        val controller = newController(browserStore = FakeBrowserSessionStorage(session), subStore = subStore)
         val result = controller.changeSubscription(chId, subscribe = false)
-        assertTrue(result.isFailure)
-        assertEquals(listOf(PlayServicesGoogleAuthGateway.YOUTUBE_MANAGE_SCOPE to "e2e@example.com"), auth.requestedScopes)
-        val req = harness.lastRequest("/youtube/v3/subscriptions")
+        assertTrue(result.isSuccess)
+        val req = harness.lastRequest("/youtubei/v1/subscription/unsubscribe")
         assertNotNull(req)
-        assertEquals("GET", req!!.method)
-        assertEquals("id,snippet", req.queryParam("part"))
-        assertEquals("true", req.queryParam("mine"))
-        assertEquals(chId, req.queryParam("forChannelId"))
-        assertEquals("Bearer tok-manage", req.header("authorization"))
-        assertTrue(subStore.updated.isEmpty())
+        assertEquals("POST", req!!.method)
+        assertEquals(listOf(Triple(browserKey, chId, false)), subStore.updated)
     }
 
     @Test
@@ -1215,49 +1098,19 @@ class E2eBrowseAccountTest {
 
     @Test
     fun t2_f06_invalidChannelIdCheck() = runTest {
-        val repo = YouTubeDataApiRepository(harness.baseUrl())
+        val controller = newController(browserStore = FakeBrowserSessionStorage(testBrowserSession()))
         listOf("UC123", "AB1234567890123456789012", "").forEach { bad ->
-            try {
-                repo.setSubscription("tok", bad, subscribe = true)
-                fail("Expected IllegalArgumentException for $bad")
-            } catch (_: IllegalArgumentException) {
-                // expected
-            }
+            assertTrue("Expected failure for $bad", controller.changeSubscription(bad, subscribe = true).isFailure)
         }
         assertTrue(harness.recordedRequests.isEmpty())
     }
 
     @Test
-    fun t2_f06_unsub403And404Mapped() = runTest {
-        val repo = YouTubeDataApiRepository(harness.baseUrl())
-        val chId = "UC1234567890123456789012"
-        harness.enqueueForbidden("GET", "/youtube/v3/subscriptions")
-        try {
-            repo.setSubscription("tok", chId, subscribe = false)
-            fail("Expected IOException for 403")
-        } catch (e: IOException) {
-            assertEquals(
-                "YouTube denied this subscription change. Check account permission and YouTube API access.",
-                e.message,
-            )
-        }
-        harness.enqueueJson("GET", "/youtube/v3/subscriptions", E2eFixtures.apiErrorJson("notFound", "missing"), 404)
-        try {
-            repo.setSubscription("tok", chId, subscribe = false)
-            fail("Expected IOException for 404")
-        } catch (e: IOException) {
-            assertEquals("This YouTube subscription could not be found. Sync and try again.", e.message)
-        }
-    }
-
-    @Test
     fun t2_f06_changeSubUnauthGuard() = runTest {
-        val auth = FakeAuthGateway()
-        val controller = newController(authGateway = auth)
+        val controller = newController()
         val result = controller.changeSubscription("UC1234567890123456789012", subscribe = true)
         assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull()!!.message!!.contains("Sign in"))
-        assertTrue(auth.requestedScopes.isEmpty())
+        assertTrue(result.exceptionOrNull()!!.message!!.contains("Import a YouTube browser session"))
         assertTrue(harness.recordedRequests.isEmpty())
     }
 
@@ -1321,19 +1174,6 @@ class E2eBrowseAccountTest {
     }
 
     @Test
-    fun t1_f07_removeItemLoopbackHttp() = runTest {
-        harness.requireBearerToken("tok-ov")
-        harness.enqueue("DELETE", "/youtube/v3/playlistItems", E2eHttpHarness.MockResponse.empty(204))
-        val repo = YouTubeDataApiRepository(harness.baseUrl())
-        repo.removePlaylistItem("tok-ov", "PL1234567890", "UExITEM1")
-        val req = harness.lastRequest("/youtube/v3/playlistItems")
-        assertNotNull(req)
-        assertEquals("DELETE", req!!.method)
-        assertEquals("UExITEM1", req.queryParam("id"))
-        assertEquals("Bearer tok-ov", req.header("authorization"))
-    }
-
-    @Test
     fun t2_f07_e05UnavailableNoThumb() {
         listOf("unavailable", "playlist", "channel").forEach { kind ->
             assertEquals("", VideoThumbnailPolicy.resolve(sampleVideo(kind = kind, thumbnailUrl = "")))
@@ -1344,27 +1184,6 @@ class E2eBrowseAccountTest {
     fun t2_f07_e05BadVideoIdNoThumb() {
         listOf("", "short", "too_long_video_id", "bad!char@12").forEach { badId ->
             assertEquals("", VideoThumbnailPolicy.resolve(sampleVideo(id = badId, thumbnailUrl = "")))
-        }
-    }
-
-    @Test
-    fun t2_f07_e05RemoveItemNotFound() = runTest {
-        val repo = YouTubeDataApiRepository(harness.baseUrl())
-        val cases = listOf(
-            404 to "playlistItemNotFound" to "This playlist item is no longer available. Reload the playlist.",
-            400 to "playlistOperationUnsupported" to "YouTube does not allow removing items from this playlist.",
-            401 to "authError" to "YouTube authorization expired. Try removing the item again.",
-            403 to "forbidden" to "YouTube denied access to remove this playlist item.",
-        )
-        cases.forEach { (statusReason, expectedMsg) ->
-            val (code, reason) = statusReason
-            harness.enqueueJson("DELETE", "/youtube/v3/playlistItems", E2eFixtures.apiErrorJson(reason, reason), status = code)
-            try {
-                repo.removePlaylistItem("tok-ov", "PL1234567890", "UExITEM1")
-                fail("Expected IOException for $code/$reason")
-            } catch (e: IOException) {
-                assertEquals(expectedMsg, e.message)
-            }
         }
     }
 
@@ -1388,49 +1207,26 @@ class E2eBrowseAccountTest {
     // =========================================================================
 
     @Test
-    fun t1_f08_deletePlaylistLoopback() = runTest {
-        harness.requireBearerToken("tok-pl")
-        harness.enqueue("DELETE", "/youtube/v3/playlists", E2eHttpHarness.MockResponse.empty(204))
-        val repo = YouTubeDataApiRepository(harness.baseUrl())
-        repo.deletePlaylist("tok-pl", "PLroadtrip01")
-        val req = harness.lastRequest("/youtube/v3/playlists")
-        assertNotNull(req)
-        assertEquals("DELETE", req!!.method)
-        assertEquals("PLroadtrip01", req.queryParam("id"))
-        assertEquals("Bearer tok-pl", req.header("authorization"))
-    }
-
-    @Test
     fun t1_f08_ctrlDeletePlaylistFlow() = runTest {
-        harness.requireBearerToken("tok-res")
-        harness.enqueue("DELETE", "/youtube/v3/playlists", E2eHttpHarness.MockResponse.empty(204))
-        val auth = FakeAuthGateway(
-            authorizeHandler = { _, _ ->
-                AuthTokenResult.ResolutionRequired(launcher = { AuthTokenResult.Success("tok-res") })
-            },
-        )
-        val prefs = InMemoryAccountPreferencesStore(
-            mapOf(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL to "e2e@example.com"),
-        )
-        val controller = newController(authGateway = auth, prefsStore = prefs)
+        harness.requireSapisidAuth("e2e-sap-token")
+        harness.enqueue("GET", "/", E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)))
+        harness.enqueueJson("POST", "/youtubei/v1/playlist/delete", """{}""")
+        val controller = newController(browserStore = FakeBrowserSessionStorage(testBrowserSession()))
         val res = controller.deletePlaylist("PLctrl012345")
         assertTrue(res.isSuccess)
         assertTrue(controller.state.value.activeOperations.isEmpty())
-        assertEquals("PLctrl012345", harness.lastRequest("/youtube/v3/playlists")?.queryParam("id"))
+        assertTrue(harness.lastRequest("/youtubei/v1/playlist/delete")?.body?.contains("PLctrl012345") == true)
     }
 
     @Test
     fun t1_f08_ctrlRemoveItemFlow() = runTest {
-        harness.requireBearerToken("tok-rm")
-        harness.enqueue("DELETE", "/youtube/v3/playlistItems", E2eHttpHarness.MockResponse.empty(204))
-        val auth = FakeAuthGateway(authorizeHandler = { _, _ -> AuthTokenResult.Success("tok-rm") })
-        val prefs = InMemoryAccountPreferencesStore(
-            mapOf(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL to "e2e@example.com"),
-        )
-        val controller = newController(authGateway = auth, prefsStore = prefs)
+        harness.requireSapisidAuth("e2e-sap-token")
+        harness.enqueue("GET", "/", E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)))
+        harness.enqueueJson("POST", "/youtubei/v1/browse/edit_playlist", """{"status":"STATUS_SUCCEEDED"}""")
+        val controller = newController(browserStore = FakeBrowserSessionStorage(testBrowserSession()))
         val res = controller.removeFromPlaylist("PLctrl012345", "item-77")
         assertTrue(res.isSuccess)
-        assertEquals("item-77", harness.lastRequest("/youtube/v3/playlistItems")?.queryParam("id"))
+        assertTrue(harness.lastRequest("/youtubei/v1/browse/edit_playlist")?.body?.contains("item-77") == true)
     }
 
     @Test
@@ -1450,74 +1246,7 @@ class E2eBrowseAccountTest {
     }
 
     @Test
-    fun t2_f08_e04RejectSystemIds() = runTest {
-        val repo = YouTubeDataApiRepository(harness.baseUrl())
-        listOf("WL", "LL", "FL1234567890").forEach { sysId ->
-            val pl = YouTubePlaylist(sysId, "System", 5)
-            val guards = listOf<suspend () -> Unit>(
-                { repo.deletePlaylist("tok", sysId) },
-                { repo.renamePlaylist("tok", pl, "New") },
-                { repo.setPlaylistPrivacy("tok", pl, "public") },
-                { repo.removePlaylistItem("tok", sysId, "item1") },
-                { repo.movePlaylistItem("tok", sysId, "item1", "dQw4w9WgXcQ", 0) },
-            )
-            guards.forEach { call ->
-                try {
-                    call()
-                    fail("Expected IllegalArgumentException for $sysId")
-                } catch (_: IllegalArgumentException) {
-                    // expected
-                }
-            }
-        }
-        assertTrue(harness.recordedRequests.isEmpty())
-    }
-
-    @Test
-    fun t2_f08_e04RejectBadPrivacyTitle() = runTest {
-        val repo = YouTubeDataApiRepository(harness.baseUrl())
-        val pl = YouTubePlaylist("PL1234567890", "Valid", 1)
-        val guards = listOf<suspend () -> Unit>(
-            { repo.createPrivatePlaylist("tok", "   ") },
-            { repo.createPrivatePlaylist("tok", "a".repeat(151)) },
-            { repo.renamePlaylist("tok", pl, "   ") },
-            { repo.renamePlaylist("tok", pl, "a".repeat(151)) },
-            { repo.setPlaylistPrivacy("tok", pl, "friends") },
-        )
-        guards.forEach { call ->
-            try {
-                call()
-                fail("Expected IllegalArgumentException")
-            } catch (_: IllegalArgumentException) {
-                // expected
-            }
-        }
-        assertTrue(harness.recordedRequests.isEmpty())
-    }
-
-    @Test
-    fun t2_f08_e04RejectBadPosition() = runTest {
-        val repo = YouTubeDataApiRepository(harness.baseUrl())
-        val guards = listOf<suspend () -> Unit>(
-            { repo.movePlaylistItem("tok", "PL1234567890", "item1", "dQw4w9WgXcQ", -1) },
-            { repo.movePlaylistItem("tok", "PL1234567890", "item1", "dQw4w9WgXcQ", 5000) },
-            { repo.movePlaylistItem("tok", "PL1234567890", "bad!id", "dQw4w9WgXcQ", 0) },
-            { repo.addVideoToPlaylist("tok", "PL1234567890", "bad-vid") },
-            { repo.likedVideos("tok", "tok\nbad") },
-        )
-        guards.forEach { call ->
-            try {
-                call()
-                fail("Expected IllegalArgumentException")
-            } catch (_: IllegalArgumentException) {
-                // expected
-            }
-        }
-        assertTrue(harness.recordedRequests.isEmpty())
-    }
-
-    @Test
-    fun t2_f08_e04BrowserBlockedPlCrud() = runTest {
+    fun t2_f08_e04GuestBlockedPlCrud() = runTest {
         val guestCtrl = newController()
         val pl = YouTubePlaylist("PL1234567890", "Test", 1)
         assertTrue(guestCtrl.createPlaylist("X").isFailure)
@@ -1527,43 +1256,9 @@ class E2eBrowseAccountTest {
         assertTrue(guestCtrl.addToPlaylist(pl.id, "dQw4w9WgXcQ").isFailure)
         assertTrue(guestCtrl.removeFromPlaylist(pl.id, "item1").isFailure)
         assertTrue(guestCtrl.movePlaylistItem(pl.id, "item1", "dQw4w9WgXcQ", 0).isFailure)
-
-        val googleCtrl = newController(
-            prefsStore = InMemoryAccountPreferencesStore(
-                mapOf(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL to "e2e@example.com"),
-            ),
-        )
-        assertTrue(googleCtrl.loadWatchLater().isFailure)
-        assertTrue(googleCtrl.editWatchLater("dQw4w9WgXcQ", true).isFailure)
+        assertTrue(guestCtrl.loadWatchLater().isFailure)
+        assertTrue(guestCtrl.editWatchLater("dQw4w9WgXcQ", true).isFailure)
         assertTrue(harness.recordedRequests.isEmpty())
-    }
-
-    @Test
-    fun t2_f08_e05DeletePlaylistErrors() = runTest {
-        val repo = YouTubeDataApiRepository(harness.baseUrl())
-        val deleteErrors = listOf(
-            404 to "playlistNotFound" to "This YouTube playlist is no longer available. Reload the playlist list.",
-            401 to "authError" to "YouTube authorization expired. Try to delete this playlist again.",
-            403 to "forbidden" to "YouTube denied access to change this playlist. Check account permission and YouTube API access.",
-            500 to "backendError" to "YouTube could not delete this playlist (HTTP 500). Try again later.",
-        )
-        deleteErrors.forEach { (statusReason, expectedMsg) ->
-            val (code, reason) = statusReason
-            harness.enqueueJson("DELETE", "/youtube/v3/playlists", E2eFixtures.apiErrorJson(reason, reason), status = code)
-            try {
-                repo.deletePlaylist("tok-pl", "PLroadtrip01")
-                fail("Expected IOException for $code")
-            } catch (e: IOException) {
-                assertEquals(expectedMsg, e.message)
-            }
-        }
-        harness.enqueueUnauthorized("GET", "/youtube/v3/videos")
-        try {
-            repo.likedVideos("tok-pl")
-            fail("Expected IOException for likedVideos 401")
-        } catch (e: IOException) {
-            assertEquals("YouTube authorization expired. Sync again to renew access.", e.message)
-        }
     }
 
     // =========================================================================
@@ -1794,46 +1489,6 @@ class E2eBrowseAccountTest {
     }
 
     @Test
-    fun t1_f18_googleSignInAndFallback() = runTest {
-        val auth = FakeAuthGateway(
-            signInHandler = { filterByAuthorized ->
-                if (filterByAuthorized) {
-                    GoogleSignInResult.NoCredential
-                } else {
-                    GoogleSignInResult.Success(
-                        GoogleAccountProfile(
-                            subject = "sub-2",
-                            email = "user2@example.com",
-                            displayName = "User Two",
-                            pictureUrl = "https://lh3.googleusercontent.com/a/avatar2",
-                        ),
-                    )
-                }
-            },
-        )
-        val prefs = InMemoryAccountPreferencesStore()
-        val msgStore = FakeMessageStore()
-        val controller = newController(authGateway = auth, msgStore = msgStore, prefsStore = prefs)
-        val res = controller.signInWithGoogle()
-        assertTrue(res.isSuccess)
-        assertEquals(listOf(true, false), auth.signInCalls)
-        assertEquals("user2@example.com", controller.state.value.googleEmail)
-        assertEquals("https://lh3.googleusercontent.com/a/avatar2", controller.state.value.googlePictureUrl)
-        assertEquals("user2@example.com", prefs.getString(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL))
-        assertEquals(AccountStrings().profileLocalNote, msgStore.text)
-    }
-
-    @Test
-    fun t1_f18_revokeAccessLoopback() = runTest {
-        harness.enqueue("POST", "/revoke", E2eHttpHarness.MockResponse.empty(200))
-        harness.enqueue("POST", "/revoke", E2eHttpHarness.MockResponse.text("invalid_token", status = 400))
-        val repo = YouTubeDataApiRepository(harness.baseUrl())
-        assertTrue(repo.revokeAccess("rev-tok-1"))
-        assertEquals("token=rev-tok-1", harness.lastRequest("/revoke")?.body)
-        assertFalse(repo.revokeAccess("rev-tok-bad"))
-    }
-
-    @Test
     fun t1_f18_homeCacheAccountIso() = runTest {
         var calls = 0
         val vm = SearchViewModel(fakeRepo { _, _, _, _ ->
@@ -1842,12 +1497,12 @@ class E2eBrowseAccountTest {
         })
         vm.loadHome("en", cacheNamespace = "guest")
         vm.loadHome("en", cacheNamespace = "browser:abc123")
-        vm.loadHome("en", cacheNamespace = "google:u@example.com")
+        vm.loadHome("en", cacheNamespace = "browser:def456")
         assertEquals(3, calls)
 
         vm.clearHomeCache("browser:abc123")
         vm.loadHome("en", cacheNamespace = "guest")
-        vm.loadHome("en", cacheNamespace = "google:u@example.com")
+        vm.loadHome("en", cacheNamespace = "browser:def456")
         assertEquals(3, calls)
 
         vm.loadHome("en", cacheNamespace = "browser:abc123")
@@ -1913,118 +1568,31 @@ class E2eBrowseAccountTest {
     }
 
     @Test
-    fun t2_f18_preNetworkGuardsAndAvtr() = runTest {
-        val repo = YouTubeDataApiRepository(harness.baseUrl())
-        assertFalse(repo.revokeAccess("   "))
-        assertFalse(repo.revokeAccess("x".repeat(8193)))
-
-        val guards = listOf<suspend () -> Unit>(
-            { repo.rateVideo("tok", "bad-id", "LIKE") },
-            { repo.rateVideo("tok", "dQw4w9WgXcQ", "LOVE") },
-            { repo.postVideoComment("tok", "dQw4w9WgXcQ", "UC1234567890123456789012", "   ") },
-            { repo.postVideoComment("tok", "dQw4w9WgXcQ", "UC1234567890123456789012", "a".repeat(10001)) },
-            { repo.postCommentReply("tok", "bad!thread", "hi") },
-            { repo.postCommentReply("tok", "Ugx123", "   ") },
-        )
-        guards.forEach { call ->
-            try {
-                call()
-                fail("Expected IllegalArgumentException")
-            } catch (_: IllegalArgumentException) {
-                // expected
-            }
-        }
-        assertTrue(harness.recordedRequests.isEmpty())
-
-        assertEquals(
-            "https://lh3.googleusercontent.com/a/ok",
-            GoogleProfileAvatarPolicy.validate("https://lh3.googleusercontent.com/a/ok"),
-        )
-        listOf(
-            "http://lh3.googleusercontent.com/a/ok",
-            "https://evil.example.com/a/ok",
-            "https://user:pass@lh3.googleusercontent.com/a/ok",
-            "https://lh3.googleusercontent.com:8443/a/ok",
-        ).forEach { badUrl ->
-            assertEquals("", GoogleProfileAvatarPolicy.validate(badUrl))
-        }
-    }
-
-    @Test
-    fun t2_f18_authCancelAndResolution() = runTest {
-        val signInGate = CompletableDeferred<GoogleSignInResult>()
-        val auth = FakeAuthGateway(
-            signInHandler = { signInGate.await() },
-            authorizeHandler = { _, _ -> AuthTokenResult.Cancelled("User denied consent") },
-        )
-        val ctrl = newController(authGateway = auth)
-        val firstSignIn = async { ctrl.signInWithGoogle() }
-        yield()
-        assertTrue(ctrl.state.value.googleSignInBusy)
-        val dupSignIn = ctrl.signInWithGoogle()
-        assertTrue(dupSignIn.isFailure)
-        signInGate.complete(GoogleSignInResult.Cancelled)
-        assertTrue(firstSignIn.await().isFailure)
-        assertEquals(AccountStrings().signInCancelled, ctrl.state.value.statusNotice)
-
-        auth.signInHandler = { GoogleSignInResult.NoCredential }
-        assertTrue(ctrl.signInWithGoogle().isFailure)
-        assertEquals(AccountStrings().signInNoCredential, ctrl.state.value.statusNotice)
-
-        auth.signInHandler = { GoogleSignInResult.Error("Play Services error") }
-        assertTrue(ctrl.signInWithGoogle().isFailure)
-        assertEquals("Play Services error", ctrl.state.value.authDiagnostics)
-
-        auth.signInHandler = {
-            GoogleSignInResult.Success(GoogleAccountProfile("sub", "u@example.com", "User"))
-        }
-        assertTrue(ctrl.signInWithGoogle().isSuccess)
-        val cancelOp = ctrl.deletePlaylist("PL1234567890")
-        assertTrue(cancelOp.isFailure)
-        assertEquals("User denied consent", ctrl.state.value.authDiagnostics)
-
-        auth.authorizeHandler = { _, _ -> AuthTokenResult.ResolutionRequired() }
-        val noLauncherOp = ctrl.deletePlaylist("PL1234567890")
-        assertTrue(noLauncherOp.isFailure)
-        assertEquals("YouTube permission request was cancelled.", noLauncherOp.exceptionOrNull()?.message)
-        assertEquals("YouTube permission resolution is unavailable.", ctrl.state.value.authDiagnostics)
-
-        auth.authorizeHandler = { _, _ ->
-            AuthTokenResult.ResolutionRequired(launcher = { AuthTokenResult.ResolutionRequired() })
-        }
-        val unresolvedOp = ctrl.deletePlaylist("PL1234567890")
-        assertTrue(unresolvedOp.isFailure)
-        assertEquals("YouTube permission resolution was not completed.", unresolvedOp.exceptionOrNull()?.message)
-    }
-
-    @Test
     fun t2_f18_e03SignOutIdentityRace() = runTest {
-        harness.enqueue("POST", "/revoke", E2eHttpHarness.MockResponse.empty(200))
-        val gate = CompletableDeferred<AuthTokenResult>()
-        val repo = YouTubeDataApiRepository(harness.baseUrl())
-        val auth = FakeAuthGateway(
-            authorizeHandler = { _, _ -> gate.await() },
-            signOutHandler = { email ->
-                if (email != null) repo.revokeAccess("rev-tok-signout")
-            },
-        )
-        val prefs = InMemoryAccountPreferencesStore(
-            mapOf(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL to "race@example.com"),
-        )
-        val controller = newController(authGateway = auth, prefsStore = prefs)
+        val session = testBrowserSession()
+        val key = session.libraryKey(1_700_000_000L)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        harness.enqueue("GET", "/", E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)))
+        harness.setHandler("POST", "/youtubei/v1/playlist/delete") {
+            entered.countDown()
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            E2eHttpHarness.MockResponse.json("""{}""")
+        }
+        val controller = newController(browserStore = FakeBrowserSessionStorage(session))
         val vm = SearchViewModel(fakeRepo { _, _, _, _ -> SearchPage(listOf(sampleVideo("raceVid0001")), null) })
-        vm.loadHome("en", cacheNamespace = "google:race@example.com")
+        vm.loadHome("en", cacheNamespace = key)
 
-        val deleteJob = async { controller.deletePlaylist("PLrace012345") }
-        yield()
+        val deleteJob = async(Dispatchers.IO) { controller.deletePlaylist("PLrace012345") }
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
         assertTrue(AccountOperationKey.PLAYLISTS in controller.state.value.activeOperations)
 
         controller.signOut()
-        vm.clearHomeCache("google:race@example.com")
+        vm.clearHomeCache(key)
+        release.countDown()
         val deleteResult = deleteJob.await()
         assertTrue(deleteResult.isFailure)
         assertEquals("The YouTube account changed before the request finished.", deleteResult.exceptionOrNull()?.message)
         assertTrue(controller.state.value.activeOperations.isEmpty())
-        assertEquals("token=rev-tok-signout", harness.lastRequest("/revoke")?.body)
     }
 }

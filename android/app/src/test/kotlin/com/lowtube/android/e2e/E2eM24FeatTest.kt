@@ -16,14 +16,9 @@ import com.lowtube.android.data.AccountMessageStore
 import com.lowtube.android.data.AccountSessionController
 import com.lowtube.android.data.AccountStrings
 import com.lowtube.android.data.AccountSubscriptionStore
-import com.lowtube.android.data.AuthTokenResult
 import com.lowtube.android.data.BrowserSessionStorage
 import com.lowtube.android.data.DoubleTapSeekOptions
 import com.lowtube.android.data.DownloadRepository
-import com.lowtube.android.data.GoogleAccountProfile
-import com.lowtube.android.data.GoogleAuthGateway
-import com.lowtube.android.data.GoogleSignInResult
-import com.lowtube.android.data.InMemoryAccountPreferencesStore
 import com.lowtube.android.data.InnerTubeSearchRepository
 import com.lowtube.android.data.PlaybackStreamPreferences
 import com.lowtube.android.data.PlaybackSubtitlePreferences
@@ -32,7 +27,6 @@ import com.lowtube.android.data.SettingsTransferRepository
 import com.lowtube.android.data.YouTubeAccountHistoryRepository
 import com.lowtube.android.data.YouTubeBrowserCookie
 import com.lowtube.android.data.YouTubeBrowserSession
-import com.lowtube.android.data.YouTubeDataApiRepository
 import com.lowtube.android.model.ChannelAboutInfo
 import com.lowtube.android.model.ChannelBrowsePage
 import com.lowtube.android.model.ChannelHeader
@@ -178,9 +172,17 @@ class E2eM24FeatTest {
         url = "https://www.youtube.com/watch?v=$id",
     )
 
+    private fun connectedBrowserSession() = YouTubeBrowserSession(
+        cookies = listOf(
+            YouTubeBrowserCookie(".youtube.com", "/", "SAPISID", "sapi-m4", 1_900_000_000L, true),
+            YouTubeBrowserCookie(".youtube.com", "/", "LOGIN_INFO", "login-m4", 1_900_000_000L, true),
+            YouTubeBrowserCookie(".youtube.com", "/", "SID", "sid-m4", 1_900_000_000L, true),
+        ),
+    )
+
     private fun newTestController(
         harness: E2eHttpHarness,
-        auth: FakeAuth = FakeAuth(),
+        browserSession: YouTubeBrowserSession? = null,
     ): AccountSessionController {
         val client = OkHttpClient.Builder()
             .connectTimeout(5, TimeUnit.SECONDS)
@@ -188,21 +190,17 @@ class E2eM24FeatTest {
             .followRedirects(false)
             .build()
         return AccountSessionController(
-            authGateway = auth,
-            dataApiRepo = YouTubeDataApiRepository(harness.baseUrl(), client = client),
             accountHistoryRepo = YouTubeAccountHistoryRepository(
                 baseUrl = harness.baseUrl(),
                 client = client,
                 pageParser = InnerTubeSearchRepository(context = null),
                 nowMs = { 1_700_000_000_000L },
             ),
-            browserSessionStore = FakeBrowserStore(),
+            browserSessionStore = FakeBrowserStore().apply { session = browserSession },
             libraryRepo = FakeSubStore(),
             messageStore = FakeMsgStore(),
-            preferencesStore = InMemoryAccountPreferencesStore(),
             stringsProvider = { AccountStrings() },
             languageProvider = { "en" },
-            googleSignInConfigured = true,
             ioDispatcher = Dispatchers.IO,
             nowSeconds = { 1_700_000_000L },
         )
@@ -883,31 +881,13 @@ class E2eM24FeatTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun t1_m3_likedPaging() = runTest {
-        val h = newHarness()
-        val auth = FakeAuth(GoogleAccountProfile("u1", "u1@example.com", "User"))
-        val ctrl = newTestController(h, auth)
-        ctrl.signInWithGoogle()
-        h.enqueue("GET", "/youtube/v3/videos", E2eHttpHarness.MockResponse.json("""{"items":[{"id":"dQw4w9WgXcQ","snippet":{"title":"Liked 1"},"contentDetails":{"duration":"PT1M5S"}}],"nextPageToken":"ll-p2"}"""))
-        val p1 = ctrl.loadLikedVideos(null).getOrThrow()
-        assertEquals(listOf("dQw4w9WgXcQ"), p1.items.map { it.id })
-        assertEquals("ll-p2", p1.continuation)
-        h.enqueue("GET", "/youtube/v3/videos", E2eHttpHarness.MockResponse.json("""{"items":[{"id":"M7lc1UVf-VE","snippet":{"title":"Liked 2"},"contentDetails":{"duration":"PT2M"}}]}"""))
-        val p2 = ctrl.loadLikedVideos(p1.continuation).getOrThrow()
-        assertEquals(listOf("M7lc1UVf-VE"), p2.items.map { it.id })
-        assertNull(p2.continuation)
-    }
-
-    @Test
     fun t2_m3_likedErrors() = runTest {
         val h = newHarness()
         val ctrl = newTestController(h)
         val unauth = ctrl.loadLikedVideos()
         assertTrue(unauth.isFailure)
 
-        val auth = FakeAuth(GoogleAccountProfile("u1", "u1@example.com", "User"))
-        val signedCtrl = newTestController(h, auth)
-        signedCtrl.signInWithGoogle()
+        val signedCtrl = newTestController(h, connectedBrowserSession())
         val badToken = signedCtrl.loadLikedVideos("bad\ntoken")
         assertTrue(badToken.isFailure)
     }
@@ -1100,11 +1080,14 @@ class E2eM24FeatTest {
     @Test
     fun t1_m4_rateCommentFlow() = runTest {
         val h = newHarness()
-        val auth = FakeAuth(GoogleAccountProfile("u1", "u1@example.com", "User"))
-        val ctrl = newTestController(h, auth)
-        ctrl.signInWithGoogle()
-        h.enqueue("GET", "/youtube/v3/videos/getRating", E2eHttpHarness.MockResponse.json("""{"items":[{"videoId":"dQw4w9WgXcQ","rating":"none"}]}"""))
-        h.enqueue("POST", "/youtube/v3/videos/rate", E2eHttpHarness.MockResponse.empty(204))
+        val ctrl = newTestController(h, connectedBrowserSession())
+        h.enqueue("GET", "/", E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)))
+        h.enqueue(
+            "POST",
+            "/youtubei/v1/next",
+            E2eHttpHarness.MockResponse.json("""{"likeStatusEntity":{"likeStatus":"INDIFFERENT"},"contents":{"likeBtn":{"likeEndpoint":{"target":{"videoId":"dQw4w9WgXcQ"}},"commandMetadata":{"webCommandMetadata":{"apiUrl":"/youtubei/v1/like/like"}}}}}"""),
+        )
+        h.enqueue("POST", "/youtubei/v1/like/like", E2eHttpHarness.MockResponse.json("""{}"""))
         assertTrue(ctrl.rateVideo("dQw4w9WgXcQ", "LIKE").isSuccess)
     }
 
@@ -1127,11 +1110,11 @@ class E2eM24FeatTest {
     @Test
     fun t1_m4_commentsReplyFlow() = runTest {
         val h = newHarness()
-        val auth = FakeAuth(GoogleAccountProfile("u1", "u1@example.com", "User"))
-        val ctrl = newTestController(h, auth)
-        ctrl.signInWithGoogle()
-        h.enqueue("POST", "/youtube/v3/commentThreads", E2eHttpHarness.MockResponse.json("""{"id":"top-comment-1"}"""))
-        h.enqueue("POST", "/youtube/v3/comments", E2eHttpHarness.MockResponse.json("""{"id":"reply-comment-1"}"""))
+        val ctrl = newTestController(h, connectedBrowserSession())
+        h.enqueue("GET", "/", E2eHttpHarness.MockResponse.html(E2eFixtures.ytcfgHtml(loggedIn = true)))
+        h.enqueue("POST", "/youtubei/v1/next", E2eHttpHarness.MockResponse.json("""{"engagementPanels":[{"createCommentEndpoint":{"createCommentParams":"cp-m4-1"}}]}"""))
+        h.enqueue("POST", "/youtubei/v1/comment/create_comment", E2eHttpHarness.MockResponse.json("""{}"""))
+        h.enqueue("POST", "/youtubei/v1/comment/create_comment_reply", E2eHttpHarness.MockResponse.json("""{}"""))
         assertTrue(ctrl.postComment("dQw4w9WgXcQ", "UC1234567890123456789012", "Nice!").isSuccess)
         assertTrue(ctrl.postReply("top-comment-1", "Thanks!").isSuccess)
     }
@@ -1156,9 +1139,7 @@ class E2eM24FeatTest {
     @Test
     fun t2_m4_rateInvalidValue() = runTest {
         val h = newHarness()
-        val auth = FakeAuth(GoogleAccountProfile("u1", "u1@example.com", "User"))
-        val ctrl = newTestController(h, auth)
-        ctrl.signInWithGoogle()
+        val ctrl = newTestController(h, connectedBrowserSession())
         assertTrue(ctrl.rateVideo("bad_id", "LIKE").isFailure)
         assertTrue(ctrl.rateVideo("dQw4w9WgXcQ", "superlike").isFailure)
     }
@@ -1257,17 +1238,6 @@ class E2eM24FeatTest {
     fun t1_m4_shortsPrefetchGate() {
         assertTrue(ShortsPlaybackPolicy.shouldPrefetchMoreShorts(currentPage = 3, itemCount = 5, hasMoreShorts = true, isLoadingMore = false, hasError = false))
         assertFalse(ShortsPlaybackPolicy.shouldPrefetchMoreShorts(currentPage = 0, itemCount = 5, hasMoreShorts = true, isLoadingMore = false, hasError = false))
-    }
-
-    private class FakeAuth(
-        private val profile: GoogleAccountProfile? = null,
-    ) : GoogleAuthGateway {
-        override suspend fun signIn(activityContext: android.content.Context?, filterByAuthorized: Boolean): GoogleSignInResult =
-            if (profile != null) GoogleSignInResult.Success(profile) else GoogleSignInResult.NoCredential
-
-        override suspend fun authorizeYouTubeScope(scope: String): AuthTokenResult = AuthTokenResult.Success("tok")
-        override suspend fun authorizeYouTubeScope(scope: String, accountEmail: String?): AuthTokenResult = AuthTokenResult.Success("tok")
-        override suspend fun signOut(currentEmail: String?) = Unit
     }
 
     private class FakeBrowserStore : BrowserSessionStorage {

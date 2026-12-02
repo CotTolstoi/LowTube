@@ -53,7 +53,7 @@ class WatchSheetsTest {
                     onShare = {},
                     onCopyUrl = {},
                     onOpenQueue = {},
-                    onRequestGoogleSignIn = { signInClicked = true },
+                    onRequestSessionSignIn = { signInClicked = true },
                 )
             }
         }
@@ -144,8 +144,8 @@ class WatchSheetsTest {
                     commentsNewestFirst = newest,
                     onChangeSort = { newest = it },
                     onLoadMore = {},
-                    canPostGoogleComment = false,
-                    onRequestGoogleSignIn = {},
+                    canPostComment = false,
+                    onRequestSessionSignIn = {},
                     commentDraft = "",
                     onCommentDraftChange = {},
                     commentPostBusy = false,

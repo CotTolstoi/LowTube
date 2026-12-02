@@ -19,26 +19,19 @@ import com.lowtube.android.data.AccountMessageStore
 import com.lowtube.android.data.AccountSessionController
 import com.lowtube.android.data.AccountStrings
 import com.lowtube.android.data.AccountSubscriptionStore
-import com.lowtube.android.data.AuthTokenResult
 import com.lowtube.android.data.BrowserSessionStorage
 import com.lowtube.android.data.DoubleTapSeekOptions
 import com.lowtube.android.data.DownloadRepository
-import com.lowtube.android.data.GoogleAccountProfile
-import com.lowtube.android.data.GoogleAuthGateway
-import com.lowtube.android.data.GoogleSignInResult
-import com.lowtube.android.data.InMemoryAccountPreferencesStore
 import com.lowtube.android.data.InnerTubeSearchRepository
 import com.lowtube.android.data.LocalLibraryPolicy
 import com.lowtube.android.data.LocalLibraryRepository
 import com.lowtube.android.data.PlaybackSubtitlePreferences
 import com.lowtube.android.data.SearchFilterParams
 import com.lowtube.android.data.SettingsTransferRepository
-import com.lowtube.android.data.SharedPreferencesAccountPreferencesStore
 import com.lowtube.android.data.YouTubeAccountHistoryRepository
 import com.lowtube.android.data.YouTubeBrowserCookie
 import com.lowtube.android.data.YouTubeBrowserSession
 import com.lowtube.android.data.YouTubeBrowserSessionExpiredException
-import com.lowtube.android.data.YouTubeDataApiRepository
 import com.lowtube.android.expandQueuedPlaylistOnce
 import com.lowtube.android.model.ChannelBrowsePage
 import com.lowtube.android.model.ChannelHeader
@@ -167,39 +160,6 @@ class E2eTier5AdvTest {
     }
 
     @Test
-    fun t5_dataApiMalJson() = runTest {
-        val h = newHarness()
-        val repo = YouTubeDataApiRepository(h.baseUrl(), h.baseUrl(), h.baseUrl(), httpClient())
-        val malformed = E2eHttpHarness.MockResponse.html("<html>not-json</html>", 200)
-
-        h.enqueue("GET", "/v1/userinfo", malformed)
-        assertThrows(IOException::class.java) { kotlinx.coroutines.runBlocking { repo.userProfile("tok") } }
-
-        h.enqueue("GET", "/youtube/v3/subscriptions", malformed)
-        assertThrows(IOException::class.java) { kotlinx.coroutines.runBlocking { repo.subscriptions("tok") } }
-
-        h.enqueue("GET", "/youtube/v3/playlists", malformed)
-        assertThrows(IOException::class.java) { kotlinx.coroutines.runBlocking { repo.userPlaylists("tok") } }
-
-        h.enqueue("POST", "/youtube/v3/playlists", malformed)
-        assertThrows(IOException::class.java) { kotlinx.coroutines.runBlocking { repo.createPrivatePlaylist("tok", "Mix") } }
-
-        h.enqueue("GET", "/youtube/v3/playlistItems", malformed)
-        assertThrows(IOException::class.java) { kotlinx.coroutines.runBlocking { repo.playlistVideos("tok", "PL12345") } }
-
-        h.enqueue("GET", "/youtube/v3/videos", malformed)
-        assertThrows(IOException::class.java) { kotlinx.coroutines.runBlocking { repo.likedVideos("tok") } }
-
-        h.enqueue("GET", "/youtube/v3/videos/getRating", malformed)
-        assertThrows(IOException::class.java) { kotlinx.coroutines.runBlocking { repo.videoRating("tok", "dQw4w9WgXcQ") } }
-
-        h.enqueue("GET", "/youtube/v3/subscriptions", malformed)
-        assertThrows(IOException::class.java) {
-            kotlinx.coroutines.runBlocking { repo.setSubscription("tok", "UC1234567890123456789012", false) }
-        }
-    }
-
-    @Test
     fun t5_historyMalJson() = runTest {
         val h = newHarness()
         val cfgHtml = E2eFixtures.ytcfgHtml(loggedIn = true)
@@ -211,8 +171,15 @@ class E2eTier5AdvTest {
             pageParser = InnerTubeSearchRepository(context = null),
             nowMs = { 1_700_000_000_000L },
         )
+        val session = YouTubeBrowserSession(
+            cookies = listOf(
+                YouTubeBrowserCookie(".youtube.com", "/", "SAPISID", "sapi123", 1_900_000_000L, true),
+                YouTubeBrowserCookie(".youtube.com", "/", "LOGIN_INFO", "login123", 1_900_000_000L, true),
+                YouTubeBrowserCookie(".youtube.com", "/", "SID", "sid123", 1_900_000_000L, true),
+            ),
+        )
         val err = assertThrows(IOException::class.java) {
-            kotlinx.coroutines.runBlocking { repo.page("tok-1") }
+            kotlinx.coroutines.runBlocking { repo.page(session) }
         }
         assertTrue(
             "Unexpected cause chain: " + generateSequence<Throwable>(err) { it.cause }
@@ -224,42 +191,10 @@ class E2eTier5AdvTest {
     @Test
     fun t5_authSignOutRaces() = runTest {
         val h = newHarness()
-        val signInGate = CompletableDeferred<GoogleSignInResult>()
-        val auth = object : GoogleAuthGateway {
-            override suspend fun signIn(activityContext: Context?, filterByAuthorized: Boolean) = signInGate.await()
-            override suspend fun authorizeYouTubeScope(scope: String) = AuthTokenResult.Success("tok")
-            override suspend fun authorizeYouTubeScope(scope: String, accountEmail: String?) = AuthTokenResult.Success("tok")
-            override suspend fun signOut(currentEmail: String?) = Unit
-        }
         val browserStore = FakeBrowserStore()
-        val prefs = InMemoryAccountPreferencesStore()
         val cfgHtml = E2eFixtures.ytcfgHtml(loggedIn = true)
-        val ctrl = AccountSessionController(
-            authGateway = auth,
-            dataApiRepo = YouTubeDataApiRepository(h.baseUrl(), h.baseUrl(), h.baseUrl(), httpClient()),
-            accountHistoryRepo = YouTubeAccountHistoryRepository(h.baseUrl(), httpClient(), InnerTubeSearchRepository(null)),
-            browserSessionStore = browserStore,
-            libraryRepo = FakeSubStore(),
-            messageStore = FakeMsgStore(),
-            preferencesStore = prefs,
-            stringsProvider = { AccountStrings() },
-            languageProvider = { "en" },
-            googleSignInConfigured = true,
-            ioDispatcher = Dispatchers.Unconfined,
-            nowSeconds = { 1_700_000_000L },
-        )
 
-        // Race 1: signInWithGoogle vs signOut()
-        val signInJob = async(start = CoroutineStart.UNDISPATCHED) { ctrl.signInWithGoogle() }
-        ctrl.signOut()
-        signInGate.complete(GoogleSignInResult.Success(GoogleAccountProfile("u1", "race@example.com", "Race")))
-        val signInRes = signInJob.await()
-        assertTrue(signInRes.isFailure)
-        assertEquals("", ctrl.state.value.googleEmail)
-        assertEquals("", prefs.getString(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL))
-        assertFalse(ctrl.state.value.googleSignInBusy)
-
-        // Race 2: importBrowserSession vs signOut() when /browse succeeds after signOut
+        // Race: importBrowserSession vs signOut() when /browse succeeds after signOut
         val session = YouTubeBrowserSession(
             cookies = listOf(
                 YouTubeBrowserCookie(".youtube.com", "/", "SAPISID", "sapi123", 1_900_000_000L, true),
@@ -276,21 +211,13 @@ class E2eTier5AdvTest {
             E2eHttpHarness.MockResponse.json("""{"responseContext":{}}""")
         }
         val raceHistory = YouTubeAccountHistoryRepository(h.baseUrl(), httpClient(), InnerTubeSearchRepository(null))
-        val gateAuth = object : GoogleAuthGateway by auth {
-            override suspend fun signIn(activityContext: Context?, filterByAuthorized: Boolean) =
-                GoogleSignInResult.NoCredential
-        }
         val ctrl2 = AccountSessionController(
-            authGateway = gateAuth,
-            dataApiRepo = YouTubeDataApiRepository(h.baseUrl(), h.baseUrl(), h.baseUrl(), httpClient()),
             accountHistoryRepo = raceHistory,
             browserSessionStore = browserStore,
             libraryRepo = FakeSubStore(),
             messageStore = FakeMsgStore(),
-            preferencesStore = prefs,
             stringsProvider = { AccountStrings() },
             languageProvider = { "en" },
-            googleSignInConfigured = true,
             ioDispatcher = Dispatchers.IO,
             nowSeconds = { 1_700_000_000L },
         )
@@ -870,10 +797,8 @@ class E2eTier5AdvTest {
         }
 
         assertJsonIo { repo.home(session) }
-        assertJsonIo { repo.home("oauth-tok") }
         assertJsonIo { repo.watchLater(session) }
         assertJsonIo { repo.likedVideos(session) }
-        assertJsonIo { repo.likedVideos("oauth-tok") }
         assertJsonIo { repo.playlists(session) }
         assertJsonIo { repo.playlistVideos(session, "PL1234567890") }
         assertJsonIo { repo.subscriptions(session) }
@@ -892,20 +817,6 @@ class E2eTier5AdvTest {
         h.setHandler("POST", "/youtubei/v1/next") { E2eHttpHarness.MockResponse.json(nextWithLike) }
         h.setHandler("POST", "/youtubei/v1/like/like") { badHtml }
         assertJsonIo { repo.rateVideo(session, "dQw4w9WgXcQ", "LIKE") }
-    }
-
-    @Test
-    fun t5_isoDurArabicLocale() {
-        val h = newHarness()
-        val dataRepo = YouTubeDataApiRepository(h.baseUrl(), h.baseUrl(), h.baseUrl(), httpClient())
-        val prev = Locale.getDefault()
-        try {
-            Locale.setDefault(Locale.forLanguageTag("ar-EG"))
-            assertEquals("1:30", dataRepo.formatIsoDuration("PT90S"))
-            assertEquals("1:01:05", dataRepo.formatIsoDuration("PT3665S"))
-        } finally {
-            Locale.setDefault(prev)
-        }
     }
 
     @Test
@@ -967,15 +878,7 @@ class E2eTier5AdvTest {
     }
 
     @Test
-    fun t5_isoDurAndBlankCont() {
-        val h = newHarness()
-        val dataRepo = YouTubeDataApiRepository(h.baseUrl(), h.baseUrl(), h.baseUrl(), httpClient())
-        assertEquals("1:30", dataRepo.formatIsoDuration("PT90S"))
-        assertEquals("1:01:05", dataRepo.formatIsoDuration("PT3665S"))
-        assertEquals("", dataRepo.formatIsoDuration("PT0S"))
-        assertEquals("", dataRepo.formatIsoDuration("PT99999999999999999999H"))
-        assertEquals("", dataRepo.formatIsoDuration("not-iso"))
-
+    fun t5_blankContinuationIgnored() {
         val searchRepo = InnerTubeSearchRepository(context = null)
         val json = org.json.JSONObject(
             """
@@ -1106,30 +1009,18 @@ class E2eTier5AdvTest {
                 current = null
             }
         }
-        val prefs = InMemoryAccountPreferencesStore()
-        val auth = object : GoogleAuthGateway {
-            override suspend fun signIn(activityContext: Context?, filterByAuthorized: Boolean) =
-                GoogleSignInResult.Success(GoogleAccountProfile("u2", "fresh@example.com", "Fresh"))
-            override suspend fun authorizeYouTubeScope(scope: String) = AuthTokenResult.Success("tok")
-            override suspend fun authorizeYouTubeScope(scope: String, accountEmail: String?) = AuthTokenResult.Success("tok")
-            override suspend fun signOut(currentEmail: String?) = Unit
-        }
         val ctrl = AccountSessionController(
-            authGateway = auth,
-            dataApiRepo = YouTubeDataApiRepository(h.baseUrl(), h.baseUrl(), h.baseUrl(), httpClient()),
             accountHistoryRepo = YouTubeAccountHistoryRepository(h.baseUrl(), httpClient(), InnerTubeSearchRepository(null)),
             browserSessionStore = blockingStore,
             libraryRepo = FakeSubStore(),
             messageStore = FakeMsgStore(),
-            preferencesStore = prefs,
             stringsProvider = { AccountStrings() },
             languageProvider = { "en" },
-            googleSignInConfigured = true,
             ioDispatcher = Dispatchers.IO,
             nowSeconds = { 1_700_000_000L },
         )
 
-        // 1a. Delayed signOut() clear must NOT wipe newer importBrowserSession()
+        // 1. Delayed signOut() clear must NOT wipe newer importBrowserSession()
         assertTrue(ctrl.importBrowserSession(oldSession).isSuccess)
         armClearBlock = true
         val signOutJob = async(Dispatchers.IO) { ctrl.signOut() }
@@ -1140,49 +1031,6 @@ class E2eTier5AdvTest {
         assertTrue(importNewJob.await().isSuccess)
         assertTrue(ctrl.state.value.browserSessionConnected)
         assertEquals(newSession, blockingStore.load())
-
-        // 1b. Delayed signOut() clear must NOT wipe newer signInWithGoogle()
-        val clearEntered2 = CountDownLatch(1)
-        val releaseClear2 = CountDownLatch(1)
-        val blockingStore2 = object : BrowserSessionStorage {
-            @Volatile var current: YouTubeBrowserSession? = newSession
-            @Volatile var armed = true
-            override fun read(uri: Uri): YouTubeBrowserSession = throw UnsupportedOperationException()
-            override fun read(file: File): YouTubeBrowserSession = throw UnsupportedOperationException()
-            override fun save(session: YouTubeBrowserSession) { current = session }
-            override fun load(): YouTubeBrowserSession? = current
-            override fun clear() {
-                if (armed) {
-                    armed = false
-                    clearEntered2.countDown()
-                    releaseClear2.await(5, TimeUnit.SECONDS)
-                }
-                current = null
-            }
-        }
-        val prefs2 = InMemoryAccountPreferencesStore()
-        val ctrlGoogle = AccountSessionController(
-            authGateway = auth,
-            dataApiRepo = YouTubeDataApiRepository(h.baseUrl(), h.baseUrl(), h.baseUrl(), httpClient()),
-            accountHistoryRepo = YouTubeAccountHistoryRepository(h.baseUrl(), httpClient(), InnerTubeSearchRepository(null)),
-            browserSessionStore = blockingStore2,
-            libraryRepo = FakeSubStore(),
-            messageStore = FakeMsgStore(),
-            preferencesStore = prefs2,
-            stringsProvider = { AccountStrings() },
-            languageProvider = { "en" },
-            googleSignInConfigured = true,
-            ioDispatcher = Dispatchers.IO,
-            nowSeconds = { 1_700_000_000L },
-        )
-        val signOutJob2 = async(Dispatchers.IO) { ctrlGoogle.signOut() }
-        assertTrue("Expected second signOut to enter clear()", clearEntered2.await(5, TimeUnit.SECONDS))
-        val signInJob = async(Dispatchers.IO) { ctrlGoogle.signInWithGoogle() }
-        releaseClear2.countDown()
-        signOutJob2.await()
-        assertTrue(signInJob.await().isSuccess)
-        assertEquals("fresh@example.com", ctrlGoogle.state.value.googleEmail)
-        assertEquals("fresh@example.com", prefs2.getString(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL))
 
         // 2. Delayed expireBrowserSessionIfRejected() clear must NOT wipe newer importBrowserSession()
         armClearBlock = false
@@ -1207,16 +1055,12 @@ class E2eTier5AdvTest {
             }
         }
         val ctrlExp = AccountSessionController(
-            authGateway = auth,
-            dataApiRepo = YouTubeDataApiRepository(h.baseUrl(), h.baseUrl(), h.baseUrl(), httpClient()),
             accountHistoryRepo = YouTubeAccountHistoryRepository(h.baseUrl(), httpClient(), InnerTubeSearchRepository(null)),
             browserSessionStore = expStore,
             libraryRepo = FakeSubStore(),
             messageStore = FakeMsgStore(),
-            preferencesStore = InMemoryAccountPreferencesStore(),
             stringsProvider = { AccountStrings() },
             languageProvider = { "en" },
-            googleSignInConfigured = true,
             ioDispatcher = Dispatchers.IO,
             nowSeconds = { 1_700_000_000L },
         )

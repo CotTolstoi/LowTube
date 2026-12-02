@@ -33,11 +33,10 @@ class ProfileSupportedLinksCompatibilityTest {
             MaterialTheme {
                 CompositionLocalProvider(LocalContext provides context) {
                     ProfileTab(
-                        accountName = "",
-                        accountEmail = "",
                         accountMessage = "",
-                        signInBusy = false,
-                        onSignIn = {},
+                        browserSessionConnected = false,
+                        sessionImportBusy = false,
+                        onImportYouTubeBrowserSession = {},
                         onSignOut = {},
                     )
                 }

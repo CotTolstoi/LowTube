@@ -70,16 +70,6 @@ internal fun FirstRunSetupScreen(
     darkTheme: Boolean,
     playbackPreferences: PlaybackStreamPreferences,
     downloadPreferences: DownloadStreamPreferences,
-    googleAccountName: String = "",
-    googleAccountEmail: String = "",
-    googleAccountMessage: String = "",
-    googleSignInConfigured: Boolean = false,
-    googleSignInBusy: Boolean = false,
-    youtubeSyncBusy: Boolean = false,
-    youtubeMessage: String = "",
-    onGoogleSignIn: () -> Unit = {},
-    onGoogleSignOut: () -> Unit = {},
-    onConnectYouTube: () -> Unit = {},
     onPreviewUiScale: (Float) -> Unit,
     onApply: (FirstRunSetupSelection) -> Unit,
     onSkip: () -> Unit,
@@ -114,41 +104,6 @@ internal fun FirstRunSetupScreen(
 
     val appearanceAndLanguage: @Composable ColumnScope.() -> Unit = {
         Text(stringResource(R.string.onboarding_description), style = MaterialTheme.typography.bodyLarge)
-
-        if (googleSignInConfigured) {
-            Text(stringResource(R.string.onboarding_google_account), style = MaterialTheme.typography.titleMedium)
-            if (googleAccountEmail.isBlank()) {
-                Text(stringResource(R.string.onboarding_google_account_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = onGoogleSignIn, enabled = !googleSignInBusy) {
-                    if (googleSignInBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    else Text(stringResource(R.string.account_sign_in))
-                }
-            } else {
-                Text(
-                    stringResource(
-                        R.string.onboarding_google_account_connected,
-                        googleAccountName.ifBlank { googleAccountEmail },
-                        googleAccountEmail,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(onClick = onGoogleSignOut, enabled = !googleSignInBusy && !youtubeSyncBusy) {
-                    Text(stringResource(R.string.account_sign_out))
-                }
-                Text(stringResource(R.string.onboarding_youtube_account), style = MaterialTheme.typography.titleSmall)
-                Text(stringResource(R.string.onboarding_youtube_account_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = onConnectYouTube, enabled = !youtubeSyncBusy && !googleSignInBusy) {
-                    if (youtubeSyncBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    else Text(stringResource(R.string.connect_youtube_account))
-                }
-                if (youtubeMessage.isNotBlank()) {
-                    Text(youtubeMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            if (googleAccountMessage.isNotBlank()) {
-                Text(googleAccountMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
 
         Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium)
         listOf("en" to R.string.language_english, "uk" to R.string.language_ukrainian, "ru" to R.string.language_russian).forEach { (code, label) ->

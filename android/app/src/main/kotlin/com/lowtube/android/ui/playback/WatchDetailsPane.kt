@@ -109,7 +109,7 @@ internal fun WatchDetailsPane(
     onOpenQueue: () -> Unit,
     onOpenDescription: () -> Unit,
     onOpenComments: () -> Unit,
-    onRequestGoogleSignIn: (() -> Unit)?,
+    onRequestSessionSignIn: (() -> Unit)?,
     onBrowseChannel: (String) -> Unit,
     onToggleFollow: () -> Unit,
     onSeekToChapter: (Long) -> Unit,
@@ -159,7 +159,7 @@ internal fun WatchDetailsPane(
             onShare = onShare,
             onCopyUrl = onCopyUrl,
             onOpenQueue = onOpenQueue,
-            onRequestGoogleSignIn = onRequestGoogleSignIn,
+            onRequestSessionSignIn = onRequestSessionSignIn,
         )
     }
 

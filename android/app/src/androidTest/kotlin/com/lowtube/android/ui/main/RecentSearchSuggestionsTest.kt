@@ -101,14 +101,13 @@ class RecentSearchSuggestionsTest {
         composeTestRule.setContent {
             LowTubeTheme {
                 LowTubeSearchScreen(
-                    googleAccountName = "",
-                    googleAccountEmail = "",
-                    googleAccountMessage = "",
-                    googleSignInBusy = false,
+                    accountMessage = "",
+                    youtubeBrowserSessionConnected = false,
+                    sessionImportBusy = false,
                     youtubeSyncBusy = false,
                     youtubeSyncMessage = "",
-                    onGoogleSignIn = {},
-                    onGoogleSignOut = {},
+                    onImportYouTubeBrowserSession = {},
+                    onSignOut = {},
                     onSyncYouTubeSubscriptions = {},
                     onOpenSettings = {},
                     onOpenLibrary = {},

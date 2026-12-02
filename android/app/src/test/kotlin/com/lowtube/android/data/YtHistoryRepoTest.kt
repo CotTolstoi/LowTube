@@ -69,30 +69,32 @@ class YtHistoryRepoTest {
         )
 
     @Test
-    fun homeAndHistoryWithBearer() = runBlocking {
+    fun homeAndHistoryWithSessionCacheTtl() = runBlocking {
         val clockMs = AtomicLong(1_000_000_000L)
         val repository = repo(clockMs)
+        val session = activeSession(expirySeconds = 2_000_000L)
 
-        youtubeServer.enqueue(contentType = "text/html", body = configHtml(loggedIn = false))
+        youtubeServer.enqueue(contentType = "text/html", body = configHtml(loggedIn = true))
         youtubeServer.enqueue(body = videoBrowseJson("dQw4w9WgXcQ", "Home Item", "home-c2"))
-        val homePage = repository.home("oauth-tok-1", null, "en")
+        val homePage = repository.home(session, null, "en")
         assertEquals(1, homePage.items.size)
         assertEquals("Home Item", homePage.items[0].title)
         assertEquals("home-c2", homePage.continuation)
-        assertEquals("Bearer oauth-tok-1", youtubeServer.requests[1].header("Authorization"))
-        assertNull(youtubeServer.requests[1].header("Cookie"))
+        assertTrue(youtubeServer.requests[1].header("Authorization").orEmpty().startsWith("SAPISIDHASH "))
+        assertTrue(youtubeServer.requests[1].header("Cookie").orEmpty().contains("LOGIN_INFO=login-val"))
         assertEquals("FEwhat_to_watch", JSONObject(youtubeServer.requests[1].body).getString("browseId"))
 
         clockMs.addAndGet(5 * 60 * 1000L)
-        youtubeServer.enqueue(body = videoBrowseJson("aqz-KE-bpKQ", "History Item"))
-        val historyPage = repository.page("oauth-tok-1", null, "en")
-        assertEquals(1, historyPage.items.size)
+        youtubeServer.enqueue(body = videoBrowseJson("aqz-KE-bpKQ", "Home Page 2"))
+        val secondPage = repository.home(session, "home-c2", "en")
+        assertEquals(1, secondPage.items.size)
         assertEquals(3, youtubeServer.requests.size)
 
         clockMs.addAndGet(16 * 60 * 1000L)
-        youtubeServer.enqueue(contentType = "text/html", body = configHtml(loggedIn = false))
-        youtubeServer.enqueue(body = videoBrowseJson("aqz-KE-bpKQ", "History Item 2"))
-        repository.page("oauth-tok-1", null, "en")
+        youtubeServer.enqueue(contentType = "text/html", body = configHtml(loggedIn = true))
+        youtubeServer.enqueue(body = videoBrowseJson("aqz-KE-bpKQ", "History Item 2", "hist-c2"))
+        val historyPage = repository.page(session, "hist-c1", "en")
+        assertEquals(1, historyPage.items.size)
         assertEquals(5, youtubeServer.requests.size)
     }
 

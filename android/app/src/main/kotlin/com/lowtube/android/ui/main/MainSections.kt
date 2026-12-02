@@ -480,31 +480,26 @@ internal fun SubscriptionsTab(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ProfileTab(
-    accountName: String,
-    accountEmail: String,
-    accountAvatarUrl: String = "",
-    accountMessage: String,
+    accountMessage: String = "",
     browserSessionConnected: Boolean = false,
-    googleSignInConfigured: Boolean = false,
-    signInBusy: Boolean,
+    sessionImportBusy: Boolean = false,
     youtubeHistoryItems: List<VideoItem> = emptyList(),
     youtubeHistoryBusy: Boolean = false,
     youtubeHistoryMessage: String = "",
     youtubeHistoryHasMore: Boolean = false,
     onLoadYouTubeHistory: (Boolean) -> Unit = {},
     onPlayHistoryVideo: (VideoItem) -> Unit = {},
-    onSignIn: () -> Unit,
     onImportYouTubeBrowserSession: () -> Unit = {},
-    onSignOut: () -> Unit,
+    onSignOut: () -> Unit = {},
     modifier: Modifier = Modifier,
     onOpenLibrary: (() -> Unit)? = null,
     onOpenQueue: (() -> Unit)? = null,
     onOpenDownloads: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val accountConnected = accountEmail.isNotBlank() || browserSessionConnected
+    val accountConnected = browserSessionConnected
     var showBrowserSessionGuide by remember { mutableStateOf(false) }
-    var youtubeHistoryQuery by rememberSaveable(accountEmail, browserSessionConnected) { mutableStateOf("") }
+    var youtubeHistoryQuery by rememberSaveable(browserSessionConnected) { mutableStateOf("") }
     val trimmedHistoryQuery = youtubeHistoryQuery.trim()
     val filteredYouTubeHistory = remember(youtubeHistoryItems, trimmedHistoryQuery) {
         if (trimmedHistoryQuery.isEmpty()) youtubeHistoryItems
@@ -536,14 +531,14 @@ internal fun ProfileTab(
                             Toast.makeText(context, R.string.account_message_copied, Toast.LENGTH_SHORT).show()
                         }) { Text(stringResource(R.string.copy_account_message)) }
                     }
-                    Button(enabled = !signInBusy, onClick = onImportYouTubeBrowserSession) {
-                        if (signInBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Button(enabled = !sessionImportBusy, onClick = onImportYouTubeBrowserSession) {
+                        if (sessionImportBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         else Text(stringResource(R.string.account_browser_session_import))
                     }
-                    TextButton(enabled = !signInBusy, onClick = { showBrowserSessionGuide = true }) {
+                    TextButton(enabled = !sessionImportBusy, onClick = { showBrowserSessionGuide = true }) {
                         Text(stringResource(R.string.account_browser_session_how_to))
                     }
-                    if (accountEmail.isNotBlank() || browserSessionConnected) TextButton(onClick = onSignOut) {
+                    if (browserSessionConnected) TextButton(onClick = onSignOut) {
                         Text(stringResource(R.string.account_sign_out))
                     }
                 }
@@ -715,7 +710,7 @@ internal fun ProfileTab(
             text = { Text(stringResource(R.string.account_browser_session_guide_body)) },
             confirmButton = {
                 TextButton(
-                    enabled = !signInBusy,
+                    enabled = !sessionImportBusy,
                     onClick = {
                         showBrowserSessionGuide = false
                         onImportYouTubeBrowserSession()

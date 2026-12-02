@@ -72,7 +72,7 @@ internal fun WatchActionBar(
     onShare: () -> Unit,
     onCopyUrl: () -> Unit,
     onOpenQueue: () -> Unit,
-    onRequestGoogleSignIn: (() -> Unit)?,
+    onRequestSessionSignIn: (() -> Unit)?,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
@@ -165,8 +165,8 @@ internal fun WatchActionBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                if (showGuestSignInPrompt && onRequestGoogleSignIn != null) {
-                    TextButton(onClick = onRequestGoogleSignIn) {
+                if (showGuestSignInPrompt && onRequestSessionSignIn != null) {
+                    TextButton(onClick = onRequestSessionSignIn) {
                         Text(stringResource(R.string.account_sign_in))
                     }
                 }
@@ -381,8 +381,8 @@ internal fun WatchCommentsSheet(
     commentsNewestFirst: Boolean,
     onChangeSort: (Boolean) -> Unit,
     onLoadMore: () -> Unit,
-    canPostGoogleComment: Boolean,
-    onRequestGoogleSignIn: (() -> Unit)?,
+    canPostComment: Boolean,
+    onRequestSessionSignIn: (() -> Unit)?,
     commentDraft: String,
     onCommentDraftChange: (String) -> Unit,
     commentPostBusy: Boolean,
@@ -445,7 +445,7 @@ internal fun WatchCommentsSheet(
                     label = { Text(stringResource(R.string.comments_sort_newest)) },
                 )
             }
-            if (canPostGoogleComment) {
+            if (canPostComment) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     OutlinedTextField(
                         value = commentDraft,
@@ -489,8 +489,8 @@ internal fun WatchCommentsSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
-                        if (onRequestGoogleSignIn != null) {
-                            TextButton(onClick = onRequestGoogleSignIn) {
+                        if (onRequestSessionSignIn != null) {
+                            TextButton(onClick = onRequestSessionSignIn) {
                                 Text(stringResource(R.string.account_sign_in))
                             }
                         }
@@ -512,7 +512,7 @@ internal fun WatchCommentsSheet(
                 commentsLoaded = commentsLoaded,
                 commentsMessage = commentsMessage,
                 onLoadMore = onLoadMore,
-                canPostGoogleComment = canPostGoogleComment,
+                canPostComment = canPostComment,
                 replyingToCommentId = replyingToCommentId,
                 replyDraft = replyDraft,
                 onReplyDraftChange = onReplyDraftChange,
@@ -540,7 +540,7 @@ private fun CommentsList(
     commentsLoaded: Boolean,
     commentsMessage: String,
     onLoadMore: () -> Unit,
-    canPostGoogleComment: Boolean,
+    canPostComment: Boolean,
     replyingToCommentId: String?,
     replyDraft: String,
     onReplyDraftChange: (String) -> Unit,
@@ -570,7 +570,7 @@ private fun CommentsList(
             val replyContinuation = commentReplyContinuations.getOrElse(comment.id) { comment.replyContinuation }
             WatchCommentThreadItem(
                 comment = comment,
-                canPostGoogleComment = canPostGoogleComment,
+                canPostComment = canPostComment,
                 replying = replyingToCommentId == comment.id,
                 replyDraft = replyDraft,
                 onReplyDraftChange = onReplyDraftChange,
@@ -604,7 +604,7 @@ private fun CommentsList(
 @Composable
 internal fun WatchCommentThreadItem(
     comment: YouTubeComment,
-    canPostGoogleComment: Boolean,
+    canPostComment: Boolean,
     replying: Boolean,
     replyDraft: String,
     onReplyDraftChange: (String) -> Unit,
@@ -656,14 +656,14 @@ internal fun WatchCommentThreadItem(
                         Text(comment.likeCount, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (canPostGoogleComment && comment.id.matches(Regex("^[A-Za-z0-9_-]{1,256}$"))) {
+                if (canPostComment && comment.id.matches(Regex("^[A-Za-z0-9_-]{1,256}$"))) {
                     TextButton(
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                         onClick = onToggleReplyComposer,
                     ) { Text(stringResource(R.string.youtube_comment_reply)) }
                 }
             }
-            if (replying && canPostGoogleComment) {
+            if (replying && canPostComment) {
                 OutlinedTextField(
                     value = replyDraft,
                     onValueChange = { onReplyDraftChange(it.take(10_000)) },

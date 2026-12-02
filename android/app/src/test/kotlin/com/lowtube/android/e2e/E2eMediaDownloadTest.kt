@@ -13,7 +13,6 @@ import com.lowtube.android.data.AccountMessageStore
 import com.lowtube.android.data.AccountSessionController
 import com.lowtube.android.data.AccountStrings
 import com.lowtube.android.data.AccountSubscriptionStore
-import com.lowtube.android.data.AuthTokenResult
 import com.lowtube.android.data.BrowserSessionStorage
 import com.lowtube.android.data.DiagnosticReportFormatter
 import com.lowtube.android.data.DiagnosticReportSnapshot
@@ -21,10 +20,6 @@ import com.lowtube.android.data.DownloadJobCounts
 import com.lowtube.android.data.DownloadStreamPreferences
 import com.lowtube.android.data.FirstRunSetupPreferences
 import com.lowtube.android.data.FirstRunSetupSelection
-import com.lowtube.android.data.GoogleAccountProfile
-import com.lowtube.android.data.GoogleAuthGateway
-import com.lowtube.android.data.GoogleSignInResult
-import com.lowtube.android.data.InMemoryAccountPreferencesStore
 import com.lowtube.android.data.InnerTubeSearchRepository
 import com.lowtube.android.data.LocalLibraryTransferRepository
 import com.lowtube.android.data.PlaybackBufferPreferences
@@ -38,7 +33,6 @@ import com.lowtube.android.data.YouTubeAccountHistoryRepository
 import com.lowtube.android.data.YouTubeBrowserCookie
 import com.lowtube.android.data.YouTubeBrowserSession
 import com.lowtube.android.data.YouTubeCaptionTrackParser
-import com.lowtube.android.data.YouTubeDataApiRepository
 import com.lowtube.android.data.YoutubePlayerArrowCompat
 import com.lowtube.android.data.YoutubePlayerJavaScriptRuntime
 import com.lowtube.android.data.YoutubePlayerScriptCache
@@ -199,14 +193,6 @@ class E2eMediaDownloadTest {
     private fun newController(
         browserSession: YouTubeBrowserSession? = null,
     ): AccountSessionController {
-        val authGateway = object : GoogleAuthGateway {
-            override suspend fun signIn(activityContext: android.content.Context?, filterByAuthorized: Boolean) =
-                GoogleSignInResult.Success(GoogleAccountProfile("sub-m2", "m2@example.com", "M2 User"))
-
-            override suspend fun authorizeYouTubeScope(scope: String) = AuthTokenResult.Success("tok-m2")
-            override suspend fun authorizeYouTubeScope(scope: String, accountEmail: String?) = AuthTokenResult.Success("tok-m2")
-            override suspend fun signOut(currentEmail: String?) = Unit
-        }
         val browserStorage = object : BrowserSessionStorage {
             private var stored: YouTubeBrowserSession? = browserSession
             override fun read(uri: android.net.Uri) = throw IOException("unused")
@@ -232,7 +218,6 @@ class E2eMediaDownloadTest {
                 msg = message
             }
         }
-        val dataApi = YouTubeDataApiRepository(harness.baseUrl())
         val historyApi = YouTubeAccountHistoryRepository(
             baseUrl = harness.baseUrl(),
             client = httpClient,
@@ -240,16 +225,12 @@ class E2eMediaDownloadTest {
             nowMs = { 1_700_000_000_000L },
         )
         return AccountSessionController(
-            authGateway = authGateway,
-            dataApiRepo = dataApi,
             accountHistoryRepo = historyApi,
             browserSessionStore = browserStorage,
             libraryRepo = subStore,
             messageStore = msgStore,
-            preferencesStore = InMemoryAccountPreferencesStore(),
             stringsProvider = { AccountStrings() },
             languageProvider = { "en" },
-            googleSignInConfigured = true,
             ioDispatcher = dispatcher,
             nowSeconds = { 1_700_000_000L },
         )

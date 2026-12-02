@@ -32,11 +32,10 @@ class ProfileMessageCopyTest {
             composeTestRule.setContent {
                 MaterialTheme {
                     ProfileTab(
-                        accountName = "",
-                        accountEmail = "",
                         accountMessage = message,
-                        signInBusy = false,
-                        onSignIn = {},
+                        browserSessionConnected = false,
+                        sessionImportBusy = false,
+                        onImportYouTubeBrowserSession = {},
                         onSignOut = {},
                     )
                 }
