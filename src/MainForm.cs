@@ -760,11 +760,32 @@ namespace LowTube {
     }
     public static class Program {
         internal static bool NodeFirst { get; private set; }
+        static void LogFatal(Exception error){
+            try{StartupTrace.RecordFatal(error);}catch(Exception){}
+        }
+        static void ShowFatal(Exception error){
+            LogFatal(error);
+            Environment.ExitCode=1;
+            try{MessageBox.Show(error.Message,L.T("LowTube — startup error"));}catch(Exception){}
+        }
         [STAThread] public static void Main(string[] args) {
-            NodeFirst=args.Contains("--node-first",StringComparer.Ordinal);
-            StartupTrace.Begin();Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);StartupTrace.Mark("Windows styles ready");
-            try{Application.Run(new MainForm());}catch(Exception e){MessageBox.Show(e.Message,L.T("LowTube — startup error"));}
-            finally{GuestExtractor.Shared.Shutdown();}
+            try{
+                AppDomain.CurrentDomain.UnhandledException+=delegate(object sender,UnhandledExceptionEventArgs e){LogFatal(e.ExceptionObject as Exception);};
+                Application.ThreadException+=delegate(object sender,ThreadExceptionEventArgs e){
+                    ShowFatal(e.Exception);
+                    try{Application.ExitThread();}catch(Exception){}
+                };
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                NodeFirst=args.Contains("--node-first",StringComparer.Ordinal);
+                StartupTrace.Begin();
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                StartupTrace.Mark("Windows styles ready");
+                Application.Run(new MainForm());
+            }catch(Exception e){ShowFatal(e);}
+            finally{
+                try{GuestExtractor.Shared.Shutdown();}catch(Exception e){LogFatal(e);Environment.ExitCode=1;}
+            }
         }
     }
 }

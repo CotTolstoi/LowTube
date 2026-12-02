@@ -8,6 +8,7 @@ using System.Threading;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Linq;
+using System.Text.RegularExpressions;
 namespace LowTube {
     public static class StartupTrace {
         static readonly object gate=new object();
@@ -143,6 +144,48 @@ namespace LowTube {
         public static void Mark(string phase){lock(gate){lines.Add(DateTime.UtcNow.ToString("HH:mm:ss.fff")+" UTC | "+(DateTime.UtcNow-processStart).TotalSeconds.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture)+" s | "+phase);if(lines.Count>600)lines.RemoveAt(0);if(!pendingSave){pendingSave=true;saver.Change(500,Timeout.Infinite);}}}
         public static string Report(){lock(gate)return "LowTube "+AppVersion.Current+" — startup timings (no URLs or cookies)\r\n"+String.Join("\r\n",lines);}
         public static void Flush(){Save();}
-        public static Task Save(){return Task.Run(delegate{try{lock(gate){Directory.CreateDirectory(Paths.Data);File.WriteAllText(Path.Combine(Paths.Data,"startup.txt"),Report(),new UTF8Encoding(false));}}catch(IOException){}catch(UnauthorizedAccessException){}});}
+        static void WriteReport(string directory){
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory,"startup.txt"),Report(),new UTF8Encoding(false));
+        }
+        public static Task Save(){return Task.Run(delegate{try{lock(gate)WriteReport(Paths.Data);}catch(IOException){}catch(UnauthorizedAccessException){}});}
+
+        internal static void RecordFatal(Exception error,string directory=null){
+            try{
+                string type=error==null?"unknown":error.GetType().FullName;
+                var record=new List<string>{"FATAL: "+type};
+                if(error!=null){
+                    try{record.Add("Message: "+FatalMessage(error.Message));}catch(Exception){}
+                    try{
+                        // Method symbols only. Raw Exception.ToString includes source paths and nested messages.
+                        foreach(var frame in (new StackTrace(error,false).GetFrames()??new StackFrame[0]).Take(24)){
+                            var method=frame.GetMethod();
+                            if(method==null)continue;
+                            record.Add("  at "+(method.DeclaringType==null?"":method.DeclaringType.FullName+".")+method.Name);
+                        }
+                    }catch(Exception){}
+                }
+                lock(gate){
+                    lines.Add(DateTime.UtcNow.ToString("HH:mm:ss.fff",CultureInfo.InvariantCulture)+" UTC | "+String.Join("\r\n",record));
+                    WriteReport(directory??Paths.Data);
+                }
+            }catch(Exception){/* Never interfere with the original crash. */}
+        }
+
+        static string FatalMessage(string message){
+            var rows=(message??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries).Take(12);
+            var safe=rows.Select(row=>{
+                row=row.Substring(0,Math.Min(row.Length,4000));
+                row=Regex.Replace(row,@"(?i)\b[a-z][a-z0-9+.-]*://[^\s""'<>]+","[URL]");
+                if(row.IndexOf('\t')>=0 || Regex.IsMatch(row,@"(?i)(?:cookie|authorization|bearer|token|password|secret|(?:^|[\s;])(?:__Secure-[\w-]+|SAPISID|APISID|HSID|SSID|SID|NID))\s*[:=]"))
+                    return "[Private headers hidden]";
+                // Unquoted paths may contain spaces. Discard through the next quote or line end.
+                row=Regex.Replace(row,@"(?i)(?:\b[a-z]:[\\/]|\\\\|(?<![\w/])/(?=[^\s/]))[^""'<>]*","[path]");
+                row=Regex.Replace(row,@"[?&][^\s""'<>]+","[query]");
+                row=Rules.Redact(row);
+                return new string(row.Where(c=>!Char.IsControl(c)).Take(320).ToArray());
+            });
+            return String.Join(" | ",safe);
+        }
     }
 }

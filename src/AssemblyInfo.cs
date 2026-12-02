@@ -3,6 +3,7 @@ using LowTube;
 using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Test.CheckpointTests")]
+[assembly: InternalsVisibleTo("Test.StartupFatalTests")]
 [assembly: AssemblyTitle("LowTube")]
 [assembly: AssemblyDescription("Lightweight native Windows YouTube client")]
 [assembly: AssemblyProduct("LowTube")]
