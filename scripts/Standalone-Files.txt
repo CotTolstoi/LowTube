@@ -1,0 +1,14 @@
+LowTube.exe
+player/MPV-Copyright.txt
+player/MPV-LICENSE.GPL
+player/OSC-SOURCE.txt
+player/lowtube.lua
+player/lowtube_osc.lua
+yt-dlp-worker.py
+Setup.ps1
+SETUP.cmd
+START.cmd
+README.md
+Change_log.txt
+SOURCES.md
+LICENSE.txt
