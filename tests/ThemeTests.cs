@@ -24,12 +24,20 @@ static class ThemeTests {
         return 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
     }
 
+    static double Contrast(Color foreground, Color background) {
+        return (Luminance(foreground) + 0.05) / (Luminance(background) + 0.05);
+    }
+
     static void VerifyPalette() {
-        double contrast = (Luminance(Theme.DisabledButtonText) + 0.05) / (Luminance(Theme.DisabledButtonFill) + 0.05);
-        Require(contrast >= 4.5, "dark disabled button contrast below 4.5:1");
+        Require(Luminance(Theme.DisabledButtonFill) < Luminance(Theme.EnabledButtonFill), "disabled fill must be darker");
         Require(Luminance(Theme.DisabledButtonText) < Luminance(Theme.Text) &&
-                Luminance(Theme.DisabledButtonFill) > Luminance(Theme.Surface), "enabled and disabled palettes must be distinct");
-        Console.WriteLine("PASS: dark disabled contrast " + contrast.ToString("F2", CultureInfo.InvariantCulture) + ":1");
+                Luminance(Theme.DisabledCheckBoxText) < Luminance(Theme.Text), "disabled text must be dimmer");
+        double buttonContrast = Contrast(Theme.DisabledButtonText, Theme.DisabledButtonFill);
+        double checkContrast = Contrast(Theme.DisabledCheckBoxText, Theme.Surface);
+        Require(buttonContrast >= 4.5 && checkContrast >= 4.5 &&
+                Contrast(Theme.DisabledCheckBoxText, Theme.Window) >= 4.5, "disabled contrast below 4.5:1");
+        Console.WriteLine(String.Format(CultureInfo.InvariantCulture,
+            "PASS: dark disabled contrast {0:F2}:1 button / {1:F2}:1 checkbox on surface", buttonContrast, checkContrast));
         if (SystemInformation.HighContrast) return;
         using (var form = new Form())
         using (var button = new Button { Text = "Cancel", Enabled = false, Size = new Size(120, 32) })
@@ -40,11 +48,21 @@ static class ThemeTests {
             Require(pixels.GetPixel(2, 2).ToArgb() == Theme.DisabledButtonFill.ToArgb(), "disabled fill must be painted");
             var colors = Enumerable.Range(0, pixels.Width).SelectMany(x =>
                 Enumerable.Range(0, pixels.Height).Select(y => pixels.GetPixel(x, y)));
-            Require(colors.Any(c => c.R >= 130 && c.G >= 135 && c.B >= 140), "disabled caption must be painted");
+            Require(colors.Any(c => c.ToArgb() == Theme.DisabledButtonText.ToArgb()), "disabled caption must be painted");
             button.Enabled = true;
             button.DrawToBitmap(pixels, button.ClientRectangle);
-            Require(pixels.GetPixel(2, 2).ToArgb() == Theme.Surface.ToArgb(), "enabling restores regular fill");
+            Require(pixels.GetPixel(2, 2).ToArgb() == Theme.EnabledButtonFill.ToArgb(), "enabling restores regular fill");
             Console.WriteLine("PASS: offscreen disabled paint and enable transition");
+        }
+        using (var form = new Form())
+        using (var check = new CheckBox { Text = "H.264 only", Checked = true, Enabled = false, Size = new Size(130, 30) })
+        using (var pixels = new Bitmap(130, 30)) {
+            form.Controls.Add(check);
+            Theme.Attach(form);
+            check.DrawToBitmap(pixels, check.ClientRectangle);
+            Require(Enumerable.Range(20, 100).Any(x => Enumerable.Range(0, 30).Any(y =>
+                pixels.GetPixel(x, y).ToArgb() == Theme.DisabledCheckBoxText.ToArgb())), "disabled checkbox caption must be painted");
+            Console.WriteLine("PASS: offscreen disabled checkbox caption");
         }
     }
 
