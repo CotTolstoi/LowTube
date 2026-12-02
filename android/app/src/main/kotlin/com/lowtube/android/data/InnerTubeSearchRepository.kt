@@ -7,7 +7,16 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
 import com.lowtube.android.model.SearchPage
+import com.lowtube.android.model.ChannelAboutInfo
+import com.lowtube.android.model.ChannelBrowsePage
+import com.lowtube.android.model.ChannelExternalLink
 import com.lowtube.android.model.ChannelHeader
+import com.lowtube.android.model.ChannelHomeSection
+import com.lowtube.android.model.ChannelTabEndpoint
+import com.lowtube.android.model.ChannelTabKind
+import com.lowtube.android.model.canonicalChannelBaseUrl
+import com.lowtube.android.model.channelTabUrl
+import com.lowtube.android.model.parseChannelTabFromUrl
 import com.lowtube.android.model.ResolvedVideoStream
 import com.lowtube.android.model.ResolvedAudioStream
 import com.lowtube.android.model.SavedChannel
@@ -35,6 +44,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /** Aggregate-only instrumentation hook for comparing anonymous YouTube player clients. */
 internal data class PlayerClientStreamSummary(
     val client: String,
@@ -77,12 +87,16 @@ open class InnerTubeSearchRepository(context: Context? = null) {
     private var configuredPlayerScriptUrl = ""
     internal var playerClientStreamSummaryObserver: ((PlayerClientStreamSummary) -> Unit)? = null
     internal var playerRequestOverrideForAcceptance: ((String, String, String, String) -> JSONObject)? = null
+    @Volatile internal var baseUrlForTest: String? = null
 
-    suspend fun search(
+    open suspend fun search(
         input: String,
         continuation: String? = null,
         language: String = "en",
         searchFilter: String = "all",
+        uploadDate: String = "any",
+        duration: String = "any",
+        sortBy: String = "relevance",
     ): SearchPage =
         withContext(Dispatchers.IO) {
             operationMutex.withLock {
@@ -107,7 +121,7 @@ open class InnerTubeSearchRepository(context: Context? = null) {
                         }
                         else -> {
                             body.put("query", query)
-                            searchFilterParams(searchFilter)?.let { body.put("params", it) }
+                            SearchFilterParams.encode(searchFilter, uploadDate, duration, sortBy)?.let { body.put("params", it) }
                         }
                     }
                 } else body.put("continuation", continuation)
@@ -117,13 +131,63 @@ open class InnerTubeSearchRepository(context: Context? = null) {
                         browse.optString("params").takeIf(String::isNotBlank)?.let { payload.put("params", it) }
                     }
                 } else body
-                val root = JSONObject(catalogueRequest("/youtubei/v1/$endpoint?prettyPrint=false", requestBody.toString()))
+                val root = parseJsonObject(
+                    catalogueRequest("/youtubei/v1/$endpoint?prettyPrint=false", requestBody.toString()),
+                    "YouTube search returned invalid JSON.",
+                )
                 root.optJSONObject("responseContext")?.optString("visitorData")?.takeIf(String::isNotBlank)?.let { visitorData = it }
                 val page = parseSearchPage(root)
                 val header = page.channelHeader
                 if (channelUrl && header != null && header.channelId.isBlank() && CHANNEL_ID.matches(channelBrowseId)) {
                     page.copy(channelHeader = header.copy(channelId = channelBrowseId))
                 } else page
+            }
+        }
+
+    open suspend fun loadChannelTab(
+        input: String,
+        tab: ChannelTabKind? = null,
+        tabEndpoint: ChannelTabEndpoint? = null,
+        continuation: String? = null,
+        language: String = "en",
+    ): ChannelBrowsePage =
+        withContext(Dispatchers.IO) {
+            operationMutex.withLock {
+                throwIfCoolingDown()
+                val query = input.trim()
+                require(query.isNotEmpty()) { "Enter a valid YouTube channel URL." }
+                val requestedTab = tab ?: tabEndpoint?.kind ?: parseChannelTabFromUrl(query)
+                val baseCanonical = canonicalChannelBaseUrl(query)
+                if (continuation.isNullOrBlank() && tabEndpoint?.browseId.isNullOrBlank()) {
+                    require(baseCanonical != null || isChannelUrl(query)) { "Enter a valid YouTube channel URL." }
+                }
+                configure(language)
+                val body = JSONObject().put("context", context(language))
+                var resolvedBrowseId = tabEndpoint?.browseId?.trim().orEmpty()
+                val shouldResolveByUrl = shouldResolveChannelTabByUrl(requestedTab, tabEndpoint)
+                if (!continuation.isNullOrBlank()) {
+                    body.put("continuation", continuation)
+                } else if (resolvedBrowseId.isNotBlank() && !shouldResolveByUrl) {
+                    body.put("browseId", resolvedBrowseId)
+                    tabEndpoint?.params?.takeIf(String::isNotBlank)?.let { body.put("params", it) }
+                } else {
+                    val targetUrl = resolveChannelTabTargetUrl(query, requestedTab, tabEndpoint, shouldResolveByUrl)
+                    val browse = resolveChannelBrowse(targetUrl, language)
+                    resolvedBrowseId = browse.optString("browseId")
+                    body.put("browseId", resolvedBrowseId)
+                    browse.optString("params").takeIf(String::isNotBlank)?.let { body.put("params", it) }
+                }
+                val root = parseJsonObject(
+                    catalogueRequest("/youtubei/v1/browse?prettyPrint=false", body.toString()),
+                    "YouTube channel browse returned invalid JSON.",
+                )
+                root.optJSONObject("responseContext")?.optString("visitorData")?.takeIf(String::isNotBlank)?.let { visitorData = it }
+                parseChannelBrowsePage(
+                    root = root,
+                    requestedTab = requestedTab,
+                    fallbackChannelId = resolvedBrowseId,
+                    fallbackCanonicalUrl = baseCanonical.orEmpty(),
+                )
             }
         }
 
@@ -178,10 +242,13 @@ open class InnerTubeSearchRepository(context: Context? = null) {
                 configure(language)
                 val root = if (token == null) {
                     val body = JSONObject().put("context", context(language)).put("videoId", videoId)
-                    JSONObject(catalogueRequest(
-                        "/youtubei/v1/next?key=${urlEncode(apiKey)}&prettyPrint=false",
-                        body.toString(),
-                    ))
+                    parseJsonObject(
+                        catalogueRequest(
+                            "/youtubei/v1/next?key=${urlEncode(apiKey)}&prettyPrint=false",
+                            body.toString(),
+                        ),
+                        "YouTube related videos returned invalid JSON.",
+                    )
                 } else requestNextContinuation(language, token)
                 root.optJSONObject("responseContext")?.optString("visitorData")
                     ?.takeIf(String::isNotBlank)?.let { visitorData = it }
@@ -221,7 +288,10 @@ open class InnerTubeSearchRepository(context: Context? = null) {
         val body = JSONObject().put("context", context(language))
         if (continuation.isNullOrBlank()) body.put("query", discoveryQuery(topic, discoveryLanguage))
         else body.put("continuation", continuation)
-        val root = JSONObject(catalogueRequest("/youtubei/v1/search?prettyPrint=false", body.toString()))
+        val root = parseJsonObject(
+            catalogueRequest("/youtubei/v1/search?prettyPrint=false", body.toString()),
+            "YouTube recommendations returned invalid JSON.",
+        )
         root.optJSONObject("responseContext")?.optString("visitorData")?.takeIf(String::isNotBlank)?.let { visitorData = it }
         val page = parseSearchPage(root)
         return page.copy(continuation = page.continuation?.let { RECOMMENDATION_TOPIC_CONTINUATION_PREFIX + it })
@@ -264,7 +334,10 @@ open class InnerTubeSearchRepository(context: Context? = null) {
             if (!CHANNEL_ID.matches(id)) throw IOException("YouTube could not resolve a channel ID for this address.")
             val payload = JSONObject().put("context", context(language)).put("browseId", id)
             browse.optString("params").takeIf(String::isNotBlank)?.let { payload.put("params", it) }
-            val root = JSONObject(catalogueRequest("/youtubei/v1/browse?prettyPrint=false", payload.toString()))
+            val root = parseJsonObject(
+                catalogueRequest("/youtubei/v1/browse?prettyPrint=false", payload.toString()),
+                "YouTube channel resolution returned invalid JSON.",
+            )
             val title = channelTitle(root).ifBlank { id }
             SavedChannel(id, title.take(250), "https://www.youtube.com/channel/$id")
         }
@@ -896,7 +969,7 @@ open class InnerTubeSearchRepository(context: Context? = null) {
                 if (!format.optString("mimeType").startsWith("video/")) continue
                 val cipher = format.optString("signatureCipher").ifBlank { format.optString("cipher") }
                 if (cipher.isBlank() || cipher.length > MAX_CIPHER_LENGTH) continue
-                val fields = Uri.parse("https://cipher.invalid/?$cipher")
+                val fields = runCatching { Uri.parse("https://cipher.invalid/?$cipher") }.getOrNull() ?: continue
                 val signature = fields.getQueryParameter("s").orEmpty()
                 val url = fields.getQueryParameter("url").orEmpty()
                 if (signature.isNotBlank() && isTrustedStreamUrl(url)) return true
@@ -951,7 +1024,7 @@ open class InnerTubeSearchRepository(context: Context? = null) {
                 val format = formats.optJSONObject(index) ?: continue
                 val cipher = format.optString("signatureCipher").ifBlank { format.optString("cipher") }
                 if (cipher.isNotBlank()) {
-                    val fields = Uri.parse("https://cipher.invalid/?$cipher")
+                    val fields = runCatching { Uri.parse("https://cipher.invalid/?$cipher") }.getOrNull() ?: continue
                     val obfuscated = fields.getQueryParameter("s").orEmpty()
                     if (obfuscated.isNotBlank()) {
                         val function = functions.signature
@@ -1535,7 +1608,8 @@ open class InnerTubeSearchRepository(context: Context? = null) {
         "client=$client formats=$formatCount direct=$directUrlCount cipher=$signatureCipherCount obfuscatedS=$obfuscatedSignatureCount plainS=$plainSignatureCount directN=$directUrlNCount directPoToken=$directUrlPoTokenCount dash=$hasDashManifest hls=$hasHlsManifest sabr=$hasServerAbrStream video=[$videoFormats]"
 
     private fun playerRequest(body: String, version: String, clientId: String, userAgent: String): JSONObject {
-        val connection = URL("https://www.youtube.com/youtubei/v1/player?key=${urlEncode(apiKey)}&prettyPrint=false").openConnection() as HttpURLConnection
+        val base = baseUrlForTest?.trimEnd('/') ?: "https://www.youtube.com"
+        val connection = URL("$base/youtubei/v1/player?key=${urlEncode(apiKey)}&prettyPrint=false").openConnection() as HttpURLConnection
         connection.requestMethod = "POST"
         connection.connectTimeout = PLAYER_TIMEOUT_MS
         connection.readTimeout = PLAYER_TIMEOUT_MS
@@ -1564,11 +1638,18 @@ open class InnerTubeSearchRepository(context: Context? = null) {
                 }
                 output.toString(Charsets.UTF_8.name())
             }
-            return JSONObject(text)
+            return parseJsonObject(text, "Invalid InnerTube player JSON")
         } finally {
             connection.disconnect()
         }
     }
+
+    internal fun parseJsonObject(raw: String, message: String = "YouTube returned invalid JSON."): JSONObject =
+        try {
+            JSONObject(raw)
+        } catch (error: org.json.JSONException) {
+            throw IOException(message, error)
+        }
 
     private fun configure(language: String, timeoutMs: Int = REQUEST_TIMEOUT_MS) {
         if (clientVersion.isNotEmpty() && System.currentTimeMillis() - configuredAt < TimeUnit.MINUTES.toMillis(15)) return
@@ -1598,8 +1679,9 @@ open class InnerTubeSearchRepository(context: Context? = null) {
     }
 
     private fun request(path: String, body: String?, api: Boolean, timeoutMs: Int = REQUEST_TIMEOUT_MS): String {
-        throwIfCoolingDown()
-        val connection = (URL("https://www.youtube.com$path").openConnection() as HttpURLConnection).apply {
+        if (baseUrlForTest == null) throwIfCoolingDown()
+        val base = baseUrlForTest?.trimEnd('/') ?: "https://www.youtube.com"
+        val connection = (URL("$base$path").openConnection() as HttpURLConnection).apply {
             requestMethod = if (body == null) "GET" else "POST"
             instanceFollowRedirects = false
             connectTimeout = timeoutMs
@@ -1671,7 +1753,7 @@ open class InnerTubeSearchRepository(context: Context? = null) {
             .put("context", context(language))
             .put("continuation", continuation)
         val path = "/youtubei/v1/next?key=${urlEncode(apiKey)}&prettyPrint=false"
-        val root = JSONObject(catalogueRequest(path, body.toString()))
+        val root = parseJsonObject(catalogueRequest(path, body.toString()), "YouTube continuation returned invalid JSON.")
         root.optJSONObject("responseContext")?.optString("visitorData")?.takeIf(String::isNotBlank)?.let { visitorData = it }
         return root
     }
@@ -1851,6 +1933,551 @@ open class InnerTubeSearchRepository(context: Context? = null) {
         return output.values.toList()
     }
 
+    internal fun parseChannelBrowsePage(
+        root: JSONObject,
+        requestedTab: ChannelTabKind = ChannelTabKind.HOME,
+        fallbackChannelId: String = "",
+        fallbackCanonicalUrl: String = "",
+    ): ChannelBrowsePage {
+        val headerObj = root.optJSONObject("header")
+        val metadataObj = root.optJSONObject("metadata")
+        val metadataRenderer = metadataObj?.optJSONObject("channelMetadataRenderer")
+        val c4Header = headerObj?.optJSONObject("c4TabbedHeaderRenderer")
+        val pageHeader = headerObj?.optJSONObject("pageHeaderRenderer")
+
+        val mergedHeader = mergeChannelHeaders(
+            c4Header = c4Header?.let { parseChannelHeader("c4TabbedHeaderRenderer", it) },
+            pageHeader = pageHeader?.let { parseChannelHeader("pageHeaderRenderer", it) },
+            metadataHeader = metadataRenderer?.let { parseChannelHeader("channelMetadataRenderer", it) },
+            fallbackChannelId = fallbackChannelId,
+        )
+        val channelId = mergedHeader?.channelId?.takeIf(CHANNEL_ID::matches)
+            ?: fallbackChannelId.takeIf(CHANNEL_ID::matches).orEmpty()
+        val metadataCanonicalUrl = metadataRenderer?.optString("channelUrl")
+            ?.let(::sanitizeExternalHttpUrl).orEmpty()
+        val canonicalUrl = fallbackCanonicalUrl.ifBlank { metadataCanonicalUrl }
+            .ifBlank { if (channelId.isNotBlank()) "https://www.youtube.com/channel/$channelId" else "" }
+
+        val contents = root.optJSONObject("contents")
+        val browseRenderer = contents?.optJSONObject("twoColumnBrowseResultsRenderer")
+            ?: contents?.optJSONObject("singleColumnBrowseResultsRenderer")
+        val rawTabs = browseRenderer?.optJSONArray("tabs")
+        val parsedTabs = parseChannelTabs(rawTabs)
+        val selectedTabObj = findSelectedTabObject(rawTabs)
+        val selectedTabKind = parsedTabs.firstOrNull { it.selected }?.kind
+        val activeTab = selectedTabKind ?: requestedTab
+
+        val contentRoot = selectedTabObj?.optJSONObject("content")
+            ?: root.optJSONObject("continuationContents")
+            ?: contents
+
+        val sections = if (activeTab == ChannelTabKind.HOME && selectedTabObj != null) {
+            parseChannelHomeSections(contentRoot)
+        } else {
+            emptyList()
+        }
+
+        val itemsMap = linkedMapOf<String, VideoItem>()
+        fun addBrowseItem(item: VideoItem?) {
+            if (item != null) {
+                val key = item.kind + ":" + item.id
+                if (!itemsMap.containsKey(key)) itemsMap[key] = item
+            }
+        }
+        sections.forEach { section -> section.items.forEach(::addBrowseItem) }
+
+        val continuation = collectBrowseItemsAndContinuation(contentRoot, ::addBrowseItem)
+            ?: collectBrowseItemsAndContinuation(root.optJSONArray("onResponseReceivedActions"), ::addBrowseItem)
+            ?: collectBrowseItemsAndContinuation(root.opt("onResponseReceivedCommands"), ::addBrowseItem)
+
+        val fallbackHeader = if (mergedHeader != null) mergedHeader else findFallbackHeaderInNode(contents, fallbackChannelId)
+        val parsedAbout = parseChannelAbout(
+            root = root,
+            metadataRenderer = metadataRenderer,
+            header = fallbackHeader,
+            canonicalUrl = canonicalUrl,
+            includeMetadataFallback = activeTab == ChannelTabKind.ABOUT,
+        )
+
+        if (itemsMap.isEmpty() && sections.isEmpty() && parsedAbout == null &&
+            browseRenderer == null && contents == null && root.optJSONObject("continuationContents") == null &&
+            root.optJSONArray("onResponseReceivedActions") == null && root.opt("onResponseReceivedCommands") == null &&
+            root.optJSONArray("onResponseReceivedEndpoints") == null
+        ) {
+            val responseFields = root.keys().asSequence().take(MAX_DIAGNOSTIC_RESPONSE_FIELDS).joinToString(", ")
+                .ifBlank { "none" }
+            throw IOException("YouTube returned an unsupported channel response (top-level fields: $responseFields).")
+        }
+
+        return ChannelBrowsePage(
+            channelId = channelId.ifBlank { fallbackHeader?.channelId.orEmpty() },
+            canonicalUrl = canonicalUrl,
+            header = fallbackHeader,
+            activeTab = activeTab,
+            tabs = parsedTabs,
+            items = itemsMap.values.take(MAX_PAGE_ITEMS),
+            homeSections = sections,
+            about = parsedAbout,
+            continuation = continuation,
+        )
+    }
+
+    private fun mergeChannelHeaders(
+        c4Header: ChannelHeader?,
+        pageHeader: ChannelHeader?,
+        metadataHeader: ChannelHeader?,
+        fallbackChannelId: String,
+    ): ChannelHeader? {
+        val candidates = listOfNotNull(pageHeader, c4Header, metadataHeader)
+        if (candidates.isEmpty()) return null
+        val title = candidates.firstNotNullOfOrNull { it.title.takeIf(String::isNotBlank) }.orEmpty()
+        if (title.isBlank()) return null
+        val channelId = candidates.firstNotNullOfOrNull { it.channelId.takeIf(CHANNEL_ID::matches) }
+            ?: fallbackChannelId.takeIf(CHANNEL_ID::matches).orEmpty()
+        val avatarUrl = candidates.firstNotNullOfOrNull { it.avatarUrl.takeIf(String::isNotBlank) }.orEmpty()
+        val bannerUrl = candidates.firstNotNullOfOrNull { it.bannerUrl.takeIf(String::isNotBlank) }.orEmpty()
+        val subscriberCount = candidates.firstNotNullOfOrNull { it.subscriberCountText.takeIf(String::isNotBlank) }.orEmpty()
+        val description = candidates.firstNotNullOfOrNull { it.description.takeIf(String::isNotBlank) }.orEmpty()
+        return ChannelHeader(
+            channelId = channelId,
+            title = title,
+            avatarUrl = avatarUrl,
+            bannerUrl = bannerUrl,
+            subscriberCountText = subscriberCount,
+            description = description,
+        )
+    }
+
+    private fun findFallbackHeaderInNode(node: Any?, fallbackChannelId: String): ChannelHeader? {
+        var found: ChannelHeader? = null
+        fun visit(current: Any?, depth: Int) {
+            if (depth > 12 || found != null) return
+            when (current) {
+                is JSONArray -> for (i in 0 until current.length()) visit(current.opt(i), depth + 1)
+                is JSONObject -> {
+                    val keys = current.keys()
+                    while (keys.hasNext() && found == null) {
+                        val key = keys.next()
+                        if (key in setOf("channelMetadataRenderer", "c4TabbedHeaderRenderer", "pageHeaderRenderer")) {
+                            found = parseChannelHeader(key, current.optJSONObject(key))
+                        } else {
+                            visit(current.opt(key), depth + 1)
+                        }
+                    }
+                }
+            }
+        }
+        visit(node, 0)
+        val header = found ?: return null
+        return if (header.channelId.isBlank() && CHANNEL_ID.matches(fallbackChannelId)) {
+            header.copy(channelId = fallbackChannelId)
+        } else header
+    }
+
+    private fun parseChannelTabs(tabsArray: JSONArray?): List<ChannelTabEndpoint> {
+        tabsArray ?: return emptyList()
+        val parsed = ArrayList<ChannelTabEndpoint>()
+        for (i in 0 until tabsArray.length()) {
+            val wrapper = tabsArray.optJSONObject(i) ?: continue
+            val tabObj = wrapper.optJSONObject("tabRenderer")
+                ?: wrapper.optJSONObject("expandableTabRenderer")
+                ?: continue
+            val title = text(tabObj.opt("title")).trim()
+            val endpoint = tabObj.optJSONObject("endpoint")
+            val browseEndpoint = endpoint?.optJSONObject("browseEndpoint")
+            val browseId = browseEndpoint?.optString("browseId").orEmpty()
+            val params = browseEndpoint?.optString("params").orEmpty()
+            val rawUrl = browseEndpoint?.optString("canonicalBaseUrl").orEmpty()
+                .ifBlank { nestedString(endpoint, "commandMetadata", "webCommandMetadata", "url") }
+            if (rawUrl.endsWith("/search") || (title.isBlank() && browseId.isBlank() && rawUrl.isBlank())) continue
+            val kind = classifyChannelTabKind(rawUrl, title) ?: continue
+            val normalizedUrl = when {
+                rawUrl.startsWith("https://") || rawUrl.startsWith("http://") -> rawUrl
+                rawUrl.startsWith("/") -> "https://www.youtube.com$rawUrl"
+                else -> ""
+            }
+            parsed += ChannelTabEndpoint(
+                kind = kind,
+                title = title,
+                browseId = browseId,
+                params = params,
+                url = normalizedUrl,
+                selected = tabObj.optBoolean("selected"),
+            )
+        }
+        return parsed.distinctBy { it.kind }
+    }
+
+    private fun findSelectedTabObject(tabsArray: JSONArray?): JSONObject? {
+        tabsArray ?: return null
+        var firstTab: JSONObject? = null
+        for (i in 0 until tabsArray.length()) {
+            val wrapper = tabsArray.optJSONObject(i) ?: continue
+            val tabObj = wrapper.optJSONObject("tabRenderer")
+                ?: wrapper.optJSONObject("expandableTabRenderer")
+                ?: continue
+            if (firstTab == null) firstTab = tabObj
+            if (tabObj.optBoolean("selected")) return tabObj
+        }
+        return firstTab
+    }
+
+    private fun classifyChannelTabKind(rawUrl: String, title: String): ChannelTabKind? {
+        val cleanPath = rawUrl.substringBefore('?').substringBefore('#').trimEnd('/')
+        val suffix = cleanPath.substringAfterLast('/', "").lowercase(java.util.Locale.ROOT)
+        when (suffix) {
+            "featured" -> return ChannelTabKind.HOME
+            "videos" -> return ChannelTabKind.VIDEOS
+            "shorts" -> return ChannelTabKind.SHORTS
+            "streams", "live" -> return ChannelTabKind.LIVE
+            "playlists" -> return ChannelTabKind.PLAYLISTS
+            "about" -> return ChannelTabKind.ABOUT
+        }
+        val lowerTitle = title.trim().lowercase(java.util.Locale.ROOT)
+        return when {
+            lowerTitle in setOf("home", "featured", "головна", "главная") -> ChannelTabKind.HOME
+            lowerTitle in setOf("videos", "відео", "видео") -> ChannelTabKind.VIDEOS
+            lowerTitle == "shorts" -> ChannelTabKind.SHORTS
+            lowerTitle in setOf("live", "streams", "трансляції", "прямі трансляції", "прямые трансляции", "трансляции", "эфиры") -> ChannelTabKind.LIVE
+            lowerTitle in setOf("playlists", "плейлисти", "плейлисты") -> ChannelTabKind.PLAYLISTS
+            lowerTitle in setOf("about", "про канал", "о канале") -> ChannelTabKind.ABOUT
+            else -> {
+                val segments = cleanPath.split('/').filter(String::isNotEmpty)
+                val isRootChannelPath = (segments.size == 2 && segments[0] in setOf("channel", "c", "user")) ||
+                    (segments.size == 1 && segments[0].startsWith("@"))
+                if (isRootChannelPath) ChannelTabKind.HOME else null
+            }
+        }
+    }
+
+    private fun classifyTabFromEndpoint(endpoint: JSONObject?): ChannelTabKind? {
+        endpoint ?: return null
+        val rawUrl = nestedString(endpoint, "browseEndpoint", "canonicalBaseUrl")
+            .ifBlank { nestedString(endpoint, "commandMetadata", "webCommandMetadata", "url") }
+        if (rawUrl.isBlank()) return null
+        return classifyChannelTabKind(rawUrl, "")
+    }
+
+    private fun parseChannelHomeSections(contentRoot: JSONObject?): List<ChannelHomeSection> {
+        contentRoot ?: return emptyList()
+        val sections = ArrayList<ChannelHomeSection>()
+        val seenKeys = HashSet<String>()
+
+        fun extractShelfFromObject(obj: JSONObject?) {
+            obj ?: return
+            obj.optJSONObject("channelVideoPlayerRenderer")?.let { player ->
+                val id = player.optString("videoId")
+                if (isVideoId(id)) {
+                    val item = VideoItem(
+                        id = id,
+                        title = text(player.opt("title")),
+                        published = text(player.opt("publishedTimeText")),
+                        kind = "video",
+                        thumbnailUrl = "https://i.ytimg.com/vi/$id/hqdefault.jpg",
+                        url = "https://www.youtube.com/watch?v=$id",
+                        description = text(player.opt("description")).take(500),
+                        viewCount = parseViewCount(text(player.opt("viewCountText"))),
+                    )
+                    val title = text(player.opt("title")).ifBlank { "Featured" }
+                    if (seenKeys.add("featured:$id")) {
+                        sections += ChannelHomeSection(title = title, items = listOf(item), targetTab = null)
+                    }
+                }
+            }
+            obj.optJSONObject("channelFeaturedContentRenderer")?.let { featured ->
+                val items = collectItemsList(featured.opt("items"))
+                if (items.isNotEmpty()) {
+                    val title = text(featured.opt("title")).ifBlank { "Featured" }
+                    if (seenKeys.add("feat:$title:${items.first().id}")) {
+                        sections += ChannelHomeSection(title = title, items = items, targetTab = null)
+                    }
+                }
+            }
+            obj.optJSONObject("shelfRenderer")?.let { shelf ->
+                val items = collectItemsList(shelf.optJSONObject("content"))
+                if (items.isNotEmpty()) {
+                    val title = text(shelf.opt("title"))
+                    val subtitle = text(shelf.opt("subtitle"))
+                    val targetTab = classifyTabFromEndpoint(shelf.optJSONObject("endpoint"))
+                        ?: classifyTabFromEndpoint(nestedObject(shelf, "titleAnnotation", "navigationEndpoint"))
+                    if (seenKeys.add("shelf:$title:${items.first().id}")) {
+                        sections += ChannelHomeSection(title = title, subtitle = subtitle, items = items, targetTab = targetTab)
+                    }
+                }
+            }
+            obj.optJSONObject("reelShelfRenderer")?.let { reel ->
+                val items = collectItemsList(reel.opt("items"))
+                if (items.isNotEmpty()) {
+                    val title = text(reel.opt("title")).ifBlank { "Shorts" }
+                    if (seenKeys.add("reel:$title:${items.first().id}")) {
+                        sections += ChannelHomeSection(title = title, items = items, targetTab = ChannelTabKind.SHORTS)
+                    }
+                }
+            }
+            obj.optJSONObject("richSectionRenderer")?.optJSONObject("content")?.optJSONObject("richShelfRenderer")?.let { richShelf ->
+                val items = collectItemsList(richShelf.opt("contents"))
+                if (items.isNotEmpty()) {
+                    val title = text(richShelf.opt("title"))
+                    val subtitle = text(richShelf.opt("subtitle"))
+                    val targetTab = classifyTabFromEndpoint(richShelf.optJSONObject("endpoint"))
+                    if (seenKeys.add("rich:$title:${items.first().id}")) {
+                        sections += ChannelHomeSection(title = title, subtitle = subtitle, items = items, targetTab = targetTab)
+                    }
+                }
+            }
+        }
+
+        val sectionContents = contentRoot.optJSONObject("sectionListRenderer")?.optJSONArray("contents")
+            ?: contentRoot.optJSONObject("richGridRenderer")?.optJSONArray("contents")
+        if (sectionContents != null) {
+            for (i in 0 until sectionContents.length()) {
+                val entry = sectionContents.optJSONObject(i) ?: continue
+                extractShelfFromObject(entry)
+                val itemSectionContents = entry.optJSONObject("itemSectionRenderer")?.optJSONArray("contents")
+                if (itemSectionContents != null) {
+                    for (j in 0 until itemSectionContents.length()) {
+                        extractShelfFromObject(itemSectionContents.optJSONObject(j))
+                    }
+                }
+            }
+        }
+        return sections
+    }
+
+    private fun collectItemsList(node: Any?): List<VideoItem> {
+        val out = linkedMapOf<String, VideoItem>()
+        collectBrowseItemsAndContinuation(node) { item ->
+            if (item != null) {
+                val key = item.kind + ":" + item.id
+                if (!out.containsKey(key)) out[key] = item
+            }
+        }
+        return out.values.toList()
+    }
+
+    private fun collectBrowseItemsAndContinuation(node: Any?, add: (VideoItem?) -> Unit): String? {
+        var continuation: String? = null
+        fun visit(value: Any?, depth: Int) {
+            if (depth > MAX_JSON_DEPTH) return
+            when (value) {
+                is JSONArray -> for (index in 0 until value.length()) visit(value.opt(index), depth + 1)
+                is JSONObject -> {
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val renderer = value.optJSONObject(key)
+                        when (key) {
+                            "continuationItemRenderer" -> {
+                                val token = nestedString(renderer, "continuationEndpoint", "continuationCommand", "token")
+                                    .ifBlank { nestedString(renderer, "button", "buttonRenderer", "command", "continuationCommand", "token") }
+                                if (token.isNotBlank()) continuation = token
+                            }
+                            "continuationItemViewModel" -> {
+                                val token = nestedString(renderer, "continuationCommand", "innertubeCommand", "continuationCommand", "token")
+                                    .ifBlank { nestedString(renderer, "continuationCommand", "token") }
+                                if (token.isNotBlank()) continuation = token
+                            }
+                            "nextContinuationData" -> {
+                                val token = renderer?.optString("continuation").orEmpty()
+                                if (token.isNotBlank()) continuation = token
+                            }
+                            "videoRenderer", "gridVideoRenderer", "reelItemRenderer", "compactVideoRenderer" -> add(legacyVideo(renderer, key))
+                            "channelRenderer", "gridChannelRenderer" -> add(channelResult(renderer))
+                            "playlistRenderer", "gridPlaylistRenderer" -> add(playlist(renderer))
+                            "lockupViewModel" -> add(lockup(renderer))
+                            "shortsLockupViewModel" -> add(shorts(renderer))
+                            "channelVideoPlayerRenderer" -> {
+                                val id = renderer?.optString("videoId").orEmpty()
+                                if (isVideoId(id)) {
+                                    add(
+                                        VideoItem(
+                                            id = id,
+                                            title = text(renderer?.opt("title")),
+                                            published = text(renderer?.opt("publishedTimeText")),
+                                            kind = "video",
+                                            thumbnailUrl = "https://i.ytimg.com/vi/$id/hqdefault.jpg",
+                                            url = "https://www.youtube.com/watch?v=$id",
+                                            description = text(renderer?.opt("description")).take(500),
+                                            viewCount = parseViewCount(text(renderer?.opt("viewCountText"))),
+                                        ),
+                                    )
+                                }
+                            }
+                            "menu", "navigationEndpoint", "header", "sidebar", "engagementPanels", "frameworkUpdates" -> Unit
+                            else -> if (!key.contains("promoted", true) && !key.contains("adSlot", true)) visit(value.opt(key), depth + 1)
+                        }
+                    }
+                }
+            }
+        }
+        visit(node, 0)
+        return continuation
+    }
+
+    private fun parseChannelAbout(
+        root: JSONObject,
+        metadataRenderer: JSONObject?,
+        header: ChannelHeader?,
+        canonicalUrl: String,
+        includeMetadataFallback: Boolean,
+    ): ChannelAboutInfo? {
+        var legacyAbout: JSONObject? = null
+        var modernAboutVm: JSONObject? = null
+
+        fun visit(value: Any?, depth: Int) {
+            if (depth > MAX_JSON_DEPTH) return
+            when (value) {
+                is JSONArray -> for (i in 0 until value.length()) visit(value.opt(i), depth + 1)
+                is JSONObject -> {
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        when (key) {
+                            "channelAboutFullMetadataRenderer" -> {
+                                if (legacyAbout == null) legacyAbout = value.optJSONObject(key)
+                            }
+                            "aboutChannelViewModel" -> {
+                                if (modernAboutVm == null) modernAboutVm = value.optJSONObject(key)
+                            }
+                            "aboutChannelRenderer" -> {
+                                val vm = value.optJSONObject(key)?.optJSONObject("metadata")?.optJSONObject("aboutChannelViewModel")
+                                if (vm != null && modernAboutVm == null) modernAboutVm = vm
+                                else visit(value.opt(key), depth + 1)
+                            }
+                            else -> visit(value.opt(key), depth + 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        visit(root.optJSONObject("contents"), 0)
+        visit(root.optJSONArray("onResponseReceivedEndpoints"), 0)
+        visit(root.optJSONArray("onResponseReceivedActions"), 0)
+        visit(root.optJSONArray("engagementPanels"), 0)
+
+        val vm = modernAboutVm
+        val legacy = legacyAbout
+        if (vm == null && legacy == null) {
+            if (!includeMetadataFallback) return null
+            val metaDesc = text(metadataRenderer?.opt("description")).trim().take(20_000)
+            val metaCanonical = metadataRenderer?.optString("channelUrl")?.let(::sanitizeExternalHttpUrl)
+                .orEmpty().ifBlank { canonicalUrl }
+            val subCount = header?.subscriberCountText.orEmpty()
+            if (metaDesc.isBlank() && subCount.isBlank() && metaCanonical.isBlank()) return null
+            return ChannelAboutInfo(
+                description = metaDesc,
+                subscriberCountText = subCount,
+                canonicalChannelUrl = metaCanonical,
+            )
+        }
+
+        val description = firstNonBlank(
+            text(vm?.opt("description")).trim().take(20_000),
+            text(legacy?.opt("description")).trim().take(20_000),
+            text(metadataRenderer?.opt("description")).trim().take(20_000),
+        )
+        val subscriberCount = firstNonBlank(
+            text(vm?.opt("subscriberCountText")).trim().take(120),
+            text(legacy?.opt("subscriberCountText")).trim().take(120),
+            header?.subscriberCountText.orEmpty(),
+        )
+        val videoCount = firstNonBlank(
+            text(vm?.opt("videoCountText")).trim().take(120),
+            text(legacy?.opt("videoCountText")).trim().take(120),
+        )
+        val viewCount = firstNonBlank(
+            text(vm?.opt("viewCountText")).trim().take(120),
+            text(legacy?.opt("viewCountText")).trim().take(120),
+        )
+        val joinedDate = firstNonBlank(
+            text(vm?.opt("joinedDateText")).trim().take(120),
+            text(legacy?.opt("joinedDateText")).trim().take(120),
+        )
+        val country = firstNonBlank(
+            text(vm?.opt("country")).trim().take(120),
+            text(legacy?.opt("country")).trim().take(120),
+        )
+        val resolvedCanonical = firstNonBlank(
+            sanitizeExternalHttpUrl(vm?.optString("displayCanonicalChannelUrl").orEmpty()),
+            sanitizeExternalHttpUrl(vm?.optString("canonicalChannelUrl").orEmpty()),
+            sanitizeExternalHttpUrl(legacy?.optString("canonicalChannelUrl").orEmpty()),
+            canonicalUrl,
+        )
+        val links = parseChannelExternalLinks(vm?.optJSONArray("links") ?: legacy?.optJSONArray("primaryLinks"))
+
+        return ChannelAboutInfo(
+            description = description,
+            subscriberCountText = subscriberCount,
+            videoCountText = videoCount,
+            viewCountText = viewCount,
+            joinedDateText = joinedDate,
+            country = country,
+            canonicalChannelUrl = resolvedCanonical,
+            links = links,
+        )
+    }
+
+    private fun parseChannelExternalLinks(linksArray: JSONArray?): List<ChannelExternalLink> {
+        linksArray ?: return emptyList()
+        val links = ArrayList<ChannelExternalLink>()
+        for (i in 0 until linksArray.length()) {
+            val rawItem = linksArray.optJSONObject(i) ?: continue
+            val vm = rawItem.optJSONObject("channelExternalLinkViewModel") ?: rawItem
+            val title = text(vm.opt("title")).trim().take(120)
+            val linkObj = vm.optJSONObject("link")
+            val commandUrl = nestedString(vm, "navigationEndpoint", "urlEndpoint", "url")
+                .ifBlank { nestedString(vm, "navigationEndpoint", "commandMetadata", "webCommandMetadata", "url") }
+                .ifBlank {
+                    val runs = linkObj?.optJSONArray("commandRuns")
+                    val run0 = runs?.optJSONObject(0)
+                    nestedString(run0, "onTap", "innertubeCommand", "urlEndpoint", "url")
+                        .ifBlank { nestedString(run0, "onTap", "innertubeCommand", "commandMetadata", "webCommandMetadata", "url") }
+                }
+            val displayLink = text(vm.opt("link")).trim()
+            val candidate = commandUrl.ifBlank {
+                when {
+                    displayLink.startsWith("http://") || displayLink.startsWith("https://") -> displayLink
+                    displayLink.isNotBlank() && !displayLink.contains(' ') && displayLink.contains('.') -> "https://$displayLink"
+                    else -> ""
+                }
+            }
+            val safeUrl = sanitizeExternalHttpUrl(candidate)
+            if (safeUrl.isNotBlank()) {
+                links += ChannelExternalLink(title = title.ifBlank { safeUrl }, url = safeUrl)
+            }
+        }
+        return links.distinctBy { it.url }
+    }
+
+    private fun sanitizeExternalHttpUrl(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.length > 2_000) return ""
+        val expanded = if (trimmed.startsWith("/")) "https://www.youtube.com$trimmed" else trimmed
+        val parsed = expanded.toHttpUrlOrNull() ?: return ""
+        val host = parsed.host.lowercase(java.util.Locale.ROOT)
+        val unwrapped = if (host in setOf("youtube.com", "www.youtube.com", "m.youtube.com") && parsed.encodedPath == "/redirect") {
+            parsed.queryParameter("q")?.trim().orEmpty()
+        } else {
+            expanded
+        }
+        if (unwrapped.isEmpty() || unwrapped.length > 2_000) return ""
+        val finalUrl = unwrapped.toHttpUrlOrNull() ?: return ""
+        val scheme = finalUrl.scheme.lowercase(java.util.Locale.ROOT)
+        if (scheme != "http" && scheme != "https") return ""
+        if (finalUrl.username.isNotEmpty() || finalUrl.password.isNotEmpty()) return ""
+        return finalUrl.toString()
+    }
+
+    private fun firstNonBlank(vararg values: String): String =
+        values.firstOrNull(String::isNotBlank).orEmpty()
+
+    private fun nestedObject(value: JSONObject?, vararg path: String): JSONObject? {
+        var node = value
+        for (segment in path) node = node?.optJSONObject(segment) ?: return null
+        return node
+    }
+
     internal fun parseSearchPage(root: JSONObject, includeSecondaryContents: Boolean = false): SearchPage {
         val result = linkedMapOf<String, VideoItem>()
         var continuation: String? = null
@@ -1885,25 +2512,30 @@ open class InnerTubeSearchRepository(context: Context? = null) {
                             }
                             "header" -> visit(value.opt(key), depth + 1)
                             "continuationItemRenderer" -> {
-                                continuation = nestedString(renderer, "continuationEndpoint", "continuationCommand", "token")
+                                val token = nestedString(renderer, "continuationEndpoint", "continuationCommand", "token")
                                     .ifBlank { nestedString(renderer, "button", "buttonRenderer", "command", "continuationCommand", "token") }
+                                if (token.isNotBlank()) continuation = token
                             }
                             "continuationItemViewModel" -> {
-                                continuation = nestedString(
+                                val token = nestedString(
                                     renderer,
                                     "continuationCommand",
                                     "innertubeCommand",
                                     "continuationCommand",
                                     "token",
                                 ).ifBlank { nestedString(renderer, "continuationCommand", "token") }
+                                if (token.isNotBlank()) continuation = token
                             }
-                            "nextContinuationData" -> continuation = renderer?.optString("continuation")?.takeIf(String::isNotBlank)
+                            "nextContinuationData" -> {
+                                renderer?.optString("continuation")?.takeIf(String::isNotBlank)?.let { continuation = it }
+                            }
                             "videoRenderer", "gridVideoRenderer", "reelItemRenderer", "compactVideoRenderer" -> add(legacyVideo(renderer, key))
                             "channelRenderer", "gridChannelRenderer" -> add(channelResult(renderer))
                             "playlistVideoRenderer", "playlistPanelVideoRenderer" -> add(legacyVideo(renderer, key, preserveUnavailable = true))
                             "playlistRenderer", "gridPlaylistRenderer" -> add(playlist(renderer))
                             "lockupViewModel" -> add(lockup(renderer))
                             "shortsLockupViewModel" -> add(shorts(renderer))
+                            "videoOwnerRenderer" -> if (channelHeader == null) channelHeader = parseVideoOwnerHeader(renderer)
                             "secondaryContents" -> if (includeSecondaryContents) visit(value.opt(key), depth + 1)
                             "menu", "navigationEndpoint", "header", "sidebar", "engagementPanels", "frameworkUpdates" -> Unit
                             else -> if (!key.contains("promoted", true) && !key.contains("adSlot", true)) visit(value.opt(key), depth + 1)
@@ -1961,6 +2593,25 @@ open class InnerTubeSearchRepository(context: Context? = null) {
         return ChannelHeader(channelId, title, avatar, banner, subscriberCount, description)
     }
 
+    private fun parseVideoOwnerHeader(renderer: JSONObject?): ChannelHeader? {
+        renderer ?: return null
+        val title = text(renderer.opt("title")).trim().take(250)
+        val directBrowseId = nestedString(renderer, "navigationEndpoint", "browseEndpoint", "browseId")
+        val channelId = directBrowseId
+            .takeIf { it.startsWith("UC") && it.length == 24 }
+            ?: channelIdIn(renderer).takeIf { it.startsWith("UC") && it.length == 24 }
+            ?: ""
+        val avatar = channelImageUrl(renderer.opt("thumbnail"))
+        val subscriberCount = text(renderer.opt("subscriberCountText")).take(120)
+        if (title.isBlank() && avatar.isBlank() && subscriberCount.isBlank()) return null
+        return ChannelHeader(
+            channelId = channelId,
+            title = title,
+            avatarUrl = avatar,
+            subscriberCountText = subscriberCount,
+        )
+    }
+
     private fun channelIdIn(root: JSONObject): String {
         var channelId = ""
         fun visit(node: Any?, depth: Int) {
@@ -2016,11 +2667,14 @@ open class InnerTubeSearchRepository(context: Context? = null) {
             }
         }
         visit(value, 0)
-        return urls.lastOrNull { candidate ->
-            candidate.length <= 2_000 && runCatching {
-                val url = okhttp3.HttpUrl.Companion.run { candidate.toHttpUrlOrNull() } ?: return@runCatching false
-                url.isHttps && url.host.lowercase() in setOf("yt3.ggpht.com", "yt3.googleusercontent.com")
-            }.getOrDefault(false)
+        return urls.asReversed().firstNotNullOfOrNull { raw ->
+            val candidate = if (raw.startsWith("//")) "https:$raw" else raw
+            candidate.takeIf {
+                it.length <= 2_000 && runCatching {
+                    val url = okhttp3.HttpUrl.Companion.run { it.toHttpUrlOrNull() } ?: return@runCatching false
+                    url.isHttps && url.host.lowercase() in setOf("yt3.ggpht.com", "yt3.googleusercontent.com")
+                }.getOrDefault(false)
+            }
         }.orEmpty()
     }
 
@@ -2088,13 +2742,6 @@ open class InnerTubeSearchRepository(context: Context? = null) {
             description = description,
             url = "https://www.youtube.com/channel/$id",
         )
-    }
-
-    private fun searchFilterParams(filter: String): String? = when (filter) {
-        "video" -> VIDEO_SEARCH_FILTER_PARAMS
-        "channel" -> CHANNEL_SEARCH_FILTER_PARAMS
-        "playlist" -> PLAYLIST_SEARCH_FILTER_PARAMS
-        else -> null
     }
 
     private fun lockup(renderer: JSONObject?): VideoItem? {
@@ -2383,19 +3030,46 @@ open class InnerTubeSearchRepository(context: Context? = null) {
         return uri.getQueryParameter("list")?.takeIf(::isPlaylistId)
     }
 
-    private fun isChannelUrl(input: String): Boolean {
-        val uri = runCatching { Uri.parse(input) }.getOrNull() ?: return false
-        val host = uri.host?.lowercase().orEmpty()
-        if (host != "youtube.com" && host != "www.youtube.com" && host != "m.youtube.com" && !host.endsWith(".youtube.com")) return false
-        val segments = uri.pathSegments
-        return segments.firstOrNull() == "channel" || segments.firstOrNull() in setOf("c", "user") || segments.firstOrNull()?.startsWith("@") == true
+    internal fun shouldResolveChannelTabByUrl(
+        requestedTab: ChannelTabKind,
+        tabEndpoint: ChannelTabEndpoint?,
+    ): Boolean =
+        tabEndpoint != null &&
+            requestedTab != ChannelTabKind.HOME &&
+            tabEndpoint.params.isBlank() &&
+            tabEndpoint.url.isNotBlank()
+
+    internal fun resolveChannelTabTargetUrl(
+        query: String,
+        requestedTab: ChannelTabKind,
+        tabEndpoint: ChannelTabEndpoint?,
+        preferEndpointUrl: Boolean = shouldResolveChannelTabByUrl(requestedTab, tabEndpoint),
+    ): String {
+        if (preferEndpointUrl) {
+            val raw = tabEndpoint?.url?.trim().orEmpty()
+            val normalized = when {
+                raw.isBlank() -> ""
+                raw.startsWith("/") -> "https://www.youtube.com$raw"
+                else -> raw
+            }
+            if (normalized.isNotBlank() && isChannelUrl(normalized)) return normalized
+        }
+        return channelTabUrl(query, requestedTab) ?: query
+    }
+
+    internal fun isChannelUrl(input: String): Boolean {
+        val trimmed = input.trim()
+        return trimmed.toHttpUrlOrNull() != null && canonicalChannelBaseUrl(trimmed) != null
     }
 
     private suspend fun resolveChannelBrowse(url: String, language: String): JSONObject {
-        val response = JSONObject(catalogueRequest(
-            "/youtubei/v1/navigation/resolve_url?prettyPrint=false",
-            JSONObject().put("context", context(language)).put("url", url).toString(),
-        ))
+        val response = parseJsonObject(
+            catalogueRequest(
+                "/youtubei/v1/navigation/resolve_url?prettyPrint=false",
+                JSONObject().put("context", context(language)).put("url", url).toString(),
+            ),
+            "YouTube channel URL resolution returned invalid JSON.",
+        )
         val browse = response.optJSONObject("endpoint")?.optJSONObject("browseEndpoint")
             ?: throw IOException("YouTube could not resolve this channel URL.")
         val browseId = browse.optString("browseId")
@@ -2526,9 +3200,6 @@ open class InnerTubeSearchRepository(context: Context? = null) {
         private val VIEW_COUNT_MARKER = Regex("(?i)\\bviews?\\b|перегляд|просмотр|vues?|aufrufe|visuali[sz]ações|visualizzazioni")
         private val VIEW_COUNT_NUMBER = Regex("(?i)(\\d[\\d.,\\s\\u00A0]*)(?:\\s*)(K|M|B|thousand|million|billion|тыс\\.?|тысяч(?:а|и)?|млн|миллион(?:а|ов)?|млрд|миллиард(?:а|ов)?)?")
         private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
-        private const val VIDEO_SEARCH_FILTER_PARAMS = "EgIQAQ=="
-        private const val CHANNEL_SEARCH_FILTER_PARAMS = "EgIQAg=="
-        private const val PLAYLIST_SEARCH_FILTER_PARAMS = "EgIQAw=="
         private val HANDLE = Regex("^@[^/?#\\s]{1,100}$")
         private val SUPPORTED_DOWNLOAD_MIME_TYPES = setOf("video/mp4", "video/webm", "audio/mp4", "audio/webm", "audio/mpeg")
         private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024

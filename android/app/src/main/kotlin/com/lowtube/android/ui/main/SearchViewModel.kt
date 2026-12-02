@@ -15,6 +15,9 @@ import kotlinx.coroutines.launch
 data class SearchUiState(
     val query: String = "",
     val searchFilter: String = "all",
+    val searchUploadDate: String = "any",
+    val searchDuration: String = "any",
+    val searchSortBy: String = "relevance",
     val requestLanguage: String = "en",
     val items: List<VideoItem> = emptyList(),
     val continuation: String? = null,
@@ -84,6 +87,7 @@ class SearchViewModel(
         }
         val requestGeneration = ++generation
         searchJob?.cancel()
+        val preserveHomeMeta = if (current.isHome && current.homeCacheKey == cacheKey) current else cached
         searchJob = viewModelScope.launch {
             mutableState.value = SearchUiState(
                 requestLanguage = language,
@@ -95,6 +99,8 @@ class SearchViewModel(
                 homeTopic = cleanTopic,
                 discoveryLanguage = cleanDiscoveryLanguage,
                 homeCacheKey = cacheKey,
+                homeNotice = preserveHomeMeta?.homeNotice,
+                homeUsingPersonalizedSource = preserveHomeMeta?.homeUsingPersonalizedSource ?: false,
             )
             try {
                 var notice: String? = null
@@ -148,6 +154,9 @@ class SearchViewModel(
                 requestFailedMessage = requestFailedMessage,
                 pageSize = pageSize,
                 searchFilter = previous.searchFilter,
+                uploadDate = previous.searchUploadDate,
+                duration = previous.searchDuration,
+                sortBy = previous.searchSortBy,
             )
             return
         }
@@ -171,6 +180,9 @@ class SearchViewModel(
         requestFailedMessage: String = DEFAULT_REQUEST_FAILED_MESSAGE,
         pageSize: Int = FeedPagePolicy.DEFAULT_PAGE_SIZE,
         searchFilter: String = "all",
+        uploadDate: String = "any",
+        duration: String = "any",
+        sortBy: String = "relevance",
     ) {
         require(pageSize in FeedPagePolicy.MIN_PAGE_SIZE..FeedPagePolicy.MAX_PAGE_SIZE)
         val normalized = query.trim()
@@ -186,13 +198,23 @@ class SearchViewModel(
             mutableState.value = SearchUiState(
                 query = normalized,
                 searchFilter = searchFilter,
+                searchUploadDate = uploadDate,
+                searchDuration = duration,
+                searchSortBy = sortBy,
                 requestLanguage = language,
                 loading = true,
                 searched = true,
                 displayLimit = pageSize,
             )
             try {
-                val page = repository.search(normalized, language = language, searchFilter = searchFilter)
+                val page = repository.search(
+                    normalized,
+                    language = language,
+                    searchFilter = searchFilter,
+                    uploadDate = uploadDate,
+                    duration = duration,
+                    sortBy = sortBy,
+                )
                 if (requestGeneration == generation) {
                     mutableState.value = mutableState.value.copy(
                         requestLanguage = language,
@@ -262,6 +284,9 @@ class SearchViewModel(
                     continuation = token,
                     language = current.requestLanguage,
                     searchFilter = current.searchFilter,
+                    uploadDate = current.searchUploadDate,
+                    duration = current.searchDuration,
+                    sortBy = current.searchSortBy,
                 )
                 if (requestGeneration == generation) {
                     val merged = (current.items + page.items).distinctBy { it.kind + ":" + it.id }.take(5_000)
@@ -277,6 +302,7 @@ class SearchViewModel(
                         continuation = nextToken,
                         playlistTitle = page.playlistTitle ?: current.playlistTitle,
                         channelHeader = page.channelHeader ?: current.channelHeader,
+                        displayLimit = FeedPagePolicy.nextDisplayLimit(current.displayLimit, pageSize, merged.size),
                         loadingMore = false,
                         error = if (paginationStopped) paginationStoppedMessage else null,
                         continuationPagesLoaded = loadedPages,
@@ -298,13 +324,15 @@ class SearchViewModel(
                                 current.discoveryLanguage,
                             )
                             if (requestGeneration == generation) {
+                                val fallbackMerged = (current.items + fallback.items)
+                                    .distinctBy { it.kind + ":" + it.id }
+                                    .take(5_000)
                                 val updated = mutableState.value.copy(
                                     // The fallback starts a different continuation stream. Keep the
                                     // already visible personalized cards, then append unique general
                                     // recommendations and continue only with the new stream's token.
-                                    items = (current.items + fallback.items)
-                                        .distinctBy { it.kind + ":" + it.id }
-                                        .take(5_000),
+                                    items = fallbackMerged,
+                                    displayLimit = FeedPagePolicy.nextDisplayLimit(current.displayLimit, pageSize, fallbackMerged.size),
                                     continuation = fallback.continuation,
                                     loadingMore = false,
                                     error = null,

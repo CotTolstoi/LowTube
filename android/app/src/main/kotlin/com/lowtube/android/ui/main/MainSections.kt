@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -37,9 +39,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -57,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -81,6 +85,18 @@ internal const val PROFILE_TWO_PANE_TEST_TAG = "profile-two-pane"
 internal const val PROFILE_ACCOUNT_PANE_TEST_TAG = "profile-account-pane"
 internal const val PROFILE_HISTORY_PANE_TEST_TAG = "profile-history-pane"
 
+internal fun filterSubscriptionsFeed(
+    videos: List<VideoItem>,
+    selectedChannel: String,
+    selectedCategory: String,
+    selectedKind: String,
+    categoryByChannel: Map<String, String>,
+): List<VideoItem> = videos.filter {
+    (selectedChannel.isBlank() || it.channelId == selectedChannel) &&
+        (selectedCategory.isBlank() || categoryByChannel[it.channelId] == selectedCategory) &&
+        (selectedKind == "all" || it.kind == selectedKind)
+}
+
 @Composable
 internal fun SubscriptionsTab(
     repository: LocalLibraryRepository,
@@ -96,6 +112,15 @@ internal fun SubscriptionsTab(
     onBrowseChannel: (String) -> Unit,
     onPlay: (VideoItem) -> Unit,
     modifier: Modifier = Modifier,
+    onPlayShorts: (VideoItem, List<VideoItem>, String?, Boolean, String, String, String) -> Unit = { video, _, _, _, _, _, _ ->
+        onPlay(video)
+    },
+    onAddToQueue: (VideoItem) -> Unit = {},
+    onPlayNext: ((VideoItem) -> Unit)? = null,
+    onDownload: (VideoItem) -> Unit = {},
+    onSave: (VideoItem) -> Unit = {},
+    onToggleFollow: (VideoItem) -> Boolean = { false },
+    isFollowing: (String) -> Boolean = { true },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -139,11 +164,7 @@ internal fun SubscriptionsTab(
         refreshFailed = null
     }
     val visibleVideos = remember(videos, selectedChannel, selectedCategory, selectedKind, categoryByChannel) {
-        videos.filter {
-            (selectedChannel.isBlank() || it.channelId == selectedChannel) &&
-                (selectedCategory.isBlank() || categoryByChannel[it.channelId] == selectedCategory) &&
-                (selectedKind == "all" || it.kind == selectedKind)
-        }
+        filterSubscriptionsFeed(videos, selectedChannel, selectedCategory, selectedKind, categoryByChannel)
     }
     fun saveChannelCategory(channel: SavedChannel, category: String) {
         runCatching { repository.setChannelCategory(channel.id, category, accountEmail) }
@@ -353,30 +374,28 @@ internal fun SubscriptionsTab(
                 contentPadding = PaddingValues(vertical = 8.dp),
             ) {
                 items(visibleVideos, key = { it.channelId + ":" + it.id }) { video ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable { onPlay(video) },
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    ) {
-                        Column {
-                            if (video.thumbnailUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = video.thumbnailUrl,
-                                    contentDescription = video.title,
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)),
-                                    contentScale = ContentScale.Crop,
-                                )
-                            }
-                            Column(Modifier.padding(12.dp)) {
-                                Text(video.title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                                Text(video.channel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                    TextButton(onClick = { onBrowseChannel("https://www.youtube.com/channel/${video.channelId}") }) {
-                                        Text(stringResource(R.string.browse_channel))
-                                    }
-                                }
-                            }
-                        }
+                    val cardItem = if (video.channelAvatarUrl.isNotBlank()) {
+                        video
+                    } else {
+                        video.copy(channelAvatarUrl = channelAvatarById[video.channelId].orEmpty())
                     }
+                    VideoCard(
+                        item = cardItem,
+                        isFollowing = isFollowing(cardItem.channelId),
+                        onQueue = { onAddToQueue(cardItem) },
+                        onPlayNext = onPlayNext?.let { callback -> { callback(cardItem) } },
+                        onDownload = { onDownload(cardItem) },
+                        onSave = { onSave(cardItem) },
+                        onToggleFollow = { onToggleFollow(cardItem) },
+                        onChannelClick = {
+                            if (cardItem.channelId.isNotBlank()) {
+                                onBrowseChannel("https://www.youtube.com/channel/${cardItem.channelId}")
+                            }
+                        },
+                        onShare = { shareVideoItem(context, cardItem) },
+                        onPlayShorts = { onPlayShorts(cardItem, visibleVideos, null, false, "", "", "") },
+                        onClick = { onPlay(cardItem) },
+                    )
                 }
             }
         }
@@ -458,6 +477,7 @@ internal fun SubscriptionsTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ProfileTab(
     accountName: String,
@@ -477,51 +497,37 @@ internal fun ProfileTab(
     onImportYouTubeBrowserSession: () -> Unit = {},
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenLibrary: (() -> Unit)? = null,
+    onOpenQueue: (() -> Unit)? = null,
+    onOpenDownloads: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val accountConnected = accountEmail.isNotBlank() || browserSessionConnected
     var showBrowserSessionGuide by remember { mutableStateOf(false) }
+    var youtubeHistoryQuery by rememberSaveable(accountEmail, browserSessionConnected) { mutableStateOf("") }
+    val trimmedHistoryQuery = youtubeHistoryQuery.trim()
+    val filteredYouTubeHistory = remember(youtubeHistoryItems, trimmedHistoryQuery) {
+        if (trimmedHistoryQuery.isEmpty()) youtubeHistoryItems
+        else youtubeHistoryItems.filter { video ->
+            video.title.contains(trimmedHistoryQuery, ignoreCase = true) ||
+                video.channel.contains(trimmedHistoryQuery, ignoreCase = true)
+        }
+    }
     val accountCard: @Composable () -> Unit = {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.google_account), style = MaterialTheme.typography.titleMedium)
-                    if (accountEmail.isBlank()) {
-                        Text(
-                            stringResource(if (browserSessionConnected) R.string.account_browser_session_name else R.string.account_guest),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Text(
-                            stringResource(
-                                when {
-                                    browserSessionConnected -> R.string.account_browser_session_help
-                                    googleSignInConfigured -> R.string.account_sign_in_help
-                                    else -> R.string.account_sign_in_unavailable
-                                },
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(accountName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: accountEmail.firstOrNull()?.uppercaseChar()?.toString().orEmpty())
-                                if (accountAvatarUrl.isNotBlank()) {
-                                    AsyncImage(
-                                        model = accountAvatarUrl,
-                                        contentDescription = accountName.ifBlank { accountEmail },
-                                        modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                        contentScale = ContentScale.Crop,
-                                    )
-                                }
-                            }
-                            Column {
-                                Text(accountName.ifBlank { accountEmail }, style = MaterialTheme.typography.bodyLarge)
-                                if (accountName.isNotBlank()) Text(accountEmail, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
+                    Text(
+                        stringResource(if (browserSessionConnected) R.string.account_browser_session_name else R.string.account_guest),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        stringResource(
+                            if (browserSessionConnected) R.string.account_browser_session_help
+                            else R.string.account_browser_auto_login_hint,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     if (accountMessage.isNotBlank()) {
                         Text(accountMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = {
@@ -530,14 +536,9 @@ internal fun ProfileTab(
                             Toast.makeText(context, R.string.account_message_copied, Toast.LENGTH_SHORT).show()
                         }) { Text(stringResource(R.string.copy_account_message)) }
                     }
-                    if (googleSignInConfigured) {
-                        Button(enabled = !signInBusy, onClick = onSignIn) {
-                            if (signInBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            else Text(stringResource(if (accountEmail.isBlank()) R.string.account_sign_in else R.string.account_switch))
-                        }
-                    }
-                    TextButton(enabled = !signInBusy, onClick = onImportYouTubeBrowserSession) {
-                        Text(stringResource(R.string.account_browser_session_import))
+                    Button(enabled = !signInBusy, onClick = onImportYouTubeBrowserSession) {
+                        if (signInBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Text(stringResource(R.string.account_browser_session_import))
                     }
                     TextButton(enabled = !signInBusy, onClick = { showBrowserSessionGuide = true }) {
                         Text(stringResource(R.string.account_browser_session_how_to))
@@ -570,9 +571,39 @@ internal fun ProfileTab(
                     if (youtubeHistoryMessage.isNotBlank()) {
                         Text(youtubeHistoryMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (youtubeHistoryItems.isNotEmpty()) {
+                    if (youtubeHistoryItems.isNotEmpty() || youtubeHistoryQuery.isNotBlank()) {
+                        OutlinedTextField(
+                            value = youtubeHistoryQuery,
+                            onValueChange = { youtubeHistoryQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text(stringResource(R.string.search_history_hint)) },
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_nav_search),
+                                    contentDescription = null,
+                                )
+                            },
+                            trailingIcon = if (youtubeHistoryQuery.isNotEmpty()) {
+                                {
+                                    IconButton(onClick = { youtubeHistoryQuery = "" }) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_close),
+                                            contentDescription = stringResource(R.string.clear_search),
+                                        )
+                                    }
+                                }
+                            } else null,
+                        )
+                    }
+                    if (youtubeHistoryItems.isNotEmpty() && filteredYouTubeHistory.isEmpty()) {
+                        Text(
+                            stringResource(R.string.youtube_history_search_empty),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (filteredYouTubeHistory.isNotEmpty()) {
                         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                            items(youtubeHistoryItems, key = { "youtube-history:${it.kind}:${it.id}" }) { video ->
+                            items(filteredYouTubeHistory, key = { "youtube-history:${it.kind}:${it.id}" }) { video ->
                                 Row(
                                     Modifier.fillMaxWidth().padding(vertical = 6.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -597,6 +628,26 @@ internal fun ProfileTab(
                 }
             }
     }
+    val youQuickLinksCard: (@Composable () -> Unit)? = if (onOpenLibrary != null || onOpenQueue != null || onOpenDownloads != null) {
+        {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.library_quick_access), style = MaterialTheme.typography.titleMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        onOpenLibrary?.let { openLibrary ->
+                            TextButton(onClick = openLibrary) { Text(stringResource(R.string.library)) }
+                        }
+                        onOpenQueue?.let { openQueue ->
+                            TextButton(onClick = openQueue) { Text(stringResource(R.string.watch_queue)) }
+                        }
+                        onOpenDownloads?.let { openDownloads ->
+                            TextButton(onClick = openDownloads) { Text(stringResource(R.string.downloads)) }
+                        }
+                    }
+                }
+            }
+        }
+    } else null
     val supportedLinksCard: @Composable () -> Unit = {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -633,6 +684,7 @@ internal fun ProfileTab(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     accountCard()
+                    youQuickLinksCard?.invoke()
                     supportedLinksCard()
                 }
                 Column(
@@ -650,6 +702,7 @@ internal fun ProfileTab(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item { accountCard() }
+                if (youQuickLinksCard != null) item { youQuickLinksCard() }
                 item { historyCard() }
                 item { supportedLinksCard() }
             }

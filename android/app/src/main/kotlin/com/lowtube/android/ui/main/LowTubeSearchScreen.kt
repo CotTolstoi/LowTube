@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -28,11 +30,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -53,9 +55,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,9 +71,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
@@ -81,6 +89,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import android.os.Build
 import android.app.Activity
@@ -153,9 +162,12 @@ fun LowTubeSearchScreen(
     onOpenLibrary: (String) -> Unit,
     selectedTab: String,
     onSelectedTabChanged: (String) -> Unit,
-    miniPlayerVideo: VideoItem?,
-    onOpenMiniPlayer: () -> Unit,
+    onResetPlaylistReturn: () -> Unit = {},
+    miniPlayerVideo: VideoItem? = null,
+    onOpenMiniPlayer: () -> Unit = {},
     onDismissMiniPlayer: () -> Unit = {},
+    externalMiniPlayerPadding: Dp = 0.dp,
+    onBottomNavBarHeightChanged: (Dp) -> Unit = {},
     onOpenQueue: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenDecoderBenchmark: () -> Unit = {},
@@ -168,8 +180,8 @@ fun LowTubeSearchScreen(
     onSaveToYouTubeWatchLater: (VideoItem) -> Unit = {},
     onSaveToPlaylist: (VideoItem, String) -> Unit,
     localPlaylists: List<LocalPlaylist>,
-    channelBrowseRequest: String?,
-    onChannelBrowseConsumed: () -> Unit,
+    channelBrowseRequest: String? = null,
+    onChannelBrowseConsumed: () -> Unit = {},
     onToggleFollow: (VideoItem) -> Boolean,
     isFollowing: (String) -> Boolean,
     discoveryTopic: String,
@@ -183,6 +195,7 @@ fun LowTubeSearchScreen(
     modifier: Modifier = Modifier,
     viewModel: SearchViewModel = viewModel(),
     searchHistoryRepository: LocalSearchHistoryRepository? = null,
+    onPlayNext: ((VideoItem) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -196,19 +209,26 @@ fun LowTubeSearchScreen(
         context.getSharedPreferences("lowtube_settings", android.content.Context.MODE_PRIVATE)
     }
     var previousLibraryAccountKey by remember { mutableStateOf(youtubeLibraryAccountKey) }
+    var previousBrowserSessionConnected by remember { mutableStateOf(youtubeBrowserSessionConnected) }
     var query by rememberSaveable { mutableStateOf(state.query) }
     var searchFocused by remember { mutableStateOf(false) }
     var searchSubmitted by remember { mutableStateOf(false) }
     var recentSearches by remember(searchHistory) { mutableStateOf(searchHistory.recent()) }
     var remoteSearchSuggestions by remember { mutableStateOf(emptyList<String>()) }
     var searchKind by rememberSaveable { mutableStateOf("all") }
+    var searchUploadDate by rememberSaveable { mutableStateOf("any") }
+    var searchDuration by rememberSaveable { mutableStateOf("any") }
+    var searchSortBy by rememberSaveable { mutableStateOf("relevance") }
+    var showSearchFilters by rememberSaveable { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
+    var homeProfileRefreshTick by remember { mutableIntStateOf(0) }
     var recommendationKind by rememberSaveable {
         mutableStateOf(lowtubePreferences.getString(PREF_RECOMMENDATION_FILTER, "all").orEmpty().takeIf { it in RECOMMENDATION_FILTERS } ?: "all")
     }
     var homeTopicCategory by rememberSaveable {
         mutableStateOf(lowtubePreferences.getString(PREF_HOME_TOPIC_CATEGORY, "for_you").orEmpty().takeIf { it in HOME_TOPIC_CATEGORIES } ?: "for_you")
     }
-    var autoLoadAttemptedToken by remember(state.query, state.isHome, state.homeCacheKey, selectedTab, state.displayLimit) { mutableStateOf<String?>(null) }
+    var autoLoadAttemptedToken by remember(state.query, state.isHome, state.homeCacheKey, selectedTab, state.displayLimit, state.continuation) { mutableStateOf<String?>(null) }
     var saveTarget by remember { mutableStateOf<VideoItem?>(null) }
     var downloadTarget by remember { mutableStateOf<VideoItem?>(null) }
     var downloadOptions by remember { mutableStateOf<List<DownloadFormatOption>?>(null) }
@@ -250,6 +270,11 @@ fun LowTubeSearchScreen(
     }
     val activeHomePageLoader = accountHomePageLoader.takeIf { homeTopicCategory == "for_you" }
     val loadCurrentHome: (Boolean) -> Unit = { force ->
+        val namespace = if (activeHomePageLoader != null) {
+            "${if (youtubeBrowserSessionConnected) "browser:" else "google:"}$youtubeLibraryAccountKey"
+        } else {
+            ""
+        }
         viewModel.loadHome(
             language,
             homeDiscoveryTopic,
@@ -257,19 +282,26 @@ fun LowTubeSearchScreen(
             force = force,
             requestFailedMessage = requestFailedMessage,
             pageSize = pageSize,
-            cacheNamespace = if (activeHomePageLoader != null) youtubeLibraryAccountKey else "",
+            cacheNamespace = namespace,
             homePageLoader = activeHomePageLoader,
             personalizedFallbackMessage = personalizedFallbackMessage,
         )
     }
+    val refreshHome: () -> Unit = {
+        homeProfileRefreshTick++
+        loadCurrentHome(true)
+    }
     val paginationStoppedMessage = stringResource(R.string.feed_pagination_stopped)
     val downloadFailedMessage = stringResource(R.string.download_failed)
+    var pendingFocusSearch by remember { mutableStateOf(false) }
+    val isHomeTab = selectedTab != "subscriptions" && selectedTab != "profile"
+    val isSearchMode = isHomeTab && (selectedTab == "search" || (!state.isHome && (state.searched || state.query.isNotBlank() || channelBrowseTab(state.query) != null)))
     val mainTabState = rememberSaveableStateHolder()
     val searchGridState = rememberLazyGridState()
     val recommendationsGridState = rememberLazyGridState()
-    val resultsGridState = if (selectedTab == "home") recommendationsGridState else searchGridState
-    val forYouItems = remember(state.items, state.isHome, state.homeUsingPersonalizedSource, selectedTab, homeTopicCategory, followedChannelItems, recentWatchHistoryItems, activeHomePageLoader) {
-        if (state.isHome && selectedTab == "home" && homeTopicCategory == "for_you") {
+    val resultsGridState = if (!isSearchMode) recommendationsGridState else searchGridState
+    val forYouItems = remember(state.items, state.isHome, state.homeUsingPersonalizedSource, isHomeTab, isSearchMode, homeTopicCategory, followedChannelItems, recentWatchHistoryItems, activeHomePageLoader) {
+        if (state.isHome && isHomeTab && !isSearchMode && homeTopicCategory == "for_you") {
             ForYouMixer.blend(
                 exploreItems = state.items,
                 followedChannelItems = followedChannelItems,
@@ -278,12 +310,12 @@ fun LowTubeSearchScreen(
             )
         } else state.items
     }
-    val channelBrowse = remember(state.query, selectedTab) {
-        if (selectedTab == "search") channelBrowseTab(state.query) else null
+    val channelBrowse = remember(state.query, isHomeTab, isSearchMode) {
+        if (isHomeTab && isSearchMode) channelBrowseTab(state.query) else null
     }
     val channelHeader = state.channelHeader.takeIf { channelBrowse != null }
     val activeKind = when {
-        selectedTab == "home" -> recommendationKind
+        !isSearchMode -> recommendationKind
         channelBrowse != null -> channelBrowse.kind
         else -> searchKind
     }
@@ -292,14 +324,41 @@ fun LowTubeSearchScreen(
         else forYouItems.filter { it.kind == activeKind }
     }
     val displayedItems = remember(visibleItems, state.displayLimit) { visibleItems.take(state.displayLimit) }
-    val directPlaylistQueueItem = remember(state.query, selectedTab, state.playlistTitle, context) {
-        if (selectedTab == "search") {
+    val directPlaylistQueueItem = remember(state.query, isHomeTab, isSearchMode, state.playlistTitle, context) {
+        if (isHomeTab && isSearchMode) {
             youtubePlaylistQueueMarker(state.query, state.playlistTitle?.takeIf(String::isNotBlank) ?: context.getString(R.string.playlist))
         } else null
     }
+    val activeServerFilter: (String) -> String = { kind ->
+        kind.takeIf { it in setOf("video", "shorts", "live", "playlist", "channel") } ?: "all"
+    }
     val submitSearch: (String) -> Unit = { target ->
         searchGridState.requestScrollToItem(0)
-        viewModel.search(target, language, emptySearchMessage, requestFailedMessage, pageSize)
+        val serverFilter = activeServerFilter(searchKind)
+        val effectiveDuration = if (serverFilter in setOf("channel", "playlist", "shorts")) "any" else searchDuration
+        viewModel.search(
+            target,
+            language,
+            emptySearchMessage,
+            requestFailedMessage,
+            pageSize,
+            searchFilter = serverFilter,
+            uploadDate = searchUploadDate,
+            duration = effectiveDuration,
+            sortBy = searchSortBy,
+        )
+    }
+    val exitSearchToHome: () -> Unit = {
+        query = ""
+        searchSubmitted = false
+        searchFocused = false
+        remoteSearchSuggestions = emptyList()
+        showSearchFilters = false
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+        onResetPlaylistReturn()
+        onSelectedTabChanged("home")
+        loadCurrentHome(false)
     }
     val executeSearch: (String) -> Unit = { input ->
         val normalized = input.trim()
@@ -308,8 +367,9 @@ fun LowTubeSearchScreen(
             val target = channelBrowseUrl(normalized) ?: normalized
             query = target
             searchSubmitted = true
-            searchKind = channelBrowseTab(target)?.kind ?: "all"
-            onSelectedTabChanged("search")
+            searchKind = channelBrowseTab(target)?.kind ?: searchKind
+            onResetPlaylistReturn()
+            onSelectedTabChanged("home")
             submitSearch(target)
         }
         searchFocused = false
@@ -373,9 +433,12 @@ fun LowTubeSearchScreen(
         }
     }
 
-    LaunchedEffect(youtubeLibraryAccountKey) {
-        if (previousLibraryAccountKey != youtubeLibraryAccountKey) {
+    LaunchedEffect(youtubeLibraryAccountKey, youtubeBrowserSessionConnected) {
+        if (previousLibraryAccountKey != youtubeLibraryAccountKey ||
+            previousBrowserSessionConnected != youtubeBrowserSessionConnected
+        ) {
             previousLibraryAccountKey = youtubeLibraryAccountKey
+            previousBrowserSessionConnected = youtubeBrowserSessionConnected
             viewModel.clearHomeCache()
         }
     }
@@ -384,16 +447,23 @@ fun LowTubeSearchScreen(
         onHomePersonalizedSourceChanged(state.isHome && state.homeUsingPersonalizedSource)
     }
 
-    LaunchedEffect(language, requestFailedMessage, selectedTab, homeDiscoveryTopic, discoveryLanguage, activeHomePageLoader, youtubeLibraryAccountKey) {
-        if (selectedTab == "home") {
+    LaunchedEffect(pendingFocusSearch, isHomeTab) {
+        if (isHomeTab && pendingFocusSearch) {
+            searchFocusRequester.requestFocus()
+            pendingFocusSearch = false
+        }
+    }
+
+    LaunchedEffect(language, requestFailedMessage, selectedTab, isSearchMode, homeDiscoveryTopic, discoveryLanguage, activeHomePageLoader, youtubeLibraryAccountKey, youtubeBrowserSessionConnected) {
+        if (selectedTab == "home" && !isSearchMode) {
             loadCurrentHome(false)
         }
     }
 
-    LaunchedEffect(query, searchFocused, selectedTab, language) {
+    LaunchedEffect(query, searchFocused, isHomeTab, language) {
         remoteSearchSuggestions = emptyList()
         val cleanQuery = query.trim()
-        if (selectedTab != "search" || !searchFocused || cleanQuery.length < 2 ||
+        if (!isHomeTab || !searchFocused || cleanQuery.length < 2 ||
             cleanQuery.contains("://") || channelBrowseUrl(cleanQuery) != null
         ) return@LaunchedEffect
         delay(300)
@@ -402,8 +472,8 @@ fun LowTubeSearchScreen(
 
     LaunchedEffect(pageSize) { viewModel.setPageSize(pageSize) }
 
-    LaunchedEffect(libraryRepository, libraryRevision, selectedTab, youtubeLibraryAccountKey) {
-        if (selectedTab == "home") {
+    LaunchedEffect(libraryRepository, libraryRevision, isHomeTab, isSearchMode, youtubeLibraryAccountKey, homeProfileRefreshTick) {
+        if (isHomeTab && !isSearchMode) {
             val localProfile = withContext(Dispatchers.IO) {
                 libraryRepository.subscriptionFeed(youtubeLibraryAccountKey) to
                     libraryRepository.watchHistory().take(ForYouMixer.MAX_HISTORY_ITEMS).map { it.video }
@@ -418,13 +488,15 @@ fun LowTubeSearchScreen(
         val target = channelBrowseUrl(request) ?: request
         query = target
         searchKind = channelBrowseTab(target)?.kind ?: "all"
-        onSelectedTabChanged("search")
+        if (selectedTab != "search") onSelectedTabChanged("home")
         submitSearch(target)
         onChannelBrowseConsumed()
     }
 
     LaunchedEffect(
         selectedTab,
+        isHomeTab,
+        isSearchMode,
         state.query,
         state.isHome,
         state.homeCacheKey,
@@ -437,7 +509,7 @@ fun LowTubeSearchScreen(
         displayedItems.size,
         state.displayLimit,
     ) {
-        if (selectedTab != "search" && selectedTab != "home") return@LaunchedEffect
+        if (!isHomeTab) return@LaunchedEffect
         val hasBufferedItems = FeedPagePolicy.hasBufferedResults(visibleItems.size, state.displayLimit)
         if (!hasBufferedItems && state.continuation == null) return@LaunchedEffect
         val attemptKey = "${state.continuation}|${state.displayLimit}|$activeKind|${visibleItems.size}"
@@ -445,9 +517,21 @@ fun LowTubeSearchScreen(
             autoLoadAttemptedToken == attemptKey
         ) return@LaunchedEffect
 
-        fun nearEnd(lastVisibleIndex: Int) = FeedAutoPaginationPolicy.shouldPrefetch(lastVisibleIndex, displayedItems.size)
+        val isInfiniteHomeFeed = !isSearchMode && state.isHome
+        val prefetchDistance = if (isInfiniteHomeFeed) {
+            maxOf(FeedAutoPaginationPolicy.HOME_INFINITE_PREFETCH_DISTANCE, 12)
+        } else {
+            FeedAutoPaginationPolicy.DEFAULT_PREFETCH_DISTANCE
+        }
+        fun nearEnd(lastVisibleIndex: Int) = FeedAutoPaginationPolicy.shouldPrefetch(lastVisibleIndex, displayedItems.size, prefetchDistance)
         val lastVisibleIndex = resultsGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-        if (!resultsGridState.isScrollInProgress || !nearEnd(lastVisibleIndex)) {
+        if (isInfiniteHomeFeed) {
+            if (!nearEnd(lastVisibleIndex)) {
+                snapshotFlow {
+                    resultsGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                }.first { index -> nearEnd(index) }
+            }
+        } else if (!resultsGridState.isScrollInProgress || !nearEnd(lastVisibleIndex)) {
             snapshotFlow {
                 (resultsGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) to resultsGridState.isScrollInProgress
             }.first { (index, isScrolling) -> isScrolling && nearEnd(index) }
@@ -462,8 +546,15 @@ fun LowTubeSearchScreen(
     )
 
     val selectMainTab: (String) -> Unit = { tab ->
-        onSelectedTabChanged(tab)
-        if (tab == "search") viewModel.showSearch(requestFailedMessage, pageSize)
+        if (tab == "home" && isHomeTab) {
+            if (isSearchMode) {
+                exitSearchToHome()
+            } else {
+                uiScope.launch { recommendationsGridState.animateScrollToItem(0) }
+            }
+        } else {
+            onSelectedTabChanged(tab)
+        }
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -471,6 +562,10 @@ fun LowTubeSearchScreen(
     val density = LocalDensity.current
     val availableWidthDp = maxWidth.value * density.density / (windowConfiguration.densityDpi / 160f)
     val useNavigationRail = availableWidthDp >= 600f
+    LaunchedEffect(useNavigationRail) {
+        if (useNavigationRail) onBottomNavBarHeightChanged(0.dp)
+    }
+    ResetNavHeight(onBottomNavBarHeightChanged)
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -486,7 +581,19 @@ fun LowTubeSearchScreen(
                 },
                 actions = {
                     Box {
-                        TextButton(onClick = { moreMenuExpanded = true }) { Text("⋮  " + stringResource(R.string.more_menu)) }
+                        TextButton(onClick = { moreMenuExpanded = true }) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_more_vert),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(stringResource(R.string.more_menu))
+                            }
+                        }
                         DropdownMenu(expanded = moreMenuExpanded, onDismissRequest = { moreMenuExpanded = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.library)) }, onClick = { moreMenuExpanded = false; onOpenLibrary(selectedTab) })
                             DropdownMenuItem(text = { Text(stringResource(R.string.watch_queue)) }, onClick = { moreMenuExpanded = false; onOpenQueue() })
@@ -501,14 +608,20 @@ fun LowTubeSearchScreen(
         },
         bottomBar = {
             Column {
-                miniPlayerVideo?.let { video ->
-                    MiniPlayerBar(video = video, onOpenPlayer = onOpenMiniPlayer, onDismissPlayer = onDismissMiniPlayer)
+                if (miniPlayerVideo != null) {
+                    MiniPlayerBar(video = miniPlayerVideo, onOpenPlayer = onOpenMiniPlayer, onDismissPlayer = onDismissMiniPlayer)
+                } else if (externalMiniPlayerPadding > 0.dp) {
+                    Spacer(Modifier.height(externalMiniPlayerPadding))
                 }
                 if (!useNavigationRail) {
-                    NavigationBar(modifier = Modifier.testTag(MAIN_TAB_BOTTOM_BAR_TEST_TAG)) {
+                    NavigationBar(
+                        modifier = Modifier
+                            .testTag(MAIN_TAB_BOTTOM_BAR_TEST_TAG)
+                            .onSizeChanged { onBottomNavBarHeightChanged(with(density) { it.height.toDp() }) },
+                    ) {
                         MainTabDestinations.forEach { destination ->
                             NavigationBarItem(
-                                selected = selectedTab == destination.key,
+                                selected = (destination.key == "home" && isHomeTab) || selectedTab == destination.key,
                                 onClick = { selectMainTab(destination.key) },
                                 icon = { Icon(painterResource(destination.icon), contentDescription = null) },
                                 label = { Text(stringResource(destination.label)) },
@@ -525,7 +638,7 @@ fun LowTubeSearchScreen(
                 NavigationRail(modifier = Modifier.testTag(MAIN_TAB_RAIL_TEST_TAG)) {
                     MainTabDestinations.forEach { destination ->
                         NavigationRailItem(
-                            selected = selectedTab == destination.key,
+                            selected = (destination.key == "home" && isHomeTab) || selectedTab == destination.key,
                             onClick = { selectMainTab(destination.key) },
                             icon = { Icon(painterResource(destination.icon), contentDescription = null) },
                             label = { Text(stringResource(destination.label)) },
@@ -545,11 +658,24 @@ fun LowTubeSearchScreen(
                         youtubeSyncMessage = youtubeSyncMessage,
                         onSyncYouTubeSubscriptions = onSyncYouTubeSubscriptions,
                         onOpenProfile = { onSelectedTabChanged("profile") },
-                        onOpenSearch = { onSelectedTabChanged("search") },
+                        onOpenSearch = { onResetPlaylistReturn(); onSelectedTabChanged("home"); pendingFocusSearch = true },
                         onAddChannel = onAddChannel,
                         onBrowseChannel = onBrowseChannel,
                         onPlay = onPlay,
                         modifier = Modifier.weight(1f),
+                        onPlayShorts = onPlayShorts,
+                        onAddToQueue = onAddToQueue,
+                        onPlayNext = onPlayNext,
+                        onDownload = { video ->
+                            downloadRequestGeneration++
+                            downloadOptions = null
+                            downloadOptionsLoading = false
+                            downloadOptionsError = null
+                            downloadTarget = video
+                        },
+                        onSave = { video -> saveTarget = video },
+                        onToggleFollow = onToggleFollow,
+                        isFollowing = isFollowing,
                     )
                 }
                 "profile" -> ProfileTab(
@@ -570,9 +696,11 @@ fun LowTubeSearchScreen(
                     onImportYouTubeBrowserSession = onImportYouTubeBrowserSession,
                     onSignOut = onGoogleSignOut,
                     modifier = Modifier.weight(1f),
+                    onOpenLibrary = { onOpenLibrary(selectedTab) },
+                    onOpenQueue = onOpenQueue,
+                    onOpenDownloads = onOpenDownloads,
                 )
                 else -> Column(Modifier.weight(1f).fillMaxSize()) {
-            if (selectedTab == "search") {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -581,15 +709,43 @@ fun LowTubeSearchScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it; searchSubmitted = false },
-                    modifier = Modifier.weight(1f).onFocusChanged { searchFocused = it.isFocused },
+                    modifier = Modifier.weight(1f)
+                        .focusRequester(searchFocusRequester)
+                        .onFocusChanged { searchFocused = it.isFocused },
                     singleLine = true,
                     label = { Text(stringResource(R.string.search_hint)) },
+                    leadingIcon = if (isSearchMode) {
+                        {
+                            IconButton(onClick = exitSearchToHome) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_arrow_back),
+                                    contentDescription = stringResource(R.string.back),
+                                )
+                            }
+                        }
+                    } else null,
                     trailingIcon = {
-                        IconButton(onClick = startVoiceSearch) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_voice_search),
-                                contentDescription = stringResource(R.string.voice_search),
-                            )
+                        if (query.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    query = ""
+                                    searchSubmitted = false
+                                    remoteSearchSuggestions = emptyList()
+                                    searchFocusRequester.requestFocus()
+                                },
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_close),
+                                    contentDescription = stringResource(R.string.clear_search),
+                                )
+                            }
+                        } else {
+                            IconButton(onClick = startVoiceSearch) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_voice_search),
+                                    contentDescription = stringResource(R.string.voice_search),
+                                )
+                            }
                         }
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -667,14 +823,24 @@ fun LowTubeSearchScreen(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         onClick = { query = recent; executeSearch(recent) },
                     ) {
-                        Text("◷  $recent", modifier = Modifier.fillMaxWidth(), maxLines = 1)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_history),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(recent, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
 
-            }
-
-            if (selectedTab == "home") {
+            if (!isSearchMode) {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -701,7 +867,7 @@ fun LowTubeSearchScreen(
                 }
             }
 
-            if (selectedTab == "home" && !state.homeNotice.isNullOrBlank()) {
+            if (!isSearchMode && !state.homeNotice.isNullOrBlank()) {
                 Text(
                     state.homeNotice.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
@@ -710,216 +876,265 @@ fun LowTubeSearchScreen(
                 )
             }
 
-            if (selectedTab == "search" || selectedTab == "home") {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val filters = if (selectedTab == "home") listOf(
-                        "all" to R.string.filter_all,
-                        "video" to R.string.filter_videos,
-                        "shorts" to R.string.filter_shorts,
-                        "live" to R.string.filter_live,
-                    ) else if (channelBrowse != null) listOf(
-                        "video" to R.string.filter_videos,
-                        "shorts" to R.string.filter_shorts,
-                        "live" to R.string.filter_live,
-                        "playlist" to R.string.filter_playlists,
-                    ) else listOf(
-                        "all" to R.string.filter_all,
-                        "video" to R.string.filter_videos,
-                        "shorts" to R.string.filter_shorts,
-                        "live" to R.string.filter_live,
-                        "playlist" to R.string.filter_playlists,
-                        "channel" to R.string.filter_channels,
-                    )
-                    filters.forEach { (value, label) ->
-                        FilterChip(
-                            selected = activeKind == value,
-                            onClick = {
-                                if (selectedTab == "home") {
-                                    recommendationKind = value
-                                    lowtubePreferences.edit().putString(PREF_RECOMMENDATION_FILTER, value).apply()
-                                } else if (channelBrowse != null) {
-                                    val target = channelBrowseUrl(state.query, value)
-                                    if (target != null) {
-                                        searchKind = value
-                                        query = target
-                                        submitSearch(target)
-                                    }
-                                } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val filters = if (!isSearchMode) listOf(
+                    "all" to R.string.filter_all,
+                    "video" to R.string.filter_videos,
+                    "shorts" to R.string.filter_shorts,
+                    "live" to R.string.filter_live,
+                ) else if (channelBrowse != null) listOf(
+                    "video" to R.string.filter_videos,
+                    "shorts" to R.string.filter_shorts,
+                    "live" to R.string.filter_live,
+                    "playlist" to R.string.filter_playlists,
+                ) else listOf(
+                    "all" to R.string.filter_all,
+                    "video" to R.string.filter_videos,
+                    "shorts" to R.string.filter_shorts,
+                    "live" to R.string.filter_live,
+                    "playlist" to R.string.filter_playlists,
+                    "channel" to R.string.filter_channels,
+                )
+                filters.forEach { (value, label) ->
+                    FilterChip(
+                        selected = activeKind == value,
+                        onClick = {
+                            if (!isSearchMode) {
+                                recommendationKind = value
+                                lowtubePreferences.edit().putString(PREF_RECOMMENDATION_FILTER, value).apply()
+                            } else if (channelBrowse != null) {
+                                val target = channelBrowseUrl(state.query, value)
+                                if (target != null) {
                                     searchKind = value
-                                    val requestedServerFilter = value.takeIf { it in setOf("video", "channel", "playlist") } ?: "all"
-                                    if (requestedServerFilter != state.searchFilter) {
-                                        searchGridState.requestScrollToItem(0)
-                                        viewModel.search(
-                                            state.query,
-                                            language,
-                                            emptySearchMessage,
-                                            requestFailedMessage,
-                                            pageSize,
-                                            searchFilter = requestedServerFilter,
-                                        )
-                                    }
+                                    query = target
+                                    submitSearch(target)
                                 }
-                            },
-                            label = { Text(stringResource(label)) },
-                        )
+                            } else {
+                                searchKind = value
+                                val requestedServerFilter = activeServerFilter(value)
+                                val effectiveDuration = if (requestedServerFilter in setOf("channel", "playlist", "shorts")) {
+                                    searchDuration = "any"
+                                    "any"
+                                } else searchDuration
+                                if (state.query.isNotBlank() &&
+                                    (requestedServerFilter != state.searchFilter || effectiveDuration != state.searchDuration)
+                                ) {
+                                    searchGridState.requestScrollToItem(0)
+                                    viewModel.search(
+                                        state.query,
+                                        language,
+                                        emptySearchMessage,
+                                        requestFailedMessage,
+                                        pageSize,
+                                        searchFilter = requestedServerFilter,
+                                        uploadDate = searchUploadDate,
+                                        duration = effectiveDuration,
+                                        sortBy = searchSortBy,
+                                    )
+                                }
+                            }
+                        },
+                        label = { Text(stringResource(label)) },
+                    )
+                }
+                if (isSearchMode && channelBrowse == null) {
+                    val hasRefinements = searchUploadDate != "any" || searchDuration != "any" || searchSortBy != "relevance"
+                    FilterChip(
+                        selected = showSearchFilters || hasRefinements,
+                        onClick = { showSearchFilters = !showSearchFilters },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_filter_list),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        label = { Text(stringResource(R.string.search_filters)) },
+                    )
+                }
+            }
+            if (isSearchMode && channelBrowse == null && showSearchFilters) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.search_upload_date), style = MaterialTheme.typography.labelMedium)
+                        listOf(
+                            "any" to R.string.search_upload_any,
+                            "hour" to R.string.search_upload_hour,
+                            "today" to R.string.search_upload_today,
+                            "week" to R.string.search_upload_week,
+                            "month" to R.string.search_upload_month,
+                            "year" to R.string.search_upload_year,
+                        ).forEach { (value, label) ->
+                            FilterChip(
+                                selected = searchUploadDate == value,
+                                onClick = {
+                                    if (searchUploadDate != value) {
+                                        searchUploadDate = value
+                                        if (state.query.isNotBlank()) submitSearch(state.query)
+                                    }
+                                },
+                                label = { Text(stringResource(label)) },
+                            )
+                        }
+                    }
+                    if (searchKind !in setOf("channel", "playlist", "shorts")) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(stringResource(R.string.search_duration), style = MaterialTheme.typography.labelMedium)
+                            listOf(
+                                "any" to R.string.search_duration_any,
+                                "short" to R.string.search_duration_short,
+                                "medium" to R.string.search_duration_medium,
+                                "long" to R.string.search_duration_long,
+                            ).forEach { (value, label) ->
+                                FilterChip(
+                                    selected = searchDuration == value,
+                                    onClick = {
+                                        if (searchDuration != value) {
+                                            searchDuration = value
+                                            if (state.query.isNotBlank()) submitSearch(state.query)
+                                        }
+                                    },
+                                    label = { Text(stringResource(label)) },
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.search_sort_by), style = MaterialTheme.typography.labelMedium)
+                        listOf(
+                            "relevance" to R.string.search_sort_relevance,
+                            "upload_date" to R.string.search_sort_upload_date,
+                            "view_count" to R.string.search_sort_view_count,
+                            "rating" to R.string.search_sort_rating,
+                        ).forEach { (value, label) ->
+                            FilterChip(
+                                selected = searchSortBy == value,
+                                onClick = {
+                                    if (searchSortBy != value) {
+                                        searchSortBy = value
+                                        if (state.query.isNotBlank()) submitSearch(state.query)
+                                    }
+                                },
+                                label = { Text(stringResource(label)) },
+                            )
+                        }
                     }
                 }
             }
 
-            if (state.homeRefreshFailed && state.error != null && state.items.isNotEmpty()) {
-                Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = {
-                    loadCurrentHome(true)
-                }) { Text(stringResource(R.string.retry)) }
-            }
-            if (state.loading && state.isHome && state.items.isNotEmpty()) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-            if (state.loading && (!state.isHome || state.items.isEmpty())) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            } else if (state.error != null && state.items.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
+            val feedBody: @Composable () -> Unit = {
+                if (state.homeRefreshFailed && state.error != null && state.items.isNotEmpty()) {
                     Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                    if (state.isHome || state.query.isNotBlank()) {
-                        Button(onClick = {
-                            if (state.isHome) {
-                                loadCurrentHome(true)
-                            } else {
-                                viewModel.search(
-                                    state.query,
-                                    language,
-                                    emptySearchMessage,
-                                    requestFailedMessage,
-                                    pageSize,
-                                    searchFilter = state.searchFilter,
-                                )
-                            }
-                        }) { Text(stringResource(R.string.retry)) }
+                    TextButton(onClick = refreshHome) { Text(stringResource(R.string.retry)) }
+                }
+                if (state.loading && state.isHome && state.items.isNotEmpty()) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                if (state.loading && (!state.isHome || state.items.isEmpty())) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                } else if (state.error != null && state.items.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(if (!isSearchMode) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                        if (state.isHome || state.query.isNotBlank()) {
+                            Button(onClick = {
+                                if (state.isHome) {
+                                    refreshHome()
+                                } else {
+                                    viewModel.search(
+                                        state.query,
+                                        language,
+                                        emptySearchMessage,
+                                        requestFailedMessage,
+                                        pageSize,
+                                        searchFilter = state.searchFilter,
+                                        uploadDate = state.searchUploadDate,
+                                        duration = state.searchDuration,
+                                        sortBy = state.searchSortBy,
+                                    )
+                                }
+                            }) { Text(stringResource(R.string.retry)) }
+                        }
+                    }
+                } else if (visibleItems.isEmpty() && channelHeader == null && state.continuation == null) {
+                    MessagePanel(
+                        message = when {
+                            state.isHome -> stringResource(R.string.recommendations_empty)
+                            state.searched -> stringResource(R.string.search_empty)
+                            else -> stringResource(R.string.search_start)
+                        },
+                        scrollable = !isSearchMode,
+                    )
+                } else {
+                    FeedResultsGrid(
+                        resultsGridState = resultsGridState,
+                        channelHeader = channelHeader,
+                        displayedItems = displayedItems,
+                        visibleItems = visibleItems,
+                        state = state,
+                        isFollowing = isFollowing,
+                        onToggleFollow = onToggleFollow,
+                        onAddToQueue = onAddToQueue,
+                        onRequestDownload = { item ->
+                            downloadRequestGeneration++
+                            downloadOptions = null
+                            downloadOptionsLoading = false
+                            downloadOptionsError = null
+                            downloadTarget = item
+                        },
+                        onSaveTarget = { saveTarget = it },
+                        onBrowseChannel = onBrowseChannel,
+                        onShare = { shareVideoItem(context, it) },
+                        onSubmitPlaylist = { url ->
+                            query = url
+                            submitSearch(url)
+                        },
+                        onPlayShorts = onPlayShorts,
+                        onPlay = onPlay,
+                        onPlayNext = onPlayNext,
+                        onLoadMore = {
+                            viewModel.loadMore(requestFailedMessage, pageSize, visibleItems.size, paginationStoppedMessage, personalizedFallbackMessage)
+                        },
+                    )
+                }
+            }
+            if (!isSearchMode) {
+                PullToRefreshBox(
+                    isRefreshing = state.loading && state.items.isNotEmpty(),
+                    onRefresh = refreshHome,
+                    modifier = Modifier.weight(1f).fillMaxWidth().testTag(HOME_PULL_TO_REFRESH_TEST_TAG),
+                ) {
+                    Column(Modifier.fillMaxSize()) {
+                        feedBody()
                     }
                 }
-            } else if (visibleItems.isEmpty() && channelHeader == null && state.continuation == null) {
-                MessagePanel(when {
-                    state.isHome -> stringResource(R.string.recommendations_empty)
-                    state.searched -> stringResource(R.string.search_empty)
-                    else -> stringResource(R.string.search_start)
-                })
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 220.dp),
-                    state = resultsGridState,
-                    modifier = Modifier.fillMaxSize().testTag(SEARCH_RESULTS_LIST_TEST_TAG),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    if (channelHeader != null) {
-                        item(key = "channel-header", span = { GridItemSpan(maxLineSpan) }) {
-                            ChannelHeaderCard(
-                                header = channelHeader,
-                                isFollowing = channelHeader.channelId.isNotBlank() && isFollowing(channelHeader.channelId),
-                                onToggleFollow = {
-                                    if (channelHeader.channelId.isNotBlank()) {
-                                        onToggleFollow(
-                                            VideoItem(
-                                                id = channelHeader.channelId,
-                                                title = channelHeader.title,
-                                                channel = channelHeader.title,
-                                                channelId = channelHeader.channelId,
-                                                kind = "channel",
-                                                url = "https://www.youtube.com/channel/${channelHeader.channelId}",
-                                            ),
-                                        )
-                                    }
-                                },
-                            )
-                        }
-                    }
-                    items(displayedItems, key = { it.kind + ":" + it.id }) { item ->
-                        VideoCard(
-                            item = item,
-                            isFollowing = isFollowing(item.channelId),
-                            onQueue = { onAddToQueue(item) },
-                            onDownload = {
-                                downloadRequestGeneration++
-                                downloadOptions = null
-                                downloadOptionsLoading = false
-                                downloadOptionsError = null
-                                downloadTarget = item
-                            },
-                            onSave = { saveTarget = item },
-                            onToggleFollow = { onToggleFollow(item) },
-                            onChannelClick = {
-                                val channelUrl = Uri.Builder()
-                                    .scheme("https")
-                                    .authority("www.youtube.com")
-                                    .appendPath("channel")
-                                    .appendPath(item.channelId)
-                                    .build()
-                                onBrowseChannel(channelUrl.toString())
-                            },
-                            onShare = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent.createChooser(
-                                            createShareIntent(item),
-                                            context.getString(R.string.share_link),
-                                        ),
-                                    )
-                                }.onFailure { Toast.makeText(context, R.string.action_failed, Toast.LENGTH_SHORT).show() }
-                            },
-                            onClick = if (item.kind == "channel") {
-                            {
-                                val channelUri = Uri.Builder()
-                                    .scheme("https")
-                                    .authority("www.youtube.com")
-                                    .appendPath("channel")
-                                    .appendPath(item.channelId)
-                                    .build()
-                                onBrowseChannel(channelUri.toString())
-                            }
-                            } else if (item.kind == "playlist") {
-                            {
-                                query = item.url
-                                submitSearch(item.url)
-                            }
-                            } else ({
-                                if (item.kind == "shorts") {
-                                    onPlayShorts(
-                                        item,
-                                        visibleItems,
-                                        state.continuation,
-                                        state.isHome,
-                                        state.query,
-                                        state.homeTopic,
-                                        state.discoveryLanguage,
-                                    )
-                                } else onPlay(item)
-                            }),
-                        )
-                    }
-                    if (state.continuation != null || visibleItems.size > state.displayLimit) {
-                        item(key = "load-more", span = { GridItemSpan(maxLineSpan) }) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                                if (visibleItems.isEmpty()) Text(stringResource(R.string.feed_no_matches_yet))
-                                if (state.error != null && !state.homeRefreshFailed) Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                                Button(onClick = { viewModel.loadMore(requestFailedMessage, pageSize, visibleItems.size, paginationStoppedMessage, personalizedFallbackMessage) }, enabled = !state.loading && !state.loadingMore) {
-                                    if (state.loadingMore) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                                    else Text(stringResource(
-                                        if (state.error != null && state.continuation != null) R.string.retry
-                                        else R.string.load_more,
-                                    ))
-                                }
-                            }
-                        }
-                    }
-                    if (state.error != null && !state.homeRefreshFailed && state.continuation == null) item(span = { GridItemSpan(maxLineSpan) }) { Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error) }
+                Column(Modifier.weight(1f).fillMaxWidth()) {
+                    feedBody()
                 }
             }
                 }
@@ -929,87 +1144,30 @@ fun LowTubeSearchScreen(
     }
 
     saveTarget?.let { video ->
-        AlertDialog(
-            onDismissRequest = { saveTarget = null },
-            title = { Text(stringResource(R.string.save_to_playlist)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { saveTarget = null; onSaveVideo(video) }) {
-                        Text(stringResource(R.string.watch_later))
-                    }
-                    if (youtubeBrowserSessionConnected && googleAccountEmail.isBlank()) {
-                        TextButton(
-                            enabled = !youtubeWatchLaterBusy,
-                            onClick = { saveTarget = null; onSaveToYouTubeWatchLater(video) },
-                        ) {
-                            Text(stringResource(R.string.youtube_watch_later))
-                        }
-                    }
-                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                        item(key = "local-playlist-heading") { Text(stringResource(R.string.local_playlists)) }
-                        if (localPlaylists.isEmpty()) {
-                            item(key = "local-playlist-empty") {
-                                Text(stringResource(R.string.no_local_playlists), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        } else {
-                            items(localPlaylists, key = { "local:${it.id}" }) { playlist ->
-                                TextButton(onClick = { saveTarget = null; onSaveToPlaylist(video, playlist.id) }) {
-                                    Text(playlist.name)
-                                }
-                            }
-                        }
-                        if (googleAccountEmail.isNotBlank()) {
-                            item(key = "youtube-playlist-heading") { Text(stringResource(R.string.youtube_playlists)) }
-                            if (youtubeAccountPlaylists.isEmpty()) {
-                                item(key = "youtube-playlist-load") {
-                                    if (youtubeAccountPlaylistsBusy) {
-                                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    } else {
-                                        TextButton(onClick = onLoadYouTubeAccountPlaylists) {
-                                            Text(stringResource(R.string.load_youtube_playlists))
-                                        }
-                                    }
-                                }
-                            } else {
-                                items(youtubeAccountPlaylists, key = { "youtube:${it.id}" }) { playlist ->
-                                    TextButton(
-                                        enabled = !youtubeAccountPlaylistsBusy,
-                                        onClick = { saveTarget = null; onAddVideoToYouTubePlaylist(video, playlist.id) },
-                                    ) {
-                                        Text(playlist.title)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { saveTarget = null }) { Text(stringResource(R.string.cancel)) } },
+        SaveToPlaylistDialog(
+            video = video,
+            localPlaylists = localPlaylists,
+            googleAccountEmail = googleAccountEmail,
+            youtubeBrowserSessionConnected = youtubeBrowserSessionConnected,
+            youtubeWatchLaterBusy = youtubeWatchLaterBusy,
+            youtubeAccountPlaylists = youtubeAccountPlaylists,
+            youtubeAccountPlaylistsBusy = youtubeAccountPlaylistsBusy,
+            onLoadYouTubeAccountPlaylists = onLoadYouTubeAccountPlaylists,
+            onSaveVideo = { saveTarget = null; onSaveVideo(video) },
+            onSaveToYouTubeWatchLater = { saveTarget = null; onSaveToYouTubeWatchLater(video) },
+            onSaveToPlaylist = { playlistId -> saveTarget = null; onSaveToPlaylist(video, playlistId) },
+            onAddVideoToYouTubePlaylist = { playlistId -> saveTarget = null; onAddVideoToYouTubePlaylist(video, playlistId) },
+            onDismiss = { saveTarget = null },
         )
     }
 
     downloadTarget?.takeIf { downloadOptions == null }?.let { video ->
-        AlertDialog(
-            onDismissRequest = dismissDownloadDialog,
-            title = { Text(stringResource(R.string.download_options)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { requestDownloadOptions(video, false) }) {
-                        Text(stringResource(R.string.download_video))
-                    }
-                    TextButton(onClick = { requestDownloadOptions(video, true) }) {
-                        Text(stringResource(R.string.download_audio_only))
-                    }
-                }
-                if (downloadOptionsLoading) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text(stringResource(R.string.download_loading_formats))
-                    }
-                }
-                downloadOptionsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            },
-            confirmButton = { TextButton(onClick = dismissDownloadDialog) { Text(stringResource(R.string.cancel)) } },
+        DownloadTypeDialog(
+            loading = downloadOptionsLoading,
+            error = downloadOptionsError,
+            onSelectVideo = { requestDownloadOptions(video, false) },
+            onSelectAudioOnly = { requestDownloadOptions(video, true) },
+            onDismiss = dismissDownloadDialog,
         )
     }
     val availableDownloadOptions = downloadOptions
@@ -1030,7 +1188,6 @@ fun LowTubeSearchScreen(
 private data class MainTabDestination(val key: String, val icon: Int, val label: Int)
 
 private val MainTabDestinations = listOf(
-    MainTabDestination("search", R.drawable.ic_nav_search, R.string.search_tab),
     MainTabDestination("home", R.drawable.ic_nav_home, R.string.recommendations_tab),
     MainTabDestination("subscriptions", R.drawable.ic_nav_subscriptions, R.string.subscriptions_tab),
     MainTabDestination("profile", R.drawable.ic_nav_profile, R.string.profile),
@@ -1110,50 +1267,47 @@ private val HOME_TOPIC_CATEGORIES = setOf("for_you", "music", "gaming", "news", 
 private val RECOMMENDATION_FILTERS = setOf("all", "video", "shorts", "live")
 
 @Composable
-internal fun DownloadFormatPickerDialog(
-    options: List<DownloadFormatOption>,
-    audioOnly: Boolean,
+internal fun SaveToPlaylistDialog(
+    video: VideoItem,
+    localPlaylists: List<LocalPlaylist>,
+    googleAccountEmail: String,
+    youtubeBrowserSessionConnected: Boolean,
+    youtubeWatchLaterBusy: Boolean,
+    youtubeAccountPlaylists: List<YouTubePlaylist>,
+    youtubeAccountPlaylistsBusy: Boolean,
+    onLoadYouTubeAccountPlaylists: () -> Unit,
+    onSaveVideo: () -> Unit,
+    onSaveToYouTubeWatchLater: () -> Unit,
+    onSaveToPlaylist: (String) -> Unit,
+    onAddVideoToYouTubePlaylist: (String) -> Unit,
     onDismiss: () -> Unit,
-    onSelect: (DownloadFormatOption) -> Unit,
 ) {
-    val audioCodecFallback = stringResource(R.string.audio_codec_generic)
-    val videoCodecFallback = stringResource(R.string.video_codec_generic)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (audioOnly) R.string.download_audio_only else R.string.download_video)) },
+        title = { Text(stringResource(R.string.save_to_playlist)) },
         text = {
-            if (options.isEmpty()) {
-                Text(stringResource(R.string.download_no_formats))
-            } else {
-                LazyColumn(
-                    modifier = Modifier.heightIn(max = 420.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    items(options, key = { "${it.key}|mp3=${it.targetMp3BitrateKbps}" }) { option ->
-                        val stream = option.stream
-                        val codec = if (option.audioOnly) stream.audioCodec else stream.videoCodec
-                        val caption = if (option.audioOnly && option.targetMp3BitrateKbps > 0) {
-                            stringResource(R.string.download_audio_mp3_format, option.targetMp3BitrateKbps)
-                        } else if (option.audioOnly) {
-                            stringResource(
-                                R.string.download_audio_format,
-                                codec.ifBlank { audioCodecFallback },
-                                option.bitrateKbps.takeIf { it > 0 }?.toString() ?: "?",
-                                option.container,
-                            )
-                        } else {
-                            stringResource(
-                                R.string.download_video_format,
-                                stream.videoHeight,
-                                stream.fps.roundToInt(),
-                                codec.ifBlank { videoCodecFallback },
-                                (option.audioStream?.audioCodec ?: stream.audioCodec).ifBlank { audioCodecFallback },
-                                option.container,
-                            )
-                        }
-                        TextButton(modifier = Modifier.fillMaxWidth(), onClick = { onSelect(option) }) { Text(caption) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onSaveVideo) {
+                    Text(stringResource(R.string.watch_later))
+                }
+                if (youtubeBrowserSessionConnected) {
+                    TextButton(
+                        enabled = !youtubeWatchLaterBusy,
+                        onClick = onSaveToYouTubeWatchLater,
+                    ) {
+                        Text(stringResource(R.string.youtube_watch_later))
                     }
                 }
+                SavePlaylistList(
+                    localPlaylists = localPlaylists,
+                    googleAccountEmail = googleAccountEmail,
+                    youtubeBrowserSessionConnected = youtubeBrowserSessionConnected,
+                    youtubeAccountPlaylists = youtubeAccountPlaylists,
+                    youtubeAccountPlaylistsBusy = youtubeAccountPlaylistsBusy,
+                    onLoadYouTubeAccountPlaylists = onLoadYouTubeAccountPlaylists,
+                    onSaveToPlaylist = onSaveToPlaylist,
+                    onAddVideoToYouTubePlaylist = onAddVideoToYouTubePlaylist,
+                )
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
@@ -1161,184 +1315,254 @@ internal fun DownloadFormatPickerDialog(
 }
 
 @Composable
-internal fun VideoCard(
-    item: VideoItem,
-    isFollowing: Boolean,
-    onQueue: () -> Unit,
-    onDownload: () -> Unit,
-    onSave: () -> Unit,
-    onToggleFollow: () -> Boolean,
-    onChannelClick: () -> Unit,
-    onShare: () -> Unit,
-    onClick: (() -> Unit)?,
+internal fun DownloadTypeDialog(
+    loading: Boolean,
+    error: String?,
+    onSelectVideo: () -> Unit,
+    onSelectAudioOnly: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val thumbnailUrl = VideoThumbnailPolicy.resolve(item)
-    val channelResult = item.kind == "channel"
-    val unavailable = item.kind == "unavailable"
-    var followed by remember(item.channelId) { mutableStateOf(isFollowing) }
-    var moreActionsExpanded by remember(item.id) { mutableStateOf(false) }
-    LaunchedEffect(isFollowing) { followed = isFollowing }
-    Card(
-        modifier = Modifier.fillMaxWidth().then(if (onClick == null || unavailable) Modifier else Modifier.clickable(onClick = onClick)),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background),
-    ) {
-        Column {
-            if (thumbnailUrl.isNotBlank() && !channelResult) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)),
-                ) {
-                    AsyncImage(
-                        model = thumbnailUrl,
-                        contentDescription = item.title,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                    val thumbnailBadge = when (item.kind) {
-                        "shorts" -> stringResource(R.string.filter_shorts)
-                        "live" -> stringResource(R.string.filter_live)
-                        else -> item.duration.takeIf { it.isNotBlank() && it != "—" }
-                    }
-                    if (!thumbnailBadge.isNullOrBlank()) {
-                        Text(
-                            text = thumbnailBadge,
-                            modifier = Modifier.align(Alignment.BottomEnd)
-                                .padding(8.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Color.Black.copy(alpha = 0.78f))
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                        )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.download_options)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onSelectVideo) {
+                    Text(stringResource(R.string.download_video))
+                }
+                TextButton(onClick = onSelectAudioOnly) {
+                    Text(stringResource(R.string.download_audio_only))
+                }
+                if (loading) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text(stringResource(R.string.download_loading_formats))
                     }
                 }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                if (item.channel.isNotBlank()) {
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+internal fun DownloadFormatPickerDialog(
+    options: List<DownloadFormatOption>,
+    audioOnly: Boolean,
+    onDismiss: () -> Unit,
+    onSelect: (DownloadFormatOption) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (audioOnly) R.string.download_audio_only else R.string.download_video)) },
+        text = {
+            if (options.isEmpty()) {
+                Text(stringResource(R.string.download_no_formats))
+            } else {
+                DlFormatList(options = options, onSelect = onSelect)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun ResetNavHeight(onBottomNavBarHeightChanged: (Dp) -> Unit) {
+    DisposableEffect(Unit) {
+        onDispose { onBottomNavBarHeightChanged(0.dp) }
+    }
+}
+
+@Composable
+private fun FeedResultsGrid(
+    resultsGridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    channelHeader: com.lowtube.android.model.ChannelHeader?,
+    displayedItems: List<VideoItem>,
+    visibleItems: List<VideoItem>,
+    state: SearchUiState,
+    isFollowing: (String) -> Boolean,
+    onToggleFollow: (VideoItem) -> Boolean,
+    onAddToQueue: (VideoItem) -> Unit,
+    onRequestDownload: (VideoItem) -> Unit,
+    onSaveTarget: (VideoItem) -> Unit,
+    onBrowseChannel: (String) -> Unit,
+    onShare: (VideoItem) -> Unit,
+    onSubmitPlaylist: (String) -> Unit,
+    onPlayShorts: (VideoItem, List<VideoItem>, String?, Boolean, String, String, String) -> Unit,
+    onPlay: (VideoItem) -> Unit,
+    onPlayNext: ((VideoItem) -> Unit)?,
+    onLoadMore: () -> Unit,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 220.dp),
+        state = resultsGridState,
+        modifier = Modifier.fillMaxSize().testTag(SEARCH_RESULTS_LIST_TEST_TAG),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (channelHeader != null) {
+            item(key = "channel-header", span = { GridItemSpan(maxLineSpan) }) {
+                ChannelHeaderCard(
+                    header = channelHeader,
+                    isFollowing = channelHeader.channelId.isNotBlank() && isFollowing(channelHeader.channelId),
+                    onToggleFollow = {
+                        if (channelHeader.channelId.isNotBlank()) {
+                            onToggleFollow(
+                                VideoItem(
+                                    id = channelHeader.channelId,
+                                    title = channelHeader.title,
+                                    channel = channelHeader.title,
+                                    channelId = channelHeader.channelId,
+                                    kind = "channel",
+                                    url = "https://www.youtube.com/channel/${channelHeader.channelId}",
+                                ),
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        items(displayedItems, key = { it.kind + ":" + it.id }) { item ->
+            VideoCard(
+                item = item,
+                isFollowing = isFollowing(item.channelId),
+                onQueue = { onAddToQueue(item) },
+                onDownload = { onRequestDownload(item) },
+                onSave = { onSaveTarget(item) },
+                onToggleFollow = { onToggleFollow(item) },
+                onChannelClick = {
+                    val channelUrl = Uri.Builder()
+                        .scheme("https")
+                        .authority("www.youtube.com")
+                        .appendPath("channel")
+                        .appendPath(item.channelId)
+                        .build()
+                    onBrowseChannel(channelUrl.toString())
+                },
+                onShare = { onShare(item) },
+                onClick = if (item.kind == "channel") {
+                    {
+                        val channelUri = Uri.Builder()
+                            .scheme("https")
+                            .authority("www.youtube.com")
+                            .appendPath("channel")
+                            .appendPath(item.channelId)
+                            .build()
+                        onBrowseChannel(channelUri.toString())
+                    }
+                } else if (item.kind == "playlist") {
+                    { onSubmitPlaylist(item.url) }
+                } else ({
+                    if (item.kind == "shorts") {
+                        onPlayShorts(
+                            item,
+                            visibleItems,
+                            state.continuation,
+                            state.isHome,
+                            state.query,
+                            state.homeTopic,
+                            state.discoveryLanguage,
+                        )
+                    } else onPlay(item)
+                }),
+                onPlayNext = onPlayNext?.let { callback -> { callback(item) } },
+                onPlayShorts = if (item.kind == "shorts") ({
+                    onPlayShorts(
+                        item,
+                        visibleItems,
+                        state.continuation,
+                        state.isHome,
+                        state.query,
+                        state.homeTopic,
+                        state.discoveryLanguage,
+                    )
+                }) else null,
+            )
+        }
+        if (state.continuation != null || visibleItems.size > state.displayLimit || (state.isHome && state.loadingMore)) {
+            item(key = "load-more", span = { GridItemSpan(maxLineSpan) }) {
+                if (state.isHome && state.error == null && visibleItems.isNotEmpty()) {
+                    LaunchedEffect(state.continuation, visibleItems.size, state.displayLimit, state.loadingMore) {
+                        if (!state.loadingMore) onLoadMore()
+                    }
                     Box(
-                        modifier = Modifier.size(if (channelResult) 56.dp else 40.dp).clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable(enabled = item.channelId.isNotBlank(), onClick = onChannelClick),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (item.channelAvatarUrl.isNotBlank()) {
-                            SubcomposeAsyncImage(
-                                model = item.channelAvatarUrl,
-                                contentDescription = item.channel,
-                                modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                contentScale = ContentScale.Crop,
-                                loading = { Text(item.channel.trim().firstOrNull()?.uppercaseChar()?.toString().orEmpty(), style = MaterialTheme.typography.titleSmall) },
-                                error = { Text(item.channel.trim().firstOrNull()?.uppercaseChar()?.toString().orEmpty(), style = MaterialTheme.typography.titleSmall) },
-                                success = { SubcomposeAsyncImageContent() },
-                            )
+                        if (state.loadingMore) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
                         } else {
-                            Text(item.channel.trim().firstOrNull()?.uppercaseChar()?.toString().orEmpty(), style = MaterialTheme.typography.titleSmall)
+                            TextButton(onClick = onLoadMore) {
+                                Text(stringResource(R.string.load_more))
+                            }
                         }
                     }
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(item.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
-                    if (item.channel.isNotBlank() && !channelResult) {
-                        Text(
-                            item.channel,
-                            modifier = if (item.channelId.isNotBlank()) Modifier.clickable(onClick = onChannelClick) else Modifier,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                    if (unavailable) {
-                        Text(stringResource(R.string.video_unavailable), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    } else {
-                        val contentTypeLabel = when (item.kind) {
-                            "shorts" -> stringResource(R.string.filter_shorts)
-                            "live" -> stringResource(R.string.filter_live)
-                            "playlist" -> stringResource(R.string.playlist)
-                            "channel" -> stringResource(R.string.filter_channels)
-                            else -> item.kind.takeIf { it != "video" }
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                        if (visibleItems.isEmpty()) Text(stringResource(R.string.feed_no_matches_yet))
+                        if (state.error != null && !state.homeRefreshFailed) Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                        Button(onClick = onLoadMore, enabled = !state.loading && !state.loadingMore) {
+                            if (state.loadingMore) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            else Text(stringResource(
+                                if (state.error != null && state.continuation != null) R.string.retry
+                                else R.string.load_more,
+                            ))
                         }
-                        val viewCountLabel = item.viewCount.takeIf { it > 0L }
-                            ?.let(NumberFormat.getIntegerInstance()::format)
-                            ?.let { context.getString(R.string.video_views_count, it) }
-                        val details = listOf(viewCountLabel, item.published.takeIf(String::isNotBlank), contentTypeLabel)
-                            .filterNotNull().joinToString(" · ")
-                        if (details.isNotBlank()) Text(details, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    }
-                }
-                Box {
-                    IconButton(
-                        onClick = { moreActionsExpanded = true },
-                        modifier = Modifier.semantics { contentDescription = context.getString(R.string.more_actions) },
-                    ) {
-                        Text("⋮", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    androidx.compose.material3.DropdownMenu(
-                        expanded = moreActionsExpanded,
-                        onDismissRequest = { moreActionsExpanded = false },
-                    ) {
-                        if (!unavailable && !channelResult) {
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(stringResource(R.string.add_to_queue)) },
-                                onClick = { moreActionsExpanded = false; onQueue() },
-                            )
-                        }
-                        if (item.kind != "playlist" && !unavailable && !channelResult) {
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(stringResource(R.string.download)) },
-                                onClick = { moreActionsExpanded = false; onDownload() },
-                            )
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(stringResource(R.string.save_for_later)) },
-                                onClick = { moreActionsExpanded = false; onSave() },
-                            )
-                        }
-                        if (item.channelId.isNotBlank() && !unavailable) {
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(stringResource(if (followed) R.string.followed else R.string.follow)) },
-                                onClick = { moreActionsExpanded = false; followed = onToggleFollow() },
-                            )
-                        }
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(stringResource(R.string.open_url)) },
-                            onClick = {
-                                moreActionsExpanded = false
-                                val intent = runCatching { createOpenUrlIntent(item) }.getOrNull()
-                                if (intent != null) {
-                                    runCatching { context.startActivity(intent) }
-                                        .onFailure { Toast.makeText(context, R.string.action_failed, Toast.LENGTH_SHORT).show() }
-                                } else {
-                                    Toast.makeText(context, R.string.action_failed, Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                        )
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(stringResource(R.string.copy_url)) },
-                            onClick = {
-                                moreActionsExpanded = false
-                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText(item.title, item.url))
-                                Toast.makeText(context, R.string.url_copied, Toast.LENGTH_SHORT).show()
-                            },
-                        )
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(stringResource(R.string.share_link)) },
-                            onClick = { moreActionsExpanded = false; onShare() },
-                        )
                     }
                 }
             }
-            if (item.kind == "playlist") {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(onClick = onQueue) {
-                        Text(stringResource(R.string.add_playlist_to_queue_action))
+        }
+        if (state.error != null && !state.homeRefreshFailed && state.continuation == null) {
+            item(span = { GridItemSpan(maxLineSpan) }) { Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+@Composable
+private fun SavePlaylistList(
+    localPlaylists: List<LocalPlaylist>,
+    googleAccountEmail: String,
+    youtubeBrowserSessionConnected: Boolean,
+    youtubeAccountPlaylists: List<YouTubePlaylist>,
+    youtubeAccountPlaylistsBusy: Boolean,
+    onLoadYouTubeAccountPlaylists: () -> Unit,
+    onSaveToPlaylist: (String) -> Unit,
+    onAddVideoToYouTubePlaylist: (String) -> Unit,
+) {
+    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+        item(key = "local-playlist-heading") { Text(stringResource(R.string.local_playlists)) }
+        if (localPlaylists.isEmpty()) {
+            item(key = "local-playlist-empty") {
+                Text(stringResource(R.string.no_local_playlists), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            items(localPlaylists, key = { "local:${it.id}" }) { playlist ->
+                TextButton(onClick = { onSaveToPlaylist(playlist.id) }) {
+                    Text(playlist.name)
+                }
+            }
+        }
+        if (googleAccountEmail.isNotBlank() || youtubeBrowserSessionConnected) {
+            item(key = "youtube-playlist-heading") { Text(stringResource(R.string.youtube_playlists)) }
+            if (youtubeAccountPlaylists.isEmpty()) {
+                item(key = "youtube-playlist-load") {
+                    if (youtubeAccountPlaylistsBusy) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        TextButton(onClick = onLoadYouTubeAccountPlaylists) {
+                            Text(stringResource(R.string.load_youtube_playlists))
+                        }
+                    }
+                }
+            } else {
+                items(youtubeAccountPlaylists, key = { "youtube:${it.id}" }) { playlist ->
+                    TextButton(
+                        enabled = !youtubeAccountPlaylistsBusy,
+                        onClick = { onAddVideoToYouTubePlaylist(playlist.id) },
+                    ) {
+                        Text(playlist.title)
                     }
                 }
             }
@@ -1347,8 +1571,52 @@ internal fun VideoCard(
 }
 
 @Composable
-private fun MessagePanel(message: String) {
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+private fun DlFormatList(
+    options: List<DownloadFormatOption>,
+    onSelect: (DownloadFormatOption) -> Unit,
+) {
+    val audioCodecFallback = stringResource(R.string.audio_codec_generic)
+    val videoCodecFallback = stringResource(R.string.video_codec_generic)
+    LazyColumn(
+        modifier = Modifier.heightIn(max = 420.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        items(options, key = { "${it.key}|mp3=${it.targetMp3BitrateKbps}" }) { option ->
+            val stream = option.stream
+            val codec = if (option.audioOnly) stream.audioCodec else stream.videoCodec
+            val caption = if (option.audioOnly && option.targetMp3BitrateKbps > 0) {
+                stringResource(R.string.download_audio_mp3_format, option.targetMp3BitrateKbps)
+            } else if (option.audioOnly) {
+                stringResource(
+                    R.string.download_audio_format,
+                    codec.ifBlank { audioCodecFallback },
+                    option.bitrateKbps.takeIf { it > 0 }?.toString() ?: "?",
+                    option.container,
+                )
+            } else {
+                stringResource(
+                    R.string.download_video_format,
+                    stream.videoHeight,
+                    stream.fps.roundToInt(),
+                    codec.ifBlank { videoCodecFallback },
+                    (option.audioStream?.audioCodec ?: stream.audioCodec).ifBlank { audioCodecFallback },
+                    option.container,
+                )
+            }
+            TextButton(modifier = Modifier.fillMaxWidth(), onClick = { onSelect(option) }) { Text(caption) }
+        }
+    }
+}
+
+@Composable
+private fun MessagePanel(message: String, scrollable: Boolean = false) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -1361,29 +1629,6 @@ private fun currentLanguage(): String {
         configuration.locale
     }
     return locale.language.takeIf { it in setOf("en", "uk", "ru") } ?: "en"
-}
-
-internal fun createShareIntent(item: VideoItem): Intent {
-    val uri = Uri.parse(item.url)
-    require(isTrustedYouTubeUri(uri)) { "Only HTTPS YouTube links can be shared." }
-    val content = if (item.title.isBlank()) item.url else "${item.title}\n${item.url}"
-    return Intent(Intent.ACTION_SEND)
-        .setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, content)
-}
-
-internal fun createOpenUrlIntent(item: VideoItem): Intent {
-    val uri = Uri.parse(item.url)
-    require(isTrustedYouTubeUri(uri)) { "Only HTTPS YouTube links can be opened externally." }
-    return Intent(Intent.ACTION_VIEW, uri)
-}
-
-private fun isTrustedYouTubeUri(uri: Uri): Boolean {
-    val host = uri.host?.lowercase(java.util.Locale.ROOT)
-    return uri.scheme == "https" &&
-        host in setOf("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be") &&
-        uri.userInfo == null &&
-        (uri.port == -1 || uri.port == 443)
 }
 
 internal fun youtubePlaylistQueueMarker(input: String, title: String): VideoItem? {
@@ -1405,10 +1650,14 @@ internal fun youtubePlaylistQueueMarker(input: String, title: String): VideoItem
 internal data class ChannelBrowseTab(val baseUrl: String, val kind: String)
 
 internal fun channelBrowseTab(input: String): ChannelBrowseTab? {
-    val uri = runCatching { Uri.parse(input) }.getOrNull() ?: return null
+    val uri = runCatching { Uri.parse(input.trim()) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT) ?: return null
+    if (scheme != "https" && scheme != "http") return null
     val host = uri.host?.lowercase(java.util.Locale.ROOT).orEmpty()
     if (host !in setOf("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com")) return null
-    if (uri.scheme != "https" && uri.scheme != "http") return null
+    if (uri.userInfo != null) return null
+    val defaultPort = if (scheme == "https") 443 else 80
+    if (uri.port != -1 && uri.port != defaultPort) return null
     val segments = uri.pathSegments
     val rootCount = when (segments.firstOrNull()) {
         "channel" -> if (segments.getOrNull(1)?.matches(Regex("UC[A-Za-z0-9_-]{22}")) == true) 2 else return null
@@ -1438,11 +1687,17 @@ internal fun channelBrowseUrl(input: String, requestedKind: String? = null): Str
 }
 
 internal object FeedAutoPaginationPolicy {
-    private const val PREFETCH_DISTANCE = 4
+    const val DEFAULT_PREFETCH_DISTANCE = 4
+    const val HOME_INFINITE_PREFETCH_DISTANCE = 8
 
-    fun shouldPrefetch(lastVisibleIndex: Int, itemCount: Int): Boolean =
-        itemCount > 0 && lastVisibleIndex >= 0 && lastVisibleIndex >= (itemCount - PREFETCH_DISTANCE).coerceAtLeast(0)
+    fun shouldPrefetch(
+        lastVisibleIndex: Int,
+        itemCount: Int,
+        prefetchDistance: Int = DEFAULT_PREFETCH_DISTANCE,
+    ): Boolean =
+        itemCount > 0 && lastVisibleIndex >= 0 && lastVisibleIndex >= (itemCount - prefetchDistance).coerceAtLeast(0)
 }
 
 internal const val SEARCH_RESULTS_LIST_TEST_TAG = "lowtube-search-results"
+internal const val HOME_PULL_TO_REFRESH_TEST_TAG = "lowtube-home-pull-to-refresh"
 internal const val CHANNEL_HEADER_TEST_TAG = "lowtube-channel-header"
