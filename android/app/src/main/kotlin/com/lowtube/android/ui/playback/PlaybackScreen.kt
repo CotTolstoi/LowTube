@@ -1,6 +1,8 @@
 package com.lowtube.android.ui.playback
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -10,117 +12,82 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
-import android.provider.OpenableColumns
 import android.util.Log
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import coil3.compose.AsyncImage
-import androidx.compose.foundation.layout.Arrangement
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import java.text.DateFormat
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
-import java.util.Locale
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
-import androidx.media3.common.MimeTypes.VIDEO_H264
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
-import com.lowtube.android.R
 import com.lowtube.android.AppLocale
+import com.lowtube.android.R
+import com.lowtube.android.data.DoubleTapSeekOptions
 import com.lowtube.android.data.InnerTubeSearchRepository
 import com.lowtube.android.data.LocalLibraryRepository
 import com.lowtube.android.data.PlaybackStreamPreferences
+import com.lowtube.android.data.PlaybackSubtitlePreferences
+import com.lowtube.android.data.applyPlaybackSubtitlePreferences
 import com.lowtube.android.model.LocalAudioTrack
+import com.lowtube.android.model.LocalPlaylist
 import com.lowtube.android.model.LocalVideoSource
 import com.lowtube.android.model.QueueEntry
 import com.lowtube.android.model.ResolvedVideoStream
 import com.lowtube.android.model.VideoItem
-import com.lowtube.android.playback.PlaybackService
-import com.lowtube.android.playback.PlaybackDecoderDiagnostics
-import com.lowtube.android.playback.PlaybackArtworkPolicy
-import com.lowtube.android.playback.PlaybackSpeedPolicy
-import com.lowtube.android.playback.EXTERNAL_AUDIO_LABEL
-import com.lowtube.android.playback.EXTERNAL_AUDIO_MIME_TYPE
-import com.lowtube.android.playback.EXTERNAL_AUDIO_URI
-import com.lowtube.android.playback.COMPANION_AUDIO_URI
-import com.lowtube.android.playback.COMPANION_AUDIO_MIME_TYPE
-import com.lowtube.android.playback.COMPANION_AUDIO_USER_AGENT
+import com.lowtube.android.model.YouTubeComment
+import com.lowtube.android.model.YouTubePlaylist
 import com.lowtube.android.playback.AVAILABLE_VIDEO_HEIGHTS_EXTRA
-import com.lowtube.android.playback.PLAYBACK_USER_AGENT_EXTRA
-import com.lowtube.android.playback.PLAYBACK_RESOLVER_CLIENT_EXTRA
-import com.lowtube.android.playback.youtubeCaptionConfigurations
+import com.lowtube.android.playback.PlaybackArtworkPolicy
+import com.lowtube.android.playback.PlaybackDecoderDiagnostics
+import com.lowtube.android.playback.PlaybackService
+import com.lowtube.android.playback.PlaybackSpeedPolicy
+import com.lowtube.android.ui.main.SaveToPlaylistDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.isActive
-import kotlin.math.roundToInt
-
-private val YOUTUBE_COMMENT_VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -164,15 +131,46 @@ fun PlaybackScreen(
     onPlayRelatedVideo: (VideoItem) -> Unit = {},
     onAddRelatedVideoToQueue: (VideoItem) -> Unit = {},
     onSaveRelatedVideoToWatchLater: (VideoItem) -> Unit = {},
+    onBrowseChannel: (String) -> Unit = {},
     onBack: () -> Unit,
     canNavigateShortsBack: Boolean = false,
     canNavigateShortsForward: Boolean = false,
+    hasMoreShorts: Boolean = canNavigateShortsForward,
+    shortsContinuationError: Boolean = false,
     isLoadingMoreShorts: Boolean = false,
     onNavigateShorts: (Int) -> Unit = {},
+    onRetryMoreShorts: () -> Unit = { onNavigateShorts(1) },
     inPictureInPictureMode: Boolean = false,
     onPictureInPictureEligibilityChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
+    doubleTapSeekSeconds: Int = DoubleTapSeekOptions.DEFAULT_SECONDS,
+    autoEnableSubtitles: Boolean = false,
+    preferredSubtitleLanguage: String = PlaybackSubtitlePreferences.DEFAULT_LANGUAGE,
+    pauseWatchHistory: Boolean = false,
+    shortsSession: List<VideoItem> = emptyList(),
+    shortsSessionIndex: Int = -1,
+    onSelectShortsIndex: (Int) -> Unit = {},
+    onPrefetchMoreShorts: () -> Unit = {},
+    queueRevision: Int = 0,
+    onQueueChanged: () -> Unit = {},
+    onPlayQueueEntry: (QueueEntry) -> Unit = {},
+    onPlayNext: ((VideoItem) -> Unit)? = null,
+    googleAccountEmail: String = "",
+    youtubeWatchLaterBusy: Boolean = false,
+    localPlaylists: List<LocalPlaylist> = emptyList(),
+    youtubeAccountPlaylists: List<YouTubePlaylist> = emptyList(),
+    youtubeAccountPlaylistsBusy: Boolean = false,
+    onLoadYouTubeAccountPlaylists: () -> Unit = {},
+    onSaveToLocalPlaylist: (VideoItem, String) -> Unit = { _, _ -> },
+    onAddVideoToYouTubePlaylist: (VideoItem, String) -> Unit = { _, _ -> },
+    onRequestGoogleSignIn: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val latestPauseWatchHistory by rememberUpdatedState(pauseWatchHistory)
+    val subtitlePreferences = remember(autoEnableSubtitles, preferredSubtitleLanguage) {
+        PlaybackSubtitlePreferences.fromStoredValues(autoEnableSubtitles, preferredSubtitleLanguage)
+    }
+    val latestSubtitlePreferences by rememberUpdatedState(subtitlePreferences)
+    val normalizedSeekStepSeconds = DoubleTapSeekOptions.normalize(doubleTapSeekSeconds)
     val hostActivity = context as? Activity
     val originalRequestedOrientation = remember(hostActivity) {
         hostActivity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -182,19 +180,20 @@ fun PlaybackScreen(
         context.getSharedPreferences(PlaybackDecoderDiagnostics.PREFERENCES_NAME, Context.MODE_PRIVATE)
     }
     var controller by remember { mutableStateOf<MediaController?>(null) }
-    var videoPlayerView by remember(video.id, playbackRequestId) { mutableStateOf<PlayerView?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var isBuffering by remember { mutableStateOf(false) }
     var seekFeedbackDirection by remember(video.id, playbackRequestId) { mutableIntStateOf(0) }
     var seekFeedbackSequence by remember(video.id, playbackRequestId) { mutableIntStateOf(0) }
+    var hudVisible by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(true) }
+    var hudInteractionSeq by remember(video.id, playbackRequestId) { mutableIntStateOf(0) }
+    var hudMenuOpen by remember { mutableStateOf(false) }
     var decoderSnapshot by remember(video.id, playbackRequestId) { mutableStateOf(PlaybackDecoderDiagnostics.read(decoderPreferences)) }
     var message by remember { mutableStateOf<String?>(null) }
+    var activeRating by rememberSaveable(video.id, playbackRequestId) { mutableStateOf<String?>(null) }
     var ratingBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var ratingMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
+    var showGuestRatingPrompt by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var watchLaterBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
-    var watchLaterMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
-    var speedMenuExpanded by remember { mutableStateOf(false) }
-    var qualityMenuExpanded by remember { mutableStateOf(false) }
-    var audioMenuExpanded by remember { mutableStateOf(false) }
-    var subtitleMenuExpanded by remember { mutableStateOf(false) }
     var fullScreen by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
     var externalAudioUri by rememberSaveable(video.id, localAudioTrack?.uri) { mutableStateOf("") }
     var externalAudioLabel by rememberSaveable(video.id, localAudioTrack?.uri) { mutableStateOf("") }
@@ -213,11 +212,15 @@ fun PlaybackScreen(
     var loading by remember(video.id, playbackRequestId) { mutableStateOf(true) }
     var shouldResumePlayback by rememberSaveable(video.id, playbackRequestId, localAudioTrack?.uri) { mutableStateOf(true) }
     var watchedVideo by remember(video.id, playbackRequestId) { mutableStateOf(video) }
+    var channelSubscriberCount by remember(video.id, playbackRequestId) { mutableStateOf("") }
     val chapters = remember(watchedVideo.description) { YoutubeChapterParser.parse(watchedVideo.description) }
-    var descriptionExpanded by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
-    var commentsExpanded by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
+    var descriptionSheetOpen by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
+    var commentsSheetOpen by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
+    var queueSheetOpen by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
+    var savePlaylistDialogOpen by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
+    var localQueueRefreshTick by remember { mutableIntStateOf(0) }
     var commentsNewestFirst by rememberSaveable(video.id, playbackRequestId) { mutableStateOf(false) }
-    var comments by remember(video.id, playbackRequestId) { mutableStateOf(emptyList<com.lowtube.android.model.YouTubeComment>()) }
+    var comments by remember(video.id, playbackRequestId) { mutableStateOf(emptyList<YouTubeComment>()) }
     var commentsContinuation by remember(video.id, playbackRequestId) { mutableStateOf<String?>(null) }
     var commentsCountText by remember(video.id, playbackRequestId) { mutableStateOf("") }
     var commentsBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
@@ -236,7 +239,7 @@ fun PlaybackScreen(
     var replyBusy by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var replyMessage by remember(video.id, playbackRequestId) { mutableStateOf("") }
     var expandedCommentReplyIds by remember(video.id, playbackRequestId) { mutableStateOf(emptySet<String>()) }
-    var commentReplies by remember(video.id, playbackRequestId) { mutableStateOf(emptyMap<String, List<com.lowtube.android.model.YouTubeComment>>()) }
+    var commentReplies by remember(video.id, playbackRequestId) { mutableStateOf(emptyMap<String, List<YouTubeComment>>()) }
     var commentReplyContinuations by remember(video.id, playbackRequestId) { mutableStateOf(emptyMap<String, String?>()) }
     var commentReplyBusyIds by remember(video.id, playbackRequestId) { mutableStateOf(emptySet<String>()) }
     var commentReplyErrors by remember(video.id, playbackRequestId) { mutableStateOf(emptyMap<String, String>()) }
@@ -244,9 +247,9 @@ fun PlaybackScreen(
     var displayedFollowState by remember(video.id, playbackRequestId) { mutableStateOf(isFollowing) }
     var readyNotified by remember(video.id, playbackRequestId) { mutableStateOf(false) }
     var endedHandled by remember(video.id, playbackRequestId) { mutableStateOf(false) }
-    var recoveryAttempts by remember(video.id, playbackRequestId, localAudioTrack?.uri) { mutableStateOf(0) }
+    var recoveryAttempts by remember(video.id, playbackRequestId, localAudioTrack?.uri) { mutableIntStateOf(0) }
     var recoveryInProgress by remember(video.id, playbackRequestId, localAudioTrack?.uri) { mutableStateOf(false) }
-    var recoveryJob by remember(video.id, playbackRequestId, localAudioTrack?.uri) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var recoveryJob by remember(video.id, playbackRequestId, localAudioTrack?.uri) { mutableStateOf<Job?>(null) }
     var recoveryCompletion by remember(video.id, playbackRequestId, localAudioTrack?.uri) {
         mutableStateOf<CompletableDeferred<PlaybackException?>?>(null)
     }
@@ -258,6 +261,39 @@ fun PlaybackScreen(
     var lastObservedDurationMs by remember(video.id, playbackRequestId) { mutableStateOf(0L) }
     val latestPlaybackRequestId by rememberUpdatedState(playbackRequestId)
     val playbackScope = rememberCoroutineScope()
+
+    val latestAutoRecover by rememberUpdatedState(autoRecover)
+    val latestAutoNext by rememberUpdatedState(autoNext)
+    val latestPreloadNext by rememberUpdatedState(preloadNext)
+    val latestHasQueuedItems by rememberUpdatedState(hasQueuedItems)
+    val latestResolveNextQueueEntry by rememberUpdatedState(onResolveNextQueueEntry)
+    val latestIsQueueHead by rememberUpdatedState(onIsQueueHead)
+    val latestOnPreloadedStarted by rememberUpdatedState(onPreloadedQueueEntryStarted)
+    val latestPlaybackSpeed by rememberUpdatedState(playbackSpeed)
+    val latestPlaybackPreferences by rememberUpdatedState(playbackPreferences)
+    val latestOnPlaybackReady by rememberUpdatedState(onPlaybackReady)
+    val latestOnAdvanceQueue by rememberUpdatedState(onAdvanceQueue)
+
+    val immersiveShorts = ShortsPlaybackPolicy.isImmersiveShorts(
+        videoKind = video.kind,
+        hasLocalAudio = localAudioTrack != null,
+        audioOnly = playbackPreferences.audioOnly,
+    )
+    val canUseVideoFullscreen = !immersiveShorts && localAudioTrack == null &&
+        (localVideoSource != null || !playbackPreferences.audioOnly)
+    val latestImmersiveShorts by rememberUpdatedState(immersiveShorts)
+
+    LaunchedEffect(canUseVideoFullscreen) {
+        if (!canUseVideoFullscreen) fullScreen = false
+    }
+
+    LaunchedEffect(hudVisible, isPlaying, hudInteractionSeq, hudMenuOpen) {
+        if (WatchHudPolicy.shouldAutoHide(hudVisible, isPlaying, hudMenuOpen)) {
+            delay(WatchHudPolicy.AUTO_HIDE_DELAY_MS)
+            hudVisible = false
+        }
+    }
+
     LaunchedEffect(qualityRollback) {
         val pending = qualityRollback ?: return@LaunchedEffect
         while (qualityRollback == pending) {
@@ -272,6 +308,7 @@ fun PlaybackScreen(
             }
         }
     }
+
     fun loadComments(continuation: String? = null) {
         if (commentsBusy || localAudioTrack != null || watchedVideo.kind == "local-audio") return
         commentsBusy = true
@@ -292,6 +329,13 @@ fun PlaybackScreen(
             }
         }
     }
+
+    LaunchedEffect(commentsSheetOpen, watchedVideo.id) {
+        if (commentsSheetOpen && !commentsLoaded && !commentsBusy) {
+            loadComments()
+        }
+    }
+
     fun loadRelatedVideos(continuation: String? = null) {
         if (relatedVideosLoading || localAudioTrack != null || !YOUTUBE_COMMENT_VIDEO_ID.matches(video.id)) return
         relatedVideosLoading = true
@@ -302,6 +346,16 @@ fun PlaybackScreen(
                 relatedVideos = (if (continuation == null) emptyList() else relatedVideos) + page.items
                 relatedVideos = relatedVideos.distinctBy { it.kind + ":" + it.id }
                 relatedVideosContinuation = page.continuation
+                if (continuation == null) {
+                    page.channelHeader?.let { header ->
+                        if (watchedVideo.channelAvatarUrl.isBlank() && header.avatarUrl.isNotBlank()) {
+                            watchedVideo = watchedVideo.copy(channelAvatarUrl = header.avatarUrl)
+                        }
+                        if (header.subscriberCountText.isNotBlank()) {
+                            channelSubscriberCount = header.subscriberCountText
+                        }
+                    }
+                }
                 relatedVideosLoaded = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -312,11 +366,13 @@ fun PlaybackScreen(
             }
         }
     }
+
     LaunchedEffect(video.id, playbackRequestId, localAudioTrack?.uri) {
         if (localAudioTrack != null || !YOUTUBE_COMMENT_VIDEO_ID.matches(video.id)) return@LaunchedEffect
         loadRelatedVideos()
     }
-    fun loadCommentReplies(comment: com.lowtube.android.model.YouTubeComment, continuation: String? = null) {
+
+    fun loadCommentReplies(comment: YouTubeComment, continuation: String? = null) {
         val token = continuation ?: comment.replyContinuation ?: return
         if (comment.id in commentReplyBusyIds) return
         commentReplyBusyIds = commentReplyBusyIds + comment.id
@@ -336,16 +392,10 @@ fun PlaybackScreen(
             }
         }
     }
+
     LaunchedEffect(isFollowing, video.id, playbackRequestId) {
         displayedFollowState = isFollowing
     }
-    val latestAutoRecover by rememberUpdatedState(autoRecover)
-    val latestAutoNext by rememberUpdatedState(autoNext)
-    val latestPreloadNext by rememberUpdatedState(preloadNext)
-    val latestHasQueuedItems by rememberUpdatedState(hasQueuedItems)
-    val immersiveShorts = video.kind == "shorts" && localAudioTrack == null && !playbackPreferences.audioOnly
-    val canUseVideoFullscreen = !immersiveShorts && localAudioTrack == null &&
-        (localVideoSource != null || !playbackPreferences.audioOnly)
 
     LaunchedEffect(hostActivity, fullScreen, canUseVideoFullscreen) {
         val activity = hostActivity ?: return@LaunchedEffect
@@ -355,7 +405,7 @@ fun PlaybackScreen(
         } else originalRequestedOrientation
         val insets = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         if (enabled) {
-            insets.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             insets.hide(WindowInsetsCompat.Type.systemBars())
         } else {
             insets.show(WindowInsetsCompat.Type.systemBars())
@@ -404,12 +454,9 @@ fun PlaybackScreen(
         decoderPreferences.registerOnSharedPreferenceChangeListener(listener)
         onDispose { decoderPreferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    val latestResolveNextQueueEntry by rememberUpdatedState(onResolveNextQueueEntry)
-    val latestIsQueueHead by rememberUpdatedState(onIsQueueHead)
-    val latestOnPreloadedStarted by rememberUpdatedState(onPreloadedQueueEntryStarted)
-    val latestPlaybackSpeed by rememberUpdatedState(playbackSpeed)
-    val latestPlaybackPreferences by rememberUpdatedState(playbackPreferences)
+
     val genericTrackLabel = stringResource(R.string.track_generic)
+
     fun selectRemoteQuality(height: Int?) {
         val active = controller ?: return
         if (localAudioTrack != null || localVideoSource != null || qualityChangeJob?.isActive == true) return
@@ -479,6 +526,7 @@ fun PlaybackScreen(
             }
         }
     }
+
     fun restoreQualityRollback(activePlayer: Player, rollback: QualityPlaybackRollback) {
         qualityRollback = null
         val currentIndex = activePlayer.currentMediaItemIndex.coerceAtLeast(0)
@@ -489,6 +537,7 @@ fun PlaybackScreen(
         if (rollback.wasPlaying) activePlayer.play() else activePlayer.pause()
         message = context.getString(R.string.video_quality_switch_failed)
     }
+
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val configuration = externalAudioConfiguration(context, uri)
@@ -526,6 +575,7 @@ fun PlaybackScreen(
             }
         }
     }
+
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val configuration = externalSubtitleConfiguration(context, uri)
@@ -563,308 +613,97 @@ fun PlaybackScreen(
             }
         }
     }
-    val errorListener = remember(video.id, playbackRequestId, localAudioTrack?.uri, localVideoSource?.uri, playbackPreferences.audioOnly, autoNext, onPlaybackReady, onAdvanceQueue, onPreloadedQueueEntryStarted) {
-        object : Player.Listener {
-            override fun onTracksChanged(tracks: Tracks) {
-                val active = controller ?: return
-                availableVideoTracks = videoTrackOptions(tracks, genericTrackLabel)
-                availableStreamVideoHeights = active.currentMediaItem?.mediaMetadata?.extras
-                    ?.getString(AVAILABLE_VIDEO_HEIGHTS_EXTRA)
-                    ?.split(',')
-                    ?.mapNotNull(String::toIntOrNull)
-                    .orEmpty()
-                availableAudioTracks = trackOptions(tracks, C.TRACK_TYPE_AUDIO, active, genericTrackLabel)
-                availableSubtitleTracks = trackOptions(tracks, C.TRACK_TYPE_TEXT, active, genericTrackLabel)
-            }
 
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                val staged = stagedQueueEntry ?: return
-                if (mediaItem?.mediaId != staged.video.id) return
-                val active = controller ?: return
-                if (externalAudioUri.isNotBlank()) {
-                    val previousAudio = externalAudioUri
-                    externalAudioUri = ""
-                    externalAudioLabel = ""
-                    runCatching {
-                        context.contentResolver.releasePersistableUriPermission(
-                            Uri.parse(previousAudio), Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                        )
-                    }
-                }
-                if (lastObservedDurationMs > 0) {
-                    library.recordWatchProgress(watchedVideo, lastObservedDurationMs, lastObservedDurationMs,
-                        complete = true, historyGeneration = historyGeneration)
-                }
-                val previousItemCount = active.currentMediaItemIndex
-                if (previousItemCount > 0) active.removeMediaItems(0, previousItemCount)
-                watchedVideo = staged.video
+    val listenerHost = remember {
+        object : PlaybackListenerHost {
+            override val controller get() = controller
+            override val stagedQueueEntry get() = stagedQueueEntry
+            override val externalAudioUri get() = externalAudioUri
+            override val externalSubtitleUri get() = externalSubtitleUri
+            override val pauseWatchHistory get() = latestPauseWatchHistory
+            override val lastObservedDurationMs get() = lastObservedDurationMs
+            override val watchedVideo get() = watchedVideo
+            override val historyGeneration get() = historyGeneration
+            override val subtitlePreferences get() = latestSubtitlePreferences
+            override val immersiveShorts get() = latestImmersiveShorts
+            override val recoveryInProgress get() = recoveryInProgress
+            override val readyNotified get() = readyNotified
+            override val endedHandled get() = endedHandled
+            override val recoveryCompletion get() = recoveryCompletion
+            override val qualityRollback get() = qualityRollback
+            override val playbackRequestId get() = latestPlaybackRequestId
+            override val qualityChangeJob get() = qualityChangeJob
+            override val autoRecover get() = latestAutoRecover
+            override val recoveryAttempts get() = recoveryAttempts
+            override val recoveryJob get() = recoveryJob
+            override val playbackSpeed get() = latestPlaybackSpeed
+            override val playbackPreferences get() = latestPlaybackPreferences
+
+            override fun updateVideoTracks(tracks: List<TrackOption>) { availableVideoTracks = tracks }
+            override fun updateStreamVideoHeights(heights: List<Int>) { availableStreamVideoHeights = heights }
+            override fun updateAudioTracks(tracks: List<TrackOption>) { availableAudioTracks = tracks }
+            override fun updateSubtitleTracks(tracks: List<TrackOption>) { availableSubtitleTracks = tracks }
+            override fun clearExternalAudio() {
+                externalAudioUri = ""
+                externalAudioLabel = ""
+            }
+            override fun updateWatchedVideo(video: VideoItem) { watchedVideo = video }
+            override fun consumeStagedQueueEntry(entry: QueueEntry) {
                 stagedQueueEntry = null
                 stagedQueueJob?.cancel()
                 stagedQueueJob = null
                 preloadAttemptedVideoId = null
-                latestOnPreloadedStarted(staged)
+                latestOnPreloadedStarted(entry)
             }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                onPictureInPictureEligibilityChanged(
-                    PlaybackPictureInPicturePolicy.isEligible(
-                        isPlaying = controller?.isPlaying == true,
-                        playbackState = playbackState,
-                        hasCurrentItem = controller?.currentMediaItem != null,
-                        hasLocalAudioTrack = localAudioTrack != null,
-                        audioOnly = playbackPreferences.audioOnly,
-                    ),
-                    immersiveShorts,
-                )
-                if (playbackState == Player.STATE_READY) {
-                    controller?.duration?.takeIf { it > 0 }?.let { lastObservedDurationMs = it }
-                }
-                if (playbackState == Player.STATE_READY && recoveryInProgress) {
-                    recoveryInProgress = false
-                    loading = false
-                    message = null
-                    recoveryCompletion?.complete(null)
-                }
-                if (playbackState == Player.STATE_READY && !readyNotified) {
-                    readyNotified = true
-                    onPlaybackReady()
-                }
-                if (playbackState == Player.STATE_ENDED) {
-                    if (localAudioTrack == null) controller?.let { active ->
-                        library.recordWatchProgress(
-                            watchedVideo,
-                            active.currentPosition.coerceAtLeast(0),
-                            active.duration.coerceAtLeast(0),
-                            complete = true,
-                            historyGeneration = historyGeneration,
-                        )
-                    }
-                    if (localAudioTrack == null && autoNext && !endedHandled) {
-                        endedHandled = true
-                        onAdvanceQueue()
-                    }
-                }
+            override fun updateLastObservedDuration(durationMs: Long) { lastObservedDurationMs = durationMs }
+            override fun updateRecoveryInProgress(inProgress: Boolean) { recoveryInProgress = inProgress }
+            override fun updateLoading(loadingState: Boolean) { loading = loadingState }
+            override fun updateMessage(msg: String?) { message = msg }
+            override fun updateRecoveryCompletion(pending: CompletableDeferred<PlaybackException?>?) { recoveryCompletion = pending }
+            override fun markReadyNotified() { readyNotified = true }
+            override fun markEndedHandled() { endedHandled = true }
+            override fun updateShouldResumePlayback(playWhenReady: Boolean) { shouldResumePlayback = playWhenReady }
+            override fun updatePlayerPlaying(playing: Boolean, playbackState: Int) {
+                isPlaying = playing
+                isBuffering = playbackState == Player.STATE_BUFFERING
             }
-
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                val active = controller
-                onPictureInPictureEligibilityChanged(
-                    PlaybackPictureInPicturePolicy.isEligible(
-                        isPlaying = isPlaying,
-                        playbackState = active?.playbackState ?: Player.STATE_IDLE,
-                        hasCurrentItem = active?.currentMediaItem != null,
-                        hasLocalAudioTrack = localAudioTrack != null,
-                        audioOnly = playbackPreferences.audioOnly,
-                    ),
-                    immersiveShorts,
-                )
-            }
-
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                shouldResumePlayback = playWhenReady
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                onPictureInPictureEligibilityChanged(false, immersiveShorts)
-                recoveryCompletion?.let { pending ->
-                    if (!pending.isCompleted) {
-                        pending.complete(error)
-                        return
-                    }
-                }
-                val failedQualitySwitch = qualityRollback
-                val activePlayer = controller
-                val failedItemStillActive = failedQualitySwitch?.matches(
-                    activePlayer?.currentMediaItem,
-                    latestPlaybackRequestId,
-                ) == true
-                val switchNotYetConfirmed = failedQualitySwitch != null && activePlayer != null &&
-                    activePlayer.currentPosition < failedQualitySwitch.positionMs + QUALITY_SWITCH_CONFIRMATION_POSITION_MS
-                val qualityClientRetry = qualitySwitchAlternateClientRetry(
-                    activePlayer?.currentMediaItem,
-                    error,
-                )
-                if (failedQualitySwitch != null && activePlayer != null && failedItemStillActive &&
-                    switchNotYetConfirmed && qualityClientRetry != null &&
-                    qualityChangeJob?.isActive != true
-                ) {
-                    val failedItem = activePlayer.currentMediaItem ?: return
-                    val failedVideo = watchedVideo
-                    qualityChangeJob = playbackScope.launch {
-                        loading = true
-                        message = null
-                        try {
-                            val alternateStream = withTimeout(25_000) {
-                                repository.resolvePlayback(
-                                    failedVideo,
-                                    latestPlaybackPreferences,
-                                    preferredVideoHeight = qualityClientRetry.height.takeIf { it > 0 },
-                                    preferredClientName = qualityClientRetry.preferredClientName,
-                                    excludedClientNames = qualityClientRetry.excludedClientNames,
-                                )
-                            }
-                            if (!failedQualitySwitch.matches(activePlayer.currentMediaItem, latestPlaybackRequestId)) {
-                                return@launch
-                            }
-                            val externalAudio = externalAudioConfiguration(failedItem)
-                            val externalSubtitle = externalSubtitleUri.takeIf(String::isNotBlank)?.let(Uri::parse)
-                                ?.let { externalSubtitleConfiguration(context, it) }
-                            val retryItem = remoteMediaItem(
-                                stream = alternateStream,
-                                externalAudio = externalAudio,
-                                playbackRequestId = failedQualitySwitch.playbackRequestId,
-                                queueRowId = failedQualitySwitch.queueRowId,
-                                externalSubtitle = externalSubtitle,
-                                qualitySwitchRequested = true,
-                                requestedVideoHeight = qualityClientRetry.height.takeIf { it > 0 },
-                                qualityAlternateClientRetries = qualityClientRetry.nextAttempt,
-                                qualityAttemptedClients = qualityClientRetry.excludedClientNames + alternateStream.resolverClientName,
-                            )
-                            val currentIndex = activePlayer.currentMediaItemIndex.coerceAtLeast(0)
-                            activePlayer.trackSelectionParameters = activePlayer.trackSelectionParameters.buildUpon()
-                                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
-                                .build()
-                            applyPlaybackStreamPreferences(
-                                activePlayer,
-                                latestPlaybackPreferences,
-                                qualityClientRetry.height.takeIf { it > 0 },
-                            )
-                            watchedVideo = alternateStream.video
-                            availableStreamVideoHeights = alternateStream.availableVideoHeights
-                            activePlayer.replaceMediaItem(currentIndex, retryItem)
-                            activePlayer.seekTo(currentIndex, failedQualitySwitch.positionMs)
-                            activePlayer.prepare()
-                            PlaybackSpeedPolicy.apply(activePlayer, failedQualitySwitch.speed)
-                            if (failedQualitySwitch.wasPlaying) activePlayer.play() else activePlayer.pause()
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            if (failedQualitySwitch.matches(activePlayer.currentMediaItem, latestPlaybackRequestId)) {
-                                restoreQualityRollback(activePlayer, failedQualitySwitch)
-                            }
-                        } finally {
-                            loading = false
-                            qualityChangeJob = null
-                        }
-                    }
-                    return
-                }
-                if (failedQualitySwitch != null && activePlayer != null && failedItemStillActive && switchNotYetConfirmed) {
-                    restoreQualityRollback(activePlayer, failedQualitySwitch)
-                    return
-                }
-                if (failedQualitySwitch != null) qualityRollback = null
-                message = PlaybackFailureMessages.text(context, error)
-                if (!PlaybackRecoveryPolicy.shouldRetryPlayerError(
-                        latestAutoRecover,
-                        recoveryAttempts,
-                        error.errorCode,
-                        PlaybackRecoveryPolicy.httpStatusCode(error.cause),
-                ) || localAudioTrack != null || localVideoSource != null || recoveryJob?.isActive == true
-                ) return
-
-                val activeController = controller ?: return
-                var resumePositionMs = activeController.currentPosition.coerceAtLeast(0)
-                val wasPlaying = activeController.playWhenReady
-                recoveryInProgress = true
-                loading = true
-                recoveryJob = playbackScope.launch {
-                    var currentError: PlaybackException? = error
-                    var lastFailure: Throwable? = null
-                    var recovered = false
-                    try {
-                        while (recoveryAttempts < PlaybackRecoveryPolicy.MAX_RETRIES && currentError != null) {
-                            val nextAttempt = recoveryAttempts + 1
-                            if (!PlaybackRecoveryPolicy.shouldRetryPlayerError(
-                                    latestAutoRecover,
-                                    recoveryAttempts,
-                                    currentError.errorCode,
-                                    PlaybackRecoveryPolicy.httpStatusCode(currentError.cause),
-                                )
-                            ) break
-                            recoveryAttempts = nextAttempt
-                            val failedHttpStatus = PlaybackRecoveryPolicy.httpStatusCode(currentError.cause)
-                            val preferWebClient = PlaybackRecoveryPolicy.shouldPreferWebClientOnRetry(
-                                currentError.errorCode,
-                                failedHttpStatus,
-                                nextAttempt - 1,
-                            )
-                            val preferIosClient = PlaybackRecoveryPolicy.shouldPreferIosClientOnRetry(
-                                currentError.errorCode,
-                                failedHttpStatus,
-                                nextAttempt - 1,
-                            )
-                            message = context.getString(
-                                R.string.recovering_playback,
-                                nextAttempt,
-                                PlaybackRecoveryPolicy.MAX_RETRIES,
-                            )
-                            delay(PlaybackRecoveryPolicy.retryDelayMillis(nextAttempt))
-
-                            val stream = try {
-                                repository.resolvePlayback(
-                                    watchedVideo,
-                                    latestPlaybackPreferences,
-                                    preferWebClient = preferWebClient,
-                                    preferIosClient = preferIosClient,
-                                    preferredVideoHeight = latestPlaybackPreferences.maxHeight.takeIf {
-                                        preferWebClient || preferIosClient
-                                    },
-                                )
-                            } catch (failure: Exception) {
-                                if (failure is CancellationException) throw failure
-                                lastFailure = failure
-                                currentError = null
-                                if (PlaybackRecoveryPolicy.shouldRetryResolution(
-                                        latestAutoRecover,
-                                        recoveryAttempts,
-                                        failure,
-                                    )
-                                ) {
-                                    // A fresh-link resolution can consume the next bounded attempt.
-                                    currentError = error
-                                }
-                                continue
-                            }
-
-                            watchedVideo = stream.video
-                            resumePositionMs = activeController.currentPosition.coerceAtLeast(resumePositionMs)
-                            val pending = CompletableDeferred<PlaybackException?>()
-                            recoveryCompletion = pending
-                            PlaybackSpeedPolicy.apply(activeController, latestPlaybackSpeed)
-                            applyPlaybackStreamPreferences(activeController, latestPlaybackPreferences)
-                            val externalAudio = externalAudioConfiguration(activeController.currentMediaItem)
-                            activeController.setMediaItem(
-                                remoteMediaItem(stream, externalAudio, latestPlaybackRequestId),
-                                resumePositionMs,
-                            )
-                            activeController.prepare()
-                            if (wasPlaying) activeController.play() else activeController.pause()
-                            currentError = pending.await()
-                            recoveryCompletion = null
-                            if (currentError == null) {
-                                recovered = true
-                                break
-                            }
-                            resumePositionMs = activeController.currentPosition.coerceAtLeast(resumePositionMs)
-                        }
-                    } catch (failure: CancellationException) {
-                        throw failure
-                    } catch (failure: Exception) {
-                        lastFailure = failure
-                    } finally {
-                        recoveryCompletion = null
-                        recoveryInProgress = false
-                        loading = false
-                        if (!recovered) {
-                            message = PlaybackFailureMessages.text(context, lastFailure ?: currentError)
-                        }
-                    }
-                }
-            }
+            override fun updateQualityRollback(rollback: QualityPlaybackRollback?) { qualityRollback = rollback }
+            override fun updateQualityChangeJob(job: Job?) { qualityChangeJob = job }
+            override fun restoreQualityRollback(player: Player, rollback: QualityPlaybackRollback) =
+                restoreQualityRollback(player, rollback)
+            override fun updateRecoveryAttempts(attempts: Int) { recoveryAttempts = attempts }
+            override fun updateRecoveryJob(job: Job?) { recoveryJob = job }
+            override fun onPipEligibility(eligible: Boolean, isShorts: Boolean) =
+                onPictureInPictureEligibilityChanged(eligible, isShorts)
+            override fun onPlaybackReady() = latestOnPlaybackReady()
+            override fun onAdvanceQueue() = latestOnAdvanceQueue()
         }
     }
+
+    val errorListener = remember(
+        video.id,
+        playbackRequestId,
+        localAudioTrack?.uri,
+        localVideoSource?.uri,
+        playbackPreferences.audioOnly,
+        autoNext,
+        onPlaybackReady,
+        onAdvanceQueue,
+        onPreloadedQueueEntryStarted,
+    ) {
+        PlaybackPlayerListener(
+            context = context,
+            repository = repository,
+            library = library,
+            playbackScope = playbackScope,
+            genericTrackLabel = genericTrackLabel,
+            localAudioTrack = localAudioTrack,
+            localVideoSource = localVideoSource,
+            autoNext = autoNext,
+            host = listenerHost,
+        )
+    }
+
     val controllerFuture = remember(context) {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         MediaController.Builder(context, token).buildAsync()
@@ -884,6 +723,10 @@ fun PlaybackScreen(
         }
     }
 
+    LaunchedEffect(controller, immersiveShorts) {
+        controller?.repeatMode = ShortsPlaybackPolicy.repeatMode(immersiveShorts)
+    }
+
     DisposableEffect(controller, errorListener) {
         controller?.let { active ->
             active.addListener(errorListener)
@@ -891,6 +734,8 @@ fun PlaybackScreen(
             // In that case onTracksChanged is not guaranteed to run again, leaving quality and
             // audio menus empty until the next item transition.
             errorListener.onTracksChanged(active.currentTracks)
+            isPlaying = active.isPlaying
+            isBuffering = active.playbackState == Player.STATE_BUFFERING
         }
         onDispose {
             controller?.removeListener(errorListener)
@@ -898,20 +743,26 @@ fun PlaybackScreen(
     }
 
     fun saveCurrentWatchProgress(active: Player) {
-        if (localAudioTrack != null ||
+        if (latestPauseWatchHistory ||
+            localAudioTrack != null ||
             watchedVideo.id != video.id ||
             active.currentMediaItem?.mediaId != video.id ||
             active.playbackState == Player.STATE_ENDED
         ) return
         val position = active.currentPosition
         if (position > 0) {
-            library.recordWatchProgress(watchedVideo, position, active.duration.coerceAtLeast(0),
-                historyGeneration = historyGeneration)
+            library.recordWatchProgress(
+                watchedVideo,
+                position,
+                active.duration.coerceAtLeast(0),
+                historyGeneration = historyGeneration,
+            )
         }
     }
 
     suspend fun saveCurrentWatchProgressOffMain(active: Player) {
-        if (localAudioTrack != null ||
+        if (latestPauseWatchHistory ||
+            localAudioTrack != null ||
             watchedVideo.id != video.id ||
             active.currentMediaItem?.mediaId != video.id ||
             active.playbackState == Player.STATE_ENDED
@@ -968,10 +819,14 @@ fun PlaybackScreen(
                     ?.split(',')
                     ?.mapNotNull(String::toIntOrNull)
                     .orEmpty()
+                activeController.repeatMode = ShortsPlaybackPolicy.repeatMode(immersiveShorts)
                 PlaybackSpeedPolicy.apply(activeController, playbackSpeed)
+                applyPlaybackSubtitlePreferences(activeController, subtitlePreferences, AppLocale.language(context))
                 loading = false
                 readyNotified = true
                 shouldResumePlayback = activeController.playWhenReady
+                isPlaying = activeController.isPlaying
+                isBuffering = activeController.playbackState == Player.STATE_BUFFERING
                 onPlaybackReady()
                 return@LaunchedEffect
             }
@@ -1005,6 +860,8 @@ fun PlaybackScreen(
                 applyPlaybackStreamPreferences(activeController, playbackPreferences)
             }
             PlaybackSpeedPolicy.apply(activeController, playbackSpeed)
+            applyPlaybackSubtitlePreferences(activeController, subtitlePreferences, AppLocale.language(context))
+            activeController.repeatMode = ShortsPlaybackPolicy.repeatMode(immersiveShorts)
             val item = if (localAudioTrack != null) {
                 val metadata = MediaMetadata.Builder().setTitle(localAudioTrack.title)
                     .setExtras(Bundle().apply { putLong(PLAYBACK_REQUEST_ID_EXTRA, playbackRequestId) }).build()
@@ -1050,7 +907,7 @@ fun PlaybackScreen(
         val upcomingItem = activeController.getMediaItemAt(upcomingIndex)
         val rowId = upcomingItem.mediaMetadata.extras?.getLong(PRELOADED_QUEUE_ROW_ID_EXTRA, 0L) ?: 0L
         if (rowId <= 0L) return@LaunchedEffect
-        val queuedEntry = latestResolveNextQueueEntry() ?: return@LaunchedEffect
+        val queuedEntry = resolveNextQueueEntrySafely(latestResolveNextQueueEntry) ?: return@LaunchedEffect
         if (queuedEntry.rowId == rowId && queuedEntry.video.id == upcomingItem.mediaId) {
             stagedQueueEntry = queuedEntry
             preloadAttemptedVideoId = video.id
@@ -1074,9 +931,9 @@ fun PlaybackScreen(
         }
     }
 
-    LaunchedEffect(controller, video.id, playbackRequestId, autoNext, preloadNext, localAudioTrack?.uri) {
+    LaunchedEffect(controller, video.id, playbackRequestId, autoNext, preloadNext, localAudioTrack?.uri, immersiveShorts) {
         val activeController = controller ?: return@LaunchedEffect
-        if (!autoNext || !preloadNext || localAudioTrack != null) {
+        if (!autoNext || !preloadNext || localAudioTrack != null || immersiveShorts) {
             stagedQueueJob?.cancel()
             stagedQueueJob = null
             resolvingQueueRowId = null
@@ -1091,8 +948,8 @@ fun PlaybackScreen(
         if (localAudioTrack != null) return@LaunchedEffect
         while (isActive) {
             delay(1_000)
-            val isBuffering = activeController.playWhenReady && activeController.playbackState == Player.STATE_BUFFERING
-            if (isBuffering) {
+            val buffering = activeController.playWhenReady && activeController.playbackState == Player.STATE_BUFFERING
+            if (buffering) {
                 val hadPreparation = stagedQueueEntry != null || stagedQueueJob?.isActive == true
                 stagedQueueJob?.cancel()
                 stagedQueueJob = null
@@ -1111,7 +968,7 @@ fun PlaybackScreen(
             if (durationMs > 0) lastObservedDurationMs = durationMs
             val remainingMs = if (durationMs > 0) durationMs - activeController.currentPosition.coerceAtLeast(0) else 0
             if (!PlaybackPreloadPolicy.shouldStart(
-                    enabled = latestPreloadNext,
+                    enabled = latestPreloadNext && !latestImmersiveShorts,
                     autoNext = latestAutoNext,
                     hasQueuedItem = latestHasQueuedItems,
                     isLocalAudio = false,
@@ -1174,13 +1031,109 @@ fun PlaybackScreen(
         }
     }
 
+    val rateVideoAction: (String) -> Unit = { requested ->
+        if (!browserRatingAvailable && !googleRatingAvailable) {
+            showGuestRatingPrompt = true
+            ratingMessage = context.getString(R.string.youtube_rate_sign_in_required)
+            if (immersiveShorts) {
+                Toast.makeText(context, ratingMessage, Toast.LENGTH_SHORT).show()
+            }
+        } else if (!ratingBusy && !watchLaterBusy) {
+            showGuestRatingPrompt = false
+            ratingBusy = true
+            ratingMessage = ""
+            onRateYouTubeVideo(watchedVideo.id, requested) { result ->
+                ratingBusy = false
+                result.onSuccess {
+                    activeRating = if (activeRating == requested) null else requested
+                    ratingMessage = context.getString(R.string.youtube_rating_saved)
+                    if (immersiveShorts) {
+                        Toast.makeText(context, ratingMessage, Toast.LENGTH_SHORT).show()
+                    }
+                }.onFailure { failure ->
+                    ratingMessage = failure.message ?: context.getString(R.string.youtube_rating_failed)
+                    if (immersiveShorts) {
+                        Toast.makeText(context, ratingMessage, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
+
+    val shareVideoAction: () -> Unit = {
+        val shareUrl = if (watchedVideo.kind == "shorts") watchedVideo.url.ifBlank { "https://www.youtube.com/shorts/${watchedVideo.id}" }
+        else "https://www.youtube.com/watch?v=${watchedVideo.id}"
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, shareUrl)
+        }
+        context.startActivity(Intent.createChooser(share, context.getString(R.string.share_link)))
+    }
+
+    val copyUrlAction: () -> Unit = {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(
+            ClipData.newPlainText(
+                context.getString(R.string.copy_url),
+                playbackClipboardUrl(watchedVideo),
+            ),
+        )
+        Toast.makeText(context, R.string.url_copied, Toast.LENGTH_SHORT).show()
+    }
+
+    val removeExternalAudioAction: () -> Unit = {
+        if (replaceExternalAudio(controller, null)) {
+            val previous = externalAudioUri
+            externalAudioUri = ""
+            externalAudioLabel = ""
+            message = null
+            runCatching {
+                context.contentResolver.releasePersistableUriPermission(Uri.parse(previous), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            message = context.getString(R.string.subtitles_player_unavailable)
+        }
+    }
+
+    val removeExternalSubtitleAction: () -> Unit = {
+        if (replaceExternalSubtitle(controller, null)) {
+            val previous = externalSubtitleUri
+            externalSubtitleUri = ""
+            message = null
+            runCatching {
+                context.contentResolver.releasePersistableUriPermission(Uri.parse(previous), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            message = context.getString(R.string.subtitles_player_unavailable)
+        }
+    }
+
+    val updateSpeedAction: (Float) -> Unit = { speed ->
+        onPlaybackSpeedChanged(speed)
+        controller?.let { PlaybackSpeedPolicy.apply(it, speed) }
+    }
+
+    val selectAutoQualityAction: () -> Unit = {
+        if (localVideoSource != null) {
+            controller?.let { active ->
+                active.trackSelectionParameters = active.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                    .build()
+            }
+        } else {
+            selectRemoteQuality(null)
+        }
+    }
+
     if (inPictureInPictureMode) {
         Box(Modifier.fillMaxSize()) {
             if (!playbackPreferences.audioOnly && localAudioTrack == null) controller?.let { activeController ->
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
-                    factory = { viewContext: Context -> PlayerView(viewContext).apply { player = activeController; useController = true } },
-                    update = { it.player = activeController },
+                    factory = { viewContext: Context -> PlayerView(viewContext).apply { player = activeController; useController = false } },
+                    update = { it.player = activeController; it.useController = false },
+                    onRelease = { view -> view.player = null },
                 )
             }
         }
@@ -1190,671 +1143,230 @@ fun PlaybackScreen(
     Scaffold(topBar = {
         if (!immersiveShorts && !fullScreen) TopAppBar(
             title = { Text(stringResource(R.string.now_playing)) },
-            navigationIcon = { TextButton(onClick = onBack) { Text(stringResource(R.string.back)) } },
-            actions = {
-                if (canUseVideoFullscreen) {
-                    TextButton(
-                        onClick = { fullScreen = true },
-                        modifier = Modifier.testTag(PLAYBACK_FULLSCREEN_ENTER_TAG),
-                    ) { Text(stringResource(R.string.full_screen)) }
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.back))
                 }
             },
         )
     }) { padding ->
         if (fullScreen && canUseVideoFullscreen) {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
-                controller?.let { activeController ->
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { viewContext: Context -> PlayerView(viewContext).apply { player = activeController; useController = true } },
-                        update = { it.player = activeController },
-                    )
-                }
-                TextButton(
-                    onClick = { fullScreen = false },
-                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
-                        .background(Color.Black.copy(alpha = 0.62f)).testTag(PLAYBACK_FULLSCREEN_EXIT_TAG),
-                ) { Text(stringResource(R.string.exit_full_screen), color = Color.White) }
-                if (loading) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                message?.let { Text(it, modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp), color = Color.White) }
-            }
+            WatchPlayerSurface(
+                controller = controller,
+                title = watchedVideo.title,
+                fullScreen = true,
+                hudVisible = hudVisible,
+                isPlaying = isPlaying,
+                isBuffering = isBuffering,
+                loading = loading,
+                message = message,
+                hasQueuedItems = hasQueuedItems,
+                seekStepSeconds = normalizedSeekStepSeconds,
+                seekFeedbackDirection = seekFeedbackDirection,
+                playbackSpeed = playbackSpeed,
+                availableVideoTracks = availableVideoTracks,
+                qualityMenuVideoHeights = qualityMenuVideoHeights,
+                availableAudioTracks = availableAudioTracks,
+                availableSubtitleTracks = availableSubtitleTracks,
+                externalAudioUri = externalAudioUri,
+                externalAudioLabel = externalAudioLabel,
+                externalSubtitleUri = externalSubtitleUri,
+                audioOnly = playbackPreferences.audioOnly,
+                isLocalVideo = localVideoSource != null,
+                qualityChangeBusy = qualityChangeJob?.isActive == true,
+                onToggleHud = {
+                    hudVisible = !hudVisible
+                    if (hudVisible) hudInteractionSeq++
+                },
+                onHudInteraction = { hudInteractionSeq++ },
+                onMenuOpenChanged = { hudMenuOpen = it },
+                onSeek = seekBy,
+                onPreviousVideo = onPreviousVideo,
+                onAdvanceQueue = onAdvanceQueue,
+                onToggleFullscreen = { fullScreen = false },
+                onPlaybackSpeedChanged = updateSpeedAction,
+                onSelectAutoQuality = selectAutoQualityAction,
+                onSelectVideoTrack = { updateTrackOverride(controller, C.TRACK_TYPE_VIDEO, it) },
+                onSelectRemoteQuality = { selectRemoteQuality(it) },
+                onSelectAutoAudio = { updateTrackOverride(controller, C.TRACK_TYPE_AUDIO, null) },
+                onSelectAudioTrack = { updateTrackOverride(controller, C.TRACK_TYPE_AUDIO, it) },
+                onPickExternalAudio = { audioPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
+                onRemoveExternalAudio = removeExternalAudioAction,
+                onDisableSubtitles = { updateTrackOverride(controller, C.TRACK_TYPE_TEXT, null, disable = true) },
+                onSelectAutoSubtitles = { updateTrackOverride(controller, C.TRACK_TYPE_TEXT, null) },
+                onSelectSubtitleTrack = { updateTrackOverride(controller, C.TRACK_TYPE_TEXT, it) },
+                onPickExternalSubtitle = { subtitlePicker.launch(arrayOf("text/*", "application/x-subrip", "application/octet-stream")) },
+                onRemoveExternalSubtitle = removeExternalSubtitleAction,
+                modifier = Modifier.fillMaxSize(),
+            )
             return@Scaffold
         }
+
         if (immersiveShorts) {
-            Box(Modifier.fillMaxSize().background(Color.Black).padding(padding)) {
-                var verticalDrag by remember(video.id, playbackRequestId) { mutableStateOf(0f) }
-                val swipeThresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
-                controller?.let { activeController ->
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { viewContext: Context -> PlayerView(viewContext).apply { player = activeController; useController = true } },
-                        update = { it.player = activeController },
-                    )
-                }
-                Box(
-                    Modifier.fillMaxSize().pointerInput(
-                        video.id, playbackRequestId, canNavigateShortsBack, canNavigateShortsForward,
-                    ) {
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                when {
-                                    verticalDrag <= -swipeThresholdPx && canNavigateShortsForward -> {
-                                        controller?.let { saveCurrentWatchProgress(it) }
-                                        onNavigateShorts(1)
-                                    }
-                                    verticalDrag >= swipeThresholdPx && canNavigateShortsBack -> {
-                                        controller?.let { saveCurrentWatchProgress(it) }
-                                        onNavigateShorts(-1)
-                                    }
-                                }
-                                verticalDrag = 0f
+            ShortsScreen(
+                watchedVideo = watchedVideo,
+                playbackRequestId = playbackRequestId,
+                controller = controller,
+                isPlaying = isPlaying,
+                loading = loading,
+                message = message,
+                shortsSession = shortsSession,
+                shortsSessionIndex = shortsSessionIndex,
+                canNavigateBack = canNavigateShortsBack,
+                canNavigateForward = canNavigateShortsForward,
+                hasMoreShorts = hasMoreShorts,
+                continuationError = shortsContinuationError,
+                isLoadingMore = isLoadingMoreShorts,
+                onSelectShortsIndex = onSelectShortsIndex,
+                onNavigateShorts = onNavigateShorts,
+                onRetryMoreShorts = onRetryMoreShorts,
+                onPrefetchMoreShorts = onPrefetchMoreShorts,
+                onSaveWatchProgress = { controller?.let(::saveCurrentWatchProgress) },
+                isFollowing = displayedFollowState,
+                onToggleFollow = { displayedFollowState = onToggleFollow(watchedVideo) },
+                onBrowseChannel = onBrowseChannel,
+                browserRatingAvailable = browserRatingAvailable,
+                ratingBusy = ratingBusy,
+                activeRating = activeRating,
+                onRateVideo = rateVideoAction,
+                onOpenComments = {
+                    commentsSheetOpen = true
+                    if (!commentsLoaded) loadComments()
+                },
+                commentsCountText = commentsCountText,
+                onSaveLocalWatchLater = {
+                    runCatching {
+                        library.saveToWatchLater(watchedVideo, context.getString(R.string.watch_later))
+                    }.onSuccess {
+                        Toast.makeText(context, R.string.saved_to_watch_later, Toast.LENGTH_SHORT).show()
+                    }.onFailure { failure ->
+                        Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show()
+                    }
+                },
+                watchLaterBusy = watchLaterBusy,
+                onSaveBrowserWatchLater = {
+                    watchLaterBusy = true
+                    onSaveBrowserYouTubeWatchLater(watchedVideo.id) { result ->
+                        watchLaterBusy = false
+                        result.onSuccess {
+                            Toast.makeText(context, R.string.saved_to_youtube_watch_later, Toast.LENGTH_SHORT).show()
+                        }.onFailure { failure ->
+                            Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show()
+                        }
+                    }
+                },
+                onShare = shareVideoAction,
+                onBack = onBack,
+                modifier = Modifier.fillMaxSize().padding(padding),
+            )
+        } else {
+            AdaptivePlaybackLayout(
+                hasVideoPane = localAudioTrack == null && (localVideoSource != null || !playbackPreferences.audioOnly),
+                modifier = Modifier.fillMaxSize().padding(padding),
+                videoPane = {
+                    if ((localVideoSource != null || !playbackPreferences.audioOnly) && localAudioTrack == null) {
+                        WatchPlayerSurface(
+                            controller = controller,
+                            title = watchedVideo.title,
+                            fullScreen = false,
+                            hudVisible = hudVisible,
+                            isPlaying = isPlaying,
+                            isBuffering = isBuffering,
+                            loading = loading,
+                            message = null,
+                            hasQueuedItems = hasQueuedItems,
+                            seekStepSeconds = normalizedSeekStepSeconds,
+                            seekFeedbackDirection = seekFeedbackDirection,
+                            playbackSpeed = playbackSpeed,
+                            availableVideoTracks = availableVideoTracks,
+                            qualityMenuVideoHeights = qualityMenuVideoHeights,
+                            availableAudioTracks = availableAudioTracks,
+                            availableSubtitleTracks = availableSubtitleTracks,
+                            externalAudioUri = externalAudioUri,
+                            externalAudioLabel = externalAudioLabel,
+                            externalSubtitleUri = externalSubtitleUri,
+                            audioOnly = playbackPreferences.audioOnly,
+                            isLocalVideo = localVideoSource != null,
+                            qualityChangeBusy = qualityChangeJob?.isActive == true,
+                            onToggleHud = {
+                                hudVisible = !hudVisible
+                                if (hudVisible) hudInteractionSeq++
                             },
-                            onVerticalDrag = { change, dragAmount ->
-                                verticalDrag += dragAmount
-                                change.consume()
-                            },
+                            onHudInteraction = { hudInteractionSeq++ },
+                            onMenuOpenChanged = { hudMenuOpen = it },
+                            onSeek = seekBy,
+                            onPreviousVideo = onPreviousVideo,
+                            onAdvanceQueue = onAdvanceQueue,
+                            onToggleFullscreen = { fullScreen = true },
+                            onPlaybackSpeedChanged = updateSpeedAction,
+                            onSelectAutoQuality = selectAutoQualityAction,
+                            onSelectVideoTrack = { updateTrackOverride(controller, C.TRACK_TYPE_VIDEO, it) },
+                            onSelectRemoteQuality = { selectRemoteQuality(it) },
+                            onSelectAutoAudio = { updateTrackOverride(controller, C.TRACK_TYPE_AUDIO, null) },
+                            onSelectAudioTrack = { updateTrackOverride(controller, C.TRACK_TYPE_AUDIO, it) },
+                            onPickExternalAudio = { audioPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
+                            onRemoveExternalAudio = removeExternalAudioAction,
+                            onDisableSubtitles = { updateTrackOverride(controller, C.TRACK_TYPE_TEXT, null, disable = true) },
+                            onSelectAutoSubtitles = { updateTrackOverride(controller, C.TRACK_TYPE_TEXT, null) },
+                            onSelectSubtitleTrack = { updateTrackOverride(controller, C.TRACK_TYPE_TEXT, it) },
+                            onPickExternalSubtitle = { subtitlePicker.launch(arrayOf("text/*", "application/x-subrip", "application/octet-stream")) },
+                            onRemoveExternalSubtitle = removeExternalSubtitleAction,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                         )
-                    },
-                )
-                TextButton(
-                    onClick = onBack,
-                    modifier = Modifier.align(Alignment.TopStart).padding(top = 12.dp, start = 8.dp),
-                ) { Text(stringResource(R.string.back), color = Color.White) }
-                androidx.compose.foundation.layout.Column(
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 112.dp),
-                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (watchedVideo.channelId.matches(Regex("UC[a-zA-Z0-9_-]{22}"))) {
-                        ChannelFollowControl(isFollowing = displayedFollowState) {
-                            displayedFollowState = onToggleFollow(watchedVideo)
-                        }
                     }
-                    TextButton(onClick = {
-                        library.saveToWatchLater(watchedVideo)
-                        android.widget.Toast.makeText(context, R.string.saved_to_watch_later, android.widget.Toast.LENGTH_SHORT).show()
-                    }) { Text(stringResource(R.string.shorts_save), color = Color.White) }
-                    if (browserRatingAvailable) {
-                        TextButton(
-                            enabled = !watchLaterBusy,
-                            onClick = {
-                                watchLaterBusy = true
-                                onSaveBrowserYouTubeWatchLater(watchedVideo.id) { result ->
-                                    watchLaterBusy = false
-                                    result.onSuccess {
-                                        android.widget.Toast.makeText(context, R.string.saved_to_youtube_watch_later, android.widget.Toast.LENGTH_SHORT).show()
-                                    }.onFailure { failure ->
-                                        android.widget.Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), android.widget.Toast.LENGTH_LONG).show()
-                                    }
-                                }
-                            },
-                        ) { Text(stringResource(R.string.youtube_watch_later), color = Color.White) }
-                    }
-                    TextButton(onClick = {
-                        val share = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, watchedVideo.url)
-                        }
-                        context.startActivity(Intent.createChooser(share, context.getString(R.string.share_link)))
-                    }) { Text(stringResource(R.string.share_link), color = Color.White) }
-                }
-                androidx.compose.foundation.layout.Column(
-                    modifier = Modifier.align(Alignment.BottomStart).padding(end = 176.dp, bottom = 80.dp).fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.88f)).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(watchedVideo.channel, color = Color.White, style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        watchedVideo.title,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (loading || isLoadingMoreShorts) CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                message?.let { Text(it, modifier = Modifier.align(Alignment.TopCenter).padding(16.dp), color = Color.White) }
-            }
-            return@Scaffold
-        }
-        AdaptivePlaybackLayout(
-            hasVideoPane = localAudioTrack == null && (localVideoSource != null || !playbackPreferences.audioOnly),
-            modifier = Modifier.fillMaxSize().padding(padding),
-            videoPane = {
-                if ((localVideoSource != null || !playbackPreferences.audioOnly) && localAudioTrack == null) controller?.let { activeController ->
-                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { viewContext: Context ->
-                                PlayerView(viewContext).apply {
-                                    player = activeController
-                                    useController = true
-                                    videoPlayerView = this
-                                }
-                            },
-                            update = {
-                                it.player = activeController
-                                videoPlayerView = it
-                            },
-                        )
-                        if (!immersiveShorts) {
-                            PlaybackSeekGestureOverlay(
-                                onShowControls = { videoPlayerView?.showController() },
-                                onSeek = seekBy,
-                                modifier = Modifier.align(Alignment.Center),
-                            )
-                            if (seekFeedbackDirection != 0) {
-                                Text(
-                                    text = stringResource(
-                                        if (seekFeedbackDirection < 0) R.string.seek_backward_feedback
-                                        else R.string.seek_forward_feedback,
-                                    ),
-                                    modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.72f))
-                                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.titleLarge,
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            detailsPane = {
-                if ((playbackPreferences.audioOnly && localVideoSource == null) || localAudioTrack != null) {
-                    Text(stringResource(R.string.audio_only_playback), style = MaterialTheme.typography.titleMedium)
-                }
-                Text(watchedVideo.title, style = MaterialTheme.typography.titleLarge)
-                if (localAudioTrack == null && YOUTUBE_COMMENT_VIDEO_ID.matches(watchedVideo.id)) {
-                    androidx.compose.foundation.layout.Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(onClick = {
-                            val share = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, "https://www.youtube.com/watch?v=${watchedVideo.id}")
-                            }
-                            context.startActivity(Intent.createChooser(share, context.getString(R.string.share_link)))
-                        }) { Text(stringResource(R.string.share_link)) }
-                        TextButton(onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(
-                                android.content.ClipData.newPlainText(
-                                    context.getString(R.string.copy_url),
-                                    "https://www.youtube.com/watch?v=${watchedVideo.id}",
-                                ),
-                            )
-                            android.widget.Toast.makeText(context, R.string.url_copied, android.widget.Toast.LENGTH_SHORT).show()
-                        }) { Text(stringResource(R.string.copy_url)) }
-                        TextButton(onClick = {
-                            runCatching { library.saveToWatchLater(watchedVideo) }
-                                .onSuccess {
-                                    android.widget.Toast.makeText(context, R.string.saved_to_watch_later, android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                                .onFailure { failure ->
-                                    android.widget.Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), android.widget.Toast.LENGTH_LONG).show()
-                                }
-                        }) { Text(stringResource(R.string.shorts_save)) }
-                    }
-                }
-                if ((browserRatingAvailable || googleRatingAvailable) && localAudioTrack == null && YOUTUBE_COMMENT_VIDEO_ID.matches(watchedVideo.id)) {
-                    androidx.compose.foundation.layout.Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(
-                            enabled = !ratingBusy && !watchLaterBusy,
-                            onClick = {
-                                ratingBusy = true
-                                ratingMessage = ""
-                                onRateYouTubeVideo(watchedVideo.id, "LIKE") { result ->
-                                    ratingBusy = false
-                                    ratingMessage = result.fold(
-                                        { context.getString(R.string.youtube_rating_saved) },
-                                        { it.message ?: context.getString(R.string.youtube_rating_failed) },
-                                    )
-                                }
-                            },
-                        ) { Text(stringResource(R.string.youtube_like)) }
-                        TextButton(
-                            enabled = !ratingBusy && !watchLaterBusy,
-                            onClick = {
-                                ratingBusy = true
-                                ratingMessage = ""
-                                onRateYouTubeVideo(watchedVideo.id, "DISLIKE") { result ->
-                                    ratingBusy = false
-                                    ratingMessage = result.fold(
-                                        { context.getString(R.string.youtube_rating_saved) },
-                                        { it.message ?: context.getString(R.string.youtube_rating_failed) },
-                                    )
-                                }
-                            },
-                        ) { Text(stringResource(R.string.youtube_dislike)) }
-                        if (browserRatingAvailable) {
-                            TextButton(
-                                enabled = !ratingBusy && !watchLaterBusy,
-                                onClick = {
-                                    watchLaterBusy = true
-                                    watchLaterMessage = ""
-                                    onSaveBrowserYouTubeWatchLater(watchedVideo.id) { result ->
-                                        watchLaterBusy = false
-                                        watchLaterMessage = result.fold(
-                                            { context.getString(R.string.saved_to_youtube_watch_later) },
-                                            { it.message ?: context.getString(R.string.action_failed) },
-                                        )
-                                    }
-                                },
-                            ) { Text(stringResource(R.string.youtube_watch_later)) }
-                        }
-                        if (ratingBusy || watchLaterBusy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    }
-                    if (ratingMessage.isNotBlank()) {
-                        Text(ratingMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (watchLaterMessage.isNotBlank()) {
-                        Text(watchLaterMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                if (localAudioTrack == null && (watchedVideo.viewCount > 0 || watchedVideo.published.isNotBlank())) {
-                    val publishedLabel = remember(watchedVideo.published) {
-                        runCatching {
-                            SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).parse(watchedVideo.published)
-                                ?.let(DateFormat.getDateInstance(DateFormat.MEDIUM)::format)
-                        }.getOrNull() ?: watchedVideo.published
-                    }
-                    val viewCountLabel = remember(watchedVideo.viewCount) {
-                        NumberFormat.getIntegerInstance(Locale.getDefault()).format(watchedVideo.viewCount)
-                    }
-                    Text(
-                        when {
-                            watchedVideo.viewCount > 0 && publishedLabel.isNotBlank() -> stringResource(R.string.video_views_and_date, viewCountLabel, publishedLabel)
-                            watchedVideo.viewCount > 0 -> stringResource(R.string.video_views_count, viewCountLabel)
-                            else -> stringResource(R.string.video_published_date, publishedLabel)
+                },
+                detailsPane = {
+                    WatchDetailsPane(
+                        watchedVideo = watchedVideo,
+                        channelSubscriberCount = channelSubscriberCount,
+                        chapters = chapters,
+                        localAudioTrack = localAudioTrack,
+                        localVideoSource = localVideoSource,
+                        audioOnly = playbackPreferences.audioOnly,
+                        activeRating = activeRating,
+                        ratingBusy = ratingBusy,
+                        ratingMessage = ratingMessage,
+                        showGuestRatingPrompt = showGuestRatingPrompt,
+                        isFollowing = displayedFollowState,
+                        hasQueuedItems = hasQueuedItems,
+                        loading = loading,
+                        controllerReady = controller != null,
+                        canStartOver = controller?.currentMediaItem?.mediaId == watchedVideo.id,
+                        message = message,
+                        playbackSpeed = playbackSpeed,
+                        decoderSnapshot = decoderSnapshot,
+                        availableVideoTracks = availableVideoTracks,
+                        qualityMenuVideoHeights = qualityMenuVideoHeights,
+                        availableAudioTracks = availableAudioTracks,
+                        availableSubtitleTracks = availableSubtitleTracks,
+                        externalAudioUri = externalAudioUri,
+                        externalAudioLabel = externalAudioLabel,
+                        externalSubtitleUri = externalSubtitleUri,
+                        qualityChangeBusy = qualityChangeJob?.isActive == true,
+                        commentsCountText = commentsCountText,
+                        relatedVideos = relatedVideos,
+                        relatedVideosContinuation = relatedVideosContinuation,
+                        relatedVideosLoading = relatedVideosLoading,
+                        relatedVideosLoaded = relatedVideosLoaded,
+                        relatedVideosMessage = relatedVideosMessage,
+                        onLike = { rateVideoAction("LIKE") },
+                        onDislike = { rateVideoAction("DISLIKE") },
+                        onSave = { savePlaylistDialogOpen = true },
+                        onShare = shareVideoAction,
+                        onCopyUrl = copyUrlAction,
+                        onOpenQueue = { queueSheetOpen = true },
+                        onOpenDescription = { descriptionSheetOpen = true },
+                        onOpenComments = {
+                            commentsSheetOpen = true
+                            if (!commentsLoaded) loadComments()
                         },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (watchedVideo.channel.isNotBlank()) {
-                    androidx.compose.foundation.layout.Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(watchedVideo.channel, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        if (localAudioTrack == null && watchedVideo.channelId.matches(Regex("UC[a-zA-Z0-9_-]{22}"))) {
-                            ChannelFollowControl(isFollowing = displayedFollowState) {
-                                displayedFollowState = onToggleFollow(watchedVideo)
-                            }
-                        }
-                    }
-                }
-                if (localAudioTrack == null && chapters.isNotEmpty()) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(stringResource(R.string.video_chapters), style = MaterialTheme.typography.titleSmall)
-                        androidx.compose.foundation.layout.Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            chapters.forEach { chapter ->
-                                AssistChip(
-                                    onClick = { controller?.seekTo(chapter.positionMs) },
-                                    label = {
-                                        Text(
-                                            "${chapter.timestamp}  ${chapter.title}",
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-                if (localAudioTrack == null && watchedVideo.description.isNotBlank()) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            watchedVideo.description,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = if (descriptionExpanded) Int.MAX_VALUE else 4,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        TextButton(onClick = { descriptionExpanded = !descriptionExpanded }) {
-                            Text(stringResource(if (descriptionExpanded) R.string.show_less else R.string.show_more))
-                        }
-                    }
-                }
-                if (localAudioTrack == null && YOUTUBE_COMMENT_VIDEO_ID.matches(watchedVideo.id)) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(stringResource(R.string.related_videos), style = MaterialTheme.typography.titleMedium)
-                        if (relatedVideosLoading) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if (relatedVideosMessage.isNotBlank()) {
-                            Text(relatedVideosMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            TextButton(onClick = { loadRelatedVideos(relatedVideosContinuation) }, enabled = !relatedVideosLoading) {
-                                Text(stringResource(R.string.retry))
-                            }
-                        }
-                        if (relatedVideosLoaded && relatedVideos.isEmpty() && relatedVideosMessage.isBlank()) {
-                            Text(stringResource(R.string.related_videos_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        relatedVideos.forEach { item ->
-                            androidx.compose.foundation.layout.Row(
-                                modifier = Modifier.fillMaxWidth()
-                                    .clickable { onPlayRelatedVideo(item) }
-                                    .padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                AsyncImage(
-                                    model = item.thumbnailUrl,
-                                    contentDescription = null,
-                                    modifier = Modifier.weight(0.9f).aspectRatio(16f / 9f)
-                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
-                                    contentScale = ContentScale.Crop,
-                                )
-                                Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        listOf(item.channel, item.duration).filter(String::isNotBlank).joinToString(" · "),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    androidx.compose.foundation.layout.Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        TextButton(
-                                            onClick = { onAddRelatedVideoToQueue(item) },
-                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                        ) { Text(stringResource(R.string.add_to_queue), style = MaterialTheme.typography.labelSmall) }
-                                        TextButton(
-                                            onClick = { onSaveRelatedVideoToWatchLater(item) },
-                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                        ) { Text(stringResource(R.string.watch_later), style = MaterialTheme.typography.labelSmall) }
-                                    }
-                                }
-                            }
-                        }
-                        relatedVideosContinuation?.let { continuation ->
-                            TextButton(
-                                onClick = { loadRelatedVideos(continuation) },
-                                enabled = !relatedVideosLoading,
-                                modifier = Modifier.align(Alignment.CenterHorizontally),
-                            ) {
-                                Text(stringResource(if (relatedVideosLoading) R.string.comments_loading else R.string.related_videos_load_more))
-                            }
-                        }
-                    }
-                }
-                if (localAudioTrack == null && YOUTUBE_COMMENT_VIDEO_ID.matches(watchedVideo.id)) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        androidx.compose.foundation.layout.Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.youtube_comments), style = MaterialTheme.typography.titleMedium)
-                                if (commentsCountText.isNotBlank()) {
-                                    Text(commentsCountText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                            TextButton(onClick = {
-                                if (commentsExpanded) commentsExpanded = false else {
-                                    commentsExpanded = true
-                                    if (!commentsLoaded) loadComments()
-                                }
-                            }) {
-                                Text(stringResource(if (commentsExpanded) R.string.hide_comments else R.string.show_comments))
-                            }
-                        }
-                        if (commentsExpanded) {
-                            if (googleRatingAvailable && watchedVideo.channelId.matches(Regex("^UC[A-Za-z0-9_-]{22}$"))) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    androidx.compose.material3.OutlinedTextField(
-                                        value = commentDraft,
-                                        onValueChange = { commentDraft = it.take(10000); commentPostMessage = "" },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        enabled = !commentPostBusy,
-                                        label = { Text(stringResource(R.string.youtube_comment_write)) },
-                                        placeholder = { Text(stringResource(R.string.youtube_comment_placeholder)) },
-                                        minLines = 2,
-                                        maxLines = 5,
-                                    )
-                                    androidx.compose.foundation.layout.Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        if (commentPostBusy) CircularProgressIndicator(Modifier.size(20.dp))
-                                        TextButton(
-                                            enabled = commentDraft.isNotBlank() && !commentPostBusy,
-                                            onClick = {
-                                                val submittedText = commentDraft.trim()
-                                                if (submittedText.isBlank() || commentPostBusy) return@TextButton
-                                                commentPostBusy = true
-                                                commentPostMessage = ""
-                                                onPostGoogleYouTubeComment(watchedVideo.id, watchedVideo.channelId, submittedText) { result ->
-                                                    result.onSuccess {
-                                                        commentDraft = ""
-                                                        commentPostMessage = context.getString(R.string.youtube_comment_sent)
-                                                        comments = emptyList()
-                                                        commentsContinuation = null
-                                                        commentsLoaded = false
-                                                        if (!commentsBusy) loadComments()
-                                                    }.onFailure { failure ->
-                                                        commentPostMessage = failure.message ?: context.getString(R.string.youtube_comment_failed)
-                                                    }
-                                                    commentPostBusy = false
-                                                }
-                                            },
-                                        ) { Text(stringResource(R.string.youtube_comment_send)) }
-                                    }
-                                    if (commentPostMessage.isNotBlank()) {
-                                        Text(
-                                            commentPostMessage,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = if (commentPostMessage == context.getString(R.string.youtube_comment_sent)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                                        )
-                                    }
-                                }
-                            }
-                            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(
-                                    selected = !commentsNewestFirst,
-                                    onClick = {
-                                        if (commentsNewestFirst && !commentsBusy) {
-                                            commentsNewestFirst = false
-                                            comments = emptyList()
-                                            commentsContinuation = null
-                                            commentsLoaded = false
-                                            loadComments()
-                                        }
-                                    },
-                                    label = { Text(stringResource(R.string.comments_sort_top)) },
-                                )
-                                FilterChip(
-                                    selected = commentsNewestFirst,
-                                    onClick = {
-                                        if (!commentsNewestFirst && !commentsBusy) {
-                                            commentsNewestFirst = true
-                                            comments = emptyList()
-                                            commentsContinuation = null
-                                            commentsLoaded = false
-                                            loadComments()
-                                        }
-                                    },
-                                    label = { Text(stringResource(R.string.comments_sort_newest)) },
-                                )
-                            }
-                            if (commentsBusy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-                            if (commentsMessage.isNotBlank()) Text(commentsMessage, color = MaterialTheme.colorScheme.error)
-                            if (commentsLoaded && comments.isEmpty() && commentsMessage.isBlank()) {
-                                Text(stringResource(R.string.youtube_comments_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            comments.forEach { comment ->
-                                androidx.compose.foundation.layout.Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    if (comment.authorAvatarUrl.isNotBlank()) {
-                                        AsyncImage(
-                                            model = comment.authorAvatarUrl,
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.size(38.dp).clip(CircleShape),
-                                        )
-                                    }
-                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text(comment.author.ifBlank { stringResource(R.string.youtube_comment_author) }, style = MaterialTheme.typography.labelLarge)
-                                            if (comment.published.isNotBlank()) Text(comment.published, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        if (comment.pinned) Text(stringResource(R.string.youtube_pinned_comment), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                        Text(comment.text, style = MaterialTheme.typography.bodyMedium)
-                                        if (comment.likeCount.isNotBlank()) Text("♥ ${comment.likeCount}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        val loadedReplies = commentReplies[comment.id].orEmpty()
-                                        val replyContinuation = commentReplyContinuations.getOrElse(comment.id) { comment.replyContinuation }
-                                        if (comment.replyContinuation != null || loadedReplies.isNotEmpty()) {
-                                            TextButton(
-                                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-                                                onClick = {
-                                                    if (comment.id in expandedCommentReplyIds) {
-                                                        expandedCommentReplyIds = expandedCommentReplyIds - comment.id
-                                                    } else {
-                                                        expandedCommentReplyIds = expandedCommentReplyIds + comment.id
-                                                        if (loadedReplies.isEmpty()) loadCommentReplies(comment)
-                                                    }
-                                                },
-                                            ) {
-                                                Text(stringResource(if (comment.id in expandedCommentReplyIds) R.string.youtube_comment_hide_replies else R.string.youtube_comment_view_replies))
-                                            }
-                                            if (comment.id in expandedCommentReplyIds) {
-                                                Column(
-                                                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                                ) {
-                                                    loadedReplies.forEach { reply ->
-                                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                                Text(reply.author.ifBlank { stringResource(R.string.youtube_comment_author) }, style = MaterialTheme.typography.labelLarge)
-                                                                if (reply.published.isNotBlank()) Text(reply.published, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                            }
-                                                            Text(reply.text, style = MaterialTheme.typography.bodyMedium)
-                                                            if (reply.likeCount.isNotBlank()) Text("♥ ${reply.likeCount}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                        }
-                                                    }
-                                                    if (comment.id in commentReplyBusyIds) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-                                                    commentReplyErrors[comment.id]?.let { error -> Text(error, color = MaterialTheme.colorScheme.error) }
-                                                    if (replyContinuation != null && comment.id !in commentReplyBusyIds) {
-                                                        TextButton(onClick = { loadCommentReplies(comment, replyContinuation) }) {
-                                                            Text(stringResource(R.string.youtube_comment_load_more_replies))
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        if (googleRatingAvailable && comment.id.matches(Regex("^[A-Za-z0-9_-]{1,256}$"))) {
-                                            TextButton(
-                                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-                                                onClick = {
-                                                    replyingToCommentId = if (replyingToCommentId == comment.id) null else comment.id
-                                                    replyDraft = ""
-                                                    replyMessage = ""
-                                                },
-                                            ) { Text(stringResource(R.string.youtube_comment_reply)) }
-                                            if (replyingToCommentId == comment.id) {
-                                                androidx.compose.material3.OutlinedTextField(
-                                                    value = replyDraft,
-                                                    onValueChange = { replyDraft = it.take(10000); replyMessage = "" },
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    enabled = !replyBusy,
-                                                    label = { Text(stringResource(R.string.youtube_comment_write_reply)) },
-                                                    placeholder = { Text(stringResource(R.string.youtube_comment_reply_placeholder)) },
-                                                    minLines = 1,
-                                                    maxLines = 4,
-                                                )
-                                                androidx.compose.foundation.layout.Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.End,
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    if (replyBusy) CircularProgressIndicator(Modifier.size(18.dp))
-                                                    TextButton(
-                                                        enabled = replyDraft.isNotBlank() && !replyBusy,
-                                                        onClick = {
-                                                            val submittedText = replyDraft.trim()
-                                                            if (submittedText.isBlank() || replyBusy) return@TextButton
-                                                            replyBusy = true
-                                                            replyMessage = ""
-                                                            onReplyGoogleYouTubeComment(comment.id, submittedText) { result ->
-                                                                result.onSuccess {
-                                                                    replyDraft = ""
-                                                                    replyMessage = context.getString(R.string.youtube_comment_reply_sent)
-                                                                    comments = emptyList()
-                                                                    commentsContinuation = null
-                                                                    commentsLoaded = false
-                                                                    if (!commentsBusy) loadComments()
-                                                                }.onFailure { failure ->
-                                                                    replyMessage = failure.message ?: context.getString(R.string.youtube_comment_reply_failed)
-                                                                }
-                                                                replyBusy = false
-                                                            }
-                                                        },
-                                                    ) { Text(stringResource(R.string.youtube_comment_reply_send)) }
-                                                }
-                                                if (replyMessage.isNotBlank()) {
-                                                    Text(
-                                                        replyMessage,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = if (replyMessage == context.getString(R.string.youtube_comment_reply_sent)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if (commentsContinuation != null) {
-                                TextButton(onClick = { loadComments(commentsContinuation) }, enabled = !commentsBusy) {
-                                    Text(stringResource(if (commentsBusy) R.string.comments_loading else R.string.load_more_comments))
-                                }
-                            }
-                        }
-                    }
-                }
-                if (localAudioTrack == null) androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onPreviousVideo, enabled = !loading) { Text(stringResource(R.string.previous_video)) }
-                    if (hasQueuedItems) TextButton(onClick = onAdvanceQueue, enabled = !loading) { Text(stringResource(R.string.next_in_queue)) }
-                    TextButton(
-                        modifier = Modifier.testTag(PLAYBACK_START_OVER_TEST_TAG),
-                        enabled = !loading && controller?.currentMediaItem?.mediaId == watchedVideo.id,
-                        onClick = {
+                        onRequestGoogleSignIn = onRequestGoogleSignIn,
+                        onBrowseChannel = onBrowseChannel,
+                        onToggleFollow = { displayedFollowState = onToggleFollow(watchedVideo) },
+                        onSeekToChapter = { controller?.seekTo(it) },
+                        onPreviousVideo = onPreviousVideo,
+                        onAdvanceQueue = onAdvanceQueue,
+                        onStartOver = {
                             val targetId = watchedVideo.id
                             controller?.takeIf { it.currentMediaItem?.mediaId == targetId }?.let { active ->
                                 library.resetWatchProgress(targetId)
@@ -1862,527 +1374,241 @@ fun PlaybackScreen(
                                 message = null
                             }
                         },
-                    ) { Text(stringResource(R.string.start_over)) }
-                }
-                if (localAudioTrack == null && (localVideoSource != null || !playbackPreferences.audioOnly)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.playback_diagnostics), style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            stringResource(
-                                R.string.video_decoder_name,
-                                decoderSnapshot.name.ifBlank { context.getString(R.string.video_decoder_waiting) },
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (decoderSnapshot.inputFormat.isNotBlank()) {
-                            Text(stringResource(R.string.video_input_format, decoderSnapshot.inputFormat), style = MaterialTheme.typography.bodySmall)
-                        }
-                        val hardwareStatus = when (decoderSnapshot.hardwareStatus) {
-                            PlaybackDecoderDiagnostics.HARDWARE_STATUS_HARDWARE -> R.string.video_hardware_yes
-                            PlaybackDecoderDiagnostics.HARDWARE_STATUS_SOFTWARE -> R.string.video_hardware_no
-                            else -> R.string.video_hardware_unknown
-                        }
-                        Text(stringResource(R.string.video_hardware_status, stringResource(hardwareStatus)), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text(stringResource(R.string.playback_speed), style = MaterialTheme.typography.bodyLarge)
-                    androidx.compose.foundation.layout.Box {
-                        TextButton(onClick = { speedMenuExpanded = true }) {
-                            Text("${"%.2f".format(java.util.Locale.ROOT, playbackSpeed).trimEnd('0').trimEnd('.')}×")
-                        }
-                        DropdownMenu(expanded = speedMenuExpanded, onDismissRequest = { speedMenuExpanded = false }) {
-                            (1..8).map { it * 0.25f }.forEach { speed ->
-                                DropdownMenuItem(
-                                    text = { Text("${"%.2f".format(java.util.Locale.ROOT, speed).trimEnd('0').trimEnd('.')}×") },
-                                    onClick = {
-                                        speedMenuExpanded = false
-                                        onPlaybackSpeedChanged(speed)
-                                        controller?.let { PlaybackSpeedPolicy.apply(it, speed) }
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-                androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (localAudioTrack == null && (localVideoSource != null || !playbackPreferences.audioOnly)) {
-                        androidx.compose.foundation.layout.Box {
-                            TextButton(
-                                onClick = { qualityMenuExpanded = true },
-                                enabled = controller != null,
-                            ) {
-                                Text(stringResource(R.string.video_quality))
-                            }
-                            DropdownMenu(expanded = qualityMenuExpanded, onDismissRequest = { qualityMenuExpanded = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.track_auto)) },
-                                    enabled = controller != null && qualityChangeJob?.isActive != true,
-                                    onClick = {
-                                        qualityMenuExpanded = false
-                                        if (localVideoSource != null) controller?.let { active ->
-                                            active.trackSelectionParameters = active.trackSelectionParameters.buildUpon()
-                                                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                                                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
-                                                .build()
-                                        } else selectRemoteQuality(null)
-                                    },
-                                )
-                                availableVideoTracks.forEach { option ->
-                                    DropdownMenuItem(
-                                        text = { Text(option.label) },
-                                        enabled = controller != null && qualityChangeJob?.isActive != true,
-                                        onClick = {
-                                            qualityMenuExpanded = false
-                                            updateTrackOverride(controller, C.TRACK_TYPE_VIDEO, option)
-                                        },
-                                    )
-                                }
-                                qualityMenuVideoHeights
-                                    .filterNot { height -> availableVideoTracks.any { it.videoHeight == height } }
-                                    .forEach { height ->
-                                        DropdownMenuItem(
-                                            text = { Text("${height}p") },
-                                            enabled = controller != null && qualityChangeJob?.isActive != true,
-                                            onClick = {
-                                                qualityMenuExpanded = false
-                                                selectRemoteQuality(height)
-                                            },
-                                        )
+                        onPlaybackSpeedChanged = updateSpeedAction,
+                        onSelectAutoQuality = selectAutoQualityAction,
+                        onSelectVideoTrack = { updateTrackOverride(controller, C.TRACK_TYPE_VIDEO, it) },
+                        onSelectRemoteQuality = { selectRemoteQuality(it) },
+                        onSelectAutoAudio = { updateTrackOverride(controller, C.TRACK_TYPE_AUDIO, null) },
+                        onSelectAudioTrack = { updateTrackOverride(controller, C.TRACK_TYPE_AUDIO, it) },
+                        onPickExternalAudio = { audioPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
+                        onRemoveExternalAudio = removeExternalAudioAction,
+                        onDisableSubtitles = { updateTrackOverride(controller, C.TRACK_TYPE_TEXT, null, disable = true) },
+                        onSelectAutoSubtitles = { updateTrackOverride(controller, C.TRACK_TYPE_TEXT, null) },
+                        onSelectSubtitleTrack = { updateTrackOverride(controller, C.TRACK_TYPE_TEXT, it) },
+                        onPickExternalSubtitle = { subtitlePicker.launch(arrayOf("text/*", "application/x-subrip", "application/octet-stream")) },
+                        onRemoveExternalSubtitle = removeExternalSubtitleAction,
+                        onPlayRelatedVideo = onPlayRelatedVideo,
+                        onAddRelatedVideoToQueue = onAddRelatedVideoToQueue,
+                        onPlayNextRelatedVideo = { item ->
+                            if (onPlayNext != null) {
+                                onPlayNext(item)
+                                localQueueRefreshTick++
+                            } else {
+                                runCatching { library.enqueueAtFront(item) }
+                                    .onSuccess {
+                                        localQueueRefreshTick++
+                                        onQueueChanged()
                                     }
                             }
-                        }
-                    }
-                    androidx.compose.foundation.layout.Box {
-                        TextButton(
-                            onClick = { audioMenuExpanded = true },
-                            enabled = controller != null && localAudioTrack == null && !playbackPreferences.audioOnly,
-                        ) {
-                            Text(stringResource(R.string.audio_track))
-                        }
-                        DropdownMenu(expanded = audioMenuExpanded, onDismissRequest = { audioMenuExpanded = false }) {
-                            DropdownMenuItem(
-                                text = {
-                                    if (externalAudioUri.isBlank()) Text(stringResource(R.string.external_audio_choose))
-                                    else Text(stringResource(R.string.external_audio_loaded_menu, externalAudioLabel))
-                                },
-                                enabled = controller != null && localAudioTrack == null && !playbackPreferences.audioOnly,
-                                onClick = {
-                                    audioMenuExpanded = false
-                                    audioPicker.launch(arrayOf("audio/*", "application/octet-stream"))
-                                },
-                            )
-                            if (externalAudioUri.isNotBlank()) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.external_audio_remove)) },
-                                    onClick = {
-                                        audioMenuExpanded = false
-                                        if (replaceExternalAudio(controller, null)) {
-                                            val previous = externalAudioUri
-                                            externalAudioUri = ""
-                                            externalAudioLabel = ""
-                                            message = null
-                                            runCatching {
-                                                context.contentResolver.releasePersistableUriPermission(
-                                                    Uri.parse(previous), Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                                                )
-                                            }
-                                        } else message = context.getString(R.string.subtitles_player_unavailable)
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.track_auto)) },
-                                onClick = {
-                                    audioMenuExpanded = false
-                                    updateTrackOverride(controller, C.TRACK_TYPE_AUDIO, null)
-                                },
-                            )
-                            availableAudioTracks.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(option.label) },
-                                    onClick = {
-                                        audioMenuExpanded = false
-                                        updateTrackOverride(controller, C.TRACK_TYPE_AUDIO, option)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    androidx.compose.foundation.layout.Box {
-                        TextButton(
-                            onClick = { subtitleMenuExpanded = true },
-                            enabled = controller != null && localAudioTrack == null && !playbackPreferences.audioOnly,
-                        ) {
-                            Text(stringResource(R.string.subtitles))
-                        }
-                        DropdownMenu(expanded = subtitleMenuExpanded, onDismissRequest = { subtitleMenuExpanded = false }) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(stringResource(
-                                        if (externalSubtitleUri.isBlank()) R.string.subtitles_choose_file
-                                        else R.string.subtitles_loaded,
-                                    ))
-                                },
-                                enabled = controller != null && localAudioTrack == null,
-                                onClick = {
-                                    subtitleMenuExpanded = false
-                                    subtitlePicker.launch(arrayOf("text/*", "application/x-subrip", "application/octet-stream"))
-                                },
-                            )
-                            if (externalSubtitleUri.isNotBlank()) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.subtitles_remove_file)) },
-                                    onClick = {
-                                        subtitleMenuExpanded = false
-                                        if (replaceExternalSubtitle(controller, null)) {
-                                            val previous = externalSubtitleUri
-                                            externalSubtitleUri = ""
-                                            message = null
-                                            runCatching {
-                                                context.contentResolver.releasePersistableUriPermission(
-                                                    Uri.parse(previous),
-                                                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                                                )
-                                            }
-                                        } else message = context.getString(R.string.subtitles_player_unavailable)
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.subtitles_off)) },
-                                onClick = {
-                                    subtitleMenuExpanded = false
-                                    updateTrackOverride(controller, C.TRACK_TYPE_TEXT, null, disable = true)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.track_auto)) },
-                                onClick = {
-                                    subtitleMenuExpanded = false
-                                    updateTrackOverride(controller, C.TRACK_TYPE_TEXT, null)
-                                },
-                            )
-                            availableSubtitleTracks.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(option.label) },
-                                    onClick = {
-                                        subtitleMenuExpanded = false
-                                        updateTrackOverride(controller, C.TRACK_TYPE_TEXT, option)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-                if (loading || controller == null) {
-                    CircularProgressIndicator()
-                    Text(stringResource(R.string.resolving_stream))
-                }
-                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        },
+                        onSaveRelatedVideoToWatchLater = onSaveRelatedVideoToWatchLater,
+                        onLoadMoreRelatedVideos = { loadRelatedVideos(it) },
+                    )
+                },
+            )
+        }
+    }
+
+    if (descriptionSheetOpen) {
+        WatchDescriptionSheet(
+            video = watchedVideo,
+            chapters = chapters,
+            onSeekToChapter = { controller?.seekTo(it) },
+            onDismiss = { descriptionSheetOpen = false },
+        )
+    }
+
+    if (commentsSheetOpen) {
+        val canPostGoogleComment = (googleRatingAvailable || browserRatingAvailable) && YOUTUBE_CHANNEL_ID_REGEX.matches(watchedVideo.channelId)
+        WatchCommentsSheet(
+            commentsCountText = commentsCountText,
+            comments = comments,
+            commentsContinuation = commentsContinuation,
+            commentsBusy = commentsBusy,
+            commentsLoaded = commentsLoaded,
+            commentsMessage = commentsMessage,
+            commentsNewestFirst = commentsNewestFirst,
+            onChangeSort = { newest ->
+                commentsNewestFirst = newest
+                comments = emptyList()
+                commentsContinuation = null
+                commentsLoaded = false
+                loadComments()
             },
+            onLoadMore = { loadComments(commentsContinuation) },
+            canPostGoogleComment = canPostGoogleComment,
+            onRequestGoogleSignIn = onRequestGoogleSignIn,
+            commentDraft = commentDraft,
+            onCommentDraftChange = {
+                commentDraft = it
+                commentPostMessage = ""
+            },
+            commentPostBusy = commentPostBusy,
+            commentPostMessage = commentPostMessage,
+            onSubmitComment = submit@{
+                val submitted = commentDraft.trim()
+                if (submitted.isBlank() || commentPostBusy) return@submit
+                commentPostBusy = true
+                commentPostMessage = ""
+                onPostGoogleYouTubeComment(watchedVideo.id, watchedVideo.channelId, submitted) { result ->
+                    result.onSuccess {
+                        commentDraft = ""
+                        commentPostMessage = context.getString(R.string.youtube_comment_sent)
+                        comments = emptyList()
+                        commentsContinuation = null
+                        commentsLoaded = false
+                        if (!commentsBusy) loadComments()
+                    }.onFailure { failure ->
+                        commentPostMessage = failure.message ?: context.getString(R.string.youtube_comment_failed)
+                    }
+                    commentPostBusy = false
+                }
+            },
+            replyingToCommentId = replyingToCommentId,
+            replyDraft = replyDraft,
+            onReplyDraftChange = {
+                replyDraft = it
+                replyMessage = ""
+            },
+            replyBusy = replyBusy,
+            replyMessage = replyMessage,
+            onToggleReplyComposer = { commentId ->
+                replyingToCommentId = if (replyingToCommentId == commentId) null else commentId
+                replyDraft = ""
+                replyMessage = ""
+            },
+            onSubmitReply = replySubmit@{ commentId ->
+                val submitted = replyDraft.trim()
+                if (submitted.isBlank() || replyBusy) return@replySubmit
+                replyBusy = true
+                replyMessage = ""
+                onReplyGoogleYouTubeComment(commentId, submitted) { result ->
+                    result.onSuccess {
+                        replyDraft = ""
+                        replyMessage = context.getString(R.string.youtube_comment_reply_sent)
+                        comments = emptyList()
+                        commentsContinuation = null
+                        commentsLoaded = false
+                        if (!commentsBusy) loadComments()
+                    }.onFailure { failure ->
+                        replyMessage = failure.message ?: context.getString(R.string.youtube_comment_reply_failed)
+                    }
+                    replyBusy = false
+                }
+            },
+            expandedReplyIds = expandedCommentReplyIds,
+            commentReplies = commentReplies,
+            commentReplyContinuations = commentReplyContinuations,
+            commentReplyBusyIds = commentReplyBusyIds,
+            commentReplyErrors = commentReplyErrors,
+            onToggleReplies = { comment ->
+                if (comment.id in expandedCommentReplyIds) {
+                    expandedCommentReplyIds = expandedCommentReplyIds - comment.id
+                } else {
+                    expandedCommentReplyIds = expandedCommentReplyIds + comment.id
+                    if (comment.id !in commentReplies && comment.replyContinuation != null) {
+                        loadCommentReplies(comment, comment.replyContinuation)
+                    }
+                }
+            },
+            onLoadMoreReplies = { comment, token -> loadCommentReplies(comment, token) },
+            onDismiss = { commentsSheetOpen = false },
+        )
+    }
+
+    if (queueSheetOpen) {
+        val entries = remember(library, queueRevision, localQueueRefreshTick) { library.queue() }
+        WatchQueueSheet(
+            currentVideo = watchedVideo,
+            entries = entries,
+            onPlayEntry = { entry ->
+                queueSheetOpen = false
+                onPlayQueueEntry(entry)
+            },
+            onPlayNextEntry = { entry ->
+                library.moveQueueEntryToTop(entry.rowId)
+                localQueueRefreshTick++
+                onQueueChanged()
+            },
+            onMoveEntry = { entry, delta ->
+                library.moveQueueEntry(entry.rowId, delta)
+                localQueueRefreshTick++
+                onQueueChanged()
+            },
+            onRemoveEntry = { entry ->
+                library.removeQueueEntry(entry.rowId)
+                localQueueRefreshTick++
+                onQueueChanged()
+            },
+            onClearQueue = {
+                library.clearQueue()
+                localQueueRefreshTick++
+                onQueueChanged()
+            },
+            onDismiss = { queueSheetOpen = false },
+        )
+    }
+
+    if (savePlaylistDialogOpen) {
+        val effectivePlaylists = remember(library, localPlaylists, localQueueRefreshTick) {
+            localPlaylists.ifEmpty { library.playlists() }
+        }
+        SaveToPlaylistDialog(
+            video = watchedVideo,
+            localPlaylists = effectivePlaylists,
+            googleAccountEmail = googleAccountEmail,
+            youtubeBrowserSessionConnected = browserRatingAvailable,
+            youtubeWatchLaterBusy = youtubeWatchLaterBusy,
+            youtubeAccountPlaylists = youtubeAccountPlaylists,
+            youtubeAccountPlaylistsBusy = youtubeAccountPlaylistsBusy,
+            onLoadYouTubeAccountPlaylists = onLoadYouTubeAccountPlaylists,
+            onSaveVideo = {
+                savePlaylistDialogOpen = false
+                runCatching { library.saveToWatchLater(watchedVideo, context.getString(R.string.watch_later)) }
+                    .onSuccess { Toast.makeText(context, R.string.saved_to_watch_later, Toast.LENGTH_SHORT).show() }
+                    .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
+            },
+            onSaveToYouTubeWatchLater = {
+                savePlaylistDialogOpen = false
+                watchLaterBusy = true
+                onSaveBrowserYouTubeWatchLater(watchedVideo.id) { result ->
+                    watchLaterBusy = false
+                    result.onSuccess {
+                        Toast.makeText(context, R.string.saved_to_youtube_watch_later, Toast.LENGTH_SHORT).show()
+                    }.onFailure { failure ->
+                        Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onSaveToPlaylist = { playlistId ->
+                savePlaylistDialogOpen = false
+                if (localPlaylists.isNotEmpty()) {
+                    onSaveToLocalPlaylist(watchedVideo, playlistId)
+                } else {
+                    runCatching { library.addVideo(playlistId, watchedVideo) }
+                        .onSuccess { Toast.makeText(context, R.string.saved_to_playlist, Toast.LENGTH_SHORT).show() }
+                        .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
+                }
+            },
+            onAddVideoToYouTubePlaylist = { playlistId ->
+                savePlaylistDialogOpen = false
+                onAddVideoToYouTubePlaylist(watchedVideo, playlistId)
+            },
+            onDismiss = { savePlaylistDialogOpen = false },
         )
     }
 }
 
-@Composable
-internal fun ChannelFollowControl(isFollowing: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick) {
-        Text(stringResource(if (isFollowing) R.string.followed else R.string.follow))
-    }
+internal fun playbackClipboardUrl(video: VideoItem): String =
+    if (video.kind == "shorts") "https://www.youtube.com/shorts/${video.id}"
+    else "https://www.youtube.com/watch?v=${video.id}"
+
+internal suspend fun resolveNextQueueEntrySafely(
+    resolver: suspend () -> QueueEntry?,
+): QueueEntry? = try {
+    resolver()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
 }
-
-internal data class TrackOption(
-    val group: androidx.media3.common.TrackGroup,
-    val index: Int,
-    val label: String,
-    val videoHeight: Int = 0,
-)
-
-internal fun videoTrackOptions(tracks: Tracks, genericTrackLabel: String): List<TrackOption> {
-    data class Candidate(
-        val group: androidx.media3.common.TrackGroup,
-        val index: Int,
-        val height: Int,
-        val frameRate: Float,
-        val baseLabel: String,
-        val codecLabel: String,
-        val selected: Boolean,
-    )
-
-    val candidates = tracks.groups.flatMap { group ->
-        if (group.type != C.TRACK_TYPE_VIDEO) return@flatMap emptyList()
-        (0 until group.length).mapNotNull { index ->
-            if (!group.isTrackSupported(index)) return@mapNotNull null
-            val format = group.getTrackFormat(index)
-            val height = format.height.coerceAtLeast(0)
-            val frameRate = format.frameRate.takeIf { it.isFinite() && it > 0f } ?: 0f
-            val quality = if (height > 0) "${height}p" else format.label?.takeIf(String::isNotBlank)
-                ?: "$genericTrackLabel ${index + 1}"
-            val fps = frameRate.roundToInt().takeIf { it > 30 }
-            val baseLabel = if (fps == null) quality else "$quality $fps fps"
-            val codecLabel = when (format.codecs.orEmpty().substringBefore('.').lowercase(Locale.ROOT)) {
-                "avc1" -> "H.264"
-                "vp09" -> "VP9"
-                "av01" -> "AV1"
-                else -> format.codecs?.substringBefore('.')?.takeIf(String::isNotBlank).orEmpty()
-            }
-            Candidate(group.mediaTrackGroup, index, height, frameRate, baseLabel, codecLabel, group.isTrackSelected(index))
-        }
-    }
-    val repeatedLabels = candidates.groupingBy(Candidate::baseLabel).eachCount()
-    return candidates
-        .sortedWith(compareByDescending<Candidate> { it.height }.thenByDescending { it.frameRate }.thenBy { it.codecLabel })
-        .map { candidate ->
-            val codecSuffix = if (repeatedLabels[candidate.baseLabel] ?: 0 > 1 && candidate.codecLabel.isNotBlank()) {
-                " · ${candidate.codecLabel}"
-            } else ""
-            val selectedSuffix = if (candidate.selected) " ✓" else ""
-            TrackOption(candidate.group, candidate.index, candidate.baseLabel + codecSuffix + selectedSuffix, candidate.height)
-        }
-        .distinctBy { it.group to it.index }
-}
-
-internal fun remoteMediaItem(
-    stream: ResolvedVideoStream,
-    externalAudio: ExternalAudioConfiguration? = null,
-    playbackRequestId: Long? = null,
-    queueRowId: Long? = null,
-    externalSubtitle: MediaItem.SubtitleConfiguration? = null,
-    qualitySwitchRequested: Boolean = false,
-    requestedVideoHeight: Int? = null,
-    qualityAlternateClientRetries: Int = 0,
-    qualityAttemptedClients: Set<String> = emptySet(),
-): MediaItem {
-    val metadataBuilder = MediaMetadata.Builder()
-        .setTitle(stream.video.title)
-        .setArtist(stream.video.channel)
-    PlaybackArtworkPolicy.resolve(stream.video)?.let { metadataBuilder.setArtworkUri(Uri.parse(it)) }
-    val metadata = metadataBuilder.build()
-    val withExternalAudio = if (externalAudio == null) metadata else metadataWithExternalAudio(metadata, externalAudio)
-    val identityMetadata = metadataWithQueueIdentity(withExternalAudio, playbackRequestId, queueRowId)
-    val itemMetadata = if (stream.availableVideoHeights.isEmpty() && stream.userAgent.isBlank() && stream.companionAudio == null &&
-        stream.resolverClientName.isBlank() && !qualitySwitchRequested
-    ) identityMetadata else {
-        val extras = Bundle(identityMetadata.extras ?: Bundle()).apply {
-            if (stream.availableVideoHeights.isNotEmpty()) {
-                putString(AVAILABLE_VIDEO_HEIGHTS_EXTRA, stream.availableVideoHeights.joinToString(","))
-            }
-            stream.userAgent.takeIf(String::isNotBlank)?.let { putString(PLAYBACK_USER_AGENT_EXTRA, it) }
-            stream.resolverClientName.takeIf(String::isNotBlank)?.let { putString(PLAYBACK_RESOLVER_CLIENT_EXTRA, it) }
-            stream.companionAudio?.let { audio ->
-                putString(COMPANION_AUDIO_URI, audio.uri)
-                putString(COMPANION_AUDIO_MIME_TYPE, audio.mimeType)
-                putString(COMPANION_AUDIO_USER_AGENT, audio.userAgent)
-            }
-            if (qualitySwitchRequested) {
-                putBoolean(QUALITY_SWITCH_REQUESTED_EXTRA, true)
-                putInt(QUALITY_SWITCH_HEIGHT_EXTRA, requestedVideoHeight ?: 0)
-                putInt(QUALITY_ALTERNATE_CLIENT_RETRIES_EXTRA, qualityAlternateClientRetries.coerceIn(0, 2))
-                val attemptedClients = (qualityAttemptedClients + stream.resolverClientName)
-                    .filterKnownPlaybackClients()
-                putString(QUALITY_ATTEMPTED_CLIENTS_EXTRA, attemptedClients.joinToString(","))
-            }
-        }
-        identityMetadata.buildUpon().setExtras(extras).build()
-    }
-    val builder = MediaItem.Builder()
-        .setMediaId(stream.video.id)
-        .setUri(stream.uri)
-        .setMediaMetadata(itemMetadata)
-        .setSubtitleConfigurations(youtubeCaptionConfigurations(stream.youtubeCaptionTracks) + listOfNotNull(externalSubtitle))
-    if (stream.isAudioOnly) {
-        builder.setMimeType(stream.mimeType)
-    } else if (stream.isDashManifest || stream.mimeType.contains("dash", ignoreCase = true)) {
-        builder.setMimeType(MimeTypes.APPLICATION_MPD)
-    } else if (stream.isHlsManifest || stream.mimeType.contains("mpegurl", ignoreCase = true)) {
-        builder.setMimeType(MimeTypes.APPLICATION_M3U8)
-    }
-    return builder.build()
-}
-
-private fun metadataWithQueueIdentity(metadata: MediaMetadata, requestId: Long?, queueRowId: Long?): MediaMetadata {
-    if (requestId == null && queueRowId == null) return metadata
-    val extras = Bundle(metadata.extras ?: Bundle()).apply {
-        requestId?.let { putLong(PLAYBACK_REQUEST_ID_EXTRA, it) }
-        queueRowId?.let { putLong(PRELOADED_QUEUE_ROW_ID_EXTRA, it) }
-    }
-    return metadata.buildUpon().setExtras(extras).build()
-}
-
-internal const val PRELOADED_QUEUE_ROW_ID_EXTRA = "com.lowtube.android.playback.PRELOADED_QUEUE_ROW_ID"
-
-internal data class ExternalAudioConfiguration(
-    val uri: Uri,
-    val mimeType: String?,
-    val label: String,
-)
-
-internal fun externalAudioConfiguration(context: Context, uri: Uri): ExternalAudioConfiguration? {
-    if (uri.scheme != "content") return null
-    val name = runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
-        }
-    }.getOrNull().orEmpty().ifBlank { uri.lastPathSegment.orEmpty() }
-    val inferredMime = context.contentResolver.getType(uri)?.takeIf { it.startsWith("audio/") }
-        ?: when (name.substringAfterLast('.', "").lowercase()) {
-            "mp3" -> "audio/mpeg"
-            "m4a", "mp4", "aac" -> "audio/mp4"
-            "wav" -> "audio/wav"
-            "ogg", "oga" -> "audio/ogg"
-            "opus" -> "audio/opus"
-            "flac" -> "audio/flac"
-            "3gp", "3gpp" -> "audio/3gpp"
-            else -> null
-        }
-    val hasAudioMime = context.contentResolver.getType(uri)?.startsWith("audio/") == true
-    if (inferredMime == null && !hasAudioMime && name.substringAfterLast('.', "").lowercase() !in
-        setOf("mp3", "m4a", "mp4", "aac", "wav", "ogg", "oga", "opus", "flac", "3gp", "3gpp")
-    ) return null
-    return ExternalAudioConfiguration(uri, inferredMime, name.take(256).ifBlank { uri.lastPathSegment.orEmpty() })
-}
-
-private fun externalAudioConfiguration(mediaItem: MediaItem?): ExternalAudioConfiguration? {
-    val extras = mediaItem?.mediaMetadata?.extras ?: return null
-    val rawUri = extras.getString(EXTERNAL_AUDIO_URI).orEmpty()
-    val uri = runCatching { Uri.parse(rawUri) }.getOrNull()?.takeIf { it.scheme == "content" } ?: return null
-    return ExternalAudioConfiguration(
-        uri = uri,
-        mimeType = extras.getString(EXTERNAL_AUDIO_MIME_TYPE),
-        label = extras.getString(EXTERNAL_AUDIO_LABEL).orEmpty().ifBlank { uri.lastPathSegment.orEmpty() },
-    )
-}
-
-private fun metadataWithExternalAudio(
-    metadata: MediaMetadata,
-    configuration: ExternalAudioConfiguration,
-): MediaMetadata {
-    val extras = Bundle(metadata.extras ?: Bundle()).apply {
-        putString(EXTERNAL_AUDIO_URI, configuration.uri.toString())
-        putString(EXTERNAL_AUDIO_MIME_TYPE, configuration.mimeType)
-        putString(EXTERNAL_AUDIO_LABEL, configuration.label)
-    }
-    return metadata.buildUpon().setExtras(extras).build()
-}
-
-internal fun replaceExternalAudio(
-    player: Player?,
-    configuration: ExternalAudioConfiguration?,
-): Boolean {
-    val active = player ?: return false
-    val current = active.currentMediaItem ?: return false
-    val updatedMetadata = if (configuration == null) {
-        val extras = Bundle(current.mediaMetadata.extras ?: Bundle()).apply {
-            remove(EXTERNAL_AUDIO_URI)
-            remove(EXTERNAL_AUDIO_MIME_TYPE)
-            remove(EXTERNAL_AUDIO_LABEL)
-        }
-        current.mediaMetadata.buildUpon().setExtras(extras).build()
-    } else metadataWithExternalAudio(current.mediaMetadata, configuration)
-    val updated = current.buildUpon().setMediaMetadata(updatedMetadata).build()
-    val position = active.currentPosition.coerceAtLeast(0)
-    val resume = active.playWhenReady
-    active.setMediaItem(updated, position)
-    active.prepare()
-    if (resume) active.play() else active.pause()
-    active.trackSelectionParameters = active.trackSelectionParameters.buildUpon()
-        .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-        .build()
-    return true
-}
-
-internal fun externalSubtitleConfiguration(context: Context, uri: Uri): MediaItem.SubtitleConfiguration? {
-    if (uri.scheme != "content") return null
-    val name = runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
-        }
-    }.getOrNull().orEmpty().ifBlank { uri.lastPathSegment.orEmpty() }
-    val extension = name.substringAfterLast('.', "").lowercase()
-    val mimeType = when {
-        extension == "vtt" -> MimeTypes.TEXT_VTT
-        extension == "srt" -> MimeTypes.APPLICATION_SUBRIP
-        context.contentResolver.getType(uri)?.equals(MimeTypes.TEXT_VTT, ignoreCase = true) == true -> MimeTypes.TEXT_VTT
-        context.contentResolver.getType(uri)?.contains("subrip", ignoreCase = true) == true -> MimeTypes.APPLICATION_SUBRIP
-        else -> return null
-    }
-    return MediaItem.SubtitleConfiguration.Builder(uri)
-        .setMimeType(mimeType)
-        .setLanguage(java.util.Locale.getDefault().language.takeIf(String::isNotBlank) ?: "und")
-        .setLabel(name.take(256))
-        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-        .build()
-}
-
-internal fun replaceExternalSubtitle(
-    player: Player?,
-    subtitle: MediaItem.SubtitleConfiguration?,
-): Boolean {
-    val active = player ?: return false
-    val current = active.currentMediaItem ?: return false
-    val local = current.localConfiguration ?: return false
-    val existing = local.subtitleConfigurations.filterNot { it.uri.scheme == "content" }
-    val configurations = if (subtitle == null) existing else existing + subtitle
-    val updated = current.buildUpon().setSubtitleConfigurations(configurations).build()
-    val position = active.currentPosition.coerceAtLeast(0)
-    val resume = active.playWhenReady
-    active.setMediaItem(updated, position)
-    active.prepare()
-    if (resume) active.play() else active.pause()
-    active.trackSelectionParameters = active.trackSelectionParameters.buildUpon()
-        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-        .build()
-    return true
-}
-
-private fun removeFutureMediaItem(player: Player, mediaId: String) {
-    if (mediaId.isBlank()) return
-    val firstFutureIndex = player.currentMediaItemIndex + 1
-    for (index in player.mediaItemCount - 1 downTo firstFutureIndex) {
-        if (player.getMediaItemAt(index).mediaId == mediaId) {
-            player.removeMediaItems(index, index + 1)
-        }
-    }
-}
-
-private fun applyPlaybackStreamPreferences(
-    player: Player,
-    preferences: PlaybackStreamPreferences,
-    requestedHeight: Int? = null,
-) {
-    val trackParameters = player.trackSelectionParameters.buildUpon()
-        .setMaxVideoSize(Int.MAX_VALUE, minOf(preferences.maxHeight, requestedHeight ?: preferences.maxHeight))
-    if (preferences.fps30Only) trackParameters.setMaxVideoFrameRate(30)
-    if (preferences.h264Only) trackParameters.setPreferredVideoMimeType(VIDEO_H264)
-    player.trackSelectionParameters = trackParameters.build()
-}
-
-internal fun trackOptions(tracks: Tracks, type: Int, player: Player, genericTrackLabel: String): List<TrackOption> =
-    tracks.groups.flatMap { group ->
-        if (group.type != type) return@flatMap emptyList()
-        (0 until group.length).mapNotNull { index ->
-            if (!group.isTrackSupported(index)) return@mapNotNull null
-            val format = group.getTrackFormat(index)
-            val language = format.language?.takeUnless { it == "und" }.orEmpty()
-            val label = format.label?.takeIf(String::isNotBlank)
-                ?: language.takeIf(String::isNotBlank)
-                ?: format.codecs?.takeIf(String::isNotBlank)
-                ?: "$genericTrackLabel ${index + 1}"
-            TrackOption(group.mediaTrackGroup, index, if (group.isTrackSelected(index)) "$label ✓" else label)
-        }
-    }.distinctBy { it.group to it.index }
-
-internal fun updateTrackOverride(player: Player?, type: Int, option: TrackOption?, disable: Boolean = false) {
-    player ?: return
-    val builder = player.trackSelectionParameters.buildUpon().clearOverridesOfType(type)
-    if (option != null) builder.setOverrideForType(TrackSelectionOverride(option.group, listOf(option.index)))
-    if (disable) builder.setTrackTypeDisabled(type, true) else builder.setTrackTypeDisabled(type, false)
-    player.trackSelectionParameters = builder.build()
-}
-
-internal const val PLAYBACK_START_OVER_TEST_TAG = "lowtube-playback-start-over"
-internal const val PLAYBACK_FULLSCREEN_ENTER_TAG = "lowtube-playback-fullscreen-enter"
-internal const val PLAYBACK_FULLSCREEN_EXIT_TAG = "lowtube-playback-fullscreen-exit"

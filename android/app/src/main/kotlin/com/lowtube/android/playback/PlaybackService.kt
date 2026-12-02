@@ -25,6 +25,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.lowtube.android.AppLocale
 import com.lowtube.android.MainActivity
 import com.lowtube.android.data.InnerTubeSearchRepository
 import com.lowtube.android.data.LocalLibraryRepository
@@ -32,6 +33,8 @@ import com.lowtube.android.data.PlaybackSession
 import com.lowtube.android.data.PlaybackSessionStore
 import com.lowtube.android.data.PlaybackBufferPreferences
 import com.lowtube.android.data.PlaybackStreamPreferences
+import com.lowtube.android.data.PlaybackSubtitlePreferences
+import com.lowtube.android.data.applyPlaybackSubtitlePreferences
 import com.lowtube.android.model.ResolvedVideoStream
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -77,6 +80,7 @@ class PlaybackService : MediaSessionService() {
             .setLoadControl(createPlaybackLoadControl(this))
             .build().apply {
             configurePlaybackPreload(this, preloadEnabled)
+            applyPlaybackSubtitlePreferences(this, subtitlePreferences(), AppLocale.language(this@PlaybackService))
             setAudioAttributes(PlaybackAudioAttributesPolicy.audioAttributes(null), true)
             setHandleAudioBecomingNoisy(true)
         }
@@ -109,6 +113,24 @@ class PlaybackService : MediaSessionService() {
                     changed.getBoolean(PREF_AUTO_NEXT, true)
                 configurePlaybackPreload(player, enabled)
                 if (!enabled) removeFutureItems(player)
+            } else if (key == PREF_AUTO_SUBTITLES || key == PREF_SUBTITLE_LANGUAGE) {
+                applyPlaybackSubtitlePreferences(player, subtitlePreferences(), AppLocale.language(this@PlaybackService))
+            } else if (key == PREF_AUDIO_ONLY) {
+                player.currentMediaItem?.let { mediaItem ->
+                    val checkpoint = PlaybackSessionStore(this@PlaybackService).load()
+                    val isCurrentShorts = checkpoint != null &&
+                        checkpoint.localAudioTrack == null &&
+                        checkpoint.video.kind == "shorts" &&
+                        mediaItem.mediaId == checkpoint.video.id
+                    val audioOnly = changed.getBoolean(PREF_AUDIO_ONLY, false)
+                    player.repeatMode = com.lowtube.android.ui.playback.ShortsPlaybackPolicy.repeatMode(
+                        com.lowtube.android.ui.playback.ShortsPlaybackPolicy.isImmersiveShorts(
+                            videoKind = if (isCurrentShorts) "shorts" else "",
+                            hasLocalAudio = checkpoint?.localAudioTrack != null,
+                            audioOnly = audioOnly,
+                        ),
+                    )
+                }
             }
         }
         settingsListener = preferenceListener
@@ -178,8 +200,15 @@ class PlaybackService : MediaSessionService() {
                 val savedSpeed = getSharedPreferences("lowtube_settings", Context.MODE_PRIVATE)
                     .getFloat("playback_speed", 1f)
                     .coerceIn(0.25f, 2f)
+                val isImmersiveShorts = checkpoint.video.kind == "shorts" &&
+                    checkpoint.localAudioTrack == null &&
+                    !streamPreferences().audioOnly
                 withContext(Dispatchers.Main.immediate) {
-                    mediaSession?.player?.setPlaybackParameters(PlaybackParameters(savedSpeed))
+                    mediaSession?.player?.let { activePlayer ->
+                        activePlayer.setPlaybackParameters(PlaybackParameters(savedSpeed))
+                        activePlayer.repeatMode = com.lowtube.android.ui.playback.ShortsPlaybackPolicy.repeatMode(isImmersiveShorts)
+                        applyPlaybackSubtitlePreferences(activePlayer, subtitlePreferences(), AppLocale.language(this@PlaybackService))
+                    }
                 }
                 future.set(MediaSession.MediaItemsWithStartPosition(listOf(item), 0, position))
             } catch (cancelled: CancellationException) {
@@ -206,6 +235,14 @@ class PlaybackService : MediaSessionService() {
             h264Only = current.getBoolean("playback_h264", true),
             fps30Only = current.getBoolean("playback_fps30", true),
             audioOnly = current.getBoolean("playback_audio_only", false),
+        )
+    }
+
+    private fun subtitlePreferences(): PlaybackSubtitlePreferences {
+        val current = settings ?: getSharedPreferences("lowtube_settings", Context.MODE_PRIVATE)
+        return PlaybackSubtitlePreferences.fromStoredValues(
+            autoEnable = current.getBoolean(PREF_AUTO_SUBTITLES, false),
+            preferredLanguage = current.getString(PREF_SUBTITLE_LANGUAGE, PlaybackSubtitlePreferences.DEFAULT_LANGUAGE),
         )
     }
 
@@ -389,6 +426,9 @@ private fun removeFutureItems(player: ExoPlayer) {
 
 private const val PREF_PRELOAD_NEXT = "playback_preload_next"
 private const val PREF_AUTO_NEXT = "playback_auto_next"
+private const val PREF_AUTO_SUBTITLES = "playback_auto_subtitles"
+private const val PREF_SUBTITLE_LANGUAGE = "playback_subtitle_language"
+private const val PREF_AUDIO_ONLY = "playback_audio_only"
 private const val NEXT_ITEM_PRELOAD_DURATION_US = 5_000_000L
 
 internal fun createPlaybackLoadControl(context: Context): DefaultLoadControl {

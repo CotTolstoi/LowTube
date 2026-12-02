@@ -16,8 +16,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import com.lowtube.android.R
-
-private const val SEEK_OFFSET_MS = 10_000L
+import com.lowtube.android.data.DoubleTapSeekOptions
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -25,9 +24,20 @@ internal fun PlaybackSeekGestureOverlay(
     onShowControls: () -> Unit,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    seekStepSeconds: Int = DoubleTapSeekOptions.DEFAULT_SECONDS,
 ) {
-    val backwardLabel = stringResource(R.string.seek_backward_10_seconds)
-    val forwardLabel = stringResource(R.string.seek_forward_10_seconds)
+    val normalizedSeconds = DoubleTapSeekOptions.normalize(seekStepSeconds)
+    val seekOffsetMs = normalizedSeconds * 1_000L
+    val backwardLabel = if (normalizedSeconds == 10) {
+        stringResource(R.string.seek_backward_10_seconds)
+    } else {
+        stringResource(R.string.seek_backward_seconds, normalizedSeconds)
+    }
+    val forwardLabel = if (normalizedSeconds == 10) {
+        stringResource(R.string.seek_forward_10_seconds)
+    } else {
+        stringResource(R.string.seek_forward_seconds, normalizedSeconds)
+    }
     Row(
         modifier = modifier.fillMaxWidth().fillMaxHeight(0.66f),
         verticalAlignment = Alignment.CenterVertically,
@@ -38,7 +48,7 @@ internal fun PlaybackSeekGestureOverlay(
                     interactionSource = null,
                     indication = null,
                     onClick = onShowControls,
-                    onDoubleClick = { onSeek(-SEEK_OFFSET_MS) },
+                    onDoubleClick = { onSeek(-seekOffsetMs) },
                     onClickLabel = backwardLabel,
                     role = Role.Button,
                 ).semantics { contentDescription = backwardLabel },
@@ -50,7 +60,7 @@ internal fun PlaybackSeekGestureOverlay(
                     interactionSource = null,
                     indication = null,
                     onClick = onShowControls,
-                    onDoubleClick = { onSeek(SEEK_OFFSET_MS) },
+                    onDoubleClick = { onSeek(seekOffsetMs) },
                     onClickLabel = forwardLabel,
                     role = Role.Button,
                 ).semantics { contentDescription = forwardLabel },
