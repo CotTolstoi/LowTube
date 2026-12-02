@@ -141,7 +141,7 @@ namespace LowTube {
             }
         }
         public static void Mark(string phase){lock(gate){lines.Add(DateTime.UtcNow.ToString("HH:mm:ss.fff")+" UTC | "+(DateTime.UtcNow-processStart).TotalSeconds.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture)+" s | "+phase);if(lines.Count>600)lines.RemoveAt(0);if(!pendingSave){pendingSave=true;saver.Change(500,Timeout.Infinite);}}}
-        public static string Report(){lock(gate)return "LowTube 0.12.4 — startup timings (no URLs or cookies)\r\n"+String.Join("\r\n",lines);}
+        public static string Report(){lock(gate)return "LowTube "+AppVersion.Current+" — startup timings (no URLs or cookies)\r\n"+String.Join("\r\n",lines);}
         public static void Flush(){Save();}
         public static Task Save(){return Task.Run(delegate{try{lock(gate){Directory.CreateDirectory(Paths.Data);File.WriteAllText(Path.Combine(Paths.Data,"startup.txt"),Report(),new UTF8Encoding(false));}}catch(IOException){}catch(UnauthorizedAccessException){}});}
     }

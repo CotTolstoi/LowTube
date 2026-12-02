@@ -411,7 +411,7 @@ public static class CoreTests {
             StartupTrace.Begin();var attemptOne=StartupTrace.StartAttempt("test",new Settings(),false);attemptOne.Event("format cache HIT");
             var attemptTwo=StartupTrace.StartAttempt("test",new Settings(),true);attemptTwo.Failure(new OperationCanceledException("SECRET"));
             string timingReport=StartupTrace.Report();Check(timingReport.Contains("attempt #1") && timingReport.Contains("attempt #2") && timingReport.Contains("CANCELLED") && !timingReport.Contains("SECRET"),"attempts are numbered separately and cancellation messages are not leaked");
-            Check(timingReport.StartsWith("LowTube 0.12.4"),"diagnostic header matches the patch version");
+            Check(timingReport.StartsWith("LowTube "+AppVersion.Current+" —"),"diagnostic header matches the patch version");
             if(arguments.Length==1) {
                 var selectors=new Dictionary<string,string>();var clean=new Settings();
                 selectors["play_h264"]=Rules.PlaybackFormat(clean,false);selectors["audio_only"]=Rules.PlaybackFormat(clean,true);

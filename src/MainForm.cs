@@ -50,7 +50,7 @@ namespace LowTube {
             settings=Json.Load(Path.Combine(Paths.Data,"settings.json"),new Settings())??new Settings();
             L.Set(settings.Language);Theme.Set(settings.Theme);
             history=new List<Video>();StartupTrace.Mark("settings loaded");
-            Text=L.T("LowTube 0.12.4 — lightweight YouTube client");
+            Text=L.WindowTitle;
             Size=new Size(1200,820); StartPosition=FormStartPosition.CenterScreen;
             Font=new Font("Segoe UI",9F); BackColor=Color.FromArgb(245,247,250);
             AutoScaleMode=AutoScaleMode.Dpi;
@@ -187,6 +187,7 @@ namespace LowTube {
             player.QuickSettingRequested+=delegate(string key,string value){if(!closing && !IsDisposed)BeginInvoke(new Action(async delegate{await VideoSettings(key,value);}));};
             player.SettingsRequested+=delegate{if(!closing && !IsDisposed)BeginInvoke(new Action(async delegate{await VideoSettings();}));};
             Action languageChanged=delegate{
+                Text=L.WindowTitle;
                 changingFilters=true;int typeIndex=contentType.SelectedIndex;contentType.Items.Clear();foreach(string name in ContentFeeds.Labels)contentType.Items.Add(L.T(name));contentType.SelectedIndex=typeIndex;changingFilters=false;
                 UpdateAccountLabel();status.Text=L.T("Ready");
                 currentLabel=L.Relocalize(currentLabel);

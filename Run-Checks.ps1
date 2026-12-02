@@ -1,10 +1,11 @@
 ﻿param([switch]$WindowsMedia)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+& (Join-Path $root 'tests\Test-VersionSource.ps1')
 & (Join-Path $root 'Build-All.ps1')
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $references = @('/reference:System.dll','/reference:System.Core.dll','/reference:System.Xml.dll','/reference:System.Security.dll','/reference:System.Drawing.dll','/reference:System.Windows.Forms.dll',('/reference:' + (Join-Path $root 'LowTube.exe')))
-$testNames = @('CoreTests','FeatureTests','GoogleTests','ContinuityTests','InnerTubeTests','InnerTubeReliabilityTests','VisiblePagingTests','SessionRefreshTests','StreamOpenTests','PlaybackSelectionTests','BenchPlanTests')
+$testNames = @('CoreTests','AppVersionTests','FeatureTests','GoogleTests','ContinuityTests','InnerTubeTests','InnerTubeReliabilityTests','VisiblePagingTests','SessionRefreshTests','StreamOpenTests','PlaybackSelectionTests','BenchPlanTests')
 if ($WindowsMedia) { $testNames += @('WindowsStreamOpenTests','WindowsPlayerStopTests') }
 foreach ($name in $testNames) {
     $source = if ($name -eq 'BenchPlanTests') { Join-Path $root 'benchmark\tests\PlanTests.cs' } else { Join-Path $root ('tests\' + $name + '.cs') }

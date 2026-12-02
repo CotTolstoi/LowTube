@@ -20,8 +20,7 @@ namespace LowTube {
             {"No results on this page.",new[]{"На цій сторінці немає результатів.","На этой странице нет результатов."}},
             {"Sign in with Google in browser",new[]{"Увійти через Google у браузері","Войти через Google в браузере"}},
             {"Open YouTube, sign in with your Google account in the browser, then return here and connect your browser session.",new[]{"Відкрий YouTube, увійди в акаунт Google у браузері, потім повернись сюди та підключи сесію браузера.","Открой YouTube, войди в аккаунт Google в браузере, затем вернись сюда и подключи сессию браузера."}},
-            {"LowTube 0.12.4 — lightweight YouTube client",new[]{"LowTube 0.12.4 — легкий YouTube-клієнт","LowTube 0.12.4 — лёгкий YouTube-клиент"}},
-            {"LowTube 0.12.0 — lightweight YouTube client",new[]{"LowTube 0.12.0 — легкий YouTube-клієнт","LowTube 0.12.0 — лёгкий YouTube-клиент"}},
+            {"LowTube {0} — lightweight YouTube client",new[]{"LowTube {0} — легкий YouTube-клієнт","LowTube {0} — лёгкий YouTube-клиент"}},
             {"Toggle navigation",new[]{"Згорнути навігацію","Свернуть навигацию"}},
             {"Playback options",new[]{"Параметри відтворення","Параметры воспроизведения"}},
             {"Could not open the selected stream. mpv reason: {0}.",new[]{"Не вдалося відкрити обраний потік. Причина mpv: {0}.","Не удалось открыть выбранный поток. Причина mpv: {0}."}},
@@ -511,7 +510,6 @@ namespace LowTube {
             {"). Try another decoder / renderer; see the log for details.",new[]{"). Спробуй інший декодер/рендерер; подробиці у журналі.","). Попробуй другой декодер/вывод; подробности в журнале."}},
             {"Player is not running.",new[]{"Плеєр не запущений.","Плеер не запущен."}},
             {"mpv did not respond.",new[]{"mpv не відповів.","mpv не ответил."}},
-            {"LowTube 0.11.0 — lightweight YouTube client",new[]{"LowTube 0.11.0 — легкий YouTube-клієнт","LowTube 0.11.0 — лёгкий YouTube-клиент"}},
             {"Language",new[]{"Мова","Язык"}},
             {"Ready",new[]{"Готовий до роботи","Готов к работе"}},
             {"Player stopped",new[]{"Плеєр зупинений","Плеер остановлен"}},
@@ -563,6 +561,7 @@ namespace LowTube {
         };
         internal static string CompactKey(string full){string key;return compactLabels.TryGetValue(full,out key)?key:full;}
         static L(){Language="en";}
+        public static string WindowTitle { get { return T("LowTube {0} — lightweight YouTube client",AppVersion.Current); } }
         public static IEnumerable<string> Keys { get { return catalog.Keys; } }
         public static string Get(string key,string language) {
             string[] pair;

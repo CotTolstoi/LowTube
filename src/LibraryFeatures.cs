@@ -109,7 +109,7 @@ namespace LowTube {
         void ExportDiagnostics(){
             try{using(var dialog=new SaveFileDialog{Title=L.T("Export diagnostics"),Filter="Text (*.txt)|*.txt",FileName="LowTube-diagnostics-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt"}){
                 if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-                var versions=new StringBuilder();versions.AppendLine("LowTube: "+typeof(MainForm).Assembly.GetName().Version);
+                var versions=new StringBuilder();versions.AppendLine("LowTube: "+AppVersion.Current);
                 foreach(string tool in new[]{"mpv","yt-dlp","ffmpeg","ffprobe","node"}){
                     try{bool embedded=tool=="yt-dlp" && ExtractorRuntime.Embedded;var path=embedded?ExtractorRuntime.Python:Paths.Tool(tool);versions.AppendLine((embedded?"yt-dlp CPython":tool)+": "+(File.Exists(path)?DiagnosticReport.Atom(FileVersionInfo.GetVersionInfo(path).FileVersion):"not installed"));}catch(Exception){versions.AppendLine(tool+": unavailable");}
                 }

@@ -13,7 +13,7 @@ namespace LowTube {
         double previousCpu,previousWall;int previousPid;bool initialized;int attempt;
         public void Begin(Settings s,bool audio){
             if(!Enabled)return;
-            if(!initialized){initialized=true;try{Directory.CreateDirectory(Paths.Data);string path=Path.Combine(Paths.Data,"playback-debug.txt");if(File.Exists(path))File.Copy(path,Path.Combine(Paths.Data,"playback-debug.previous.txt"),true);File.WriteAllText(path,"LowTube 0.11.0 playback diagnostics; no URLs/titles/cookies; sample=2s; CPU 100%=one logical core\r\n");}catch(IOException){}catch(UnauthorizedAccessException){}}
+            if(!initialized){initialized=true;try{Directory.CreateDirectory(Paths.Data);string path=Path.Combine(Paths.Data,"playback-debug.txt");if(File.Exists(path))File.Copy(path,Path.Combine(Paths.Data,"playback-debug.previous.txt"),true);File.WriteAllText(path,"LowTube "+AppVersion.Current+" playback diagnostics; no URLs/titles/cookies; sample=2s; CPU 100%=one logical core\r\n");}catch(IOException){}catch(UnauthorizedAccessException){}}
             attempt++;previousPid=0;
             Event("load requested; decoder="+s.Decoder+"; renderer="+s.Renderer+"; audio="+audio+"; buffer-seconds="+Rules.CacheSeconds(s)+"; buffer-MiB="+Rules.CacheMiB(s));
         }

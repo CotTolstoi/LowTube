@@ -41,7 +41,7 @@ namespace LowTube {
     public static class DiagnosticReport {
         public static string Atom(object value){string s=Convert.ToString(value,CultureInfo.InvariantCulture)??"";return s.Length<=120 && Regex.IsMatch(s,@"^[A-Za-z0-9 ._:+()=,%\-]*$")?s:"unavailable";}
         public static string Build(Settings s,Dictionary<string,object> snapshot,IEnumerable<string> journal,int queue,int downloads,string versions){
-            var b=new StringBuilder();b.AppendLine("LowTube 0.11.0 diagnostics (no URLs, titles, cookies or personal paths)");
+            var b=new StringBuilder();b.AppendLine("LowTube "+AppVersion.Current+" diagnostics (no URLs, titles, cookies or personal paths)");
             b.AppendLine("UTC: "+DateTime.UtcNow.ToString("O"));b.AppendLine("OS: "+Atom(Environment.OSVersion.Version));
             b.AppendLine("64-bit OS/process: "+Environment.Is64BitOperatingSystem+" / "+Environment.Is64BitProcess);b.AppendLine("CLR: "+Environment.Version+"; logical CPUs: "+Environment.ProcessorCount);
             b.AppendLine("Managed memory MiB: "+(GC.GetTotalMemory(false)/1048576.0).ToString("0.0",CultureInfo.InvariantCulture));
