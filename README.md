@@ -53,3 +53,4 @@ Useful launchers:
 ## License
 
 LowTube is distributed under the MIT License. See [LICENSE.txt](LICENSE.txt). Third-party tools retain their own licenses; see [SOURCES.md](SOURCES.md).
+- See [Change_log.txt](Change_log.txt) for release history.

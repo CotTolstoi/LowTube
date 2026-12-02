@@ -1,0 +1,169 @@
+LowTube change log
+
+For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
+and verify the dependencies, then start LowTube. Current browser-session
+guidance is in README_UK.txt and the account documentation.
+
+## 0.12.4
+- The mpv window follows the video aspect ratio within the last saved normal
+  size. Switching between resolutions of the same aspect ratio keeps the
+  window size, while Shorts and widescreen videos fit without black bars.
+- The player controls display the video title on open, switch and recovery.
+
+## 0.12.3
+- A persistent CPython worker speeds up extraction. Eligible guest playback
+  up to 720p can skip JavaScript and fall back to Node.js when needed.
+  Guest client order visionos,tv_samsung reduces HTTP 403 stream errors.
+- Format limits handle ultrawide video, Shorts and 480p correctly. Errors
+  identify which resolution, frame-rate or codec constraint blocks playback.
+- Saved sessions prefer complete HLS at equal quality. Higher-quality direct
+  streams are tried first, with HLS recovery if the stream or audio fails.
+  mpv IPC checks that separately loaded audio is active.
+- mpv remembers the normal window size, volume and mute state. Compact
+  controls stay accessible without extra scrollbars.
+- Direct CDN playback uses lavf:// with a verified CA bundle. Setup can use
+  curl.exe and a Huawei Cloud Node.js mirror, with SHA-256 verification.
+
+## 0.12.2
+- No standalone patch notes were published.
+
+## 0.12.1
+- No standalone patch notes were published. The project handoff records the
+  return to the 0.11.6 native layout, cards and theme, with double-click
+  playback and visible playback settings and log.
+
+## 0.12.0
+- The native interface gained a collapsible sidebar, content chips,
+  responsive thumbnail cards and overflow actions. Thumbnail click, title
+  double-click and Enter start playback. Playback options and Details expose
+  the decoder settings and log.
+
+## 0.11.6
+- Closing the player from the on-screen controls now stops playback instead
+  of triggering recovery. Explicit quit also cancels pending loads and
+  discards prepared queue items.
+
+## 0.11.5
+- Closing the player cancels pending starts and retries. Events from an old
+  playback session can no longer affect the next one.
+- The player picks the highest compatible resolution at or below the
+  maximum. A higher combined stream can beat a lower separate-stream pair.
+
+## 0.11.4
+- With AutoRecover enabled, an initial open or settings reload that fails
+  can retry once with fresh stream URLs. The failed cache entry is cleared,
+  and diagnostics report the mpv error without logging stream URLs.
+
+## 0.11.3
+- Catalogue requests respect Retry-After for HTTP 429/503 and retain
+  validated results after transient failures, cancellation or budget
+  exhaustion. Invalid continuation and mismatched video metadata are
+  reported instead of silently returning incomplete results.
+
+## 0.11.2
+- InnerTube handles catalogue requests and metadata enrichment without
+  extracting media URLs. yt-dlp remains in use for playback, audio-only,
+  downloads and local browser-cookie export. Catalogue errors are localized.
+
+## 0.11.1
+- Restored binary compatibility with Benchmark 1.2 by retaining the
+  original five-argument Backend.Resolve entry point. The benchmark
+  launcher and the 0.11.0 playback features continue to work.
+
+## 0.11.0
+- Automatic stream recovery refreshes URLs after player errors, premature
+  EOF or 45 seconds of stalled buffering, preserving playback state.
+- Prepares one next queue item near the end of playback using the running
+  mpv instance. A failed preparation falls back to the regular transition.
+- Added local diagnostic export with playback metrics and retry history.
+- Added download speed limits, thumbnail context actions and local
+  playlists (up to 200 lists of 1,000 entries).
+- Thumbnail progress bars use saved playback positions without added
+  network requests.
+
+## 0.10.0
+- Playback resumes from saved positions by default. Start over clears the
+  saved point for the current video. Positions save every five seconds
+  and on stop or close.
+- A download manager handles one transfer at a time and supports cancel,
+  retry and partial-file resume. Interrupted jobs wait for manual action
+  after restart.
+- The watch queue accepts videos and playlists. Playlist playback advances
+  through 50-item pages. Playback status shows player, decoder and buffer
+  metrics, while request errors appear in the status area and log.
+- Added a separate always-on-top preference for borderless playback.
+
+## 0.9.1
+- The player gear opens a compact menu for quality, H.264, FPS, speed and
+  window options. F4 and right-click open advanced settings.
+- Added D3D11 flip and zero-copy, decoder threads, scaling, frame dropping,
+  synchronization, interpolation, debanding, deinterlacing and pitch
+  correction. Changed stream or renderer settings preserve playback state
+  when reopening; renderer changes can restart mpv.
+- The app attempts to activate the restored player window. Playback debug
+  logs include the chosen settings.
+
+## 0.9.0
+- No standalone patch notes were published.
+
+## 0.8.4
+- Added Previous and Next navigation and a configurable page size of
+  1–250 (default 25) across catalogue lists. Searches can exceed the old
+  100-result limit, and playlist queues keep their original page size.
+- Subscription background batches still fetch 25 entries at a time.
+  The cache holds up to 5,000 entries per channel/content type and
+  20,000 overall.
+
+## 0.8.3
+- Subscription and recommendation requests report waiting, progress,
+  results and errors. Manual recommendation requests and one manual
+  subscription batch can bypass background scheduling.
+- Matching active requests are reused. Failed requests can be retried by
+  reopening the tab or page, and cache read errors no longer block the
+  request service from starting.
+
+## 0.8.2
+- Background catalogue work is limited to four yt-dlp starts or 60 seconds
+  of cumulative work per preset interval. Active requests can finish.
+  Slow/balanced/fast intervals are 30/15/5 minutes, with 120/60/30-second
+  pauses between requests.
+- Date lookups target visible entries only, with at most 25 queued and
+  one lookup per interval. Completed/failed tasks are not requeued in
+  the same cycle. Rendering no longer triggers missing-page requests.
+- See the 0.8.1 section in this file for the earlier background behavior.
+
+## 0.8.1
+- Subscription feeds cache results per channel and content type. Background
+  batches refresh imported and local channels without blocking the main
+  window or clearing cached results when a channel fails.
+- Playback, search and download take priority. Refresh preserves selection,
+  scroll position and thumbnails. Known dates sort newest first and
+  missing dates are looked up separately, with visible entries prioritized.
+- Recommendations cache up to 12 pages in memory, prefetch the next page
+  and start with a fresh cache each session.
+
+## 0.8.0
+- Synchronize imports the selected browser session and refreshes YouTube
+  subscriptions and recommendations. Local subscriptions stay separate.
+  Account settings let users choose a specific profile.
+- Content filters cover videos, Shorts, live streams and playlists, with
+  channel filters for subscriptions. Subscription imports are capped at
+  5,000 channels and tied to the saved session.
+- Playlist playback advances automatically across pages. Added live/HLS
+  handling, including audio-only playback from combined streams when
+  separate audio is unavailable, and added persistent borderless mode.
+
+## 0.7.2
+- Account → Connect YouTube detects standard, compatible and portable
+  browser profiles automatically and prompts when multiple profiles match.
+- Import requires a user action and rejects guest or expired sign-in
+  cookies. Failed or cancelled imports preserve the saved session.
+
+## 0.7.1
+- Added profile selection and saved-session import for Firefox, Chrome,
+  Edge, Brave, Opera/Opera GX, Vivaldi, Chromium and Whale, with manual
+  paths for compatible portable profiles.
+- Saved YouTube cookies are encrypted for the current Windows user. A
+  YouTube cookies.txt import is available when browser access is blocked.
+
+For version 0.7.0 and earlier, see docs/legacy/.

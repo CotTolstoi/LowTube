@@ -4,3 +4,4 @@
 *.jpeg binary
 *.gif binary
 *.ico binary
+Change_log.txt text eol=lf
