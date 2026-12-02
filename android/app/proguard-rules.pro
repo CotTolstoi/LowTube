@@ -6,6 +6,7 @@
 
 # Keep @Keep annotated members and Parcelable creators.
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keepnames class * implements androidx.navigation3.runtime.NavKey
 -keepclassmembers class * implements android.os.Parcelable {
     public static final android.os.Parcelable$Creator CREATOR;
 }

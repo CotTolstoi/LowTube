@@ -17,7 +17,15 @@ fun signInProperty(name: String): String? =
 val googleSignInRequested = signInProperty("googleSignInConfigured")
   ?.let { value -> value.toBooleanStrictOrNull() ?: error("googleSignInConfigured must be true or false") }
   ?: false
-val googleWebClientId = signInProperty("googleWebClientId").orEmpty().trim()
+val googleWebClientId = signInProperty("googleWebClientId").orEmpty().trim().let { raw ->
+  val suffix = ".apps.googleusercontent.com"
+  val doubled = suffix + suffix
+  var cleaned = raw
+  while (cleaned.endsWith(doubled, ignoreCase = true)) {
+    cleaned = cleaned.dropLast(suffix.length)
+  }
+  cleaned
+}
 val googleSignInConfigured = googleSignInRequested && googleWebClientId.isNotBlank()
 
 android {
