@@ -20,8 +20,8 @@ YouTube changes can affect catalogue access and stream extraction. Saved session
 
 On Windows 10 x64 with .NET Framework 4.8:
 
-1. Get the project source from the `lowtube-main` branch of [CotTolstoi/LowTube](https://github.com/CotTolstoi/LowTube/tree/lowtube-main).
-2. Run `SETUP.cmd`. It downloads and verifies the media and JavaScript runtime dependencies. Setup records the installed versions and SHA-256 digests in `tools/versions.json`. Setup builds the app from source when a prebuilt EXE is absent.
+1. Extract the Windows x64 release ZIP, or get the [project source](https://github.com/CotTolstoi/LowTube/tree/lowtube-main).
+2. Run `SETUP.cmd` for the Standard ZIP or source checkout. The Full ZIP already includes the runtime and can skip this step. Setup downloads and verifies the media and JavaScript runtime dependencies. Setup records the installed versions and SHA-256 digests in `tools/versions.json`. Setup builds the app from source when a prebuilt EXE is absent.
 3. Run `START.cmd`.
 
 The large third-party tools are not stored in this source tree. Setup needs an internet connection. User settings, cookies, sessions, history, and downloads are stored outside the project under `%LOCALAPPDATA%\LowTube`.
@@ -36,6 +36,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Run-Checks.ps1
 ```
 
 `Build-All.ps1` builds the four first-party executables together. `Run-Checks.ps1` builds and runs the automated checks; optional Lua checks are skipped if Lupa is unavailable. Real playback, audio output, GPU decoding, and older GPU drivers require separate Windows runtime validation.
+
+From a source checkout, build Standard and Full release ZIPs with Windows PowerShell 5.1:
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\scripts\Build-Release.ps1
+```
+
+The default output is `%TEMP%\LowTube-release-out`. Full packaging needs internet access for publisher-verified dependencies and checks the relocated bundle before publishing ZIPs, a SHA-256 manifest, and a JSON summary to the output folder.
 
 Useful launchers:
 

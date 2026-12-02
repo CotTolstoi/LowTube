@@ -1,4 +1,4 @@
-﻿param([switch]$Update,[switch]$YtDlpOnly,[switch]$Rebuild)
+﻿param([switch]$Update,[switch]$YtDlpOnly,[switch]$Rebuild,[switch]$BundleVulkan)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -188,7 +188,7 @@ function PrepareVulkan {
     # A system runtime can satisfy the loader dependency even with no Vulkan GPU.
     $system = [Environment]::GetFolderPath([Environment+SpecialFolder]::System)
     $systemDll = Join-Path $system 'vulkan-1.dll'
-    if ((Test-Path -LiteralPath $systemDll -PathType Leaf) -and (PeMachine $systemDll) -eq 0x8664) {
+    if (-not $BundleVulkan -and (Test-Path -LiteralPath $systemDll -PathType Leaf) -and (PeMachine $systemDll) -eq 0x8664) {
         Write-Host 'Vulkan loader: using installed x64 Windows runtime.'
         return $null
     }
@@ -252,7 +252,12 @@ try {
     if (-not [Environment]::Is64BitProcess) { throw 'Run SETUP.cmd using 64-bit Windows PowerShell.' }
     $framework = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction SilentlyContinue
     if (-not $framework -or $framework.Release -lt 528040) { throw 'Install .NET Framework 4.8 first: https://dotnet.microsoft.com/download/dotnet-framework/net48' }
-    if (Get-Process -Name LowTube -ErrorAction SilentlyContinue) { throw 'Close LowTube before installing or updating components.' }
+    $running = @(Get-Process -Name LowTube -ErrorAction SilentlyContinue)
+    if ($BundleVulkan) {
+        $clientPath = Join-Path $root 'LowTube.exe'
+        $running = @($running | Where-Object { -not $_.Path -or $_.Path -eq $clientPath })
+    }
+    if ($running.Count) { throw 'Close LowTube before installing or updating components.' }
     Write-Host 'LowTube setup. LowTube itself does not require administrator rights.'
     if ($YtDlpOnly) { Write-Host 'Updates the portable yt-dlp bundle and its matching dependencies.' }
     else { Write-Host 'Downloads the portable yt-dlp bundle, mpv, FFmpeg, 7-Zip and Node.js 22.' }
