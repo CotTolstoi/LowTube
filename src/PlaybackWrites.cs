@@ -1,8 +1,41 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace LowTube {
+    // Resume checkpoints are frequent. Watched snapshots are queued by the UI
+    // at completion or a playback boundary, and confirmed by the writer thread.
+    internal sealed class PlaybackCheckpoints {
+        readonly PlaybackWrites writes;
+        readonly string resumePath, watchedPath;
+        long revision, queued, persisted;
+
+        internal PlaybackCheckpoints(PlaybackWrites writes, string resumePath, string watchedPath) {
+            this.writes=writes;
+            this.resumePath=resumePath;
+            this.watchedPath=watchedPath;
+        }
+        internal void MarkWatchedDirty(){revision++;}
+        internal void SaveResume(IEnumerable<ResumePoint> points){
+            var snapshot=points.ToArray();
+            writes.Queue(resumePath,()=>Json.Save(resumePath,snapshot));
+        }
+        internal void FlushWatched(IEnumerable<WatchedVideo> videos){
+            long current=revision;
+            if(current==Interlocked.Read(ref queued) || current==Interlocked.Read(ref persisted))return;
+            var snapshot=videos.ToArray();
+            Interlocked.Exchange(ref queued,current);
+            writes.Queue(watchedPath,()=>{
+                try{
+                    Json.Save(watchedPath,snapshot.OrderByDescending(x=>x.Updated).Take(5000).ToList());
+                    Interlocked.Exchange(ref persisted,current);
+                }finally{Interlocked.CompareExchange(ref queued,0,current);}
+            });
+        }
+    }
+
     // MainForm hands off snapshots. Only one worker writes these files at a time.
     internal sealed class PlaybackWrites {
         readonly object gate=new object();

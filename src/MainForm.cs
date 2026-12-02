@@ -471,7 +471,7 @@ namespace LowTube {
                 trace.Event("stream resolution and background cleanup complete");
                 var info=await resolution;
                 if(!audio && settings.Fps30) Append(L.T("The 30 FPS limit can select 480p when higher quality is only available at 50/60 FPS. See Available formats."));
-                var media=Media.From(info,audio);await CapturePosition();
+                var media=Media.From(info,audio);await CapturePosition();FlushWatched();
                 double resume=settings.ResumePlayback?ResumeRules.Position(resumePoints,url,media.IsLive):0;
                 resumeSession="";CloseAudioWindow();status.Text=L.T("Starting mpv…");
                 info=await StreamOpenRecovery.Open(info,settings.AutoRecover,()=>backend.AlternatePlayback(info,audio),backend.CanRefreshPlayback?(Func<Task<Dictionary<string,object>>>)(()=>backend.RefreshPlayback(url,audio,info,ct,Append)):null,async refreshed=>{var next=Media.From(refreshed,audio);await player.Start(settings,next,audio,Append,next.IsLive?0:resume,false,1,trace,ct);if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}},()=>backend.InvalidateStreamCache(url),ct,()=>{trace.Event("stream open failed; trying alternate playback");Append(L.T("Stream opening failed. Trying another stream…"));});
@@ -546,7 +546,7 @@ namespace LowTube {
         }
         async void SyncPlayerMenu(){try{if(player.Running)await player.SyncMenu(settings,false);}catch(Exception){}}
         void CloseAudioWindow(){if(audioWindow!=null){var window=audioWindow;audioWindow=null;window.CloseForSwitch();}}
-        async void StopPlayer(){if(stoppingPlayer)return;stoppingPlayer=true;try{CancelPlaybackWork();await CapturePosition();await FlushPlayerSettings();resumeSession="";CloseAudioWindow();player.Stop();now.Text=L.T("Player stopped");await InvalidatePrepared();if(recovering)await recoveryTask;}finally{stoppingPlayer=false;}}
+        async void StopPlayer(){if(stoppingPlayer)return;stoppingPlayer=true;try{CancelPlaybackWork();await CapturePosition();FlushWatched();await FlushPlayerSettings();resumeSession="";CloseAudioWindow();player.Stop();now.Text=L.T("Player stopped");await InvalidatePrepared();if(recovering)await recoveryTask;}finally{stoppingPlayer=false;}}
         async Task Download(Video requested=null) {
             var selected=requested??SelectedVideo();if(selected!=null && selected.Kind=="playlist"){await Play(false);return;}
             await Work(L.T("Loading download options…"),async delegate(CancellationToken ct){
@@ -655,7 +655,7 @@ namespace LowTube {
                 var report=Ui.Button("Startup report",delegate{ShowReport(L.T("Startup report"),StartupTrace.Report());});flow.Controls.Add(report);
                 var fresh=Ui.Button("Clear stream cache",delegate{Backend.ClearMetadataCache();MessageBox.Show(form,L.T("Stream cache cleared. The next playback will fetch fresh metadata."));});flow.Controls.Add(fresh);
                 var update=new Button{Text=L.T("Update components (after closing LowTube)"),AutoSize=true};update.Click+=delegate{MessageBox.Show(form,L.T("Close LowTube and run SETUP.cmd again to update yt-dlp, mpv, FFmpeg, Node.js. Internet access is required."));};flow.Controls.Add(update);
-                var clear=new Button{Text=L.T("Clear local history"),AutoSize=true};clear.Click+=delegate{history.Clear();watched.Clear();resumePoints.Clear();SaveResume();SaveHistory();ShowVideos(history,L.T("Local history cleared"));};flow.Controls.Add(clear);
+                var clear=new Button{Text=L.T("Clear local history"),AutoSize=true};clear.Click+=delegate{history.Clear();if(watched.Count>0){watched.Clear();checkpoints.MarkWatchedDirty();}resumePoints.Clear();SaveResume();FlushWatched();SaveHistory();ShowVideos(history,L.T("Local history cleared"));};flow.Controls.Add(clear);
                 var help=new Button{Text=L.T("Open instructions"),AutoSize=true};help.Click+=delegate{Instructions.Open(form);};flow.Controls.Add(help);
                 var save=new Button{Text=L.T("Save"),AutoSize=true};save.Click+=delegate{try{string full=Path.GetFullPath(folder.Text.Trim());Directory.CreateDirectory(full);settings.DownloadFolder=full;buffer.Write(settings);settings.ResumePlayback=resumePlayback.Checked;settings.AutoRecover=autoRecover.Checked;settings.PreloadNext=preload.Checked;if(!settings.PreloadNext)CancelSelectedPreload();settings.DownloadLimitKiB=(int)downloadRate.Value;QueueChanged();settings.PageSize=(int)pageSizeInput.Value;settings.FeedPreset=feedPreset.SelectedIndex;nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);settings.Language=codes[language.SelectedIndex];settings.Theme=theme.SelectedIndex==1?"dark":"light";settings.DiscoveryTopic=topic.Text.Trim();settings.DiscoveryLanguage=LocalFeeds.LanguageCodes[recommendationLanguage.SelectedIndex];L.Set(settings.Language);Theme.Set(settings.Theme);SaveSettings();form.Close();}catch(Exception e){MessageBox.Show(form,e.Message);}};var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=45,Padding=new Padding(16,0,0,0)};footer.Controls.Add(save);form.Controls.Add(footer);form.AcceptButton=save;Ui.Attach(form);form.ShowDialog(this);
             }

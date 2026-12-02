@@ -17,6 +17,7 @@ namespace LowTube {
         Label notice;
         string resumeSession="";bool mediaLive,advancingQueue,queueCancelled,closePending,stoppingPlayer;
         PlaybackWrites playbackWrites;
+        PlaybackCheckpoints checkpoints;
         readonly System.Windows.Forms.Timer playerSettingsTimer=new System.Windows.Forms.Timer{Interval=750};
         void SchedulePlayerSettings(){playerSettingsTimer.Stop();playerSettingsTimer.Start();}
         async Task FlushPlayerSettings(){
@@ -31,6 +32,7 @@ namespace LowTube {
             playbackWrites=new PlaybackWrites(error=>{
                 if(!IsDisposed && IsHandleCreated)try{BeginInvoke(new Action(()=>Error(error)));}catch(InvalidOperationException){}
             });
+            checkpoints=new PlaybackCheckpoints(playbackWrites,ResumePath,WatchedPath);
             resumePoints=Json.Load(ResumePath,new List<ResumePoint>())??new List<ResumePoint>();
             watchQueue=QueueRules.Clean(Json.Load(QueuePath,new List<WatchEntry>()));
             downloads=new DownloadManager(Path.Combine(Paths.Data,"downloads.json"),()=>settings,Error);
@@ -83,17 +85,10 @@ namespace LowTube {
         async void OnPlayerStopped(){
             if(closing || closePending)return;
             CancelPlaybackWork();resumeSession="";CloseAudioWindow();now.Text=L.T("Player stopped");
-            await FlushPlayerSettings();await InvalidatePrepared();
+            FlushWatched();await FlushPlayerSettings();await InvalidatePrepared();
         }
-        void SaveResume(){
-            var resume=resumePoints.ToArray();
-            var watch=watched.Values.ToArray();
-            string resumePath=ResumePath, watchedPath=WatchedPath;
-            playbackWrites.Queue(resumePath,()=>{
-                Json.Save(resumePath,resume);
-                Json.Save(watchedPath,watch.OrderByDescending(x=>x.Updated).Take(5000).ToList());
-            });
-        }
+        void SaveResume(){checkpoints.SaveResume(resumePoints);}
+        void FlushWatched(){checkpoints.FlushWatched(watched.Values);}
         void SaveHistory(){
             var snapshot=history.Select(v=>v.Copy()).ToArray();
             string path=Path.Combine(Paths.Data,"history.json");
@@ -131,7 +126,7 @@ namespace LowTube {
             await Task.Run(()=>GuestExtractor.Shared.Shutdown());
             await CapturePosition();await FlushPlayerSettings();resumeSession="";closing=true;
             await startupRefreshTask;
-            SaveResume();await playbackWrites.Flush();
+            SaveResume();FlushWatched();await playbackWrites.Flush();
             try{await downloads.Shutdown();}catch(Exception){}
             SaveQueue();CloseAudioWindow();player.Dispose();await playbackWrites.Flush();
             Close();

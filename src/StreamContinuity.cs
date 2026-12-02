@@ -150,6 +150,7 @@ namespace LowTube {
         }
         void AdoptPrepared(string ticket){
             var item=prepared;if(item==null || item.Ticket!=ticket || closing || closePending || stoppingPlayer || player.Session!=ticket || !player.Running)return;
+            FlushWatched();
             waitingPrepared="";prepared=null;mediaTitle=item.Media.Title;mediaUrl=item.Entry.Video.Url;mediaAudio=item.Audio;mediaLive=item.Media.IsLive;
             latestPlayback.Clear();resumeSession=ticket;preloadAttempt="";recoveryBudget.Reset();stalledSince=DateTime.MinValue;
             watchQueue.Remove(item.Entry);SaveQueue();CloseAudioWindow();

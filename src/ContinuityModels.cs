@@ -6,17 +6,28 @@ using System.Text;
 using System.Text.RegularExpressions;
 namespace LowTube {
     public sealed class WatchedVideo { public string Key="";public double Position,Duration;public bool Complete;public long Updated; }
+    internal enum WatchedUpdate { Unchanged, Progress, Completed }
     public static class WatchedRules {
         public static double Fraction(WatchedVideo value){return value==null?0:value.Complete?1:value.Duration>0?Math.Max(0,Math.Min(1,value.Position/value.Duration)):0;}
         public static void Record(Dictionary<string,WatchedVideo> values,string url,double position,double duration,bool live,bool complete=false){
-            string key=ResumeRules.Key(url);if(live || key.Length==0 || Double.IsNaN(position) || Double.IsInfinity(position) || position<0 || Double.IsNaN(duration) || Double.IsInfinity(duration))return;
+            Update(values,url,position,duration,live,complete);
+        }
+        internal static WatchedUpdate Update(Dictionary<string,WatchedVideo> values,string url,double position,double duration,bool live,bool complete=false){
+            string key=ResumeRules.Key(url);
+            if(live || key.Length==0 || Double.IsNaN(position) || Double.IsInfinity(position) || position<0 ||
+                Double.IsNaN(duration) || Double.IsInfinity(duration))return WatchedUpdate.Unchanged;
             WatchedVideo previous;values.TryGetValue(key,out previous);
-            values[key]=new WatchedVideo{Key=key,Position=position,Duration=duration>0?duration:previous==null?0:previous.Duration,Complete=complete,Updated=DateTime.UtcNow.Ticks};
+            if(duration<=0)duration=previous==null?0:previous.Duration;
+            complete=complete || ResumeRules.AtEnd(position,duration);
+            if(previous!=null && previous.Position==position && previous.Duration==duration && previous.Complete==complete)
+                return WatchedUpdate.Unchanged;
+            values[key]=new WatchedVideo{Key=key,Position=position,Duration=duration,Complete=complete,Updated=DateTime.UtcNow.Ticks};
             if(values.Count>5000){
                 WatchedVideo oldest=null;
                 foreach(var value in values.Values)if(oldest==null || value.Updated<oldest.Updated)oldest=value;
                 values.Remove(oldest.Key);
             }
+            return complete && (previous==null || !previous.Complete)?WatchedUpdate.Completed:WatchedUpdate.Progress;
         }
     }
     public sealed class LocalPlaylist { public string Id=Guid.NewGuid().ToString("N"),Name="";public List<Video> Items=new List<Video>(); }

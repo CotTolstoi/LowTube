@@ -16,7 +16,8 @@ namespace LowTube {
             }
             return Regex.IsMatch(id,@"^[A-Za-z0-9_-]{11}$")?id:"";
         }
-        public static bool Usable(double position,double duration){return !Double.IsNaN(position) && !Double.IsInfinity(position) && position>=5 && (duration<=0 || position<duration-Math.Min(10,duration*0.02));}
+        internal static bool AtEnd(double position,double duration){return duration>0 && position>=duration-Math.Min(10,duration*0.02);}
+        public static bool Usable(double position,double duration){return !Double.IsNaN(position) && !Double.IsInfinity(position) && position>=5 && !AtEnd(position,duration) && !Double.IsNaN(duration);}
         public static void Record(List<ResumePoint> points,string url,string title,double position,double duration,bool live){
             string key=Key(url);if(key.Length==0 || live || Double.IsNaN(position) || Double.IsInfinity(position) || position<0)return;
             points.RemoveAll(p=>p==null || p.Key==key);

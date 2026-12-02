@@ -17,15 +17,29 @@ namespace LowTube {
         string LocalPlaylistsPath {get{return Path.Combine(Paths.Data,"local-playlists.json");}}
         void InitializeLibraryFeatures(FlowLayoutPanel nav){
             foreach(var p in Json.Load(WatchedPath,new List<WatchedVideo>())??new List<WatchedVideo>())if(p!=null && p.Key.Length==11)watched[p.Key]=p;
-            if(watched.Count==0)foreach(var p in resumePoints.Where(x=>x!=null))WatchedRules.Record(watched,"https://youtu.be/"+p.Key,p.Position,p.Duration,false);
+            if(watched.Count==0){
+                foreach(var p in resumePoints.Where(x=>x!=null))WatchedRules.Record(watched,"https://youtu.be/"+p.Key,p.Position,p.Duration,false);
+                if(watched.Count>0)checkpoints.MarkWatchedDirty();
+            }
             localPlaylists=LocalPlaylistRules.Clean(Json.Load(LocalPlaylistsPath,new List<LocalPlaylist>()));
             cards.WatchProgress=v=>{WatchedVideo progress;return watched.TryGetValue(ResumeRules.Key(v.Url),out progress)?WatchedRules.Fraction(progress):0;};
             cards.ContextRequested+=(v,point)=>ShowVideoContext(v,cards,point);
             videos.MouseUp+=(sender,e)=>{if(e.Button!=MouseButtons.Right)return;var hit=videos.GetItemAt(e.X,e.Y);if(hit==null)return;videos.SelectedItems.Clear();hit.Selected=true;ShowVideoContext(hit.Tag as Video,videos,e.Location);};
             var button=NavButton("Local playlists",OpenLocalPlaylists);locked.Remove(button);nav.Controls.Add(button);
         }
-        void RecordWatched(double pos,double duration,bool complete=false){WatchedRules.Record(watched,mediaUrl,pos,duration,mediaLive,complete);cards.Invalidate();}
-        void ClearWatched(Video video){watched.Remove(ResumeRules.Key(video.Url));resumePoints.RemoveAll(x=>x.Key==ResumeRules.Key(video.Url));SaveResume();cards.Invalidate();}
+        void RecordWatched(double pos,double duration,bool complete=false){
+            var change=WatchedRules.Update(watched,mediaUrl,pos,duration,mediaLive,complete);
+            if(change==WatchedUpdate.Unchanged)return;
+            checkpoints.MarkWatchedDirty();
+            if(change==WatchedUpdate.Completed)FlushWatched();
+            cards.Invalidate();
+        }
+        void ClearWatched(Video video){
+            var key=ResumeRules.Key(video.Url);
+            if(watched.Remove(key))checkpoints.MarkWatchedDirty();
+            resumePoints.RemoveAll(x=>x.Key==key);
+            SaveResume();FlushWatched();cards.Invalidate();
+        }
         void ShowVideoContext(Video video,Control owner,Point point){
             if(video==null)return;var menu=new ContextMenuStrip();
             Action<string,Action> item=(name,action)=>{var entry=menu.Items.Add(L.T(name));entry.Click+=delegate{try{action();}catch(Exception e){Error(e);}};};
