@@ -8,6 +8,7 @@ import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
@@ -56,7 +57,7 @@ class PlayServicesGoogleAuthGateway(
     private val resolutionLauncher: (suspend (IntentSender) -> AuthTokenResult)? = null,
 ) : GoogleAuthGateway {
     override suspend fun signIn(activityContext: Context?, filterByAuthorized: Boolean): GoogleSignInResult {
-        val webClientId = webClientIdProvider().trim()
+        val webClientId = normalizeGoogleWebClientId(webClientIdProvider())
         if (webClientId.isBlank()) {
             return GoogleSignInResult.Error(appContext.getString(R.string.account_oauth_not_configured))
         }
@@ -97,7 +98,7 @@ class PlayServicesGoogleAuthGateway(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            val message = if (webClientIdProvider().isBlank()) {
+            val message = if (normalizeGoogleWebClientId(webClientIdProvider()).isBlank()) {
                 appContext.getString(R.string.account_oauth_not_configured)
             } else {
                 accountAuthorizationError(appContext, failure)
@@ -200,6 +201,15 @@ class PlayServicesGoogleAuthGateway(
     }
 }
 
+internal fun normalizeGoogleWebClientId(raw: String): String {
+    var normalized = raw.trim()
+    val doubleSuffix = GOOGLE_CLIENT_ID_SUFFIX + GOOGLE_CLIENT_ID_SUFFIX
+    while (normalized.endsWith(doubleSuffix, ignoreCase = true)) {
+        normalized = normalized.dropLast(GOOGLE_CLIENT_ID_SUFFIX.length)
+    }
+    return normalized
+}
+
 internal fun accountAuthorizationError(context: Context, failure: Throwable): String {
     val apiFailure = findAuthorizationApiException(failure)
     return when (apiFailure?.statusCode) {
@@ -218,6 +228,17 @@ internal fun accountAuthorizationError(context: Context, failure: Throwable): St
                     else R.string.account_authorization_api_not_detected,
                 ),
             )
+        } else if (failure is GetCredentialException) {
+            val details = GoogleAuthorizationDiagnostics.collect(context)
+            val detail = failure.errorMessage?.toString().orEmpty()
+                .replace(Regex("[\\r\\n\\t]+"), " ")
+                .trim()
+                .take(MAX_CREDENTIAL_ERROR_DETAIL_LENGTH)
+            val errorType = failure::class.java.simpleName.ifBlank { "GetCredentialException" }
+            val detailPart = if (detail.isNotBlank()) ": $detail" else ""
+            context.getString(R.string.account_sign_in_failed) +
+                " ($errorType$detailPart; ${details.provider} ${details.providerVersion.ifBlank { "unknown" }}; " +
+                "pkg=${details.packageName}; sha1=${details.signingSha1})"
         } else {
             context.getString(R.string.account_sign_in_failed)
         }
@@ -259,3 +280,5 @@ internal fun googleAuthorizationCancelledMessage(context: Context, failure: Thro
 }
 
 private const val MAX_AUTHORIZATION_CAUSE_DEPTH = 8
+private const val GOOGLE_CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
+private const val MAX_CREDENTIAL_ERROR_DETAIL_LENGTH = 160

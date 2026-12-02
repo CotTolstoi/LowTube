@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -217,7 +218,9 @@ class AccountSessionController internal constructor(
     private val resolutionHandler: (suspend (AuthTokenResult.ResolutionRequired) -> AuthTokenResult)? = null,
 ) {
     private val stateMutex = Mutex()
+    private val storageMutex = Mutex()
     private val activeJobs = mutableMapOf<AccountOperationKey, Job>()
+    private var activeAuthJob: Job? = null
     @Volatile
     private var sessionGeneration: Long = 0L
 
@@ -225,8 +228,17 @@ class AccountSessionController internal constructor(
     val state: StateFlow<AccountSessionState>
 
     init {
-        val restoredBrowserSession = runCatching { browserSessionStore.load() }.getOrNull()
-        val restoredBrowserKey = restoredBrowserSession?.let { runCatching { it.libraryKey(nowSeconds()) }.getOrNull() }.orEmpty()
+        val now = nowSeconds()
+        val loadedBrowserSession = runCatching { browserSessionStore.load() }.getOrNull()
+        val loadedBrowserKey = loadedBrowserSession?.let { runCatching { it.libraryKey(now) }.getOrNull() }.orEmpty()
+        val hasValidBrowserSession = loadedBrowserSession != null &&
+            loadedBrowserKey.isNotBlank() &&
+            runCatching { loadedBrowserSession.isAuthenticated(now) }.getOrDefault(false)
+        if (loadedBrowserSession != null && !hasValidBrowserSession) {
+            runCatching { browserSessionStore.clear() }
+        }
+        val restoredBrowserSession = if (hasValidBrowserSession) loadedBrowserSession else null
+        val restoredBrowserKey = if (hasValidBrowserSession) loadedBrowserKey else ""
         val restoredEmail = preferencesStore.getString(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL)
         val restoredName = preferencesStore.getString(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_NAME)
         val restoredAvatar = GoogleProfileAvatarPolicy.validate(
@@ -260,8 +272,13 @@ class AccountSessionController internal constructor(
         get() = sessionGeneration
 
     suspend fun signInWithGoogle(activityContext: Context? = null): Result<GoogleAccountProfile> {
+        val callerJob = currentCoroutineContext()[Job]
+        var authJob: Job? = null
+        var requestGeneration = -1L
         val started = stateMutex.withLock {
             if (mutableState.value.googleSignInBusy) return@withLock false
+            requestGeneration = sessionGeneration
+            authJob = Job(callerJob).also { activeAuthJob = it }
             mutableState.value = mutableState.value.copy(
                 googleSignInBusy = true,
                 statusNotice = null,
@@ -272,25 +289,33 @@ class AccountSessionController internal constructor(
         if (!started) return Result.failure(IllegalStateException("Google sign-in is already in progress."))
         val strings = stringsProvider()
         return try {
-            val firstAttempt = authGateway.signIn(activityContext, filterByAuthorized = true)
-            val result = if (firstAttempt is GoogleSignInResult.NoCredential) {
-                authGateway.signIn(activityContext, filterByAuthorized = false)
-            } else {
-                firstAttempt
+            val result = withContext(authJob!!) {
+                val firstAttempt = authGateway.signIn(activityContext, filterByAuthorized = true)
+                if (firstAttempt is GoogleSignInResult.NoCredential) {
+                    authGateway.signIn(activityContext, filterByAuthorized = false)
+                } else {
+                    firstAttempt
+                }
             }
             when (result) {
                 is GoogleSignInResult.Success -> {
                     val validatedAvatar = GoogleProfileAvatarPolicy.validate(result.profile.pictureUrl)
                     val profile = result.profile.copy(pictureUrl = validatedAvatar)
                     stateMutex.withLock {
-                        val current = mutableState.value
-                        val accountChanged = current.googleEmail.isNotBlank() &&
-                            !current.googleEmail.equals(profile.email, ignoreCase = true)
-                        if (accountChanged) {
-                            cancelActiveOperationsLocked()
+                        if (sessionGeneration != requestGeneration) {
+                            return@withLock Result.failure(IllegalStateException("Sign-out interrupted the sign-in request."))
                         }
-                        preferencesStore.putAccountProfile(profile.displayName, profile.email, validatedAvatar)
-                        messageStore.save(strings.profileLocalNote)
+                        val current = mutableState.value
+                        val accountChanged = (current.googleEmail.isNotBlank() &&
+                            !current.googleEmail.equals(profile.email, ignoreCase = true)) ||
+                            (current.googleEmail.isBlank() && current.browserSessionConnected)
+                        if (accountChanged) {
+                            cancelActiveOperationsLocked(excludeJob = authJob)
+                        }
+                        storageMutex.withLock {
+                            preferencesStore.putAccountProfile(profile.displayName, profile.email, validatedAvatar)
+                            messageStore.save(strings.profileLocalNote)
+                        }
                         mutableState.value = mutableState.value.copy(
                             googleDisplayName = profile.displayName,
                             googleEmail = profile.email,
@@ -300,31 +325,35 @@ class AccountSessionController internal constructor(
                             authDiagnostics = null,
                             firstRunYouTubeMessage = if (accountChanged) "" else current.firstRunYouTubeMessage,
                         )
+                        Result.success(profile)
                     }
-                    Result.success(profile)
                 }
                 GoogleSignInResult.Cancelled -> {
-                    updateStatusNotice(strings.signInCancelled)
+                    updateStatusNoticeIfGeneration(requestGeneration, strings.signInCancelled)
                     Result.failure(IllegalStateException(strings.signInCancelled))
                 }
                 GoogleSignInResult.NoCredential -> {
-                    updateStatusNotice(strings.signInNoCredential)
+                    updateStatusNoticeIfGeneration(requestGeneration, strings.signInNoCredential)
                     Result.failure(IllegalStateException(strings.signInNoCredential))
                 }
                 is GoogleSignInResult.Error -> {
-                    updateStatusNotice(result.message, diagnostics = result.message)
+                    updateStatusNoticeIfGeneration(requestGeneration, result.message, diagnostics = result.message)
                     Result.failure(result.cause ?: IllegalStateException(result.message))
                 }
             }
         } catch (cancelled: CancellationException) {
-            stateMutex.withLock {
-                mutableState.value = mutableState.value.copy(googleSignInBusy = false)
-            }
-            throw cancelled
+            if (callerJob?.isCancelled == true) throw cancelled
+            Result.failure(IllegalStateException("Sign-out interrupted the sign-in request."))
         } finally {
-            stateMutex.withLock {
-                if (mutableState.value.googleSignInBusy) {
-                    mutableState.value = mutableState.value.copy(googleSignInBusy = false)
+            authJob?.cancel()
+            withContext(NonCancellable) {
+                stateMutex.withLock {
+                    if (activeAuthJob === authJob) {
+                        activeAuthJob = null
+                        if (mutableState.value.googleSignInBusy) {
+                            mutableState.value = mutableState.value.copy(googleSignInBusy = false)
+                        }
+                    }
                 }
             }
         }
@@ -334,8 +363,13 @@ class AccountSessionController internal constructor(
         if (uri == null && transferFile == null) {
             return Result.failure(IllegalArgumentException("No cookie source was provided."))
         }
+        val callerJob = currentCoroutineContext()[Job]
+        var authJob: Job? = null
+        var requestGeneration = -1L
         val started = stateMutex.withLock {
             if (mutableState.value.googleSignInBusy) return@withLock false
+            requestGeneration = sessionGeneration
+            authJob = Job(callerJob).also { activeAuthJob = it }
             mutableState.value = mutableState.value.copy(
                 googleSignInBusy = true,
                 statusNotice = null,
@@ -348,60 +382,99 @@ class AccountSessionController internal constructor(
         var failureMessage = strings.browserSessionFileFailed
         var importSucceeded = false
         return try {
-            val session = withContext(ioDispatcher) {
-                transferFile?.let(browserSessionStore::read) ?: browserSessionStore.read(requireNotNull(uri))
+            withContext(authJob!!) {
+                val session = withContext(ioDispatcher) {
+                    transferFile?.let(browserSessionStore::read) ?: browserSessionStore.read(requireNotNull(uri))
+                }
+                failureMessage = strings.browserSessionVerifyFailed
+                val accepted = accountHistoryRepo.verify(session)
+                if (!accepted) throw IllegalStateException(strings.browserSessionVerifyFailed)
+                failureMessage = strings.browserSessionStoreFailed
+                val result = applyVerifiedBrowserSession(
+                    session = session,
+                    transferFileRemoved = transferFile?.let(::deleteTransferFile) ?: true,
+                    requestGeneration = requestGeneration,
+                    excludeJob = authJob,
+                )
+                importSucceeded = result.isSuccess
+                result
             }
-            failureMessage = strings.browserSessionVerifyFailed
-            val accepted = accountHistoryRepo.verify(session)
-            if (!accepted) throw IllegalStateException(strings.browserSessionVerifyFailed)
-            failureMessage = strings.browserSessionStoreFailed
-            val result = applyVerifiedBrowserSession(session, transferFileRemoved = transferFile?.let(::deleteTransferFile) ?: true)
-            importSucceeded = true
-            result
         } catch (cancelled: CancellationException) {
-            throw cancelled
+            if (callerJob?.isCancelled == true) throw cancelled
+            Result.failure(IllegalStateException("Sign-out interrupted the browser session import."))
         } catch (failure: Exception) {
             val message = failureMessage
-            updateStatusNotice(message, diagnostics = failure.message)
+            updateStatusNoticeIfGeneration(requestGeneration, message, diagnostics = failure.message)
             Result.failure(failure)
         } finally {
-            if (transferFile != null && !importSucceeded) {
-                val removed = deleteTransferFile(transferFile)
-                if (!removed) {
-                    stateMutex.withLock {
-                        val existing = mutableState.value.statusNotice.orEmpty()
-                        val combined = if (existing.isBlank()) strings.browserSessionTransferWarning else "$existing\n${strings.browserSessionTransferWarning}"
-                        messageStore.save(combined)
-                        mutableState.value = mutableState.value.copy(statusNotice = combined)
+            authJob?.cancel()
+            withContext(NonCancellable) {
+                if (transferFile != null && !importSucceeded) {
+                    val removed = deleteTransferFile(transferFile)
+                    if (!removed) {
+                        stateMutex.withLock {
+                            if (sessionGeneration == requestGeneration) {
+                                val existing = mutableState.value.statusNotice.orEmpty()
+                                val combined = if (existing.isBlank()) strings.browserSessionTransferWarning else "$existing\n${strings.browserSessionTransferWarning}"
+                                storageMutex.withLock { messageStore.save(combined) }
+                                mutableState.value = mutableState.value.copy(statusNotice = combined)
+                            }
+                        }
                     }
                 }
-            }
-            stateMutex.withLock {
-                mutableState.value = mutableState.value.copy(googleSignInBusy = false)
+                stateMutex.withLock {
+                    if (activeAuthJob === authJob) {
+                        activeAuthJob = null
+                        if (mutableState.value.googleSignInBusy) {
+                            mutableState.value = mutableState.value.copy(googleSignInBusy = false)
+                        }
+                    }
+                }
             }
         }
     }
 
     internal suspend fun importBrowserSession(session: YouTubeBrowserSession): Result<String> {
         val strings = stringsProvider()
+        val callerJob = currentCoroutineContext()[Job]
+        var authJob: Job? = null
+        var requestGeneration = -1L
         val started = stateMutex.withLock {
             if (mutableState.value.googleSignInBusy) return@withLock false
+            requestGeneration = sessionGeneration
+            authJob = Job(callerJob).also { activeAuthJob = it }
             mutableState.value = mutableState.value.copy(googleSignInBusy = true, statusNotice = null, authDiagnostics = null)
             true
         }
         if (!started) return Result.failure(IllegalStateException("Another sign-in or import is already in progress."))
         return try {
-            val accepted = accountHistoryRepo.verify(session)
-            if (!accepted) throw IllegalStateException(strings.browserSessionVerifyFailed)
-            applyVerifiedBrowserSession(session, transferFileRemoved = true)
+            withContext(authJob!!) {
+                val accepted = accountHistoryRepo.verify(session)
+                if (!accepted) throw IllegalStateException(strings.browserSessionVerifyFailed)
+                applyVerifiedBrowserSession(
+                    session = session,
+                    transferFileRemoved = true,
+                    requestGeneration = requestGeneration,
+                    excludeJob = authJob,
+                )
+            }
         } catch (cancelled: CancellationException) {
-            throw cancelled
+            if (callerJob?.isCancelled == true) throw cancelled
+            Result.failure(IllegalStateException("Sign-out interrupted the browser session import."))
         } catch (failure: Exception) {
-            updateStatusNotice(strings.browserSessionVerifyFailed, diagnostics = failure.message)
+            updateStatusNoticeIfGeneration(requestGeneration, strings.browserSessionVerifyFailed, diagnostics = failure.message)
             Result.failure(failure)
         } finally {
-            stateMutex.withLock {
-                mutableState.value = mutableState.value.copy(googleSignInBusy = false)
+            authJob?.cancel()
+            withContext(NonCancellable) {
+                stateMutex.withLock {
+                    if (activeAuthJob === authJob) {
+                        activeAuthJob = null
+                        if (mutableState.value.googleSignInBusy) {
+                            mutableState.value = mutableState.value.copy(googleSignInBusy = false)
+                        }
+                    }
+                }
             }
         }
     }
@@ -409,21 +482,32 @@ class AccountSessionController internal constructor(
     private suspend fun applyVerifiedBrowserSession(
         session: YouTubeBrowserSession,
         transferFileRemoved: Boolean,
+        requestGeneration: Long,
+        excludeJob: Job? = null,
     ): Result<String> {
         val strings = stringsProvider()
-        withContext(ioDispatcher) { browserSessionStore.save(session) }
         val importedLibraryKey = session.libraryKey(nowSeconds())
-        var previousBrowserKeyToClear = ""
         val notice = if (transferFileRemoved) strings.browserSessionConnected else strings.browserSessionConnectedTransferRemains
-        stateMutex.withLock {
+        val applied = stateMutex.withLock {
+            if (sessionGeneration != requestGeneration) {
+                return@withLock false
+            }
             val current = mutableState.value
-            if (current.browserLibraryKey.isNotBlank() && current.browserLibraryKey != importedLibraryKey) {
-                previousBrowserKeyToClear = current.browserLibraryKey
-                if (current.googleEmail.isBlank()) {
-                    cancelActiveOperationsLocked()
+            val previousBrowserKeyToClear = current.browserLibraryKey
+                .takeIf { it.isNotBlank() && it != importedLibraryKey }
+                .orEmpty()
+            withContext(ioDispatcher + NonCancellable) {
+                storageMutex.withLock {
+                    browserSessionStore.save(session)
+                    if (previousBrowserKeyToClear.isNotBlank()) {
+                        runCatching { libraryRepo.clearYouTubeAccountSubscriptions(previousBrowserKeyToClear) }
+                    }
+                    messageStore.save(notice)
                 }
             }
-            messageStore.save(notice)
+            if (previousBrowserKeyToClear.isNotBlank() && current.googleEmail.isBlank()) {
+                cancelActiveOperationsLocked(excludeJob = excludeJob)
+            }
             mutableState.value = current.copy(
                 browserSessionConnected = true,
                 browserSessionLabel = strings.browserSessionName,
@@ -432,11 +516,10 @@ class AccountSessionController internal constructor(
                 statusNotice = notice,
                 authDiagnostics = null,
             )
+            true
         }
-        if (previousBrowserKeyToClear.isNotBlank()) {
-            withContext(ioDispatcher) {
-                runCatching { libraryRepo.clearYouTubeAccountSubscriptions(previousBrowserKeyToClear) }
-            }
+        if (!applied) {
+            return Result.failure(IllegalStateException("Sign-out interrupted the browser session import."))
         }
         return Result.success(importedLibraryKey)
     }
@@ -456,14 +539,18 @@ class AccountSessionController internal constructor(
             mutableState.value = AccountSessionState(
                 googleSignInConfigured = current.googleSignInConfigured,
             )
+            withContext(ioDispatcher + NonCancellable) {
+                storageMutex.withLock {
+                    runCatching { browserSessionStore.clear() }
+                    runCatching { messageStore.save("") }
+                    runCatching { preferencesStore.clearAccountProfile() }
+                    keysToClear.forEach { key ->
+                        runCatching { libraryRepo.clearYouTubeAccountSubscriptions(key) }
+                    }
+                }
+            }
         }
         withContext(ioDispatcher) {
-            runCatching { browserSessionStore.clear() }
-            runCatching { messageStore.save("") }
-            runCatching { preferencesStore.clearAccountProfile() }
-            keysToClear.forEach { key ->
-                runCatching { libraryRepo.clearYouTubeAccountSubscriptions(key) }
-            }
             runCatching { authGateway.signOut(emailToRevoke) }
         }
     }
@@ -475,6 +562,7 @@ class AccountSessionController internal constructor(
         operationKey = AccountOperationKey.HOME,
         googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_READONLY_SCOPE,
         requireIdentityMessage = "Sign in with Google or import a YouTube browser session for personalized Home.",
+        preferBrowser = true,
         googleBlock = { token -> accountHistoryRepo.home(token, pageToken, language) },
         browserBlock = { session -> accountHistoryRepo.home(session, pageToken, language) },
     )
@@ -485,11 +573,14 @@ class AccountSessionController internal constructor(
         operationKey = AccountOperationKey.SUBSCRIPTIONS,
         googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_READONLY_SCOPE,
         requireIdentityMessage = "Sign in with Google or import a YouTube browser session before syncing subscriptions.",
+        preferBrowser = true,
         googleBlock = { token -> dataApiRepo.subscriptions(token) },
         browserBlock = { session -> accountHistoryRepo.subscriptions(session, language) },
         onSuccessLocked = { ownerKey, subscriptions ->
             withContext(ioDispatcher) {
-                libraryRepo.replaceYouTubeAccountSubscriptions(ownerKey, subscriptions)
+                storageMutex.withLock {
+                    libraryRepo.replaceYouTubeAccountSubscriptions(ownerKey, subscriptions)
+                }
             }
         },
     )
@@ -503,11 +594,14 @@ class AccountSessionController internal constructor(
         operationKey = AccountOperationKey.SUBSCRIPTIONS,
         googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_MANAGE_SCOPE,
         requireIdentityMessage = "Sign in with Google or import a YouTube browser session before changing subscriptions.",
+        preferBrowser = true,
         googleBlock = { token -> dataApiRepo.setSubscription(token, channelId, subscribe) },
         browserBlock = { session -> accountHistoryRepo.changeSubscription(session, channelId, subscribe, language) },
         onSuccessLocked = { ownerKey, _ ->
             withContext(ioDispatcher) {
-                libraryRepo.setYouTubeAccountSubscription(ownerKey, channelId, title.ifBlank { channelId }, subscribe)
+                storageMutex.withLock {
+                    libraryRepo.setYouTubeAccountSubscription(ownerKey, channelId, title.ifBlank { channelId }, subscribe)
+                }
             }
         },
     )
@@ -518,6 +612,7 @@ class AccountSessionController internal constructor(
         operationKey = AccountOperationKey.PLAYLISTS,
         googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_READONLY_SCOPE,
         requireIdentityMessage = "Sign in with Google or import an active YouTube browser session to read playlists.",
+        preferBrowser = true,
         googleBlock = { token -> dataApiRepo.userPlaylists(token) },
         browserBlock = { session -> accountHistoryRepo.playlists(session, language) },
     )
@@ -529,57 +624,97 @@ class AccountSessionController internal constructor(
         operationKey = AccountOperationKey.PLAYLISTS,
         googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_READONLY_SCOPE,
         requireIdentityMessage = "Sign in with Google or import an active YouTube browser session to read playlists.",
+        preferBrowser = true,
         googleBlock = { token -> dataApiRepo.playlistVideos(token, playlistId) },
         browserBlock = { session -> accountHistoryRepo.playlistVideos(session, playlistId, language) },
     )
 
-    suspend fun createPlaylist(title: String): Result<YouTubePlaylist> = runGoogleOnlyOperation(
-        operationKey = AccountOperationKey.PLAYLISTS,
-        googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_MANAGE_SCOPE,
-        requireGoogleMessage = "Sign in with Google before creating a YouTube playlist.",
-    ) { token -> dataApiRepo.createPrivatePlaylist(token, title) }
-
-    suspend fun renamePlaylist(playlist: YouTubePlaylist, title: String): Result<YouTubePlaylist> = runGoogleOnlyOperation(
-        operationKey = AccountOperationKey.PLAYLISTS,
-        googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_MANAGE_SCOPE,
-        requireGoogleMessage = "Sign in with Google before renaming a YouTube playlist.",
-    ) { token -> dataApiRepo.renamePlaylist(token, playlist, title) }
-
-    suspend fun setPlaylistPrivacy(playlist: YouTubePlaylist, privacyStatus: String): Result<YouTubePlaylist> =
-        runGoogleOnlyOperation(
+    suspend fun createPlaylist(title: String, language: String = languageProvider()): Result<YouTubePlaylist> =
+        runAccountOperation(
             operationKey = AccountOperationKey.PLAYLISTS,
             googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_MANAGE_SCOPE,
-            requireGoogleMessage = "Sign in with Google before changing a YouTube playlist's visibility.",
-        ) { token -> dataApiRepo.setPlaylistPrivacy(token, playlist, privacyStatus) }
+            requireIdentityMessage = "Sign in to YouTube with a browser session before creating a YouTube playlist.",
+            preferBrowser = true,
+            googleBlock = { token -> dataApiRepo.createPrivatePlaylist(token, title) },
+            browserBlock = { session -> accountHistoryRepo.createPlaylist(session, title, language) },
+        )
 
-    suspend fun deletePlaylist(playlistId: String): Result<Unit> = runGoogleOnlyOperation(
+    suspend fun renamePlaylist(
+        playlist: YouTubePlaylist,
+        title: String,
+        language: String = languageProvider(),
+    ): Result<YouTubePlaylist> = runAccountOperation(
         operationKey = AccountOperationKey.PLAYLISTS,
         googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_MANAGE_SCOPE,
-        requireGoogleMessage = "Sign in with Google before deleting a YouTube playlist.",
-    ) { token -> dataApiRepo.deletePlaylist(token, playlistId) }
+        requireIdentityMessage = "Sign in to YouTube with a browser session before renaming a YouTube playlist.",
+        preferBrowser = true,
+        googleBlock = { token -> dataApiRepo.renamePlaylist(token, playlist, title) },
+        browserBlock = { session -> accountHistoryRepo.renamePlaylist(session, playlist, title, language) },
+    )
 
-    suspend fun addToPlaylist(playlistId: String, videoId: String): Result<Unit> = runGoogleOnlyOperation(
+    suspend fun setPlaylistPrivacy(
+        playlist: YouTubePlaylist,
+        privacyStatus: String,
+        language: String = languageProvider(),
+    ): Result<YouTubePlaylist> = runAccountOperation(
         operationKey = AccountOperationKey.PLAYLISTS,
         googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_MANAGE_SCOPE,
-        requireGoogleMessage = "Sign in with Google before changing a YouTube playlist.",
-    ) { token -> dataApiRepo.addVideoToPlaylist(token, playlistId, videoId) }
+        requireIdentityMessage = "Sign in to YouTube with a browser session before changing a YouTube playlist's visibility.",
+        preferBrowser = true,
+        googleBlock = { token -> dataApiRepo.setPlaylistPrivacy(token, playlist, privacyStatus) },
+        browserBlock = { session -> accountHistoryRepo.setPlaylistPrivacy(session, playlist, privacyStatus, language) },
+    )
 
-    suspend fun removeFromPlaylist(playlistId: String, playlistItemId: String): Result<Unit> = runGoogleOnlyOperation(
+    suspend fun deletePlaylist(playlistId: String, language: String = languageProvider()): Result<Unit> =
+        runAccountOperation(
+            operationKey = AccountOperationKey.PLAYLISTS,
+            googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_MANAGE_SCOPE,
+            requireIdentityMessage = "Sign in to YouTube with a browser session before deleting a YouTube playlist.",
+            preferBrowser = true,
+            googleBlock = { token -> dataApiRepo.deletePlaylist(token, playlistId) },
+            browserBlock = { session -> accountHistoryRepo.deletePlaylist(session, playlistId, language) },
+        )
+
+    suspend fun addToPlaylist(
+        playlistId: String,
+        videoId: String,
+        language: String = languageProvider(),
+    ): Result<Unit> = runAccountOperation(
         operationKey = AccountOperationKey.PLAYLISTS,
         googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_MANAGE_SCOPE,
-        requireGoogleMessage = "Sign in with Google before removing an item from a YouTube playlist.",
-    ) { token -> dataApiRepo.removePlaylistItem(token, playlistId, playlistItemId) }
+        requireIdentityMessage = "Sign in to YouTube with a browser session before changing a YouTube playlist.",
+        preferBrowser = true,
+        googleBlock = { token -> dataApiRepo.addVideoToPlaylist(token, playlistId, videoId) },
+        browserBlock = { session -> accountHistoryRepo.addToPlaylist(session, playlistId, videoId, language) },
+    )
+
+    suspend fun removeFromPlaylist(
+        playlistId: String,
+        playlistItemId: String,
+        language: String = languageProvider(),
+    ): Result<Unit> = runAccountOperation(
+        operationKey = AccountOperationKey.PLAYLISTS,
+        googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_MANAGE_SCOPE,
+        requireIdentityMessage = "Sign in to YouTube with a browser session before removing an item from a YouTube playlist.",
+        preferBrowser = true,
+        googleBlock = { token -> dataApiRepo.removePlaylistItem(token, playlistId, playlistItemId) },
+        browserBlock = { session -> accountHistoryRepo.removeFromPlaylist(session, playlistId, playlistItemId, language) },
+    )
 
     suspend fun movePlaylistItem(
         playlistId: String,
         playlistItemId: String,
         videoId: String,
         newPosition: Int,
-    ): Result<Unit> = runGoogleOnlyOperation(
+        language: String = languageProvider(),
+    ): Result<Unit> = runAccountOperation(
         operationKey = AccountOperationKey.PLAYLISTS,
         googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_MANAGE_SCOPE,
-        requireGoogleMessage = "Sign in with Google before reordering a YouTube playlist.",
-    ) { token -> dataApiRepo.movePlaylistItem(token, playlistId, playlistItemId, videoId, newPosition) }
+        requireIdentityMessage = "Sign in to YouTube with a browser session before reordering a YouTube playlist.",
+        preferBrowser = true,
+        googleBlock = { token -> dataApiRepo.movePlaylistItem(token, playlistId, playlistItemId, videoId, newPosition) },
+        browserBlock = { session -> accountHistoryRepo.movePlaylistItem(session, playlistId, playlistItemId, videoId, newPosition, language) },
+    )
 
     suspend fun loadWatchLater(
         pageToken: String? = null,
@@ -605,6 +740,7 @@ class AccountSessionController internal constructor(
         operationKey = AccountOperationKey.PLAYLISTS,
         googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_READONLY_SCOPE,
         requireIdentityMessage = "Sign in with Google or import a YouTube browser session to read Liked videos.",
+        preferBrowser = true,
         googleBlock = { token -> dataApiRepo.likedVideos(token, pageToken) },
         browserBlock = { session -> accountHistoryRepo.likedVideos(session, pageToken, language) },
     )
@@ -616,6 +752,7 @@ class AccountSessionController internal constructor(
         operationKey = AccountOperationKey.HISTORY,
         googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_READONLY_SCOPE,
         requireIdentityMessage = "Connect a Google account or import an active YouTube browser session.",
+        preferBrowser = true,
         googleBlock = { token -> accountHistoryRepo.page(token, pageToken, language) },
         browserBlock = { session -> accountHistoryRepo.page(session, pageToken, language) },
     )
@@ -628,23 +765,37 @@ class AccountSessionController internal constructor(
         operationKey = AccountOperationKey.RATE,
         googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_MANAGE_SCOPE,
         requireIdentityMessage = "Sign in with Google or import an active YouTube browser session before rating videos.",
+        preferBrowser = true,
         googleBlock = { token -> dataApiRepo.rateVideo(token, videoId, rating) },
         browserBlock = { session -> accountHistoryRepo.rateVideo(session, videoId, rating, language) },
     )
 
-    suspend fun postComment(videoId: String, channelId: String, text: String): Result<Unit> =
-        runGoogleOnlyOperation(
-            operationKey = AccountOperationKey.COMMENT,
-            googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_COMMENT_SCOPE,
-            requireGoogleMessage = "Sign in with Google before commenting.",
-        ) { token -> dataApiRepo.postVideoComment(token, videoId, channelId, text) }
+    suspend fun postComment(
+        videoId: String,
+        channelId: String,
+        text: String,
+        language: String = languageProvider(),
+    ): Result<Unit> = runAccountOperation(
+        operationKey = AccountOperationKey.COMMENT,
+        googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_COMMENT_SCOPE,
+        requireIdentityMessage = "Sign in to YouTube with a browser session before commenting.",
+        preferBrowser = true,
+        googleBlock = { token -> dataApiRepo.postVideoComment(token, videoId, channelId, text) },
+        browserBlock = { session -> accountHistoryRepo.postComment(session, videoId, text, language) },
+    )
 
-    suspend fun postReply(parentId: String, text: String): Result<Unit> =
-        runGoogleOnlyOperation(
-            operationKey = AccountOperationKey.COMMENT,
-            googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_COMMENT_SCOPE,
-            requireGoogleMessage = "Sign in with Google before replying.",
-        ) { token -> dataApiRepo.postCommentReply(token, parentId, text) }
+    suspend fun postReply(
+        parentId: String,
+        text: String,
+        language: String = languageProvider(),
+    ): Result<Unit> = runAccountOperation(
+        operationKey = AccountOperationKey.COMMENT,
+        googleScope = PlayServicesGoogleAuthGateway.YOUTUBE_COMMENT_SCOPE,
+        requireIdentityMessage = "Sign in to YouTube with a browser session before replying.",
+        preferBrowser = true,
+        googleBlock = { token -> dataApiRepo.postCommentReply(token, parentId, text) },
+        browserBlock = { session -> accountHistoryRepo.postReply(session, parentId, text, language) },
+    )
 
     suspend fun expireBrowserSessionIfRejected(expectedLibraryKey: String, failure: Throwable?) {
         expireBrowserSessionIfRejectedInternal(expectedLibraryKey, failure, excludeJob = null)
@@ -657,14 +808,12 @@ class AccountSessionController internal constructor(
     ) {
         if (failure !is YouTubeBrowserSessionExpiredException) return
         val strings = stringsProvider()
-        var cleared = false
         stateMutex.withLock {
             val current = mutableState.value
             if (current.browserSessionConnected && current.googleEmail.isBlank() &&
                 current.browserLibraryKey == expectedLibraryKey
             ) {
                 cancelActiveOperationsLocked(excludeJob = excludeJob)
-                messageStore.save(strings.browserSessionExpired)
                 mutableState.value = current.copy(
                     browserSessionConnected = false,
                     browserSessionLabel = "",
@@ -672,11 +821,13 @@ class AccountSessionController internal constructor(
                     googleDisplayName = "",
                     statusNotice = strings.browserSessionExpired,
                 )
-                cleared = true
+                withContext(ioDispatcher + NonCancellable) {
+                    storageMutex.withLock {
+                        runCatching { browserSessionStore.clear() }
+                        runCatching { messageStore.save(strings.browserSessionExpired) }
+                    }
+                }
             }
-        }
-        if (cleared) {
-            withContext(ioDispatcher) { runCatching { browserSessionStore.clear() } }
         }
     }
 
@@ -689,7 +840,7 @@ class AccountSessionController internal constructor(
     }
 
     internal suspend fun reportBrowserImportFailed() {
-        updateStatusNotice(stringsProvider().browserSessionImportFailed)
+        updateStatusNoticeIfGeneration(sessionGeneration, stringsProvider().browserSessionImportFailed)
     }
 
     private suspend fun <T> runGoogleOnlyOperation(
@@ -725,6 +876,7 @@ class AccountSessionController internal constructor(
         requireIdentityMessage: String,
         googleOnly: Boolean = false,
         browserOnly: Boolean = false,
+        preferBrowser: Boolean = false,
         googleBlock: suspend (String) -> T,
         browserBlock: suspend (YouTubeBrowserSession) -> T,
         onSuccessLocked: (suspend (ownerKey: String, value: T) -> Unit)? = null,
@@ -746,6 +898,7 @@ class AccountSessionController internal constructor(
             useGoogle = when {
                 browserOnly -> false
                 googleOnly -> hasGoogle
+                preferBrowser && hasBrowser -> false
                 hasGoogle -> true
                 else -> false
             }
@@ -791,7 +944,9 @@ class AccountSessionController internal constructor(
                         }
                     } else {
                         val result = runCatching {
-                            val session = withContext(ioDispatcher) { browserSessionStore.load() }
+                            val session = withContext(ioDispatcher) {
+                                storageMutex.withLock { browserSessionStore.load() }
+                            }
                                 ?: throw YouTubeBrowserSessionExpiredException()
                             if (session.libraryKey(nowSeconds()) != expectedOwnerKey) {
                                 throw IllegalStateException("The imported YouTube session changed. Try again.")
@@ -817,8 +972,10 @@ class AccountSessionController internal constructor(
             }
 
             return stateMutex.withLock {
-                val stillValid = sessionGeneration == requestGeneration &&
-                    mutableState.value.activeLibraryAccountKey.equals(expectedOwnerKey, ignoreCase = true)
+                val stillValid = sessionGeneration == requestGeneration && (
+                    if (useGoogle) mutableState.value.googleEmail.equals(expectedOwnerKey, ignoreCase = true)
+                    else mutableState.value.browserSessionConnected && mutableState.value.browserLibraryKey == expectedOwnerKey
+                )
                 if (!stillValid) {
                     Result.failure(IllegalStateException("The YouTube account changed before the request finished."))
                 } else {
@@ -830,14 +987,16 @@ class AccountSessionController internal constructor(
             }
         } finally {
             opJob.cancel()
-            stateMutex.withLock {
-                if (activeJobs[operationKey] === opJob) {
-                    activeJobs.remove(operationKey)
-                }
-                if (sessionGeneration == requestGeneration) {
-                    mutableState.value = mutableState.value.copy(
-                        activeOperations = mutableState.value.activeOperations - operationKey,
-                    )
+            withContext(NonCancellable) {
+                stateMutex.withLock {
+                    if (activeJobs[operationKey] === opJob) {
+                        activeJobs.remove(operationKey)
+                    }
+                    if (sessionGeneration == requestGeneration) {
+                        mutableState.value = mutableState.value.copy(
+                            activeOperations = mutableState.value.activeOperations - operationKey,
+                        )
+                    }
                 }
             }
         }
@@ -851,9 +1010,14 @@ class AccountSessionController internal constructor(
             ?: AuthTokenResult.Cancelled("YouTube permission resolution is unavailable.")
     }
 
-    private suspend fun updateStatusNotice(message: String, diagnostics: String? = null) {
+    private suspend fun updateStatusNoticeIfGeneration(
+        requestGeneration: Long,
+        message: String,
+        diagnostics: String? = null,
+    ) {
         stateMutex.withLock {
-            messageStore.save(message)
+            if (sessionGeneration != requestGeneration) return
+            storageMutex.withLock { messageStore.save(message) }
             mutableState.value = mutableState.value.copy(
                 statusNotice = message.takeIf(String::isNotBlank),
                 authDiagnostics = diagnostics ?: mutableState.value.authDiagnostics,
@@ -863,6 +1027,10 @@ class AccountSessionController internal constructor(
 
     private fun cancelActiveOperationsLocked(excludeJob: Job? = null) {
         sessionGeneration++
+        if (activeAuthJob !== excludeJob) {
+            activeAuthJob?.cancel()
+            activeAuthJob = null
+        }
         activeJobs.values.forEach { job ->
             if (job !== excludeJob) job.cancel()
         }
@@ -890,6 +1058,11 @@ class AccountSessionController internal constructor(
             val prefsStore = dependencies?.preferencesStore ?: SharedPreferencesAccountPreferencesStore(preferences)
             val msgStore = dependencies?.messageStore ?: GoogleAccountMessageStore(appContext)
             val browserStore = dependencies?.browserSessionStore ?: YouTubeBrowserSessionStore(appContext)
+            if (dependencies == null &&
+                prefsStore.getString(SharedPreferencesAccountPreferencesStore.KEY_ACCOUNT_EMAIL).isNotBlank()
+            ) {
+                prefsStore.clearAccountProfile()
+            }
             val authGateway = dependencies?.authGateway ?: PlayServicesGoogleAuthGateway(
                 appContext = appContext,
                 currentAccountEmailProvider = {
@@ -898,8 +1071,7 @@ class AccountSessionController internal constructor(
                 revokeAccessToken = { token -> dataApi.revokeAccess(token) },
                 resolutionLauncher = resolutionLauncher,
             )
-            val configured = dependencies?.googleSignInConfigured
-                ?: appContext.resources.getBoolean(R.bool.google_sign_in_configured)
+            val configured = dependencies?.googleSignInConfigured ?: false
             return AccountSessionController(
                 authGateway = authGateway,
                 dataApiRepo = dataApi,

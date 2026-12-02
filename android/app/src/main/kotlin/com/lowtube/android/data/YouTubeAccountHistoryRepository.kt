@@ -1,5 +1,6 @@
 package com.lowtube.android.data
 
+import com.lowtube.android.model.YouTubePlaylist
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -25,6 +26,18 @@ internal class YouTubeAccountHistoryRepository(
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     @Volatile private var cachedConfiguration: Configuration? = null
+    private val sessionConfigurations = object : LinkedHashMap<String, Configuration>(MAX_SESSION_CONFIGURATIONS + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Configuration>?): Boolean =
+            size > MAX_SESSION_CONFIGURATIONS
+    }
+
+    private fun invalidateSessionConfiguration(session: YouTubeBrowserSession?) {
+        session ?: return
+        val keyPrefix = runCatching { session.libraryKey(nowSeconds()) + "|" }.getOrNull() ?: return
+        synchronized(sessionConfigurations) {
+            sessionConfigurations.keys.removeAll { it.startsWith(keyPrefix) }
+        }
+    }
 
     private fun nowSeconds(): Long = nowMs() / 1000L
 
@@ -219,8 +232,8 @@ internal class YouTubeAccountHistoryRepository(
             }
             val content = readBounded(responseBody.byteStream(), MAX_MUTATION_RESPONSE_BYTES)
             if (content.isNotBlank()) {
-                val root = runCatching { JSONObject(content) }.getOrElse {
-                    throw IOException("YouTube returned an invalid subscription response.")
+                val root = runCatching { JSONObject(content) }.getOrElse { error ->
+                    throw IOException("YouTube returned an invalid subscription response.", error)
                 }
                 if (root.has("error")) throw IOException("YouTube rejected the subscription change.")
             }
@@ -276,8 +289,8 @@ internal class YouTubeAccountHistoryRepository(
                 }
                 val content = readBounded(responseBody.byteStream(), MAX_MUTATION_RESPONSE_BYTES)
                 if (content.isNotBlank()) {
-                    val root = runCatching { JSONObject(content) }.getOrElse {
-                        throw IOException("YouTube returned an invalid playlist response.")
+                    val root = runCatching { JSONObject(content) }.getOrElse { error ->
+                        throw IOException("YouTube returned an invalid playlist response.", error)
                     }
                     if (root.has("error")) throw IOException("YouTube rejected the Watch later change.")
                 }
@@ -314,11 +327,248 @@ internal class YouTubeAccountHistoryRepository(
             val keys = payload.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
-                body.put(key, payload.get(key))
+                if (key != "context") {
+                    body.put(key, payload.get(key))
+                }
             }
             val result = postAccountJson(session, configuration, apiUrl, body, MAX_MUTATION_RESPONSE_BYTES)
             if (result.has("error")) throw IOException("YouTube rejected the rating change.")
         }
+
+    suspend fun createPlaylist(session: YouTubeBrowserSession, title: String, language: String = "en"): YouTubePlaylist =
+        withContext(Dispatchers.IO) {
+            if (!session.isAuthenticated(nowSeconds())) throw YouTubeBrowserSessionExpiredException()
+            val cleanTitle = title.trim().takeIf { it.isNotBlank() && it.length <= 150 }
+                ?: throw IllegalArgumentException("Enter a valid YouTube playlist title.")
+            val configuration = configuration(language, session, useCached = true)
+            if (!configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
+            val body = JSONObject()
+                .put("context", JSONObject().put("client", clientContext(configuration, language)))
+                .put("title", cleanTitle)
+                .put("privacyStatus", "PRIVATE")
+            val result = postAccountJson(session, configuration, "playlist/create", body, MAX_MUTATION_RESPONSE_BYTES)
+            if (result.has("error")) throw IOException("YouTube rejected creating this playlist.")
+            val playlistId = result.optString("playlistId").takeIf { PLAYLIST_ID.matches(it) }
+                ?: throw IOException("YouTube did not return the created playlist ID.")
+            YouTubePlaylist(playlistId, cleanTitle, 0)
+        }
+
+    suspend fun renamePlaylist(
+        session: YouTubeBrowserSession,
+        playlist: YouTubePlaylist,
+        title: String,
+        language: String = "en",
+    ): YouTubePlaylist = withContext(Dispatchers.IO) {
+        if (!session.isAuthenticated(nowSeconds())) throw YouTubeBrowserSessionExpiredException()
+        require(PLAYLIST_ID.matches(playlist.id)) { "This YouTube playlist has an invalid ID." }
+        val cleanTitle = title.trim().takeIf { it.isNotBlank() && it.length <= 150 }
+            ?: throw IllegalArgumentException("Enter a valid YouTube playlist title.")
+        editPlaylist(
+            session = session,
+            playlistId = playlist.id,
+            action = JSONObject().put("action", "ACTION_SET_PLAYLIST_NAME").put("playlistName", cleanTitle),
+            language = language,
+        )
+        playlist.copy(title = cleanTitle)
+    }
+
+    suspend fun setPlaylistPrivacy(
+        session: YouTubeBrowserSession,
+        playlist: YouTubePlaylist,
+        privacyStatus: String,
+        language: String = "en",
+    ): YouTubePlaylist = withContext(Dispatchers.IO) {
+        if (!session.isAuthenticated(nowSeconds())) throw YouTubeBrowserSessionExpiredException()
+        require(PLAYLIST_ID.matches(playlist.id)) { "This YouTube playlist has an invalid ID." }
+        val privacyValue = when (privacyStatus.trim().lowercase()) {
+            "public" -> "PRIVACY_PUBLIC"
+            "unlisted" -> "PRIVACY_UNLISTED"
+            "private" -> "PRIVACY_PRIVATE"
+            else -> throw IllegalArgumentException("Choose a valid playlist visibility.")
+        }
+        editPlaylist(
+            session = session,
+            playlistId = playlist.id,
+            action = JSONObject().put("action", "ACTION_SET_PLAYLIST_PRIVACY").put("playlistPrivacy", privacyValue),
+            language = language,
+        )
+        playlist
+    }
+
+    suspend fun deletePlaylist(session: YouTubeBrowserSession, playlistId: String, language: String = "en") =
+        withContext(Dispatchers.IO) {
+            if (!session.isAuthenticated(nowSeconds())) throw YouTubeBrowserSessionExpiredException()
+            require(PLAYLIST_ID.matches(playlistId)) { "This YouTube playlist has an invalid ID." }
+            val configuration = configuration(language, session, useCached = true)
+            if (!configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
+            val body = JSONObject()
+                .put("context", JSONObject().put("client", clientContext(configuration, language)))
+                .put("playlistId", playlistId)
+            val result = postAccountJson(session, configuration, "playlist/delete", body, MAX_MUTATION_RESPONSE_BYTES)
+            if (result.has("error")) throw IOException("YouTube rejected deleting this playlist.")
+        }
+
+    suspend fun addToPlaylist(
+        session: YouTubeBrowserSession,
+        playlistId: String,
+        videoId: String,
+        language: String = "en",
+    ) = withContext(Dispatchers.IO) {
+        if (!session.isAuthenticated(nowSeconds())) throw YouTubeBrowserSessionExpiredException()
+        require(PLAYLIST_ID.matches(playlistId)) { "This YouTube playlist has an invalid ID." }
+        require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
+        editPlaylist(
+            session = session,
+            playlistId = playlistId,
+            action = JSONObject().put("action", "ACTION_ADD_VIDEO").put("addedVideoId", videoId),
+            language = language,
+        )
+    }
+
+    suspend fun removeFromPlaylist(
+        session: YouTubeBrowserSession,
+        playlistId: String,
+        playlistItemId: String,
+        language: String = "en",
+    ) = withContext(Dispatchers.IO) {
+        if (!session.isAuthenticated(nowSeconds())) throw YouTubeBrowserSessionExpiredException()
+        require(PLAYLIST_ID.matches(playlistId)) { "This YouTube playlist has an invalid ID." }
+        val cleanItemId = playlistItemId.trim()
+        require(cleanItemId.isNotEmpty() && cleanItemId.length <= 256) { "Invalid playlist item ID." }
+        val action = if (VIDEO_ID.matches(cleanItemId)) {
+            JSONObject().put("action", "ACTION_REMOVE_VIDEO_BY_VIDEO_ID").put("removedVideoId", cleanItemId)
+        } else {
+            JSONObject().put("action", "ACTION_REMOVE_VIDEO").put("setVideoId", cleanItemId)
+        }
+        editPlaylist(session, playlistId, action, language)
+    }
+
+    suspend fun movePlaylistItem(
+        session: YouTubeBrowserSession,
+        playlistId: String,
+        playlistItemId: String,
+        videoId: String,
+        newPosition: Int,
+        language: String = "en",
+    ) = withContext(Dispatchers.IO) {
+        if (!session.isAuthenticated(nowSeconds())) throw YouTubeBrowserSessionExpiredException()
+        require(PLAYLIST_ID.matches(playlistId)) { "This YouTube playlist has an invalid ID." }
+        require(newPosition >= 0) { "Choose a valid playlist item position." }
+        val configuration = configuration(language, session)
+        if (!configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
+        val root = browse(session, configuration, "VL$playlistId", null, language)
+        val entries = mutableListOf<Pair<String, String>>() // videoId to setVideoId
+        collectPlaylistSetVideoIds(root, entries)
+        val currentIndex = entries.indexOfFirst { (vid, setId) ->
+            setId == playlistItemId || (vid == videoId && setId.isNotEmpty())
+        }
+        if (currentIndex < 0) throw IOException("YouTube could not locate this video in the playlist.")
+        val clampedTarget = newPosition.coerceIn(0, entries.lastIndex)
+        if (currentIndex == clampedTarget) return@withContext
+        val movedSetVideoId = entries[currentIndex].second
+        val predecessorSetVideoId = if (clampedTarget == 0) "" else {
+            entries[if (clampedTarget > currentIndex) clampedTarget else clampedTarget - 1].second
+        }
+        val action = JSONObject()
+            .put("action", "ACTION_MOVE_VIDEO_AFTER")
+            .put("setVideoId", movedSetVideoId)
+        if (predecessorSetVideoId.isNotEmpty()) action.put("movedVideoIdPredecessor", predecessorSetVideoId)
+        editPlaylist(session, playlistId, action, language)
+    }
+
+    suspend fun postComment(
+        session: YouTubeBrowserSession,
+        videoId: String,
+        text: String,
+        language: String = "en",
+    ) = withContext(Dispatchers.IO) {
+        if (!session.isAuthenticated(nowSeconds())) throw YouTubeBrowserSessionExpiredException()
+        require(VIDEO_ID.matches(videoId)) { "This video has an invalid YouTube ID." }
+        val cleanText = text.trim().takeIf { it.isNotBlank() && it.length <= 10_000 }
+            ?: throw IllegalArgumentException("Enter a comment before sending.")
+        val configuration = configuration(language, session, useCached = true)
+        if (!configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
+        val nextBody = JSONObject()
+            .put("context", JSONObject().put("client", clientContext(configuration, language)))
+            .put("videoId", videoId)
+        val nextRoot = postAccountJson(session, configuration, "next", nextBody, MAX_RESPONSE_BYTES)
+        val createParams = findCreateCommentParams(nextRoot)
+            ?: throw IOException("YouTube did not provide comment creation parameters for this video.")
+        val commentBody = JSONObject()
+            .put("context", JSONObject().put("client", clientContext(configuration, language)))
+            .put("createCommentParams", createParams)
+            .put("commentText", cleanText)
+        val result = postAccountJson(session, configuration, "comment/create_comment", commentBody, MAX_MUTATION_RESPONSE_BYTES)
+        if (result.has("error")) throw IOException("YouTube rejected posting this comment.")
+    }
+
+    suspend fun postReply(
+        session: YouTubeBrowserSession,
+        parentId: String,
+        text: String,
+        language: String = "en",
+    ) = withContext(Dispatchers.IO) {
+        if (!session.isAuthenticated(nowSeconds())) throw YouTubeBrowserSessionExpiredException()
+        val cleanParent = parentId.trim().takeIf { it.isNotBlank() && it.length <= MAX_CONTINUATION_LENGTH }
+            ?: throw IllegalArgumentException("This comment cannot be replied to.")
+        val cleanText = text.trim().takeIf { it.isNotBlank() && it.length <= 10_000 }
+            ?: throw IllegalArgumentException("Enter a reply before sending.")
+        val configuration = configuration(language, session, useCached = true)
+        if (!configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
+        val replyBody = JSONObject()
+            .put("context", JSONObject().put("client", clientContext(configuration, language)))
+            .put("createReplyParams", cleanParent)
+            .put("commentText", cleanText)
+        val result = postAccountJson(session, configuration, "comment/create_comment_reply", replyBody, MAX_MUTATION_RESPONSE_BYTES)
+        if (result.has("error")) throw IOException("YouTube rejected posting this reply.")
+    }
+
+    private fun editPlaylist(
+        session: YouTubeBrowserSession,
+        playlistId: String,
+        action: JSONObject,
+        language: String,
+    ) {
+        val configuration = configuration(language, session, useCached = true)
+        if (!configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
+        val body = JSONObject()
+            .put("context", JSONObject().put("client", clientContext(configuration, language)))
+            .put("playlistId", playlistId)
+            .put("actions", JSONArray().put(action))
+        val result = postAccountJson(session, configuration, "browse/edit_playlist", body, MAX_MUTATION_RESPONSE_BYTES)
+        if (result.has("error")) throw IOException("YouTube rejected this playlist change.")
+    }
+
+    private fun findCreateCommentParams(value: Any?): String? = when (value) {
+        is JSONObject -> {
+            val direct = value.optJSONObject("createCommentEndpoint")?.optString("createCommentParams")
+                ?.takeIf(String::isNotBlank)
+            if (direct != null) direct else {
+                val keys = value.keys()
+                var found: String? = null
+                while (keys.hasNext() && found == null) found = findCreateCommentParams(value.opt(keys.next()))
+                found
+            }
+        }
+        is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { findCreateCommentParams(value.opt(it)) }
+        else -> null
+    }
+
+    private fun collectPlaylistSetVideoIds(value: Any?, out: MutableList<Pair<String, String>>) {
+        when (value) {
+            is JSONObject -> {
+                val renderer = value.optJSONObject("playlistVideoRenderer")
+                if (renderer != null) {
+                    val vid = renderer.optString("videoId")
+                    val setId = renderer.optString("setVideoId")
+                    if (vid.isNotBlank() && setId.isNotBlank()) out.add(vid to setId)
+                }
+                val keys = value.keys()
+                while (keys.hasNext()) collectPlaylistSetVideoIds(value.opt(keys.next()), out)
+            }
+            is JSONArray -> for (index in 0 until value.length()) collectPlaylistSetVideoIds(value.opt(index), out)
+        }
+    }
 
     private fun clientContext(configuration: Configuration, language: String): JSONObject = JSONObject()
         .put("clientName", "WEB")
@@ -337,7 +587,7 @@ internal class YouTubeAccountHistoryRepository(
         maxBytes: Int,
     ): JSONObject {
         val path = apiPath.removePrefix("/youtubei/v1/").trim('/')
-        if (!RATING_PATH.matches(path)) throw IOException("YouTube returned an unsupported account action.")
+        if (!ACCOUNT_ACTION_PATH.matches(path)) throw IOException("YouTube returned an unsupported account action.")
         val url = innerTubeUrl("youtubei/v1/$path", configuration.apiKey)
         val request = Request.Builder()
             .url(url)
@@ -355,16 +605,21 @@ internal class YouTubeAccountHistoryRepository(
             .header("X-Youtube-Bootstrap-Logged-In", "true")
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        return client.newCall(request).execute().use { response ->
-            if (!isExpectedOrigin(response.request.url)) {
-                throw IOException("YouTube redirected the account action to an unexpected host.")
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!isExpectedOrigin(response.request.url)) {
+                    throw IOException("YouTube redirected the account action to an unexpected host.")
+                }
+                if (!response.isSuccessful) throw subscriptionHttpError(response.code)
+                val responseBody = response.body ?: return@use JSONObject()
+                if (responseBody.contentLength() > maxBytes) throw IOException("YouTube returned an oversized account action response.")
+                val content = readBounded(responseBody.byteStream(), maxBytes)
+                if (content.isBlank()) JSONObject() else runCatching { JSONObject(content) }
+                    .getOrElse { error -> throw IOException("YouTube returned an invalid account action response.", error) }
             }
-            if (!response.isSuccessful) throw subscriptionHttpError(response.code)
-            val responseBody = response.body ?: return@use JSONObject()
-            if (responseBody.contentLength() > maxBytes) throw IOException("YouTube returned an oversized account action response.")
-            val content = readBounded(responseBody.byteStream(), maxBytes)
-            if (content.isBlank()) JSONObject() else runCatching { JSONObject(content) }
-                .getOrElse { throw IOException("YouTube returned an invalid account action response.") }
+        } catch (expired: YouTubeBrowserSessionExpiredException) {
+            invalidateSessionConfiguration(session)
+            throw expired
         }
     }
 
@@ -421,7 +676,7 @@ internal class YouTubeAccountHistoryRepository(
         require(token == null || token.length <= MAX_CONTINUATION_LENGTH) {
             "YouTube returned an invalid history continuation. Reload the history page."
         }
-        val configuration = configuration(language, cookieSession)
+        val configuration = configuration(language, cookieSession, useCached = token != null)
         if (cookieSession != null && !configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
         val root = browse(cookieSession, configuration, HISTORY_BROWSE_ID, token, language, accessToken)
         val page = pageParser.parseSearchPage(root)
@@ -443,7 +698,7 @@ internal class YouTubeAccountHistoryRepository(
         require(token == null || token.length <= MAX_CONTINUATION_LENGTH) {
             "YouTube returned an invalid recommendation continuation. Reload recommendations."
         }
-        val configuration = configuration(language, session)
+        val configuration = configuration(language, session, useCached = token != null)
         if (!configuration.loggedIn) throw YouTubeBrowserSessionExpiredException()
         val root = browse(session, configuration, browseId, token, language)
         val page = pageParser.parseSearchPage(root)
@@ -510,24 +765,42 @@ internal class YouTubeAccountHistoryRepository(
         val request = requestBuilder
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        return client.newCall(request).execute().use { response ->
-            if (!isExpectedOrigin(response.request.url)) {
-                throw IOException("YouTube redirected the account-history request to an unexpected host.")
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!isExpectedOrigin(response.request.url)) {
+                    throw IOException("YouTube redirected the account-history request to an unexpected host.")
+                }
+                if (!response.isSuccessful) {
+                    if (cookieSession != null && response.code == 401) throw YouTubeBrowserSessionExpiredException()
+                    throw historyHttpError(response.code)
+                }
+                val responseBody = response.body ?: throw IOException("YouTube returned an empty account-history page.")
+                if (responseBody.contentLength() > MAX_RESPONSE_BYTES) throw IOException("YouTube returned an oversized account-history page.")
+                runCatching {
+                    JSONObject(readBounded(responseBody.byteStream(), MAX_RESPONSE_BYTES))
+                }.getOrElse { error ->
+                    throw IOException("YouTube returned an invalid account-history response.", error)
+                }
             }
-            if (!response.isSuccessful) {
-                if (cookieSession != null && response.code == 401) throw YouTubeBrowserSessionExpiredException()
-                throw historyHttpError(response.code)
-            }
-            val responseBody = response.body ?: throw IOException("YouTube returned an empty account-history page.")
-            if (responseBody.contentLength() > MAX_RESPONSE_BYTES) throw IOException("YouTube returned an oversized account-history page.")
-            val root = JSONObject(readBounded(responseBody.byteStream(), MAX_RESPONSE_BYTES))
-            root
+        } catch (expired: YouTubeBrowserSessionExpiredException) {
+            invalidateSessionConfiguration(cookieSession)
+            throw expired
         }
     }
 
-    private fun configuration(language: String, cookieSession: YouTubeBrowserSession? = null): Configuration {
+    private fun configuration(
+        language: String,
+        cookieSession: YouTubeBrowserSession? = null,
+        useCached: Boolean = false,
+    ): Configuration {
         val now = nowMs()
         if (cookieSession == null) cachedConfiguration?.takeIf { now - it.fetchedAtMs < CONFIGURATION_TTL_MS }?.let { return it }
+        val sessionCacheKey = cookieSession?.let { "${it.libraryKey(nowSeconds())}|${language.take(8)}" }
+        if (useCached && sessionCacheKey != null) {
+            synchronized(sessionConfigurations) {
+                sessionConfigurations[sessionCacheKey]?.takeIf { now - it.fetchedAtMs < CONFIGURATION_TTL_MS }?.let { return it }
+            }
+        }
         val configUrl = baseUrl.newBuilder().addQueryParameter("hl", language.take(8)).build()
         val requestBuilder = Request.Builder()
             .url(configUrl)
@@ -543,7 +816,10 @@ internal class YouTubeAccountHistoryRepository(
                 throw IOException("YouTube redirected the account-history configuration request to an unexpected host.")
             }
             if (!response.isSuccessful) {
-                if (cookieSession != null && response.code == 401) throw YouTubeBrowserSessionExpiredException()
+                if (cookieSession != null && response.code == 401) {
+                    invalidateSessionConfiguration(cookieSession)
+                    throw YouTubeBrowserSessionExpiredException()
+                }
                 throw IOException("YouTube configuration request failed (HTTP ${response.code}).")
             }
             val body = response.body ?: throw IOException("YouTube returned an empty configuration response.")
@@ -569,6 +845,13 @@ internal class YouTubeAccountHistoryRepository(
             )
         }
         if (cookieSession == null) cachedConfiguration = loaded
+        else if (loaded.loggedIn && sessionCacheKey != null) {
+            synchronized(sessionConfigurations) {
+                sessionConfigurations[sessionCacheKey] = loaded
+            }
+        } else if (!loaded.loggedIn) {
+            invalidateSessionConfiguration(cookieSession)
+        }
         return loaded
     }
 
@@ -727,9 +1010,10 @@ internal class YouTubeAccountHistoryRepository(
         const val MAX_PAGE_ITEMS = 100
         private const val MAX_MUTATION_RESPONSE_BYTES = 512 * 1024
         const val CONFIGURATION_TTL_MS = 15 * 60 * 1000L
+        private const val MAX_SESSION_CONFIGURATIONS = 4
         val API_KEY = Regex("^[A-Za-z0-9_-]{20,256}$")
         val CLIENT_VERSION = Regex("^[0-9.]{1,64}$")
-        private val RATING_PATH = Regex("^(?:next|like/(?:like|dislike|removelike))$")
+        private val ACCOUNT_ACTION_PATH = Regex("^(?:next|like/(?:like|dislike|removelike)|playlist/(?:create|delete)|browse/edit_playlist|comment/(?:create_comment|create_comment_reply))$")
         val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
         val VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
         private val PLAYLIST_ID = Regex("^[A-Za-z0-9_-]{10,200}$")

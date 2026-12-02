@@ -14,10 +14,12 @@ import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URI
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 data class GoogleAccountProfile(
@@ -76,7 +78,7 @@ class YouTubeDataApiRepository internal constructor(
             if (!response.isSuccessful) throw IOException("Google could not return the signed-in account profile (HTTP ${response.code}).")
             val body = response.body ?: throw IOException("Google returned an empty account profile.")
             if (body.contentLength() > MAX_PROFILE_BYTES) throw IOException("Google returned an oversized account profile.")
-            val json = JSONObject(readBounded(body.byteStream(), MAX_PROFILE_BYTES))
+            val json = parseJsonObject(readBounded(body.byteStream(), MAX_PROFILE_BYTES), "Google returned an invalid account profile.")
             val subject = json.optString("sub").trim()
             val email = json.optString("email").trim().take(MAX_EMAIL_LENGTH)
             val displayName = json.optString("name").trim().take(MAX_NAME_LENGTH)
@@ -112,7 +114,7 @@ class YouTubeDataApiRepository internal constructor(
                 if (!response.isSuccessful) throw IOException(apiError(response.code))
                 val body = response.body ?: throw IOException("YouTube returned an empty subscriptions response.")
                 if (body.contentLength() > MAX_PAGE_BYTES) throw IOException("YouTube returned an oversized subscriptions page.")
-                val json = JSONObject(readBounded(body.byteStream(), MAX_PAGE_BYTES))
+                val json = parseJsonObject(readBounded(body.byteStream(), MAX_PAGE_BYTES), "YouTube returned an invalid subscriptions response.")
                 val items = json.optJSONArray("items") ?: throw IOException("YouTube returned an invalid subscriptions response.")
                 for (index in 0 until items.length()) {
                     val item = items.optJSONObject(index) ?: throw IOException("YouTube returned an invalid subscription entry.")
@@ -156,7 +158,7 @@ class YouTubeDataApiRepository internal constructor(
                 if (!response.isSuccessful) throw IOException(apiError(response.code))
                 val body = response.body ?: throw IOException("YouTube returned an empty playlists response.")
                 if (body.contentLength() > MAX_PAGE_BYTES) throw IOException("YouTube returned an oversized playlists page.")
-                val json = JSONObject(readBounded(body.byteStream(), MAX_PAGE_BYTES))
+                val json = parseJsonObject(readBounded(body.byteStream(), MAX_PAGE_BYTES), "YouTube returned an invalid playlists response.")
                 val items = json.optJSONArray("items") ?: throw IOException("YouTube returned an invalid playlists response.")
                 for (index in 0 until items.length()) {
                     val item = items.optJSONObject(index) ?: throw IOException("YouTube returned an invalid playlist entry.")
@@ -210,7 +212,7 @@ class YouTubeDataApiRepository internal constructor(
             if (!response.isSuccessful) throw IOException(playlistMutationError(response.code, readErrorBody(response), "create this playlist"))
             val responseBody = response.body ?: throw IOException("YouTube returned an empty playlist response.")
             if (responseBody.contentLength() > MAX_PAGE_BYTES) throw IOException("YouTube returned an oversized playlist response.")
-            val item = JSONObject(readBounded(responseBody.byteStream(), MAX_PAGE_BYTES))
+            val item = parseJsonObject(readBounded(responseBody.byteStream(), MAX_PAGE_BYTES), "YouTube returned an invalid created playlist.")
             val id = item.optString("id")
             val savedTitle = item.optJSONObject("snippet")?.optString("title")?.trim().orEmpty()
             if (!PLAYLIST_ID.matches(id) || savedTitle.isBlank()) throw IOException("YouTube returned an invalid created playlist.")
@@ -355,7 +357,7 @@ class YouTubeDataApiRepository internal constructor(
                 if (!response.isSuccessful) throw IOException(apiError(response.code))
                 val body = response.body ?: throw IOException("YouTube returned an empty playlist-items response.")
                 if (body.contentLength() > MAX_PAGE_BYTES) throw IOException("YouTube returned an oversized playlist page.")
-                val json = JSONObject(readBounded(body.byteStream(), MAX_PAGE_BYTES))
+                val json = parseJsonObject(readBounded(body.byteStream(), MAX_PAGE_BYTES), "YouTube returned an invalid playlist-items response.")
                 val items = json.optJSONArray("items") ?: throw IOException("YouTube returned an invalid playlist-items response.")
                 for (index in 0 until items.length()) {
                     val item = items.optJSONObject(index) ?: throw IOException("YouTube returned an invalid playlist item.")
@@ -411,7 +413,7 @@ class YouTubeDataApiRepository internal constructor(
             if (!response.isSuccessful) throw IOException(apiError(response.code))
             val body = response.body ?: throw IOException("YouTube returned an empty liked-videos response.")
             if (body.contentLength() > MAX_PAGE_BYTES) throw IOException("YouTube returned an oversized liked-videos page.")
-            val json = JSONObject(readBounded(body.byteStream(), MAX_PAGE_BYTES))
+            val json = parseJsonObject(readBounded(body.byteStream(), MAX_PAGE_BYTES), "YouTube returned an invalid liked-videos response.")
             val items = json.optJSONArray("items") ?: throw IOException("YouTube returned an invalid liked-videos response.")
             val result = ArrayList<VideoItem>(items.length())
             for (index in 0 until items.length()) {
@@ -452,16 +454,25 @@ class YouTubeDataApiRepository internal constructor(
         currentRating(accessToken, videoId)
     }
 
-    private fun formatIsoDuration(raw: String): String {
+    internal fun formatIsoDuration(raw: String): String {
         val match = ISO_DURATION.matchEntire(raw.trim()) ?: return ""
-        val hours = match.groupValues[1].toIntOrNull() ?: 0
-        val minutes = match.groupValues[2].toIntOrNull() ?: 0
-        val seconds = match.groupValues[3].toIntOrNull() ?: 0
-        if (hours == 0 && minutes == 0 && seconds == 0) return ""
-        return if (hours > 0) {
-            "%d:%02d:%02d".format(hours, minutes, seconds)
+        val rawHours = match.groupValues[1].ifEmpty { "0" }.toLongOrNull() ?: return ""
+        val rawMinutes = match.groupValues[2].ifEmpty { "0" }.toLongOrNull() ?: return ""
+        val rawSeconds = match.groupValues[3].ifEmpty { "0" }.toLongOrNull() ?: return ""
+        if (rawHours == 0L && rawMinutes == 0L && rawSeconds == 0L) return ""
+        val totalSeconds = runCatching {
+            val hoursSeconds = Math.multiplyExact(rawHours, 3600L)
+            val minutesSeconds = Math.multiplyExact(rawMinutes, 60L)
+            Math.addExact(Math.addExact(hoursSeconds, minutesSeconds), rawSeconds)
+        }.getOrElse { return "" }
+        if (totalSeconds <= 0L) return ""
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L) {
+            String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
         } else {
-            "%d:%02d".format(minutes, seconds)
+            String.format(Locale.ROOT, "%d:%02d", minutes, seconds)
         }
     }
 
@@ -708,7 +719,7 @@ class YouTubeDataApiRepository internal constructor(
                     if (!response.isSuccessful) throw IOException(subscriptionMutationError(response.code, readErrorBody(response)))
                     val body = response.body ?: throw IOException("YouTube returned an empty rating response.")
                     if (body.contentLength() > MAX_PAGE_BYTES) throw IOException("YouTube returned an oversized rating response.")
-                    val items = JSONObject(readBounded(body.byteStream(), MAX_PAGE_BYTES)).optJSONArray("items")
+                    val items = parseJsonObject(readBounded(body.byteStream(), MAX_PAGE_BYTES), "YouTube returned an invalid rating response.").optJSONArray("items")
                         ?: throw IOException("YouTube returned an invalid rating response.")
                     (0 until items.length()).asSequence()
                         .mapNotNull(items::optJSONObject)
@@ -759,7 +770,7 @@ class YouTubeDataApiRepository internal constructor(
             if (!response.isSuccessful) throw IOException(subscriptionMutationError(response.code, readErrorBody(response)))
             val body = response.body ?: throw IOException("YouTube returned an empty subscription lookup.")
             if (body.contentLength() > MAX_PAGE_BYTES) throw IOException("YouTube returned an oversized subscription lookup.")
-            val items = JSONObject(readBounded(body.byteStream(), MAX_PAGE_BYTES)).optJSONArray("items")
+            val items = parseJsonObject(readBounded(body.byteStream(), MAX_PAGE_BYTES), "YouTube returned an invalid subscription lookup.").optJSONArray("items")
                 ?: throw IOException("YouTube returned an invalid subscription lookup.")
             (0 until items.length()).asSequence()
                 .mapNotNull { index -> items.optJSONObject(index) }
@@ -797,6 +808,12 @@ class YouTubeDataApiRepository internal constructor(
             .post(FormBody.Builder().add("token", accessToken).build())
             .build()
         client.newCall(request).execute().use { it.isSuccessful }
+    }
+
+    private fun parseJsonObject(raw: String, message: String): JSONObject = try {
+        JSONObject(raw)
+    } catch (error: JSONException) {
+        throw IOException(message, error)
     }
 
     private fun readBounded(input: java.io.InputStream, maxBytes: Int): String {

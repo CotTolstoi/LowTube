@@ -151,6 +151,41 @@ internal object YouTubeCookieFileParser {
     }
 }
 
+/** Extracts supported YouTube authentication cookies from WebView CookieManager headers. */
+internal object YouTubeWebViewCookieParser {
+    private const val MAX_COOKIE_COUNT = 48
+    private const val MAX_COOKIE_VALUE_LENGTH = 8 * 1024
+
+    fun parse(
+        cookieHeaders: List<String>,
+        nowSeconds: Long = System.currentTimeMillis() / 1000L,
+    ): YouTubeBrowserSession? {
+        val byName = LinkedHashMap<String, YouTubeBrowserCookie>()
+        cookieHeaders.forEach { header ->
+            header.split(';').forEach { pair ->
+                val eq = pair.indexOf('=')
+                if (eq <= 0) return@forEach
+                val name = pair.substring(0, eq).trim()
+                if (name !in YouTubeCookieFileParser.allowedNames) return@forEach
+                val value = pair.substring(eq + 1).trim()
+                if (value.isBlank() || value.length > MAX_COOKIE_VALUE_LENGTH || value.any { it.isISOControl() || it == ';' }) {
+                    return@forEach
+                }
+                if (byName.size >= MAX_COOKIE_COUNT && name !in byName) return@forEach
+                byName[name] = YouTubeBrowserCookie(
+                    domain = ".youtube.com",
+                    path = "/",
+                    name = name,
+                    value = value,
+                    expiresAtSeconds = 0L,
+                    secure = true,
+                )
+            }
+        }
+        return YouTubeBrowserSession(byName.values.toList()).takeIf { it.isAuthenticated(nowSeconds) }
+    }
+}
+
 internal interface BrowserSessionStorage {
     fun read(uri: Uri): YouTubeBrowserSession
     fun read(file: File): YouTubeBrowserSession
