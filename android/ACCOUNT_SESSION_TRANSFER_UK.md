@@ -1,6 +1,6 @@
 # Перенесення сесії LowTube з Windows на Android
 
-Це резервний вхід для debug-збірки, коли Google OAuth власника застосунку не налаштований. Пароль Google не передається. Не надсилай нікому `cookies.txt`, логи з cookies чи сам файл сесії.
+Це альтернативний спосіб імпорту вже авторизованої браузерної сесії (`cookies.txt`) для debug-збірки поруч зі штатним входом через вбудований WebView (`YouTubeBrowserLoginDialog`). Пароль Google не передається. Не надсилай нікому `cookies.txt`, логи з cookies чи сам файл сесії.
 
 ## Перед початком
 
@@ -25,7 +25,6 @@
 
 ## Межі
 
-- Це імпорт уже авторизованої браузерної сесії, а не OAuth і не вхід через вбудований WebView.
-- Сесія може завершитися або бути відкликана Google. Після цього створи нову сесію у Windows LowTube та повтори імпорт.
+- Це ручний/ADB-імпорт уже авторизованої браузерної сесії `cookies.txt`; як альтернативу в Android UI доступний вбудований WebView-логін (`YouTubeBrowserLoginDialog`), що зберігає підтримувані YouTube cookies у шифрованому `YouTubeBrowserSessionStore`.
+- Сесія може завершитися або бути відкликана Google. Після цього увійди заново через WebView або створи нову сесію у Windows LowTube та повтори імпорт.
 - Після імпорту перевір доступ до Home, підписок, історії та Watch Later; приватні InnerTube endpoint можуть змінюватися.
-- Для офіційного Google AuthorizationClient власник LowTube має зареєструвати Android OAuth client і YouTube Data API. Користувачеві не потрібно створювати Cloud project.

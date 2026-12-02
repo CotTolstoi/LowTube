@@ -1,6 +1,6 @@
 # LowTube — instructions for coding agents (Android branch)
 
-Read `android/ROADMAP_UK.md`, `android/ANDROID_FEATURE_PARITY_UK.md`, `android/ANDROID_RESOURCE_PROFILE_UK.md` and `android/GOOGLE_SIGN_IN_SETUP_UK.md` before changes.
+Read `android/ROADMAP_UK.md`, `android/ANDROID_FEATURE_PARITY_UK.md` and `android/ANDROID_RESOURCE_PROFILE_UK.md` before changes.
 The `android-main` branch is dedicated to the **Android** application in `android/` (Kotlin, Jetpack Compose, AndroidX Media3, SQLite, `minSdk 23`, current snapshot `0.1.137-android-dev`, `versionCode 138`).
 The stable **Windows** WinForms `0.12.3` client lives on the `lowtube-main` branch. **Do not edit Windows `src/` on `android-main`.**
 
@@ -12,7 +12,7 @@ The stable **Windows** WinForms `0.12.3` client lives on the `lowtube-main` bran
 - **No equalizer on Android:** the user explicitly decided (2026-11-17) not to port EQ to Android. Do not add Android EQ UI or DSP.
 - **No LowForge / no external resolver:** do not use LowForge or integrate an external resolver; QuickJS is allowed as the isolated JS engine.
 - English is default UI; preserve English/Ukrainian/Russian catalogs (`Verify-LocaleResourceParity.ps1`) and light/dark themes.
-- **Google sign-in & privacy:** Google Cloud branding name is `LowStream` with package `com.lowtube.android`. Credential Manager identity sign-in and `youtube.readonly` subscription sync work when local builds pass `-PgoogleSignInConfigured=true` and `-PgoogleWebClientId=<web-client-id>` or set them in untracked `android/local.properties` (priority: `-P -> local.properties -> default`; see `android/GOOGLE_SIGN_IN_SETUP_UK.md`). Never copy Windows/browser cookies automatically, never use embedded WebView sign-in, never bundle microG or third-party OAuth client IDs, and never commit/print client secrets, real client IDs, private e-mails, tokens, cookies or user data.
+- **YouTube session & privacy:** LowStream uses an embedded WebView login (`YouTubeBrowserLoginDialog`) and Netscape `cookies.txt` import persisted locally inside `YouTubeBrowserSessionStore` (AES-256-GCM in `noBackupFilesDir`), with guest fallback when signed out. Deprecated Google OAuth / Credential Manager / YouTube Data API v3 flows have been removed. Never auto-read external browser cookies, never bundle third-party OAuth client IDs or microG, and never commit/print client secrets, private e-mails, tokens, cookies or user data.
 
 ## Git workflow
 

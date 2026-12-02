@@ -9,26 +9,26 @@
 
 | Scope | Files w/ `@Test` | Tier 1 (`t1_`) | Tier 2 (`t2_`) | Tier 3 (`t3_`) | Tier 4 (`t4_`) | Tier 5 (`t5_`) | Total `@Test` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **JVM E2E** (`app/src/test/kotlin/com/lowtube/android/e2e/`) | 8 (+`E2eHttpHarness.kt`) | 140 | 133 | 31 | 16 | 22 | **342** |
-| **Compose UI E2E** (`app/src/androidTest/kotlin/com/lowtube/android/e2e/`) | 4 (+`E2eUiHarness.kt`) | 34 | 7 | 0 | 1 | 3 | **45** |
-| **All E2E Total** | **12** (+2 harnesses) | **174** | **140** | **31** | **17** | **25** | **387** |
-| **Non-E2E JVM Unit** (`app/src/test/kotlin/`) | 49 | — | — | — | — | — | **249** |
-| **Non-E2E AndroidTest** (`app/src/androidTest/kotlin/`) | 89 | — | — | — | — | — | **236** |
-| **Grand Total** | **150** | — | — | — | — | — | **872** |
+| **JVM E2E** (`app/src/test/kotlin/com/lowtube/android/e2e/`) | 8 (+`E2eHttpHarness.kt`) | 134 | 124 | 31 | 16 | 20 | **325** |
+| **Compose UI E2E** (`app/src/androidTest/kotlin/com/lowtube/android/e2e/`) | 4 (+`E2eUiHarness.kt`) | 33 | 7 | 0 | 1 | 3 | **44** |
+| **All E2E Total** | **12** (+2 harnesses) | **167** | **131** | **31** | **17** | **23** | **369** |
+| **Non-E2E JVM Unit** (`app/src/test/kotlin/`) | 47 | — | — | — | — | — | **242** |
+| **Non-E2E AndroidTest** (`app/src/androidTest/kotlin/`) | 88 | — | — | — | — | — | **234** |
+| **Grand Total** | **147** | — | — | — | — | — | **845** |
 
-> Note: All `872` `@Test` methods across `150` test files (`591` JVM + `281` AndroidTest; `0` commented-out `@Test` annotations on disk, including all `10` active `@Test` methods in `YoutubePlayerClientComparisonDiagnosticTest.kt`) are active.
+> Note: All `845` `@Test` methods across `147` test files (`567` JVM + `278` AndroidTest; `0` commented-out `@Test` annotations on disk, including all `10` active `@Test` methods in `YoutubePlayerClientComparisonDiagnosticTest.kt`) are active.
 
 ### E2E Suite Breakdown
-- `app/src/test/kotlin/com/lowtube/android/e2e/E2eBrowseAccountTest.kt` — `103` (`52` T1, `51` T2): Core navigation keys, Search, Home, Subscriptions, Library, Account/Google Sign-In/Browser Session/Liked Videos (`LL`)
+- `app/src/test/kotlin/com/lowtube/android/e2e/E2eBrowseAccountTest.kt` — `89` (`47` T1, `42` T2): Core navigation keys, Search, Home, Subscriptions, Library, Browser Session auth & Liked Videos (`LL`)
 - `app/src/test/kotlin/com/lowtube/android/e2e/E2eMediaDownloadTest.kt` — `90` (`45` T1, `45` T2): Playback policies, QuickJS/cipher transforms, Queue, Downloads, Settings transfer, Localization, Decoder benchmark
-- `app/src/test/kotlin/com/lowtube/android/e2e/E2eM24FeatTest.kt` — `80` (`43` T1, `37` T2): M2–M4 Features `#3`–`#16` (`LightColorScheme`, vector iconography, `MiniPlayerHost`, `Channel(url)`/`ChannelViewModel`, Search filters, Home refresh/`ForYouMixer`, Subscriptions `VideoCard`/Shorts/thumbnails, `LL` UI/paging/browser session, Downloads codec/filters, Settings subtitles/seek step, `WatchHudPolicy`/`PlaybackSeekPolicy`, Watch owner/comments/ratings/chapters, `MiniPlayerSwipePolicy`, `ShortsPlaybackPolicy`/continuation)
+- `app/src/test/kotlin/com/lowtube/android/e2e/E2eM24FeatTest.kt` — `79` (`42` T1, `37` T2): M2–M4 Features `#3`–`#16` (`LightColorScheme`, vector iconography, `MiniPlayerHost`, `Channel(url)`/`ChannelViewModel`, Search filters, Home refresh/`ForYouMixer`, Subscriptions `VideoCard`/Shorts/thumbnails, `LL` UI/paging/browser session, Downloads codec/filters, Settings subtitles/seek step, `WatchHudPolicy`/`PlaybackSeekPolicy`, Watch owner/comments/ratings/chapters, `MiniPlayerSwipePolicy`, `ShortsPlaybackPolicy`/continuation)
 - `app/src/test/kotlin/com/lowtube/android/e2e/E2eTier3PairwiseTest.kt` — `21` (`21` T3): Baseline pairwise combinations (`t3_p01`–`t3_p21`)
 - `app/src/test/kotlin/com/lowtube/android/e2e/E2eM24PairTest.kt` — `10` (`10` T3): M2–M4 pairwise combinations (`t3_p22`–`t3_p31`)
 - `app/src/test/kotlin/com/lowtube/android/e2e/E2eTier4ScenariosTest.kt` — `10` (`10` T4): Baseline end-to-end user scenarios (`t4_s01`–`t4_s10`)
 - `app/src/test/kotlin/com/lowtube/android/e2e/E2eM24ScenTest.kt` — `6` (`6` T4): M2–M4 end-to-end user scenarios (`t4_s11`–`t4_s16`)
-- `app/src/test/kotlin/com/lowtube/android/e2e/E2eTier5AdvTest.kt` — `22` (`22` T5): White-box adversarial hardening (`JSONException -> IOException` across all Data API & Account History endpoints, `AccountSessionController` `signOut()`/`expireBrowserSessionIfRejected()` delayed-clear & auth/import races, `DownloadRepository.decodeDownloadVideo` strict validation, `ChannelViewModel` cleanup-before-overwrite races, `videoItemSaver` & `shortsState` `size=100` boundary windowing, `Channel` playlist return stack & new-search/tab-reselect reset, queue playlist expansion/peek 3-page bound & `CancellationException`/`IOException` handling, `LocalLibraryPolicy` play-next/queue-top/history-pause/playlist-limit checks, ISO duration overflow & `ar-EG` `Locale.ROOT` formatting, Light/Dark WCAG AA contrast, `SettingsTransferRepository` validation, `NavKey` serialization, EQ/locale full-placeholder parity)
+- `app/src/test/kotlin/com/lowtube/android/e2e/E2eTier5AdvTest.kt` — `20` (`20` T5): White-box adversarial hardening (`JSONException -> IOException` across Account History / InnerTube endpoints, `AccountSessionController` `signOut()`/`expireBrowserSessionIfRejected()` delayed-clear & import races, `DownloadRepository.decodeDownloadVideo` strict validation, `ChannelViewModel` cleanup-before-overwrite races, `videoItemSaver` & `shortsState` `size=100` boundary windowing, `Channel` playlist return stack & new-search/tab-reselect reset, queue playlist expansion/peek 3-page bound & `CancellationException`/`IOException` handling, `LocalLibraryPolicy` play-next/queue-top/history-pause/playlist-limit checks, Light/Dark WCAG AA contrast, `SettingsTransferRepository` validation, `NavKey` serialization, EQ/locale full-placeholder parity)
 - `app/src/androidTest/kotlin/com/lowtube/android/e2e/E2eShellNavUiTest.kt` — `14` (`10` T1, `4` T2 across `E2eShellNavUiTest` [`13`] + `E2eMainIntentUiTest` [`1`]): Shell navigation, onboarding, theme toggle, `ChannelScreen` tabs, `MiniPlayerHost`, external intents
-- `app/src/androidTest/kotlin/com/lowtube/android/e2e/E2eLibraryQueueUiTest.kt` — `10` (`8` T1, `2` T2): Library, playlists, watch history, queue, downloads, settings
+- `app/src/androidTest/kotlin/com/lowtube/android/e2e/E2eLibraryQueueUiTest.kt` — `9` (`7` T1, `2` T2): Library, playlists, watch history, queue, downloads, settings, browser-session isolation (`E10`, `E11`)
 - `app/src/androidTest/kotlin/com/lowtube/android/e2e/E2ePlaybackUiTest.kt` — `9` (`7` T1, `1` T2, `1` T4 across `E2ePlaybackUiTest` [`8`] + `E2eFullscreenUiTest` [`1`]): Bounded Media3 playback (`<= 60_000L` ms, zero `STATE_ENDED`), external audio/subtitles, chapters, MiniPlayer, Shorts, PiP, fullscreen
 - `app/src/androidTest/kotlin/com/lowtube/android/e2e/E2eM34UiTest.kt` — `12` (`9` T1, `3` T5): M2–M4 UI flows (`ChannelScreen` error/retry, Search clear/filters, Home pull-to-refresh, Subscriptions `VideoCard`/`onPlayShorts`/`onPlayNext`, Library "You" hub/`LL`/history search/pause, Queue `Play next`/Downloads filters, Settings subtitles/seek step, `WatchHudOverlay`/sheets, `MiniPlayerBar` swipes, `ShortsScreen` `VerticalPager` + right action bar + bounded playback, Tier 5 UI malformed JSON fallback, Watch Later 1000-item overflow, malformed cipher resilience, comments sheet state restoration)
 
@@ -40,13 +40,13 @@
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\Verify-LocaleResourceParity.ps1"
    ```
-   Expected: Exit `0`, equal EN/UK/RU counts (`571/571/571`), `missing: 0; extra: 0`.
+   Expected: Exit `0`, equal EN/UK/RU counts (`551/551/551`), `missing: 0; extra: 0`.
 
 2. **Debug APK, AndroidTest APK & Full JVM Unit/E2E Suite (Offline, Re-run)**:
    ```powershell
    .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --rerun-tasks --offline --no-configuration-cache
    ```
-   Expected: Exit `0`, all `591` JVM tests (`342` E2E + `249` unit) pass (`0` failures).
+   Expected: Exit `0`, all `567` JVM tests (`325` E2E + `242` unit) pass (`0` failures).
 
 3. **Release APK + R8 Shrink/Obfuscation Build (Offline)**:
    ```powershell
@@ -62,7 +62,7 @@
 
 ## 3. Feature Checklist (`#1`–`#17`)
 
-- [x] `#1` M1 Account & Auth Isolation (`AccountSessionController`, `GoogleAuthGateway`, `YouTubeDataApiRepository`, `YouTubeAccountHistoryRepository`, dual-key `signOut()`, `LL` repo)
+- [x] `#1` M1 Account & Auth Isolation (`AccountSessionController`, `YouTubeBrowserSessionStore`, `YouTubeAccountHistoryRepository`, `signOut()`, `LL` repo)
 - [x] `#2` Baseline E2E Tiers 1–4 Suite (`E2eBrowseAccountTest`, `E2eMediaDownloadTest`, `E2eTier3PairwiseTest`, `E2eTier4ScenariosTest`, UI suites + harnesses)
 - [x] `#3` YouTube-authentic `LightColorScheme` & WCAG AA contrast (`Theme.kt`, `Color.kt`, `E2eM24FeatTest`, `E2eShellNavUiTest`)
 - [x] `#4` Vector Iconography Replacement (`res/drawable/ic_*.xml`, zero legacy Unicode icon glyphs)
