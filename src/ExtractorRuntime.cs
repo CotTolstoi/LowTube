@@ -49,28 +49,28 @@ namespace LowTube {
             internal Task<RunResult> Result;
         }
 
-        sealed class Session {
+        internal sealed class Session {
             readonly object gate=new object();
             readonly ProcessJob job=new ProcessJob();
             readonly Process process;
             readonly Action<Session> onExit;
-            readonly Settings settings;
+            Stream input;
+            StreamReader output;
             readonly Stopwatch age=Stopwatch.StartNew();
             bool stopped,started,foregroundRequested;
             internal Task<bool> Ready;
 
-            internal Session(Action<Session> onExit,Settings settings) {
+            internal Session(Action<Session> onExit) : this(onExit,new ProcessStartInfo(ExtractorRuntime.Python,
+                Rules.Arguments(new[]{"-I","-B",ExtractorRuntime.WorkerScript})){WorkingDirectory=Paths.Root}){}
+            internal Session(Action<Session> onExit,ProcessStartInfo start){
                 this.onExit=onExit;
-                this.settings=settings;
-                var arguments=Rules.Arguments(new[]{"-I","-B",ExtractorRuntime.WorkerScript});
-                process=new Process{StartInfo=new ProcessStartInfo(ExtractorRuntime.Python,arguments){
-                    UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,
-                    RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=Paths.Root,
-                    StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8}};
+                start.UseShellExecute=false;start.CreateNoWindow=true;
+                start.RedirectStandardInput=true;start.RedirectStandardOutput=true;start.RedirectStandardError=true;
+                start.StandardOutputEncoding=Encoding.UTF8;start.StandardErrorEncoding=Encoding.UTF8;
+                process=new Process{StartInfo=start};
             }
             internal int StartupRemaining { get { return Math.Max(0,StartupMs-(int)age.ElapsedMilliseconds); } }
-            internal async Task<bool> Start() {
-                Task<string> handshake;
+            internal async Task<bool> Start(object options) {
                 lock(gate) {
                     if(stopped)return false;
                     process.Start();started=true;
@@ -78,12 +78,10 @@ namespace LowTube {
                     SetPriority(foregroundRequested?ProcessPriorityClass.Normal:ProcessPriorityClass.BelowNormal);
                     process.Exited+=(sender,args)=>Task.Run(()=>onExit(this));
                     process.EnableRaisingEvents=true;
+                    input=process.StandardInput.BaseStream;output=process.StandardOutput;
                     process.BeginErrorReadLine();
-                    Write(Backend.GuestWorkerOptions(settings));
-                    handshake=process.StandardOutput.ReadLineAsync();
                 }
-                if(await Task.WhenAny(handshake,Task.Delay(StartupRemaining)).ConfigureAwait(false)!=handshake)return false;
-                return await handshake.ConfigureAwait(false)=="ready 1";
+                return await Transact(options,StartupRemaining,CancellationToken.None).ConfigureAwait(false)=="ready 1";
             }
             void SetPriority(ProcessPriorityClass priority) {
                 try{if(started && !process.HasExited)process.PriorityClass=priority;}
@@ -102,23 +100,37 @@ namespace LowTube {
                     catch(InvalidOperationException){return false;}catch(System.ComponentModel.Win32Exception){return false;}
                 }
             }
-            void Write(object value){
-                string json=Json.Serializer().Serialize(value)+"\n";
-                var bytes=Encoding.UTF8.GetBytes(json);
-                var input=process.StandardInput.BaseStream;
-                input.Write(bytes,0,bytes.Length);
-                input.Flush();
+            static void ObserveFailure(Task task){
+                task.ContinueWith(failed=>GC.KeepAlive(failed.Exception),CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted|TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
             }
-            internal async Task<RunResult> Exchange(long id,IEnumerable<string> args,int timeoutMs) {
-                Task<string> response;
+            async Task<string> Transact(object value,int timeoutMs,CancellationToken ct){
+                Stream stdin;StreamReader stdout;
                 lock(gate){
                     if(stopped)throw new IOException("Extractor worker stopped.");
-                    Write(new{id=id,args=args.ToArray()});
-                    response=process.StandardOutput.ReadLineAsync();
+                    stdin=input;stdout=output;
                 }
-                if(await Task.WhenAny(response,Task.Delay(timeoutMs)).ConfigureAwait(false)!=response)
-                    throw new TimeoutException("Extractor worker response timed out.");
-                string line=await response.ConfigureAwait(false);
+                Task<string> io=Task.Run(async delegate{
+                    ct.ThrowIfCancellationRequested();
+                    var bytes=Encoding.UTF8.GetBytes(Json.Serializer().Serialize(value)+"\n");
+                    await stdin.WriteAsync(bytes,0,bytes.Length,ct).ConfigureAwait(false);
+                    await stdin.FlushAsync(ct).ConfigureAwait(false);
+                    return await stdout.ReadLineAsync().ConfigureAwait(false);
+                });
+                try{
+                    if(!await Wait(io,timeoutMs,ct).ConfigureAwait(false))
+                        throw new TimeoutException("Extractor worker transaction timed out.");
+                    return await io.ConfigureAwait(false);
+                }catch{
+                    ObserveFailure(io);
+                    // Windows anonymous-pipe I/O can ignore in-flight cancellation.
+                    // Kill the job without holding an I/O lock so its pipe ends close.
+                    Stop(false);
+                    throw;
+                }
+            }
+            internal async Task<RunResult> Exchange(long id,IEnumerable<string> args,int timeoutMs,CancellationToken ct) {
+                string line=await Transact(new{id=id,args=args.ToArray()},timeoutMs,ct).ConfigureAwait(false);
                 if(line==null || line.Length>40*1024*1024)throw new IOException("Invalid extractor response.");
                 var data=Json.Object(line);
                 if(Rules.Number(data,"id")!=id)throw new IOException("Unexpected extractor response ID.");
@@ -129,14 +141,25 @@ namespace LowTube {
                     if(stopped)return;
                     stopped=true;
                     try{
-                        if(started && graceful && !process.HasExited){
-                            try{process.StandardInput.BaseStream.Close();}catch(IOException){}
+                        if(started && graceful && Ready!=null && Ready.Status==TaskStatus.RanToCompletion &&
+                            Ready.Result && !process.HasExited){
+                            try{input.Dispose();}catch(IOException){}
                             process.WaitForExit(250);
                         }
                     } finally {
                         job.Dispose();
-                        if(started)try{process.WaitForExit(500);}catch(InvalidOperationException){}
-                        process.Dispose();
+                        try{
+                            if(started && !process.WaitForExit(500)){
+                                try{process.Kill();}catch(InvalidOperationException){}
+                                process.WaitForExit(500);
+                            }
+                        }finally{
+                            try{if(input!=null)input.Dispose();}catch(IOException){}
+                            finally{
+                                try{if(output!=null)output.Dispose();}catch(IOException){}
+                                finally{process.Dispose();}
+                            }
+                        }
                     }
                 }
             }
@@ -154,11 +177,11 @@ namespace LowTube {
                     }
                 }else{
                     Session value;
-                    try{value=new Session(UnexpectedExit,settings);}
+                    try{value=new Session(UnexpectedExit);}
                     catch(InvalidOperationException){retryAt=DateTime.UtcNow.AddSeconds(30);return;}
                     current=value;
                     StartupTrace.Mark("extractor worker warm-up started");
-                    value.Ready=Task.Run(()=>Warm(value));
+                    value.Ready=Task.Run(()=>Warm(value,settings));
                 }
             }
             if(recycle!=null){
@@ -174,9 +197,9 @@ namespace LowTube {
                 trace.Event("extractor worker boosted for Play");
             }
         }
-        async Task<bool> Warm(Session worker) {
+        async Task<bool> Warm(Session worker,Settings settings) {
             try{
-                if(await worker.Start().ConfigureAwait(false)){
+                if(await worker.Start(Backend.GuestWorkerOptions(settings)).ConfigureAwait(false)){
                     StartupTrace.Mark("extractor worker ready");
                     return true;
                 }
@@ -246,20 +269,19 @@ namespace LowTube {
                 long id=++nextId;
                 if(foreground && trace!=null)trace.Event("yt-dlp transport: worker; "+(fast?"no-js":"node"));
                 active=request;
-                request.Result=Task.Run(()=>Run(request,id,args,timeoutSeconds));
+                request.Result=Task.Run(()=>Run(request,id,args,timeoutSeconds,ct));
             }
-            try{
-                await Wait(request.Result,Timeout.Infinite,ct).ConfigureAwait(false);
-                return await request.Result.ConfigureAwait(false);
-            }catch(OperationCanceledException){
-                if(!request.FastPrefetch && !request.Result.IsCompleted)Retire(worker,"active request cancelled");
+            return await request.Result.ConfigureAwait(false);
+        }
+        async Task<RunResult> Run(Active request,long id,IEnumerable<string> args,int timeoutSeconds,CancellationToken ct) {
+            try{return await request.Session.Exchange(id,args,timeoutSeconds*1000,ct).ConfigureAwait(false);}
+            catch(OperationCanceledException){
+                Retire(request.Session,"active request cancelled");
                 throw;
             }
-        }
-        async Task<RunResult> Run(Active request,long id,IEnumerable<string> args,int timeoutSeconds) {
-            try{return await request.Session.Exchange(id,args,timeoutSeconds*1000).ConfigureAwait(false);}
             catch(Exception){
                 Retire(request.Session,"request failed");
+                ct.ThrowIfCancellationRequested();
                 return null;
             }finally{
                 lock(gate){if(active==request)active=null;}

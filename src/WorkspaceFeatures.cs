@@ -29,9 +29,7 @@ namespace LowTube {
         string ResumePath {get{return Path.Combine(Paths.Data,"resume.json");}}
         string QueuePath {get{return Path.Combine(Paths.Data,"watch-queue.json");}}
         void InitializeWorkspace(FlowLayoutPanel nav,FlowLayoutPanel actions,FlowLayoutPanel controls,TableLayoutPanel layout){
-            playbackWrites=new PlaybackWrites(error=>{
-                if(!IsDisposed && IsHandleCreated)try{BeginInvoke(new Action(()=>Error(error)));}catch(InvalidOperationException){}
-            });
+            playbackWrites=new PlaybackWrites(Error);
             checkpoints=new PlaybackCheckpoints(playbackWrites,ResumePath,WatchedPath);
             resumePoints=Json.Load(ResumePath,new List<ResumePoint>())??new List<ResumePoint>();
             watchQueue=QueueRules.Clean(Json.Load(QueuePath,new List<WatchEntry>()));

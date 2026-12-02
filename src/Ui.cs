@@ -1,8 +1,39 @@
 ﻿using System;
 using System.Drawing;
+using System.ComponentModel;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace LowTube {
+    internal sealed class UiPoster {
+        readonly Control owner;
+        readonly WindowsFormsSynchronizationContext context;
+        readonly int uiThread;
+        volatile bool disposed;
+
+        internal UiPoster(Control owner){
+            this.owner=owner;
+            uiThread=Thread.CurrentThread.ManagedThreadId;
+            context=SynchronizationContext.Current as WindowsFormsSynchronizationContext
+                ?? new WindowsFormsSynchronizationContext();
+            owner.HandleDestroyed+=delegate{if(owner.Disposing)disposed=true;};
+            owner.Disposed+=delegate{disposed=true;};
+        }
+
+        internal void Post(Action action){
+            if(disposed)return;
+            if(Thread.CurrentThread.ManagedThreadId==uiThread){Deliver(action);return;}
+            try{context.Post(delegate{Deliver(action);},null);}
+            catch(InvalidAsynchronousStateException){/* UI thread has exited. */}
+            catch(InvalidOperationException){if(!disposed)throw;}
+        }
+
+        void Deliver(Action action){
+            if(disposed || owner.Disposing || owner.IsDisposed || !owner.IsHandleCreated)return;
+            action();
+        }
+    }
+
     public static class Ui {
         public static void Attach(Form form) {
             Theme.Attach(form);

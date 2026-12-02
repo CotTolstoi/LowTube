@@ -11,6 +11,7 @@ using System.Windows.Forms;
 namespace LowTube {
     public sealed partial class MainForm : Form {
         Settings settings;
+        readonly UiPoster ui;
         readonly ToolTip compactTips=new ToolTip();
         Rectangle layoutWorkingArea;
         List<Video> history;
@@ -45,6 +46,7 @@ namespace LowTube {
         string playbackDetails="";
         
         public MainForm() {
+            ui=new UiPoster(this);
             SuspendLayout();StartupTrace.Mark("main window construction");
             Directory.CreateDirectory(Paths.Data);
             settings=Json.Load(Path.Combine(Paths.Data,"settings.json"),new Settings())??new Settings();
@@ -274,13 +276,19 @@ namespace LowTube {
             string snapshot=Json.Serializer().Serialize(settings);
             playbackWrites.Queue(path,()=>Json.SaveSerialized(path,snapshot));
         }
-        void Append(string text) {
-            if(closing || IsDisposed) return;
-            if(InvokeRequired) { try{BeginInvoke(new Action<string>(Append),text);}catch(InvalidOperationException){} return; }
-            if(log.TextLength>22000) log.Text=log.Text.Substring(log.TextLength-12000);
+        void Append(string text){ui.Post(()=>AppendOnUi(text));}
+        void AppendOnUi(string text){
+            if(closing || log==null || log.Disposing || log.IsDisposed)return;
+            if(log.TextLength>22000)log.Text=log.Text.Substring(log.TextLength-12000);
             log.AppendText(Rules.Redact(text).TrimEnd()+Environment.NewLine);
         }
-        void Error(Exception e) { if(closing)return;Append(e.Message);Notify(L.T("Request failed. Click here for details.")+" "+e.Message); }
+        void Error(Exception e){
+            ui.Post(delegate{
+                if(closing)return;
+                AppendOnUi(e.Message);
+                Notify(L.T("Request failed. Click here for details.")+" "+e.Message);
+            });
+        }
         async Task WaitForPreload(){
             if(preloadCancel!=null)preloadCancel.Cancel();
             while(preparingNext)await Task.Delay(25);
