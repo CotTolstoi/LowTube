@@ -45,6 +45,7 @@ import com.lowtube.android.data.PlaybackStreamPreferences
 import com.lowtube.android.data.UiScaleOptions
 import com.lowtube.android.data.accountAuthorizationError
 import com.lowtube.android.data.googleAuthorizationCancelledMessage
+import com.lowtube.android.ui.main.YouTubeBrowserLoginDialog
 import com.lowtube.android.ui.onboarding.FirstRunSetupScreen
 import com.lowtube.android.ui.playback.PlaybackPictureInPicturePolicy
 import com.lowtube.android.ui.theme.LowTubeTheme
@@ -65,6 +66,7 @@ class MainActivity : ComponentActivity() {
   private var pictureInPictureAspectRatio = Rational(16, 9)
   private var pictureInPictureEligible = false
   private var inPictureInPictureMode by mutableStateOf(false)
+  private var showBrowserLoginDialog by mutableStateOf(false)
 
   private var ownedLibraryRepository: LocalLibraryRepository? = null
   private lateinit var accountController: AccountSessionController
@@ -262,6 +264,16 @@ class MainActivity : ComponentActivity() {
               },
               accountController = accountController,
             )
+            if (showBrowserLoginDialog) {
+              YouTubeBrowserLoginDialog(
+                onSessionCaptured = { session -> accountController.importBrowserSession(session) },
+                onImportFromFile = {
+                  showBrowserLoginDialog = false
+                  openYouTubeCookieFilePicker()
+                },
+                onDismiss = { showBrowserLoginDialog = false },
+              )
+            }
           }
         }
       }
@@ -296,6 +308,10 @@ class MainActivity : ComponentActivity() {
       lifecycleScope.launch { accountController.importBrowserCookies(transferFile = transferFile) }
       return
     }
+    showBrowserLoginDialog = true
+  }
+
+  private fun openYouTubeCookieFilePicker() {
     try {
       youtubeCookieFileLauncher.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
     } catch (_: Exception) {

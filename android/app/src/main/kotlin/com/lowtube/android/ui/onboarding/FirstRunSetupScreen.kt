@@ -181,7 +181,7 @@ internal fun FirstRunSetupScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(stringResource(R.string.dark_theme))
+            Text(stringResource(R.string.dark_theme), modifier = Modifier.weight(1f).padding(end = 12.dp))
             Switch(checked = selectedDarkTheme, onCheckedChange = { selectedDarkTheme = it })
         }
     }

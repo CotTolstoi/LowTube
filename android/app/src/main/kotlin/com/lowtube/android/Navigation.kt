@@ -10,10 +10,22 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +35,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.runtime.SideEffect
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,10 +54,17 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.Player as Media3Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
+import com.lowtube.android.data.DoubleTapSeekOptions
+import com.lowtube.android.data.PlaybackSubtitlePreferences
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.lowtube.android.ui.main.LowTubeSearchScreen
+import com.lowtube.android.ui.main.channelBrowseTab
+import com.lowtube.android.ui.channel.ChannelScreen
 import com.lowtube.android.ui.settings.SettingsScreen
 import com.lowtube.android.ui.settings.LibraryImportViewModel
 import com.lowtube.android.data.AccountOperationKey
@@ -68,13 +93,17 @@ import com.lowtube.android.model.LocalVideoSource
 import com.lowtube.android.model.YouTubeSubscription
 import com.lowtube.android.model.YouTubePlaylist
 import com.lowtube.android.model.SearchPage
+import com.lowtube.android.model.canonicalChannelBaseUrl
+import com.lowtube.android.model.channelTabUrl
+import com.lowtube.android.model.parseChannelTabFromUrl
 import com.lowtube.android.ui.library.LibraryScreen
 import com.lowtube.android.ui.queue.QueueScreen
 import com.lowtube.android.ui.downloads.DownloadsScreen
 import com.lowtube.android.ui.downloads.DownloadRetryViewModel
+import com.lowtube.android.ui.playback.MiniPlayerBar
 import com.lowtube.android.ui.playback.PlaybackScreen
 import com.lowtube.android.ui.playback.PRELOADED_QUEUE_ROW_ID_EXTRA
-import com.lowtube.android.ui.playback.MAX_SHORTS_SESSION_ITEMS
+import com.lowtube.android.ui.playback.ShortsContinuationState
 import com.lowtube.android.ui.playback.loadShortsContinuation
 import com.lowtube.android.benchmark.DecoderBenchmarkScreen
 import kotlinx.coroutines.CancellationException
@@ -182,6 +211,9 @@ fun MainNavigation(
     inPictureInPictureMode: Boolean = false,
     onPictureInPictureEligibilityChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
     accountController: AccountSessionController? = LocalAccountSessionController.current,
+    onRequestYouTubeLikedVideosPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { _, completion ->
+        completion(Result.failure(IllegalStateException("YouTube Liked videos is unavailable.")))
+    },
 ) {
     val context = LocalContext.current
     val library = remember(context) { LocalLibraryRepository(context.applicationContext) }
@@ -292,6 +324,13 @@ fun MainNavigation(
             scope.launch { completion(accountController.loadWatchLater(continuation, AppLocale.language(context))) }
         } else {
             onRequestBrowserYouTubeWatchLaterPage(continuation, completion)
+        }
+    }
+    val effectiveOnRequestLikedVideosPage: (String?, (Result<SearchPage>) -> Unit) -> Unit = { continuation, completion ->
+        if (accountController != null) {
+            scope.launch { completion(accountController.loadLikedVideos(continuation, AppLocale.language(context))) }
+        } else {
+            onRequestYouTubeLikedVideosPage(continuation, completion)
         }
     }
     val effectiveOnEditWatchLater: (String, String, Boolean, (Result<Unit>) -> Unit) -> Unit = { videoId, expectedKey, add, completion ->
@@ -564,20 +603,22 @@ fun MainNavigation(
         }
     }
     var selectedVideo by rememberSaveable(stateSaver = videoItemSaver) { mutableStateOf(restoredPlaybackSession?.video) }
-    var shortsSession by remember { mutableStateOf(emptyList<VideoItem>()) }
-    var shortsSessionIndex by remember { mutableIntStateOf(-1) }
-    var shortsContinuation by remember { mutableStateOf<String?>(null) }
-    var shortsIsHome by remember { mutableStateOf(false) }
+    var shortsIsHome by rememberSaveable { mutableStateOf(false) }
     var homeUsingPersonalizedSource by remember { mutableStateOf(false) }
     val currentHomeUsingPersonalizedSource by rememberUpdatedState(homeUsingPersonalizedSource)
-    var shortsUsePersonalizedHome by remember { mutableStateOf(false) }
-    var shortsHomeAccountKey by remember { mutableStateOf("") }
-    var shortsQuery by remember { mutableStateOf("") }
-    var shortsHomeTopic by remember { mutableStateOf("science and technology") }
-    var shortsDiscoveryLanguage by remember { mutableStateOf("any") }
-    var shortsLoadingMore by remember { mutableStateOf(false) }
+    var shortsUsePersonalizedHome by rememberSaveable { mutableStateOf(false) }
+    var shortsHomeAccountKey by rememberSaveable { mutableStateOf("") }
+    var shortsQuery by rememberSaveable { mutableStateOf("") }
+    var shortsHomeTopic by rememberSaveable { mutableStateOf("science and technology") }
+    var shortsDiscoveryLanguage by rememberSaveable { mutableStateOf("any") }
+    var shortsState by rememberSaveable(stateSaver = shortsContinuationStateSaver) {
+        val restoredShort = selectedVideo?.takeIf { it.kind == "shorts" }
+        mutableStateOf(
+            if (restoredShort != null) ShortsContinuationState().startSession(restoredShort, listOf(restoredShort), null)
+            else ShortsContinuationState(),
+        )
+    }
     var shortsLoadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var shortsGeneration by remember { mutableIntStateOf(0) }
     var selectedLocalAudio by rememberSaveable(stateSaver = localAudioTrackSaver) {
         mutableStateOf(restoredPlaybackSession?.localAudioTrack)
     }
@@ -637,6 +678,39 @@ fun MainNavigation(
     var preloadNext by remember(context) { mutableStateOf(preferences.getBoolean("playback_preload_next", true)) }
     var feedRefreshPreset by remember(context) { mutableIntStateOf(preferences.getInt("feed_refresh_preset", 1).coerceIn(0, 2)) }
     var pageSize by remember(context) { mutableIntStateOf(preferences.getInt("page_size", 25).coerceIn(1, 250)) }
+    var pauseWatchHistory by remember(context) { mutableStateOf(preferences.getBoolean("pause_watch_history", false)) }
+    val updatePauseWatchHistory: (Boolean) -> Unit = { paused ->
+        pauseWatchHistory = paused
+        preferences.edit().putBoolean("pause_watch_history", paused).apply()
+    }
+    var autoEnableSubtitles by remember(context) { mutableStateOf(preferences.getBoolean("playback_auto_subtitles", false)) }
+    var preferredSubtitleLanguage by remember(context) {
+        mutableStateOf(
+            preferences.getString("playback_subtitle_language", PlaybackSubtitlePreferences.DEFAULT_LANGUAGE)
+                ?.takeIf { it in PlaybackSubtitlePreferences.SUPPORTED_LANGUAGES }
+                ?: PlaybackSubtitlePreferences.DEFAULT_LANGUAGE,
+        )
+    }
+    var doubleTapSeekSeconds by remember(context) {
+        mutableIntStateOf(DoubleTapSeekOptions.normalize(preferences.getInt("double_tap_seek_seconds", DoubleTapSeekOptions.DEFAULT_SECONDS)))
+    }
+    val addVideoToQueue: (VideoItem) -> Unit = { video ->
+        runCatching { library.enqueue(video) }
+            .onSuccess {
+                queueRevision++
+                Toast.makeText(context, R.string.added_to_queue, Toast.LENGTH_SHORT).show()
+            }
+            .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
+    }
+    val playVideoNext: (VideoItem) -> Unit = { video ->
+        runCatching { library.enqueueAtFront(video) }
+            .onSuccess {
+                queueRevision++
+                Toast.makeText(context, R.string.added_to_play_next, Toast.LENGTH_SHORT).show()
+            }
+            .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
+    }
+    val queueCount = remember(library, queueRevision) { library.queue().size }
     LaunchedEffect(selectedVideo, selectedQueueRowId, selectedLocalAudio, selectedLocalVideoSource) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             playbackSessionStore.save(selectedVideo, selectedQueueRowId, selectedLocalAudio, selectedLocalVideoSource)
@@ -648,25 +722,28 @@ fun MainNavigation(
         }
         SubscriptionFeedRefreshScheduler.synchronize(context.applicationContext, feedRefreshPreset, hasSubscriptions)
     }
-    var mainTab by rememberSaveable { mutableStateOf("home") }
-    var returnMainTab by rememberSaveable { mutableStateOf("home") }
+    var playlistReturnState by rememberSaveable(stateSaver = playlistReturnStateSaver) {
+        mutableStateOf(PlaylistReturnState())
+    }
     val hasQueuedItems = remember(library, queueRevision) { library.queue().isNotEmpty() }
     val queueHeadRowId = remember(library, queueRevision) { library.queue().firstOrNull()?.rowId }
     val peekNextQueueEntry: suspend () -> QueueEntry? = peek@{
-        var expandedPages = 0
-        while (expandedPages < 3) {
-            val next = library.queue().firstOrNull() ?: return@peek null
-            if (next.video.kind != "playlist") return@peek next
-            val page = catalogue.search(
-                next.video.url,
-                continuation = next.continuation.ifBlank { null },
-                language = AppLocale.language(context),
-            )
-            library.expandQueuedPlaylist(next.rowId, page.items, page.continuation)
-            queueRevision++
-            expandedPages++
-        }
-        library.queue().firstOrNull()?.takeIf { it.video.kind != "playlist" }
+        resolveNextPlayableQueueEntry(
+            headEntry = { withContext(Dispatchers.IO) { library.queue().firstOrNull() } },
+            loadPage = { next ->
+                catalogue.search(
+                    next.video.url,
+                    continuation = next.continuation.ifBlank { null },
+                    language = AppLocale.language(context),
+                )
+            },
+            expandEntry = { rowId, items, continuation ->
+                withContext(Dispatchers.IO) {
+                    library.expandQueuedPlaylist(rowId, items, continuation)
+                }
+            },
+            onExpanded = { queueRevision++ },
+        )
     }
     val backStack = rememberNavBackStack(Main)
     val advanceQueuedPlayback: () -> Unit = advance@{
@@ -674,27 +751,31 @@ fun MainNavigation(
         advancingQueue = true
         scope.launch {
             try {
-                var expandedPages = 0
-                while (expandedPages < 3) {
-                    val next = library.queue().firstOrNull() ?: break
-                    if (next.video.kind == "playlist") {
-                        val page = catalogue.search(
-                            next.video.url,
-                            continuation = next.continuation.ifBlank { null },
+                val next = resolveNextPlayableQueueEntry(
+                    headEntry = { withContext(Dispatchers.IO) { library.queue().firstOrNull() } },
+                    loadPage = { item ->
+                        catalogue.search(
+                            item.video.url,
+                            continuation = item.continuation.ifBlank { null },
                             language = AppLocale.language(context),
                         )
-                        library.expandQueuedPlaylist(next.rowId, page.items, page.continuation)
-                        queueRevision++
-                        expandedPages++
-                        continue
-                    }
+                    },
+                    expandEntry = { rowId, items, continuation ->
+                        withContext(Dispatchers.IO) {
+                            library.expandQueuedPlaylist(rowId, items, continuation)
+                        }
+                    },
+                    onExpanded = { queueRevision++ },
+                )
+                if (next != null) {
                     selectedQueueRowId = next.rowId
                     selectedLocalAudio = null
                     selectedLocalVideoSource = null
                     selectedVideo = next.video
                     playbackRequestId++
-                    break
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
                 Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show()
             } finally {
@@ -708,14 +789,21 @@ fun MainNavigation(
             SessionToken(context, ComponentName(context, PlaybackService::class.java)),
         ).buildAsync()
     }
+    var sharedSessionController by remember(selectedVideo != null) { mutableStateOf<MediaController?>(null) }
     DisposableEffect(sessionControllerFuture) {
-        val activeFuture = sessionControllerFuture ?: return@DisposableEffect onDispose { }
+        val activeFuture = sessionControllerFuture ?: return@DisposableEffect onDispose {
+            sharedSessionController = null
+        }
+        var disposed = false
         var connectedController: MediaController? = null
         var queueTransitionListener: Media3Player.Listener? = null
         activeFuture.addListener(
             {
+                if (disposed) return@addListener
                 val activeController = runCatching { activeFuture.get() }.getOrNull() ?: return@addListener
+                if (disposed) return@addListener
                 connectedController = activeController
+                sharedSessionController = activeController
                 val listener = object : Media3Player.Listener {
                     override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                         val item = mediaItem ?: return
@@ -729,8 +817,9 @@ fun MainNavigation(
                             } ?: return@launch
                             val removed = withContext(Dispatchers.IO) { library.removeQueueEntry(rowId) }
                             if (!removed) return@launch
-                            shortsSession = emptyList()
-                            shortsSessionIndex = -1
+                            shortsLoadJob?.cancel()
+                            shortsLoadJob = null
+                            shortsState = shortsState.clear()
                             selectedQueueRowId = null
                             selectedLocalAudio = null
                             selectedLocalVideoSource = null
@@ -745,6 +834,8 @@ fun MainNavigation(
             ContextCompat.getMainExecutor(context),
         )
         onDispose {
+            disposed = true
+            sharedSessionController = null
             queueTransitionListener?.let { connectedController?.removeListener(it) }
             MediaController.releaseFuture(activeFuture)
         }
@@ -827,8 +918,15 @@ fun MainNavigation(
     }
     LaunchedEffect(openDownloadsRequested) {
         if (openDownloadsRequested) {
-            if (backStack.lastOrNull() != Downloads) backStack.add(Downloads)
+            pushTopLevelRoute(backStack, Downloads)
             onOpenDownloadsConsumed()
+        }
+    }
+    LaunchedEffect(backStack.lastOrNull()) {
+        if (backStack.lastOrNull() != Player && shortsLoadJob != null) {
+            shortsLoadJob?.cancel()
+            shortsLoadJob = null
+            shortsState = shortsState.copy(isLoadingMore = false, pendingAdvanceToFirstNew = false)
         }
     }
     val libraryImport = viewModel<LibraryImportViewModel>()
@@ -836,6 +934,9 @@ fun MainNavigation(
         val removed = backStack.removeLastOrNull()
         if (removed == Settings) libraryImport.clear()
         if (removed == Player) {
+            shortsLoadJob?.cancel()
+            shortsLoadJob = null
+            shortsState = shortsState.copy(isLoadingMore = false, pendingAdvanceToFirstNew = false)
             // Playback persists watch progress while it is disposed. Refresh the library
             // after this navigation turn so the History screen reads the saved row.
             scope.launch {
@@ -844,24 +945,43 @@ fun MainNavigation(
             }
         }
     }
+    val openChannel: (String) -> Unit = open@{ rawUrl ->
+        val canonicalUrl = canonicalizeChannelRouteUrl(rawUrl) ?: return@open
+        pushChannelRoute(backStack, canonicalUrl)
+    }
+    val resetPlaylistReturn: () -> Unit = {
+        playlistReturnState = playlistReturnState.onResetPlaylistReturn()
+    }
+    val selectMainTab: (String) -> Unit = { nextTab ->
+        playlistReturnState = playlistReturnState.onSelectedTabChanged(nextTab)
+    }
     LaunchedEffect(externalYoutubeRequestId, externalYoutubeUrl) {
         val url = externalYoutubeUrl?.takeIf(String::isNotBlank) ?: return@LaunchedEffect
+        resetPlaylistReturn()
         while (backStack.size > 1) popBackStackEntry()
-        mainTab = "search"
-        browseChannelRequest = url
+        if (channelBrowseTab(url) != null || canonicalChannelBaseUrl(url) != null) {
+            openChannel(url)
+        } else {
+            selectMainTab("home")
+            browseChannelRequest = url
+        }
         onExternalYoutubeUrlConsumed(externalYoutubeRequestId)
     }
     val navigateBack: () -> Unit = {
-        if (backStack.size > 1) {
-            popBackStackEntry()
-            if (backStack.lastOrNull() == Main && mainTab in setOf("settings", "library")) {
-                mainTab = returnMainTab
-            }
-        }
+        val (nextState, _) = playlistReturnState.navigateBack(
+            backStack = backStack,
+            popEntry = popBackStackEntry,
+        )
+        playlistReturnState = nextState
     }
     SideEffect {
         onBackHandlerChanged {
-            if (backStack.size > 1) { navigateBack(); true } else false
+            if (playlistReturnState.handlesBack(backStack)) {
+                navigateBack()
+                true
+            } else {
+                false
+            }
         }
     }
     val localPlaylists = remember(library, libraryRevision, backStack.size) { library.playlists() }
@@ -892,16 +1012,22 @@ fun MainNavigation(
             }
         }
     }
+    val activeAccountOwnerKey: () -> String = {
+        activeAccountEmail.ifBlank { if (activeBrowserSessionConnected) youtubeLibraryAccountKey else "" }
+    }
+    val currentAccountOwnerKey: () -> String = {
+        currentGoogleAccountEmail.ifBlank { if (currentBrowserSessionConnected) currentYoutubeLibraryAccountKey else "" }
+    }
     val createYouTubePlaylist: (String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { title, completion ->
-        if (activeAccountEmail.isBlank() || youtubePlaylistsBusy || playlistsOpBusy) {
-            completion(Result.failure(IllegalStateException("Sign in with Google and wait for current YouTube account requests to finish.")))
+        val requestedOwner = activeAccountOwnerKey()
+        if (requestedOwner.isBlank() || youtubePlaylistsBusy || playlistsOpBusy) {
+            completion(Result.failure(IllegalStateException("Sign in to YouTube and wait for current account requests to finish.")))
         } else {
-            val requestedEmail = activeAccountEmail
             youtubePlaylistsBusy = true
             youtubePlaylistsMessage = ""
             effectiveOnCreateYouTubePlaylist(title) { result ->
                 youtubePlaylistsBusy = false
-                if (currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)) {
+                if (currentAccountOwnerKey().equals(requestedOwner, ignoreCase = true)) {
                     result.onSuccess { playlist ->
                         youtubePlaylists = (youtubePlaylists + playlist).distinctBy { it.id }
                         youtubePlaylistsMessage = context.getString(R.string.youtube_playlist_created, playlist.title)
@@ -911,21 +1037,21 @@ fun MainNavigation(
                         completion(Result.failure(failure))
                     }
                 } else {
-                    completion(Result.failure(IllegalStateException("The Google account changed before the playlist was created.")))
+                    completion(Result.failure(IllegalStateException("The YouTube session changed before the playlist was created.")))
                 }
             }
         }
     }
     val deleteYouTubePlaylist: (String, (Result<Unit>) -> Unit) -> Unit = { playlistId, completion ->
-        if (activeAccountEmail.isBlank() || youtubePlaylistsBusy || playlistsOpBusy) {
-            completion(Result.failure(IllegalStateException("Sign in with Google and wait for current YouTube account requests to finish.")))
+        val requestedOwner = activeAccountOwnerKey()
+        if (requestedOwner.isBlank() || youtubePlaylistsBusy || playlistsOpBusy) {
+            completion(Result.failure(IllegalStateException("Sign in to YouTube and wait for current account requests to finish.")))
         } else {
-            val requestedEmail = activeAccountEmail
             youtubePlaylistsBusy = true
             youtubePlaylistsMessage = ""
             effectiveOnDeleteYouTubePlaylist(playlistId) { result ->
                 youtubePlaylistsBusy = false
-                if (currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)) {
+                if (currentAccountOwnerKey().equals(requestedOwner, ignoreCase = true)) {
                     result.onSuccess {
                         youtubePlaylists = youtubePlaylists.filterNot { it.id == playlistId }
                         youtubePlaylistsMessage = context.getString(R.string.youtube_playlist_deleted)
@@ -935,23 +1061,23 @@ fun MainNavigation(
                         completion(Result.failure(failure))
                     }
                 } else {
-                    completion(Result.failure(IllegalStateException("The Google account changed before the playlist was deleted.")))
+                    completion(Result.failure(IllegalStateException("The YouTube session changed before the playlist was deleted.")))
                 }
             }
         }
     }
     val renameYouTubePlaylist: (YouTubePlaylist, String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { playlist, title, completion ->
-        if (activeAccountEmail.isBlank() || youtubePlaylistsBusy || playlistsOpBusy) {
-            completion(Result.failure(IllegalStateException("Sign in with Google and wait for current YouTube account requests to finish.")))
+        val requestedOwner = activeAccountOwnerKey()
+        if (requestedOwner.isBlank() || youtubePlaylistsBusy || playlistsOpBusy) {
+            completion(Result.failure(IllegalStateException("Sign in to YouTube and wait for current account requests to finish.")))
         } else if (!playlist.id.startsWith("PL")) {
             completion(Result.failure(IllegalArgumentException("Only user-created YouTube playlists can be renamed.")))
         } else {
-            val requestedEmail = activeAccountEmail
             youtubePlaylistsBusy = true
             youtubePlaylistsMessage = ""
             effectiveOnRenameYouTubePlaylist(playlist, title) { result ->
                 youtubePlaylistsBusy = false
-                if (currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)) {
+                if (currentAccountOwnerKey().equals(requestedOwner, ignoreCase = true)) {
                     result.onSuccess { renamed ->
                         youtubePlaylists = youtubePlaylists.map { if (it.id == renamed.id) renamed else it }
                         youtubePlaylistsMessage = context.getString(R.string.youtube_playlist_renamed)
@@ -961,23 +1087,23 @@ fun MainNavigation(
                         completion(Result.failure(failure))
                     }
                 } else {
-                    completion(Result.failure(IllegalStateException("The Google account changed before the playlist was renamed.")))
+                    completion(Result.failure(IllegalStateException("The YouTube session changed before the playlist was renamed.")))
                 }
             }
         }
     }
     val setYouTubePlaylistPrivacy: (YouTubePlaylist, String, (Result<YouTubePlaylist>) -> Unit) -> Unit = { playlist, privacyStatus, completion ->
-        if (activeAccountEmail.isBlank() || youtubePlaylistsBusy || playlistsOpBusy) {
-            completion(Result.failure(IllegalStateException("Sign in with Google and wait for current YouTube account requests to finish.")))
+        val requestedOwner = activeAccountOwnerKey()
+        if (requestedOwner.isBlank() || youtubePlaylistsBusy || playlistsOpBusy) {
+            completion(Result.failure(IllegalStateException("Sign in to YouTube and wait for current account requests to finish.")))
         } else if (!playlist.id.startsWith("PL") || privacyStatus !in setOf("private", "unlisted", "public")) {
             completion(Result.failure(IllegalArgumentException("Choose a valid visibility for a user-created YouTube playlist.")))
         } else {
-            val requestedEmail = activeAccountEmail
             youtubePlaylistsBusy = true
             youtubePlaylistsMessage = ""
             effectiveOnSetYouTubePlaylistPrivacy(playlist, privacyStatus) { result ->
                 youtubePlaylistsBusy = false
-                if (currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)) {
+                if (currentAccountOwnerKey().equals(requestedOwner, ignoreCase = true)) {
                     result.onSuccess { updated ->
                         youtubePlaylists = youtubePlaylists.map { if (it.id == updated.id) updated else it }
                         youtubePlaylistsMessage = context.getString(R.string.youtube_playlist_visibility_updated)
@@ -987,23 +1113,23 @@ fun MainNavigation(
                         completion(Result.failure(failure))
                     }
                 } else {
-                    completion(Result.failure(IllegalStateException("The Google account changed before the playlist visibility changed.")))
+                    completion(Result.failure(IllegalStateException("The YouTube session changed before the playlist visibility changed.")))
                 }
             }
         }
     }
     val removeYouTubePlaylistItem: (String, String, (Result<Unit>) -> Unit) -> Unit = { playlistId, playlistItemId, completion ->
-        if (activeAccountEmail.isBlank() || youtubePlaylistsBusy || playlistsOpBusy) {
-            completion(Result.failure(IllegalStateException("Sign in with Google and wait for current YouTube account requests to finish.")))
+        val requestedOwner = activeAccountOwnerKey()
+        if (requestedOwner.isBlank() || youtubePlaylistsBusy || playlistsOpBusy) {
+            completion(Result.failure(IllegalStateException("Sign in to YouTube and wait for current account requests to finish.")))
         } else if (!playlistId.startsWith("PL")) {
             completion(Result.failure(IllegalArgumentException("Only items in user-created YouTube playlists can be removed.")))
         } else {
-            val requestedEmail = activeAccountEmail
             youtubePlaylistsBusy = true
             youtubePlaylistsMessage = ""
             effectiveOnRemoveYouTubePlaylistItem(playlistId, playlistItemId) { result ->
                 youtubePlaylistsBusy = false
-                if (currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)) {
+                if (currentAccountOwnerKey().equals(requestedOwner, ignoreCase = true)) {
                     result.onSuccess {
                         youtubePlaylists = youtubePlaylists.map { playlist ->
                             if (playlist.id == playlistId && playlist.videoCount >= 0) playlist.copy(videoCount = (playlist.videoCount - 1).coerceAtLeast(0))
@@ -1016,23 +1142,23 @@ fun MainNavigation(
                         completion(Result.failure(failure))
                     }
                 } else {
-                    completion(Result.failure(IllegalStateException("The Google account changed before the playlist item was removed.")))
+                    completion(Result.failure(IllegalStateException("The YouTube session changed before the playlist item was removed.")))
                 }
             }
         }
     }
     val moveYouTubePlaylistItem: (String, String, String, Int, (Result<Unit>) -> Unit) -> Unit = { playlistId, playlistItemId, videoId, newPosition, completion ->
-        if (activeAccountEmail.isBlank() || youtubePlaylistsBusy || playlistsOpBusy) {
-            completion(Result.failure(IllegalStateException("Sign in with Google and wait for current YouTube account requests to finish.")))
+        val requestedOwner = activeAccountOwnerKey()
+        if (requestedOwner.isBlank() || youtubePlaylistsBusy || playlistsOpBusy) {
+            completion(Result.failure(IllegalStateException("Sign in to YouTube and wait for current account requests to finish.")))
         } else if (!playlistId.startsWith("PL") || newPosition < 0) {
             completion(Result.failure(IllegalArgumentException("Choose a valid position in a user-created YouTube playlist.")))
         } else {
-            val requestedEmail = activeAccountEmail
             youtubePlaylistsBusy = true
             youtubePlaylistsMessage = ""
             effectiveOnMoveYouTubePlaylistItem(playlistId, playlistItemId, videoId, newPosition) { result ->
                 youtubePlaylistsBusy = false
-                if (currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)) {
+                if (currentAccountOwnerKey().equals(requestedOwner, ignoreCase = true)) {
                     result.onSuccess {
                         youtubePlaylistsMessage = context.getString(R.string.youtube_playlist_order_updated)
                         completion(Result.success(Unit))
@@ -1041,7 +1167,7 @@ fun MainNavigation(
                         completion(Result.failure(failure))
                     }
                 } else {
-                    completion(Result.failure(IllegalStateException("The Google account changed before the playlist order changed.")))
+                    completion(Result.failure(IllegalStateException("The YouTube session changed before the playlist order changed.")))
                 }
             }
         }
@@ -1061,9 +1187,51 @@ fun MainNavigation(
                 .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
         }
     }
+    var mainBottomBarHeight by remember { mutableStateOf(0.dp) }
+    var miniPlayerHeight by remember { mutableStateOf(0.dp) }
+    val activeMiniPlayerVideo = resolveMiniPlayerActiveVideo(selectedVideo, backStack.lastOrNull(), inPictureInPictureMode)
+    val renderAboveMainBottomBar = resolveMiniPlayerDockMode(
+        hasActiveVideo = activeMiniPlayerVideo != null,
+        dockAboveMainBottomBar = backStack.lastOrNull() == Main,
+        mainBottomBarHeight = mainBottomBarHeight,
+    ).aboveBottomBar
+    LaunchedEffect(activeMiniPlayerVideo == null) {
+        if (activeMiniPlayerVideo == null) miniPlayerHeight = 0.dp
+    }
+    val miniPlayerSlot = remember {
+        movableContentOf<VideoItem, Modifier> { video, mod ->
+            val currentDensity = LocalDensity.current
+            MiniPlayerBar(
+                video = video,
+                onOpenPlayer = { pushPlayerRoute(backStack) },
+                onDismissPlayer = {
+                    shortsLoadJob?.cancel()
+                    shortsLoadJob = null
+                    shortsState = shortsState.clear()
+                    selectedVideo = null
+                    selectedQueueRowId = null
+                    selectedLocalAudio = null
+                    selectedLocalVideoSource = null
+                    playbackSessionStore.clear()
+                },
+                modifier = mod.onSizeChanged { miniPlayerHeight = with(currentDensity) { it.height.toDp() } },
+                sharedController = sharedSessionController,
+            )
+        }
+    }
+    MiniPlayerHost(
+        activeVideo = activeMiniPlayerVideo,
+        dockAboveMainBottomBar = backStack.lastOrNull() == Main,
+        mainBottomBarHeight = mainBottomBarHeight,
+        miniPlayerSlot = miniPlayerSlot,
+    ) {
     NavDisplay(
         backStack = backStack,
         onBack = navigateBack,
+        entryDecorators = listOf(
+            rememberSaveableStateHolderNavEntryDecorator(),
+            rememberViewModelStoreNavEntryDecorator(),
+        ),
         entryProvider = entryProvider {
             entry<Main> {
                 LowTubeSearchScreen(
@@ -1201,39 +1369,49 @@ fun MainNavigation(
                     onLoadYouTubeHistory = loadYouTubeHistory,
                     onRequestYouTubeHomePage = effectiveOnRequestYouTubeHomePage,
                     onBrowserSessionExpired = effectiveOnBrowserSessionExpired,
-                    onOpenSettings = { tab -> returnMainTab = tab; backStack.add(Settings) },
-                    onOpenLibrary = { tab -> returnMainTab = tab; backStack.add(Library) },
-                    selectedTab = mainTab,
-                    onSelectedTabChanged = { mainTab = it },
-                    miniPlayerVideo = selectedVideo.takeIf { backStack.lastOrNull() == Main },
-                    onOpenMiniPlayer = { if (selectedVideo != null) backStack.add(Player) },
+                    onOpenSettings = { tab ->
+                        playlistReturnState = playlistReturnState.onOpenSettings(tab)
+                        pushTopLevelRoute(backStack, Settings)
+                    },
+                    onOpenLibrary = { tab ->
+                        playlistReturnState = playlistReturnState.onOpenLibrary(tab)
+                        pushTopLevelRoute(backStack, Library)
+                    },
+                    selectedTab = playlistReturnState.mainTab,
+                    onSelectedTabChanged = selectMainTab,
+                    onResetPlaylistReturn = resetPlaylistReturn,
+                    miniPlayerVideo = null,
+                    onOpenMiniPlayer = { if (selectedVideo != null) pushPlayerRoute(backStack) },
                     onDismissMiniPlayer = {
+                        shortsLoadJob?.cancel()
+                        shortsLoadJob = null
+                        shortsState = shortsState.clear()
                         selectedVideo = null
                         selectedQueueRowId = null
                         selectedLocalAudio = null
                         selectedLocalVideoSource = null
                         playbackSessionStore.clear()
                     },
-                    onOpenQueue = { backStack.add(Queue) },
-                    onOpenDownloads = { backStack.add(Downloads) },
-                    onOpenDecoderBenchmark = { backStack.add(DecoderBenchmark) },
+                    externalMiniPlayerPadding = if (renderAboveMainBottomBar) miniPlayerHeight else 0.dp,
+                    onBottomNavBarHeightChanged = { mainBottomBarHeight = it },
+                    onOpenQueue = { pushTopLevelRoute(backStack, Queue) },
+                    onOpenDownloads = { pushTopLevelRoute(backStack, Downloads) },
+                    onOpenDecoderBenchmark = { pushTopLevelRoute(backStack, DecoderBenchmark) },
                     onPlay = { video ->
-                        shortsSession = emptyList()
-                        shortsSessionIndex = -1
+                        shortsLoadJob?.cancel()
+                        shortsLoadJob = null
+                        shortsState = shortsState.clear()
                         selectedQueueRowId = null
                         selectedLocalAudio = null
                         selectedLocalVideoSource = null
                         selectedVideo = video
                         playbackRequestId++
-                        backStack.add(Player)
+                        pushPlayerRoute(backStack)
                     },
                     onPlayShorts = { video, results, continuation, isHome, query, homeTopic, feedLanguage ->
                         shortsLoadJob?.cancel()
-                        shortsGeneration++
-                        shortsLoadingMore = false
-                        shortsSession = results.filter { it.kind == "shorts" }
-                        shortsSessionIndex = shortsSession.indexOfFirst { it.id == video.id }
-                        shortsContinuation = continuation
+                        shortsLoadJob = null
+                        shortsState = shortsState.startSession(video, results, continuation)
                         shortsIsHome = isHome
                         shortsUsePersonalizedHome = isHome && currentHomeUsingPersonalizedSource && currentYoutubeLibraryAccountKey.isNotBlank()
                         shortsHomeAccountKey = if (shortsUsePersonalizedHome) currentYoutubeLibraryAccountKey else ""
@@ -1245,7 +1423,7 @@ fun MainNavigation(
                         selectedLocalVideoSource = null
                         selectedVideo = video
                         playbackRequestId++
-                        backStack.add(Player)
+                        pushPlayerRoute(backStack)
                     },
                     onResolveDownloadOptions = { video, audioOnly, callback ->
                         scope.launch {
@@ -1256,14 +1434,8 @@ fun MainNavigation(
                     channelBrowseRequest = browseChannelRequest,
                     onChannelBrowseConsumed = { browseChannelRequest = null },
                     localPlaylists = localPlaylists,
-                    onAddToQueue = { video ->
-                        runCatching { library.enqueue(video) }
-                            .onSuccess {
-                                queueRevision++
-                                Toast.makeText(context, R.string.added_to_queue, Toast.LENGTH_SHORT).show()
-                            }
-                            .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
-                    },
+                    onAddToQueue = addVideoToQueue,
+                    onPlayNext = playVideoNext,
                     onSaveVideo = { video ->
                         runCatching { library.saveToWatchLater(video, context.getString(R.string.watch_later)) }
                             .onSuccess {
@@ -1300,7 +1472,7 @@ fun MainNavigation(
                     libraryRepository = library,
                     libraryRevision = libraryRevision,
                     onAddChannel = addChannel,
-                    onBrowseChannel = { browseChannelRequest = it },
+                    onBrowseChannel = openChannel,
                 )
             }
             entry<Settings> {
@@ -1387,6 +1559,26 @@ fun MainNavigation(
                     downloadRepository = downloads,
                     localLibraryRepository = library,
                     onLocalLibraryChanged = { libraryRevision++ },
+                    autoEnableSubtitles = autoEnableSubtitles,
+                    onAutoEnableSubtitlesChanged = { enabled ->
+                        autoEnableSubtitles = enabled
+                        preferences.edit().putBoolean("playback_auto_subtitles", enabled).apply()
+                    },
+                    preferredSubtitleLanguage = preferredSubtitleLanguage,
+                    onPreferredSubtitleLanguageChanged = { lang ->
+                        val normalized = lang.takeIf { it in PlaybackSubtitlePreferences.SUPPORTED_LANGUAGES }
+                            ?: PlaybackSubtitlePreferences.DEFAULT_LANGUAGE
+                        preferredSubtitleLanguage = normalized
+                        preferences.edit().putString("playback_subtitle_language", normalized).apply()
+                    },
+                    doubleTapSeekSeconds = doubleTapSeekSeconds,
+                    onDoubleTapSeekSecondsChanged = { seconds ->
+                        val normalized = DoubleTapSeekOptions.normalize(seconds)
+                        doubleTapSeekSeconds = normalized
+                        preferences.edit().putInt("double_tap_seek_seconds", normalized).apply()
+                    },
+                    pauseWatchHistory = pauseWatchHistory,
+                    onPauseWatchHistoryChanged = updatePauseWatchHistory,
                 )
             }
             entry<Library> {
@@ -1422,14 +1614,15 @@ fun MainNavigation(
                     },
                     onBack = navigateBack,
                     onPlay = { video ->
-                        shortsSession = emptyList()
-                        shortsSessionIndex = -1
+                        shortsLoadJob?.cancel()
+                        shortsLoadJob = null
+                        shortsState = shortsState.clear()
                         selectedQueueRowId = null
                         selectedLocalAudio = null
                         selectedLocalVideoSource = null
                         selectedVideo = video
                         playbackRequestId++
-                        backStack.add(Player)
+                        pushPlayerRoute(backStack)
                     },
                     onPlayPlaylist = { videos ->
                         val first = videos.firstOrNull()
@@ -1440,11 +1633,12 @@ fun MainNavigation(
                                     selectedQueueRowId = null
                                     selectedLocalAudio = null
                                     selectedLocalVideoSource = null
-                                    shortsSession = emptyList()
-                                    shortsSessionIndex = -1
+                                    shortsLoadJob?.cancel()
+                                    shortsLoadJob = null
+                                    shortsState = shortsState.clear()
                                     selectedVideo = first
                                     playbackRequestId++
-                                    backStack.add(Player)
+                                    pushPlayerRoute(backStack)
                                 }
                                 .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
                         }
@@ -1459,8 +1653,9 @@ fun MainNavigation(
                                 Toast.makeText(context, R.string.local_audio_unavailable, Toast.LENGTH_LONG).show()
                                 return@launch
                             }
-                            shortsSession = emptyList()
-                            shortsSessionIndex = -1
+                            shortsLoadJob?.cancel()
+                            shortsLoadJob = null
+                            shortsState = shortsState.clear()
                             selectedQueueRowId = null
                             selectedLocalAudio = track
                             selectedLocalVideoSource = null
@@ -1471,7 +1666,7 @@ fun MainNavigation(
                                 url = track.uri,
                             )
                             playbackRequestId++
-                            backStack.add(Player)
+                            pushPlayerRoute(backStack)
                         }
                     },
                     onRemoveLocalAudio = { track ->
@@ -1494,11 +1689,34 @@ fun MainNavigation(
                             }
                             .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
                     },
-                    onBrowseChannel = { url ->
-                        browseChannelRequest = url
-                        navigateBack()
-                    },
+                    onBrowseChannel = openChannel,
                     onAddChannel = addChannel,
+                    pauseWatchHistory = pauseWatchHistory,
+                    onPauseWatchHistoryChanged = updatePauseWatchHistory,
+                    onLoadLikedVideosPage = { continuation, callback ->
+                        if (playlistsOpBusy) {
+                            callback(Result.failure(IllegalStateException("Another YouTube playlist request is already in progress.")))
+                        } else if (activeAccountEmail.isBlank() && !activeBrowserSessionConnected) {
+                            callback(Result.failure(IllegalStateException(context.getString(R.string.liked_videos_sign_in_required))))
+                        } else {
+                            val requestedEmail = currentGoogleAccountEmail
+                            val requestedBrowser = requestedEmail.isBlank() && currentBrowserSessionConnected
+                            val requestedKey = if (requestedBrowser) currentYoutubeLibraryAccountKey else ""
+                            effectiveOnRequestLikedVideosPage(continuation) { result ->
+                                val sameIdentity = if (requestedBrowser) {
+                                    currentBrowserSessionConnected && currentGoogleAccountEmail.isBlank() &&
+                                        currentYoutubeLibraryAccountKey == requestedKey
+                                } else {
+                                    currentGoogleAccountEmail.equals(requestedEmail, ignoreCase = true)
+                                }
+                                if (sameIdentity) callback(result)
+                                else callback(Result.failure(IllegalStateException("The YouTube account changed before Liked videos finished loading.")))
+                            }
+                        }
+                    },
+                    onOpenQueue = { pushTopLevelRoute(backStack, Queue) },
+                    onOpenDownloads = { pushTopLevelRoute(backStack, Downloads) },
+                    queueCount = queueCount,
                 )
             }
             entry<Queue> {
@@ -1507,35 +1725,43 @@ fun MainNavigation(
                     refreshRevision = queueRevision,
                     onBack = navigateBack,
                     onPlay = { entry ->
-                        shortsSession = emptyList()
-                        shortsSessionIndex = -1
+                        shortsLoadJob?.cancel()
+                        shortsLoadJob = null
+                        shortsState = shortsState.clear()
                         selectedQueueRowId = entry.rowId
                         selectedLocalAudio = null
                         selectedLocalVideoSource = null
                         selectedVideo = entry.video
                         playbackRequestId++
-                        backStack.add(Player)
+                        pushPlayerRoute(backStack)
                     },
                     onExpandPlaylist = { entry ->
                         if (expandingQueueRowId == null) {
                             expandingQueueRowId = entry.rowId
                             scope.launch {
                                 try {
-                                val page = catalogue.search(
-                                    entry.video.url,
-                                    continuation = entry.continuation.ifBlank { null },
-                                    language = AppLocale.language(context),
-                                )
-                                library.expandQueuedPlaylist(entry.rowId, page.items, page.continuation)
+                                    val firstPage = expandQueuedPlaylistOnce(
+                                        entry = entry,
+                                        loadPage = { item ->
+                                            catalogue.search(
+                                                item.video.url,
+                                                continuation = item.continuation.ifBlank { null },
+                                                language = AppLocale.language(context),
+                                            )
+                                        },
+                                        expandEntry = { rowId, items, continuation ->
+                                            withContext(Dispatchers.IO) {
+                                                library.expandQueuedPlaylist(rowId, items, continuation)
+                                            }
+                                        },
+                                    )
                                     queueRevision++
-                                    val message = if (entry.continuation.isBlank()) R.string.playlist_page_added else R.string.playlist_next_page_added
-                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                                    }
+                                    val message = if (firstPage) R.string.playlist_page_added else R.string.playlist_next_page_added
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
                                 } catch (failure: Exception) {
-                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                                        Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show()
-                                    }
+                                    Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show()
                                 } finally {
                                     expandingQueueRowId = null
                                 }
@@ -1548,6 +1774,7 @@ fun MainNavigation(
                         autoNext = enabled
                         preferences.edit().putBoolean("playback_auto_next", enabled).apply()
                     },
+                    onQueueChanged = { queueRevision++ },
                 )
             }
             entry<Downloads> {
@@ -1559,8 +1786,9 @@ fun MainNavigation(
                     onPlayInLowTube = { id ->
                         val audio = runCatching { downloads.playableAudio(id) }.getOrNull()
                         if (audio != null) {
-                            shortsSession = emptyList()
-                            shortsSessionIndex = -1
+                            shortsLoadJob?.cancel()
+                            shortsLoadJob = null
+                            shortsState = shortsState.clear()
                             selectedQueueRowId = null
                             selectedLocalAudio = audio
                             selectedLocalVideoSource = null
@@ -1571,17 +1799,18 @@ fun MainNavigation(
                                 url = audio.uri,
                             )
                             playbackRequestId++
-                            backStack.add(Player)
+                            pushPlayerRoute(backStack)
                         } else runCatching { downloads.playableVideo(id) }
                             .onSuccess { downloaded ->
-                                shortsSession = emptyList()
-                                shortsSessionIndex = -1
+                                shortsLoadJob?.cancel()
+                                shortsLoadJob = null
+                                shortsState = shortsState.clear()
                                 selectedQueueRowId = null
                                 selectedLocalAudio = null
                                 selectedVideo = downloaded.video
                                 selectedLocalVideoSource = downloaded.source
                                 playbackRequestId++
-                                backStack.add(Player)
+                                pushPlayerRoute(backStack)
                             }
                             .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
                     },
@@ -1589,15 +1818,210 @@ fun MainNavigation(
                         runCatching { downloads.open(id) }
                             .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
                     },
+                    onAddToQueue = { id ->
+                        scope.launch {
+                            val video = withContext(Dispatchers.IO) { downloads.videoItem(id) }
+                            if (video != null) addVideoToQueue(video)
+                            else Toast.makeText(context, R.string.action_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onPlayNext = { id ->
+                        scope.launch {
+                            val video = withContext(Dispatchers.IO) { downloads.videoItem(id) }
+                            if (video != null) playVideoNext(video)
+                            else Toast.makeText(context, R.string.action_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    },
                 )
             }
             entry<DecoderBenchmark> {
                 DecoderBenchmarkScreen(onBack = navigateBack)
             }
+            entry<Channel> { route ->
+                ChannelScreen(
+                    channelUrl = route.url,
+                    pageSize = pageSize,
+                    localPlaylists = localPlaylists,
+                    googleAccountEmail = activeAccountEmail,
+                    youtubeBrowserSessionConnected = activeBrowserSessionConnected,
+                    youtubeWatchLaterBusy = watchLaterOpBusy,
+                    youtubeAccountPlaylists = youtubePlaylists,
+                    youtubeAccountPlaylistsBusy = youtubePlaylistsBusy || playlistsOpBusy,
+                    onLoadYouTubeAccountPlaylists = loadYouTubePlaylists,
+                    onAddVideoToYouTubePlaylist = { video, playlistId ->
+                        effectiveOnAddYouTubePlaylistItem(playlistId, video.id) { result ->
+                            result.onSuccess {
+                                Toast.makeText(context, R.string.saved_to_youtube_playlist, Toast.LENGTH_SHORT).show()
+                            }.onFailure { failure ->
+                                Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    isFollowing = { channelId ->
+                        channelId in followedChannels || (pendingYouTubeSubscriptionChanges[channelId] ?: (channelId in youtubeFollowedChannels))
+                    },
+                    onToggleFollow = toggleFollowChannel,
+                    onPlay = { video ->
+                        shortsLoadJob?.cancel()
+                        shortsLoadJob = null
+                        shortsState = shortsState.clear()
+                        selectedQueueRowId = null
+                        selectedLocalAudio = null
+                        selectedLocalVideoSource = null
+                        selectedVideo = video
+                        playbackRequestId++
+                        pushPlayerRoute(backStack)
+                    },
+                    onPlayShorts = { video, results, continuation, isHome, query, homeTopic, feedLanguage ->
+                        shortsLoadJob?.cancel()
+                        shortsLoadJob = null
+                        shortsState = shortsState.startSession(video, results, continuation)
+                        shortsIsHome = isHome
+                        shortsUsePersonalizedHome = false
+                        shortsHomeAccountKey = ""
+                        shortsQuery = query
+                        shortsHomeTopic = homeTopic
+                        shortsDiscoveryLanguage = feedLanguage
+                        selectedQueueRowId = null
+                        selectedLocalAudio = null
+                        selectedLocalVideoSource = null
+                        selectedVideo = video
+                        playbackRequestId++
+                        pushPlayerRoute(backStack)
+                    },
+                    onOpenPlaylist = { playlistUrl ->
+                        playlistReturnState = playlistReturnState.onOpenPlaylistFromChannel(
+                            backStack = backStack,
+                            popEntry = popBackStackEntry,
+                        )
+                        browseChannelRequest = playlistUrl
+                    },
+                    onAddToQueue = addVideoToQueue,
+                    onPlayNext = playVideoNext,
+                    onSaveVideo = { video ->
+                        runCatching { library.saveToWatchLater(video, context.getString(R.string.watch_later)) }
+                            .onSuccess {
+                                libraryRevision++
+                                Toast.makeText(context, R.string.saved_to_watch_later, Toast.LENGTH_SHORT).show()
+                            }
+                            .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
+                    },
+                    onSaveToYouTubeWatchLater = { video ->
+                        effectiveOnEditWatchLater(video.id, youtubeLibraryAccountKey, true) { result ->
+                            result.onSuccess {
+                                Toast.makeText(context, R.string.saved_to_youtube_watch_later, Toast.LENGTH_SHORT).show()
+                            }.onFailure { failure ->
+                                Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    onSaveToPlaylist = { video, playlistId ->
+                        runCatching { library.addVideo(playlistId, video) }
+                            .onSuccess {
+                                libraryRevision++
+                                Toast.makeText(context, R.string.saved_to_playlist, Toast.LENGTH_SHORT).show()
+                            }
+                            .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
+                    },
+                    onResolveDownloadOptions = { video, audioOnly, callback ->
+                        scope.launch {
+                            callback(runCatching { downloads.options(video, downloadPreferences, audioOnly) })
+                        }
+                    },
+                    onDownload = requestDownload,
+                    onBrowseChannel = openChannel,
+                    onBack = navigateBack,
+                )
+            }
             entry<Player> {
                 val video = selectedVideo
-                if (video == null) popBackStackEntry()
-                else PlaybackScreen(
+                LaunchedEffect(video?.id, video?.kind) {
+                    if (video != null && video.kind == "shorts" && shortsState.items.none { it.id == video.id }) {
+                        shortsState = shortsState.startSession(video, shortsState.items, shortsState.continuation)
+                    }
+                }
+                val requestShortsContinuation: (Boolean) -> Unit = request@{ advanceToFirstNew ->
+                    if (backStack.lastOrNull() != Player) return@request
+                    val (nextState, shouldLaunch) = shortsState.requestContinuation(advanceToFirstNew)
+                    shortsState = nextState
+                    if (!shouldLaunch) return@request
+                    val requestGeneration = nextState.generation
+                    val requestItems = nextState.items
+                    val requestToken = nextState.continuation
+                    shortsLoadJob = scope.launch {
+                        try {
+                            val result = loadShortsContinuation(
+                                currentItems = requestItems,
+                                initialContinuation = requestToken,
+                            ) { continuation ->
+                                if (shortsIsHome) {
+                                    val activeKey = currentYoutubeLibraryAccountKey
+                                    if (shortsUsePersonalizedHome && shortsHomeAccountKey.isNotBlank() &&
+                                        shortsHomeAccountKey == activeKey && accountController != null
+                                    ) {
+                                        accountController.loadPersonalizedHome(continuation, AppLocale.language(context))
+                                            .getOrElse { failure ->
+                                                if (failure is CancellationException) throw failure
+                                                shortsUsePersonalizedHome = false
+                                                catalogue.recommendations(
+                                                    language = AppLocale.language(context),
+                                                    topic = shortsHomeTopic,
+                                                    discoveryLanguage = shortsDiscoveryLanguage,
+                                                    continuation = null,
+                                                )
+                                            }
+                                    } else {
+                                        val safeContinuation = if (shortsUsePersonalizedHome) null else continuation
+                                        shortsUsePersonalizedHome = false
+                                        catalogue.recommendations(
+                                            language = AppLocale.language(context),
+                                            topic = shortsHomeTopic,
+                                            discoveryLanguage = shortsDiscoveryLanguage,
+                                            continuation = safeContinuation,
+                                        )
+                                    }
+                                } else {
+                                    catalogue.search(
+                                        input = shortsQuery,
+                                        continuation = continuation,
+                                        language = AppLocale.language(context),
+                                    )
+                                }
+                            }
+                            if (backStack.lastOrNull() == Player &&
+                                requestGeneration == shortsState.generation &&
+                                selectedVideo?.kind == "shorts"
+                            ) {
+                                val wasAdvancing = shortsState.pendingAdvanceToFirstNew
+                                val (loadedState, firstNewIndex) = shortsState.onContinuationLoaded(requestGeneration, result)
+                                shortsState = loadedState
+                                if (firstNewIndex != null) {
+                                    selectedVideo = loadedState.items[firstNewIndex]
+                                    playbackRequestId++
+                                } else if (wasAdvancing && result.items.isEmpty() && result.continuation == null) {
+                                    Toast.makeText(context, R.string.shorts_no_more, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            val (failedState, wasAdvancing) = shortsState.onContinuationFailed(requestGeneration)
+                            shortsState = failedState
+                            if (wasAdvancing && backStack.lastOrNull() == Player) {
+                                Toast.makeText(context, R.string.shorts_load_failed, Toast.LENGTH_LONG).show()
+                            }
+                        } finally {
+                            if (requestGeneration == shortsState.generation) {
+                                shortsLoadJob = null
+                            }
+                        }
+                    }
+                }
+                if (video == null) {
+                    LaunchedEffect(Unit) {
+                        if (backStack.lastOrNull() == Player) popBackStackEntry()
+                    }
+                } else PlaybackScreen(
                     video = video,
                     playbackRequestId = playbackRequestId,
                     browserRatingAvailable = activeBrowserSessionConnected && activeAccountEmail.isBlank(),
@@ -1624,8 +2048,9 @@ fun MainNavigation(
                     onResolveNextQueueEntry = peekNextQueueEntry,
                     onIsQueueHead = { rowId -> library.queue().firstOrNull()?.rowId == rowId },
                     onPreloadedQueueEntryStarted = { entry ->
-                        shortsSession = emptyList()
-                        shortsSessionIndex = -1
+                        shortsLoadJob?.cancel()
+                        shortsLoadJob = null
+                        shortsState = shortsState.clear()
                         library.removeQueueEntry(entry.rowId)
                         selectedQueueRowId = null
                         selectedLocalAudio = null
@@ -1652,8 +2077,9 @@ fun MainNavigation(
                                 Toast.makeText(context, R.string.no_previous_video, Toast.LENGTH_SHORT).show()
                                 return@launch
                             }
-                            shortsSession = emptyList()
-                            shortsSessionIndex = -1
+                            shortsLoadJob?.cancel()
+                            shortsLoadJob = null
+                            shortsState = shortsState.clear()
                             selectedQueueRowId = null
                             selectedLocalAudio = null
                             selectedLocalVideoSource = null
@@ -1662,8 +2088,9 @@ fun MainNavigation(
                         }
                     },
                     onPlayRelatedVideo = { related ->
-                        shortsSession = emptyList()
-                        shortsSessionIndex = -1
+                        shortsLoadJob?.cancel()
+                        shortsLoadJob = null
+                        shortsState = shortsState.clear()
                         selectedQueueRowId = null
                         selectedLocalAudio = null
                         selectedLocalVideoSource = null
@@ -1692,140 +2119,464 @@ fun MainNavigation(
                             .putFloat("playback_speed", playbackSpeed)
                             .apply()
                     },
+                    onBrowseChannel = openChannel,
                     onBack = navigateBack,
-                    canNavigateShortsBack = video.kind == "shorts" && shortsSessionIndex > 0,
-                    canNavigateShortsForward = video.kind == "shorts" &&
-                        (shortsSessionIndex in 0 until shortsSession.lastIndex || shortsContinuation != null),
-                    isLoadingMoreShorts = shortsLoadingMore,
+                    doubleTapSeekSeconds = doubleTapSeekSeconds,
+                    autoEnableSubtitles = autoEnableSubtitles,
+                    preferredSubtitleLanguage = preferredSubtitleLanguage,
+                    pauseWatchHistory = pauseWatchHistory,
+                    canNavigateShortsBack = video.kind == "shorts" && shortsState.canNavigateBack,
+                    canNavigateShortsForward = video.kind == "shorts" && shortsState.canNavigateForward,
+                    hasMoreShorts = video.kind == "shorts" && shortsState.hasMoreShorts,
+                    shortsContinuationError = video.kind == "shorts" && shortsState.hasError,
+                    isLoadingMoreShorts = shortsState.isLoadingMore,
                     onNavigateShorts = { direction ->
-                        val targetIndex = shortsSessionIndex + direction
-                        val target = shortsSession.getOrNull(targetIndex)
+                        val targetIndex = shortsState.currentIndex + direction
+                        val target = shortsState.items.getOrNull(targetIndex)
                         if (target != null && target.kind == "shorts") {
                             selectedQueueRowId = null
                             selectedLocalAudio = null
                             selectedLocalVideoSource = null
                             selectedVideo = target
-                            shortsSessionIndex = targetIndex
+                            shortsState = shortsState.selectIndex(targetIndex)
                             playbackRequestId++
-                        } else if (direction > 0 && shortsContinuation != null && !shortsLoadingMore &&
-                            shortsSession.size < MAX_SHORTS_SESSION_ITEMS
-                        ) {
-                            val requestGeneration = shortsGeneration
-                            val requestPlaybackId = playbackRequestId
-                            shortsLoadingMore = true
-                            shortsLoadJob = scope.launch {
-                                try {
-                                    val result = loadShortsContinuation(
-                                        currentItems = shortsSession,
-                                        initialContinuation = shortsContinuation,
-                                    ) { continuation ->
-                                        if (shortsIsHome) {
-                                            val activeKey = currentYoutubeLibraryAccountKey
-                                            if (shortsUsePersonalizedHome && shortsHomeAccountKey.isNotBlank() &&
-                                                shortsHomeAccountKey == activeKey && accountController != null
-                                            ) {
-                                                accountController.loadPersonalizedHome(continuation, AppLocale.language(context))
-                                                    .getOrElse { failure ->
-                                                        if (failure is CancellationException) throw failure
-                                                        shortsUsePersonalizedHome = false
-                                                        catalogue.recommendations(
-                                                            language = AppLocale.language(context),
-                                                            topic = shortsHomeTopic,
-                                                            discoveryLanguage = shortsDiscoveryLanguage,
-                                                            continuation = null,
-                                                        )
-                                                    }
-                                            } else {
-                                                val safeContinuation = if (shortsUsePersonalizedHome) null else continuation
-                                                shortsUsePersonalizedHome = false
-                                                catalogue.recommendations(
-                                                    language = AppLocale.language(context),
-                                                    topic = shortsHomeTopic,
-                                                    discoveryLanguage = shortsDiscoveryLanguage,
-                                                    continuation = safeContinuation,
-                                                )
-                                            }
-                                        } else {
-                                            catalogue.search(
-                                                input = shortsQuery,
-                                                continuation = continuation,
-                                                language = AppLocale.language(context),
-                                            )
-                                        }
-                                    }
-                                    if (requestGeneration == shortsGeneration && requestPlaybackId == playbackRequestId &&
-                                        selectedVideo?.kind == "shorts"
-                                    ) {
-                                        shortsContinuation = result.continuation
-                                        if (result.items.isNotEmpty()) {
-                                            val firstIndex = shortsSession.size
-                                            val appended = result.items
-                                            shortsSession = shortsSession + appended
-                                            shortsSessionIndex = firstIndex
-                                            selectedVideo = appended.first()
-                                            playbackRequestId++
-                                        } else if (result.continuation == null) {
-                                            Toast.makeText(context, R.string.shorts_no_more, Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    if (requestGeneration == shortsGeneration) {
-                                        Toast.makeText(context, R.string.shorts_load_failed, Toast.LENGTH_LONG).show()
-                                    }
-                                } finally {
-                                    if (requestGeneration == shortsGeneration) {
-                                        shortsLoadingMore = false
-                                        shortsLoadJob = null
-                                    }
-                                }
+                        } else if (direction > 0) {
+                            requestShortsContinuation(true)
+                        }
+                    },
+                    onRetryMoreShorts = { requestShortsContinuation(true) },
+                    shortsSession = if (video.kind == "shorts") shortsState.items else emptyList(),
+                    shortsSessionIndex = if (video.kind == "shorts") shortsState.currentIndex else -1,
+                    onSelectShortsIndex = { index ->
+                        val target = shortsState.items.getOrNull(index)
+                        if (target != null && target.kind == "shorts") {
+                            selectedQueueRowId = null
+                            selectedLocalAudio = null
+                            selectedLocalVideoSource = null
+                            selectedVideo = target
+                            shortsState = shortsState.selectIndex(index)
+                            playbackRequestId++
+                        }
+                    },
+                    onPrefetchMoreShorts = { requestShortsContinuation(false) },
+                    queueRevision = queueRevision,
+                    onQueueChanged = { queueRevision++ },
+                    onPlayQueueEntry = { entry ->
+                        shortsLoadJob?.cancel()
+                        shortsLoadJob = null
+                        shortsState = shortsState.clear()
+                        selectedQueueRowId = entry.rowId
+                        selectedLocalAudio = null
+                        selectedLocalVideoSource = null
+                        selectedVideo = entry.video
+                        playbackRequestId++
+                    },
+                    onPlayNext = playVideoNext,
+                    googleAccountEmail = activeAccountEmail,
+                    youtubeWatchLaterBusy = watchLaterOpBusy,
+                    localPlaylists = localPlaylists,
+                    youtubeAccountPlaylists = youtubePlaylists,
+                    youtubeAccountPlaylistsBusy = youtubePlaylistsBusy || playlistsOpBusy,
+                    onLoadYouTubeAccountPlaylists = loadYouTubePlaylists,
+                    onSaveToLocalPlaylist = { targetVideo, playlistId ->
+                        runCatching { library.addVideo(playlistId, targetVideo) }
+                            .onSuccess {
+                                libraryRevision++
+                                Toast.makeText(context, R.string.saved_to_playlist, Toast.LENGTH_SHORT).show()
+                            }
+                            .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
+                    },
+                    onAddVideoToYouTubePlaylist = { targetVideo, playlistId ->
+                        effectiveOnAddYouTubePlaylistItem(playlistId, targetVideo.id) { result ->
+                            result.onSuccess {
+                                Toast.makeText(context, R.string.saved_to_youtube_playlist, Toast.LENGTH_SHORT).show()
+                            }.onFailure { failure ->
+                                Toast.makeText(context, failure.message ?: context.getString(R.string.action_failed), Toast.LENGTH_LONG).show()
                             }
                         }
                     },
+                    onRequestGoogleSignIn = if (!activeBrowserSessionConnected && activeAccountEmail.isBlank()) onImportYouTubeBrowserSession else null,
                     inPictureInPictureMode = inPictureInPictureMode,
                     onPictureInPictureEligibilityChanged = onPictureInPictureEligibilityChanged,
                 )
             }
         },
     )
+    }
+}
+
+internal fun pushTopLevelRoute(backStack: MutableList<NavKey>, route: NavKey) {
+    if (backStack.lastOrNull() != route) {
+        backStack.add(route)
+    }
+}
+
+internal fun canonicalizeChannelRouteUrl(rawUrl: String): String? {
+    val trimmed = rawUrl.trim()
+    if (trimmed.isEmpty()) return null
+    val canonicalBase = canonicalChannelBaseUrl(trimmed) ?: return null
+    val tab = parseChannelTabFromUrl(trimmed)
+    return channelTabUrl(canonicalBase, tab) ?: canonicalBase
+}
+
+internal fun pushPlayerRoute(backStack: MutableList<NavKey>) {
+    if (backStack.lastOrNull() == Player) return
+    backStack.removeAll { it == Player }
+    backStack.add(Player)
+}
+
+internal fun pushChannelRoute(backStack: MutableList<NavKey>, cleanUrl: String) {
+    val normalized = canonicalizeChannelRouteUrl(cleanUrl) ?: cleanUrl.trim()
+    if (normalized.isEmpty()) return
+    val target = Channel(normalized)
+    if (backStack.lastOrNull() == target) return
+    backStack.removeAll { it == target }
+    backStack.add(target)
+}
+
+internal data class MiniPlayerDockMode(
+    val active: Boolean,
+    val aboveBottomBar: Boolean,
+    val dockedAtBottom: Boolean,
+)
+
+internal fun resolveMiniPlayerActiveVideo(
+    selectedVideo: VideoItem?,
+    currentRoute: NavKey?,
+    inPictureInPictureMode: Boolean,
+): VideoItem? = selectedVideo?.takeIf { currentRoute != Player && !inPictureInPictureMode }
+
+internal fun resolveMiniPlayerDockMode(
+    hasActiveVideo: Boolean,
+    dockAboveMainBottomBar: Boolean,
+    mainBottomBarHeight: Dp,
+): MiniPlayerDockMode {
+    val aboveBottomBar = hasActiveVideo && dockAboveMainBottomBar && mainBottomBarHeight > 0.dp
+    val dockedAtBottom = hasActiveVideo && !aboveBottomBar
+    return MiniPlayerDockMode(
+        active = hasActiveVideo,
+        aboveBottomBar = aboveBottomBar,
+        dockedAtBottom = dockedAtBottom,
+    )
+}
+
+@Composable
+internal fun MiniPlayerHost(
+    activeVideo: VideoItem?,
+    dockAboveMainBottomBar: Boolean,
+    mainBottomBarHeight: Dp,
+    miniPlayerSlot: @Composable (VideoItem, Modifier) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val dockMode = resolveMiniPlayerDockMode(
+        hasActiveVideo = activeVideo != null,
+        dockAboveMainBottomBar = dockAboveMainBottomBar,
+        mainBottomBarHeight = mainBottomBarHeight,
+    )
+    val renderAboveMainBottomBar = dockMode.aboveBottomBar
+    val renderDockedAtBottom = dockMode.dockedAtBottom
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(
+                        if (renderDockedAtBottom) {
+                            Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                        } else Modifier,
+                    ),
+            ) {
+                content()
+            }
+            if (renderDockedAtBottom && activeVideo != null) {
+                miniPlayerSlot(activeVideo, Modifier.navigationBarsPadding())
+            }
+        }
+        if (renderAboveMainBottomBar && activeVideo != null) {
+            miniPlayerSlot(
+                activeVideo,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = mainBottomBarHeight),
+            )
+        }
+    }
+}
+
+internal fun videoItemToMap(video: VideoItem?): Map<String, Any?> = if (video == null) emptyMap() else mapOf(
+    "id" to video.id,
+    "title" to video.title,
+    "channel" to video.channel,
+    "channelId" to video.channelId,
+    "published" to video.published,
+    "duration" to video.duration,
+    "kind" to video.kind,
+    "liveStatus" to video.liveStatus,
+    "thumbnailUrl" to video.thumbnailUrl,
+    "url" to video.url,
+    "publishedAtMs" to video.publishedAtMs,
+    "channelAvatarUrl" to video.channelAvatarUrl,
+    "description" to video.description,
+    "viewCount" to video.viewCount,
+    "playlistItemId" to video.playlistItemId,
+    "playlistPosition" to video.playlistPosition,
+)
+
+internal fun restoreVideoItemFromMap(saved: Map<String, Any?>): VideoItem? {
+    if (saved.isEmpty()) return null
+    val id = (saved["id"] as? String)?.takeIf(String::isNotBlank) ?: return null
+    val title = saved["title"] as? String ?: return null
+    val url = saved["url"] as? String ?: return null
+    return VideoItem(
+        id = id,
+        title = title,
+        channel = saved["channel"] as? String ?: "",
+        channelId = saved["channelId"] as? String ?: "",
+        published = saved["published"] as? String ?: "",
+        duration = saved["duration"] as? String ?: "",
+        kind = saved["kind"] as? String ?: "video",
+        liveStatus = saved["liveStatus"] as? String ?: "",
+        thumbnailUrl = saved["thumbnailUrl"] as? String ?: "",
+        url = url,
+        publishedAtMs = (saved["publishedAtMs"] as? Number)?.toLong() ?: 0L,
+        channelAvatarUrl = saved["channelAvatarUrl"] as? String ?: "",
+        description = saved["description"] as? String ?: "",
+        viewCount = (saved["viewCount"] as? Number)?.toLong() ?: 0L,
+        playlistItemId = saved["playlistItemId"] as? String ?: "",
+        playlistPosition = (saved["playlistPosition"] as? Number)?.toInt() ?: -1,
+    )
 }
 
 private val videoItemSaver = mapSaver<VideoItem?>(
-    save = { video ->
-        if (video == null) emptyMap()
-        else mapOf(
-            "id" to video.id,
-            "title" to video.title,
-            "channel" to video.channel,
-            "channelId" to video.channelId,
-            "published" to video.published,
-            "duration" to video.duration,
-            "kind" to video.kind,
-            "liveStatus" to video.liveStatus,
-            "thumbnailUrl" to video.thumbnailUrl,
-            "url" to video.url,
-            "publishedAtMs" to video.publishedAtMs,
-            "channelAvatarUrl" to video.channelAvatarUrl,
+    save = { videoItemToMap(it) },
+    restore = ::restoreVideoItemFromMap,
+)
+
+private const val MAX_SAVED_SHORTS_ITEMS = 50
+
+internal fun shortsStateToMap(state: ShortsContinuationState): Map<String, Any?> {
+    if (state.items.isEmpty() && state.continuation == null && !state.hasError && state.generation == 0) {
+        return emptyMap()
+    }
+    val windowStart = if (state.items.size > MAX_SAVED_SHORTS_ITEMS) {
+        val anchor = state.currentIndex.coerceIn(0, state.items.lastIndex)
+        (anchor - MAX_SAVED_SHORTS_ITEMS / 2).coerceIn(0, state.items.size - MAX_SAVED_SHORTS_ITEMS)
+    } else 0
+    val windowEnd = (windowStart + MAX_SAVED_SHORTS_ITEMS).coerceAtMost(state.items.size)
+    val savedItems = ArrayList<Map<String, Any?>>(windowEnd - windowStart)
+    for (index in windowStart until windowEnd) {
+        savedItems.add(videoItemToMap(state.items[index]))
+    }
+    val savedIndex = if (state.currentIndex in windowStart until windowEnd) {
+        state.currentIndex - windowStart
+    } else if (savedItems.isNotEmpty()) 0 else -1
+    return mapOf(
+        "items" to savedItems,
+        "currentIndex" to savedIndex,
+        "continuation" to state.continuation,
+        "hasError" to state.hasError,
+        "generation" to state.generation,
+    )
+}
+
+internal fun restoreShortsStateFromMap(saved: Map<String, Any?>): ShortsContinuationState {
+    if (saved.isEmpty()) return ShortsContinuationState()
+    val rawItems = saved["items"] as? List<*>
+    val restoredItems = rawItems.orEmpty().mapNotNull { entry ->
+        val rawMap = entry as? Map<*, *> ?: return@mapNotNull null
+        val stringMap = LinkedHashMap<String, Any?>(rawMap.size)
+        for ((key, value) in rawMap) {
+            if (key is String) stringMap[key] = value
+        }
+        restoreVideoItemFromMap(stringMap)
+    }
+    val rawIndex = (saved["currentIndex"] as? Number)?.toInt() ?: -1
+    val restoredIndex = if (restoredItems.isEmpty()) -1 else rawIndex.coerceIn(0, restoredItems.lastIndex)
+    val continuation = (saved["continuation"] as? String)?.takeIf(String::isNotBlank)
+    val hasError = saved["hasError"] as? Boolean ?: false
+    val generation = (saved["generation"] as? Number)?.toInt() ?: 0
+    return ShortsContinuationState(
+        items = restoredItems,
+        currentIndex = restoredIndex,
+        continuation = continuation,
+        isLoadingMore = false,
+        hasError = hasError,
+        pendingAdvanceToFirstNew = false,
+        generation = generation,
+    )
+}
+
+private val shortsContinuationStateSaver = mapSaver<ShortsContinuationState>(
+    save = { shortsStateToMap(it) },
+    restore = ::restoreShortsStateFromMap,
+)
+
+internal fun captureSubRoutesForPlaylist(backStack: List<NavKey>): List<String> =
+    backStack.drop(1).mapNotNull { route ->
+        when (route) {
+            Main -> "main"
+            Settings -> "settings"
+            Library -> "library"
+            Queue -> "queue"
+            Downloads -> "downloads"
+            DecoderBenchmark -> "benchmark"
+            Player -> "player"
+            is Channel -> "channel:${route.url}"
+            else -> null
+        }
+    }
+
+internal fun restoreChannelStackFromPlaylist(backStack: MutableList<NavKey>, encodedRoutes: List<String>): Boolean {
+    if (encodedRoutes.isEmpty()) return false
+    val restored = encodedRoutes.mapNotNull { token ->
+        when {
+            token == "settings" -> Settings
+            token == "library" -> Library
+            token == "queue" -> Queue
+            token == "downloads" -> Downloads
+            token == "benchmark" -> DecoderBenchmark
+            token == "player" -> Player
+            token.startsWith("channel:") -> {
+                val url = token.removePrefix("channel:").trim()
+                if (url.isNotEmpty()) Channel(url) else null
+            }
+            else -> null
+        }
+    }
+    if (restored.isEmpty()) return false
+    backStack.addAll(restored)
+    return true
+}
+
+internal suspend fun resolveNextPlayableQueueEntry(
+    maxPages: Int = 3,
+    headEntry: suspend () -> QueueEntry?,
+    loadPage: suspend (QueueEntry) -> SearchPage,
+    expandEntry: suspend (Long, List<VideoItem>, String?) -> Unit,
+    onExpanded: () -> Unit = {},
+): QueueEntry? {
+    var expandedPages = 0
+    while (expandedPages < maxPages) {
+        val next = headEntry() ?: return null
+        if (next.video.kind != "playlist") return next
+        val page = loadPage(next)
+        expandEntry(next.rowId, page.items, page.continuation)
+        onExpanded()
+        expandedPages++
+    }
+    return headEntry()?.takeIf { it.video.kind != "playlist" }
+}
+
+internal suspend fun expandQueuedPlaylistOnce(
+    entry: QueueEntry,
+    loadPage: suspend (QueueEntry) -> SearchPage,
+    expandEntry: suspend (Long, List<VideoItem>, String?) -> Unit,
+): Boolean {
+    val page = loadPage(entry)
+    expandEntry(entry.rowId, page.items, page.continuation)
+    return entry.continuation.isBlank()
+}
+
+internal data class PlaylistReturnState(
+    val mainTab: String = "home",
+    val returnMainTab: String = "home",
+    val playlistReturnStack: List<String> = emptyList(),
+    val playlistReturnMainTab: String = "",
+) {
+    fun handlesBack(backStack: List<NavKey>): Boolean =
+        backStack.size > 1 || playlistReturnStack.isNotEmpty()
+
+    fun onOpenSettings(tab: String): PlaylistReturnState =
+        copy(returnMainTab = tab)
+
+    fun onOpenLibrary(tab: String): PlaylistReturnState =
+        copy(returnMainTab = tab)
+
+    fun onOpenPlaylistFromChannel(
+        backStack: MutableList<NavKey>,
+        popEntry: () -> Unit = { backStack.removeLastOrNull() },
+    ): PlaylistReturnState {
+        val captured = captureSubRoutesForPlaylist(backStack)
+        val nextStack = if (captured.isNotEmpty()) captured else playlistReturnStack
+        val nextReturnMainTab = if (captured.isNotEmpty() && playlistReturnMainTab.isEmpty()) {
+            mainTab
+        } else {
+            playlistReturnMainTab
+        }
+        while (backStack.size > 1) {
+            val sizeBefore = backStack.size
+            popEntry()
+            if (backStack.size >= sizeBefore) break
+        }
+        return copy(
+            mainTab = "search",
+            playlistReturnStack = nextStack,
+            playlistReturnMainTab = nextReturnMainTab,
         )
-    },
-    restore = { saved ->
-        if (saved.isEmpty()) null
-        else VideoItem(
-            id = saved["id"] as String,
-            title = saved["title"] as String,
-            channel = saved["channel"] as String,
-            channelId = saved["channelId"] as String,
-            published = saved["published"] as String,
-            duration = saved["duration"] as String,
-            kind = saved["kind"] as String,
-            liveStatus = saved["liveStatus"] as String,
-            thumbnailUrl = saved["thumbnailUrl"] as String,
-            url = saved["url"] as String,
-            publishedAtMs = saved["publishedAtMs"] as Long,
-            channelAvatarUrl = saved["channelAvatarUrl"] as? String ?: "",
+    }
+
+    fun onSelectedTabChanged(nextTab: String): PlaylistReturnState =
+        if (nextTab != "search") {
+            copy(
+                mainTab = nextTab,
+                playlistReturnStack = emptyList(),
+                playlistReturnMainTab = "",
+            )
+        } else {
+            copy(mainTab = nextTab)
+        }
+
+    fun onResetPlaylistReturn(): PlaylistReturnState =
+        copy(
+            playlistReturnStack = emptyList(),
+            playlistReturnMainTab = "",
         )
-    },
+
+    fun navigateBack(
+        backStack: MutableList<NavKey>,
+        popEntry: () -> Unit = { backStack.removeLastOrNull() },
+    ): Pair<PlaylistReturnState, Boolean> {
+        if (backStack.size > 1) {
+            popEntry()
+            if (backStack.lastOrNull() == Main) {
+                if (mainTab in setOf("settings", "library")) {
+                    return copy(mainTab = returnMainTab) to true
+                } else if (playlistReturnMainTab.isNotEmpty() && playlistReturnStack.isEmpty()) {
+                    return copy(mainTab = playlistReturnMainTab, playlistReturnMainTab = "") to true
+                }
+            }
+            return this to true
+        }
+        if (restoreChannelStackFromPlaylist(backStack, playlistReturnStack)) {
+            return copy(playlistReturnStack = emptyList()) to true
+        }
+        if (playlistReturnStack.isNotEmpty() || playlistReturnMainTab.isNotEmpty()) {
+            return onResetPlaylistReturn() to false
+        }
+        return this to false
+    }
+}
+
+internal fun playlistReturnStateToMap(state: PlaylistReturnState): Map<String, Any?> = mapOf(
+    "mainTab" to state.mainTab,
+    "returnMainTab" to state.returnMainTab,
+    "playlistReturnStack" to ArrayList(state.playlistReturnStack),
+    "playlistReturnMainTab" to state.playlistReturnMainTab,
+)
+
+internal fun restorePlaylistReturnStateFromMap(saved: Map<String, Any?>): PlaylistReturnState {
+    if (saved.isEmpty()) return PlaylistReturnState()
+    val rawStack = saved["playlistReturnStack"] as? List<*>
+    return PlaylistReturnState(
+        mainTab = saved["mainTab"] as? String ?: "home",
+        returnMainTab = saved["returnMainTab"] as? String ?: "home",
+        playlistReturnStack = rawStack?.filterIsInstance<String>().orEmpty(),
+        playlistReturnMainTab = saved["playlistReturnMainTab"] as? String ?: "",
+    )
+}
+
+private val playlistReturnStateSaver = mapSaver<PlaylistReturnState>(
+    save = { playlistReturnStateToMap(it) },
+    restore = ::restorePlaylistReturnStateFromMap,
 )
 
 private val localAudioTrackSaver = mapSaver<LocalAudioTrack?>(
@@ -1840,12 +2591,13 @@ private val localAudioTrackSaver = mapSaver<LocalAudioTrack?>(
     },
     restore = { saved ->
         if (saved.isEmpty()) null
-        else LocalAudioTrack(
-            uri = saved["uri"] as String,
-            title = saved["title"] as String,
-            mimeType = saved["mimeType"] as String,
-            addedAt = saved["addedAt"] as Long,
-        )
+        else {
+            val uri = (saved["uri"] as? String)?.takeIf(String::isNotBlank) ?: return@mapSaver null
+            val title = saved["title"] as? String ?: ""
+            val mimeType = saved["mimeType"] as? String ?: "audio/*"
+            val addedAt = (saved["addedAt"] as? Number)?.toLong() ?: 0L
+            LocalAudioTrack(uri = uri, title = title, mimeType = mimeType, addedAt = addedAt)
+        }
     },
 )
 

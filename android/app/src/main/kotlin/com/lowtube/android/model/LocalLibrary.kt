@@ -46,6 +46,7 @@ data class DownloadRecord(
     val totalBytes: Long,
     val localUri: String,
     val mimeType: String,
+    val thumbnailUrl: String = "",
 )
 
 data class DownloadJob(

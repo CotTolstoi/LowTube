@@ -17,6 +17,7 @@ import com.lowtube.android.model.DownloadedVideo
 import com.lowtube.android.model.LocalVideoSource
 import com.lowtube.android.model.LocalAudioTrack
 import com.lowtube.android.model.VideoItem
+import com.lowtube.android.ui.main.VideoThumbnailPolicy
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -120,7 +121,19 @@ class DownloadRepository private constructor(
 
     fun records(): List<DownloadRecord> {
         val custom = jobs.all().map { job ->
-            DownloadRecord(job.id, videoTitle(job.videoJson), job.status, job.reason, job.downloadedBytes, job.totalBytes, job.localUri, job.mimeType)
+            val decoded = decodeVideo(job.videoJson)
+            val thumbnailUrl = decoded?.let(VideoThumbnailPolicy::resolve).orEmpty()
+            DownloadRecord(
+                id = job.id,
+                title = decoded?.title?.takeIf(String::isNotBlank) ?: videoTitle(job.videoJson),
+                status = job.status,
+                reason = job.reason,
+                downloadedBytes = job.downloadedBytes,
+                totalBytes = job.totalBytes,
+                localUri = job.localUri,
+                mimeType = job.mimeType,
+                thumbnailUrl = thumbnailUrl,
+            )
         }
         return (custom + legacyRecords()).sortedByDescending { it.id }
     }
@@ -153,22 +166,71 @@ class DownloadRepository private constructor(
 
     override fun close() = jobs.close()
 
+    fun videoItem(id: Long): VideoItem? {
+        val decoded = if (id >= OWN_ID_BASE) {
+            jobs.get(id)?.let { decodeVideo(it.videoJson) }
+        } else {
+            storedLegacyVideo(id)
+        } ?: return null
+        val resolvedThumb = VideoThumbnailPolicy.resolve(decoded)
+        return if (decoded.thumbnailUrl.isBlank() && resolvedThumb.isNotBlank()) {
+            decoded.copy(thumbnailUrl = resolvedThumb)
+        } else {
+            decoded
+        }
+    }
+
+    fun clearCompleted(deleteFiles: Boolean = false): Int {
+        var cleared = 0
+        val completedJobs = jobs.all().filter { it.status == DownloadStatus.SUCCESSFUL }
+        completedJobs.forEach { job ->
+            deletePartialFiles(job.partialPath)
+            if (deleteFiles && job.localUri.isNotBlank()) {
+                runCatching {
+                    val uri = Uri.parse(job.localUri)
+                    if (uri.scheme == "file") File(uri.path.orEmpty()).delete()
+                    else appContext.contentResolver.delete(uri, null, null)
+                }
+            }
+            jobs.remove(job.id)
+            cleared++
+        }
+        val legacyIds = trackedIds()
+        if (legacyIds.isNotEmpty()) {
+            val completedLegacyIds = mutableSetOf<Long>()
+            legacyIds.chunked(MAX_DIAGNOSTIC_LEGACY_IDS).forEach { chunk ->
+                manager.query(DownloadManager.Query().setFilterById(*chunk.toLongArray()))?.use { cursor ->
+                    val idColumn = cursor.getColumnIndex(DownloadManager.COLUMN_ID)
+                    val statusColumn = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                    if (idColumn >= 0 && statusColumn >= 0) {
+                        while (cursor.moveToNext()) {
+                            if (cursor.getInt(statusColumn) == DownloadManager.STATUS_SUCCESSFUL) {
+                                completedLegacyIds += cursor.getLong(idColumn)
+                            }
+                        }
+                    }
+                }
+            }
+            if (completedLegacyIds.isNotEmpty()) {
+                if (deleteFiles) {
+                    completedLegacyIds.forEach { manager.remove(it) }
+                }
+                val remaining = legacyIds - completedLegacyIds
+                val edit = preferences.edit().putStringSet(KEY_IDS, remaining.map(Long::toString).toSet())
+                completedLegacyIds.forEach {
+                    edit.remove(videoKey(it)).remove(mimeKey(it)).remove(audioOnlyKey(it)).remove(formatKeyKey(it))
+                }
+                edit.apply()
+                cleared += completedLegacyIds.size
+            }
+        }
+        return cleared
+    }
+
     fun remove(id: Long) {
         if (id >= OWN_ID_BASE) {
             jobs.get(id)?.let { job ->
-                File(job.partialPath).delete()
-                File(job.partialPath + ".mp3").delete()
-                File(job.partialPath + ".ready.mp3").delete()
-                File(job.partialPath + ".mkv").delete()
-                File(job.partialPath + ".ready.mkv").delete()
-                File(job.partialPath + ".ready.mux").delete()
-                File(job.partialPath + ".pcm").delete()
-                File(job.partialPath + ".video").delete()
-                File(job.partialPath + ".audio").delete()
-                File(job.partialPath + ".video.total").delete()
-                File(job.partialPath + ".audio.total").delete()
-                File(job.partialPath + ".video.total.tmp").delete()
-                File(job.partialPath + ".audio.total.tmp").delete()
+                deletePartialFiles(job.partialPath)
                 if (job.localUri.isNotBlank()) runCatching {
                     val uri = Uri.parse(job.localUri)
                     if (uri.scheme == "file") File(uri.path.orEmpty()).delete()
@@ -181,6 +243,22 @@ class DownloadRepository private constructor(
             val remaining = trackedIds() - id
             preferences.edit().putStringSet(KEY_IDS, remaining.map(Long::toString).toSet()).remove(videoKey(id)).remove(mimeKey(id)).remove(audioOnlyKey(id)).remove(formatKeyKey(id)).apply()
         }
+    }
+
+    private fun deletePartialFiles(partialPath: String) {
+        File(partialPath).delete()
+        File("$partialPath.mp3").delete()
+        File("$partialPath.ready.mp3").delete()
+        File("$partialPath.mkv").delete()
+        File("$partialPath.ready.mkv").delete()
+        File("$partialPath.ready.mux").delete()
+        File("$partialPath.pcm").delete()
+        File("$partialPath.video").delete()
+        File("$partialPath.audio").delete()
+        File("$partialPath.video.total").delete()
+        File("$partialPath.audio.total").delete()
+        File("$partialPath.video.total.tmp").delete()
+        File("$partialPath.audio.total.tmp").delete()
     }
 
     fun open(id: Long) {
@@ -277,22 +355,37 @@ class DownloadRepository private constructor(
     private fun legacyRecords(): List<DownloadRecord> {
         val ids = trackedIds()
         if (ids.isEmpty()) return emptyList()
-        val cursor = manager.query(DownloadManager.Query().setFilterById(*ids.toLongArray())) ?: return emptyList()
-        cursor.use {
-            val result = mutableListOf<DownloadRecord>()
-            while (it.moveToNext()) {
-                val id = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID))
-                result += DownloadRecord(id, it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)).orEmpty(), it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)), it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)).toString(), it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)).coerceAtLeast(0), it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)).coerceAtLeast(0), it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)).orEmpty(), preferences.getString(mimeKey(id), "application/octet-stream").orEmpty())
+        val result = mutableListOf<DownloadRecord>()
+        val queriedIds = mutableSetOf<Long>()
+        ids.chunked(MAX_DIAGNOSTIC_LEGACY_IDS).forEach { chunk ->
+            val cursor = manager.query(DownloadManager.Query().setFilterById(*chunk.toLongArray())) ?: return@forEach
+            queriedIds += chunk
+            cursor.use {
+                while (it.moveToNext()) {
+                    val id = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID))
+                    val thumbnailUrl = storedLegacyVideo(id)?.let(VideoThumbnailPolicy::resolve).orEmpty()
+                    result += DownloadRecord(
+                        id = id,
+                        title = it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)).orEmpty(),
+                        status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
+                        reason = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)).toString(),
+                        downloadedBytes = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)).coerceAtLeast(0),
+                        totalBytes = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)).coerceAtLeast(0),
+                        localUri = it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)).orEmpty(),
+                        mimeType = preferences.getString(mimeKey(id), "application/octet-stream").orEmpty(),
+                        thumbnailUrl = thumbnailUrl,
+                    )
+                }
             }
-            val found = result.map { it.id }.toSet()
-            val missing = ids - found
-            if (missing.isNotEmpty()) {
-                val edit = preferences.edit().putStringSet(KEY_IDS, (ids - missing).map(Long::toString).toSet())
-                missing.forEach { edit.remove(videoKey(it)).remove(mimeKey(it)).remove(audioOnlyKey(it)).remove(formatKeyKey(it)) }
-                edit.apply()
-            }
-            return result
         }
+        val found = result.map { it.id }.toSet()
+        val missing = queriedIds - found
+        if (missing.isNotEmpty()) {
+            val edit = preferences.edit().putStringSet(KEY_IDS, (ids - missing).map(Long::toString).toSet())
+            missing.forEach { edit.remove(videoKey(it)).remove(mimeKey(it)).remove(audioOnlyKey(it)).remove(formatKeyKey(it)) }
+            edit.apply()
+        }
+        return result
     }
 
     private fun startService() {
@@ -315,16 +408,11 @@ class DownloadRepository private constructor(
         return "LowTube_${safe}_${video.id}_${option.stream.itag}${audioTag}_$uniqueTag.$extension"
     }
 
-    private fun encodeVideo(video: VideoItem) = JSONObject().put("id", video.id).put("title", video.title).put("channel", video.channel).put("channelId", video.channelId).put("published", video.published).put("duration", video.duration).put("kind", video.kind).put("liveStatus", video.liveStatus).put("thumbnailUrl", video.thumbnailUrl).put("url", video.url).toString()
+    private fun encodeVideo(video: VideoItem) = encodeDownloadVideo(video)
     private fun videoTitle(json: String) = runCatching { JSONObject(json).optString("title", "LowTube download") }.getOrDefault("LowTube download")
-    private fun storedLegacyVideo(id: Long): VideoItem? = runCatching {
-        val root = JSONObject(preferences.getString(videoKey(id), null) ?: return null)
-        VideoItem(root.getString("id"), root.getString("title"), root.optString("channel"), root.optString("channelId"), root.optString("published"), root.optString("duration", "—"), root.optString("kind", "video"), root.optString("liveStatus"), root.optString("thumbnailUrl"), root.getString("url"))
-    }.getOrNull()
-    private fun decodeVideo(json: String): VideoItem? = runCatching {
-        val root = JSONObject(json)
-        VideoItem(root.getString("id"), root.getString("title"), root.optString("channel"), root.optString("channelId"), root.optString("published"), root.optString("duration", "—"), root.optString("kind", "video"), root.optString("liveStatus"), root.optString("thumbnailUrl"), root.getString("url"))
-    }.getOrNull()
+    private fun storedLegacyVideo(id: Long): VideoItem? =
+        preferences.getString(videoKey(id), null)?.let(::decodeVideo)
+    private fun decodeVideo(json: String): VideoItem? = decodeDownloadVideo(json)
     private fun videoKey(id: Long) = "download_video_$id"
     private fun mimeKey(id: Long) = "download_mime_$id"
     private fun audioOnlyKey(id: Long) = "download_audio_only_$id"
@@ -332,6 +420,42 @@ class DownloadRepository private constructor(
     private fun trackedIds(): Set<Long> = preferences.getStringSet(KEY_IDS, emptySet()).orEmpty().mapNotNull(String::toLongOrNull).toSet()
 
     companion object {
+        internal fun encodeDownloadVideo(video: VideoItem): String = JSONObject()
+            .put("id", video.id)
+            .put("title", video.title)
+            .put("channel", video.channel)
+            .put("channelId", video.channelId)
+            .put("published", video.published)
+            .put("duration", video.duration)
+            .put("kind", video.kind)
+            .put("liveStatus", video.liveStatus)
+            .put("thumbnailUrl", video.thumbnailUrl)
+            .put("url", video.url)
+            .put("channelAvatarUrl", video.channelAvatarUrl)
+            .toString()
+
+        internal fun decodeDownloadVideo(json: String): VideoItem? = runCatching {
+            val root = JSONObject(json)
+            val id = (root.opt("id") as? String)?.takeIf { it.isNotBlank() } ?: return@runCatching null
+            val title = (root.opt("title") as? String)?.takeIf { it.isNotBlank() } ?: return@runCatching null
+            val url = (root.opt("url") as? String)?.takeIf { it.isNotBlank() } ?: return@runCatching null
+            fun optStringField(key: String, default: String = ""): String =
+                (root.opt(key) as? String)?.takeIf { !it.equals("null", ignoreCase = true) } ?: default
+            VideoItem(
+                id = id,
+                title = title,
+                channel = optStringField("channel"),
+                channelId = optStringField("channelId"),
+                published = optStringField("published"),
+                duration = optStringField("duration", "—").ifBlank { "—" },
+                kind = optStringField("kind", "video").ifBlank { "video" },
+                liveStatus = optStringField("liveStatus"),
+                thumbnailUrl = optStringField("thumbnailUrl"),
+                url = url,
+                channelAvatarUrl = optStringField("channelAvatarUrl"),
+            )
+        }.getOrNull()
+
         private const val KEY_IDS = "download_manager_ids"
         private const val DEFAULT_PREFERENCES_NAME = "lowtube_downloads"
         private const val OWN_ID_BASE = 1_000_000_000_000L

@@ -10,3 +10,4 @@ import kotlinx.serialization.Serializable
 @Serializable data object Downloads : NavKey
 @Serializable data object DecoderBenchmark : NavKey
 @Serializable data object Player : NavKey
+@Serializable data class Channel(val url: String) : NavKey

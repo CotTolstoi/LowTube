@@ -31,6 +31,10 @@ internal object SettingsTransferRepository {
         val downloadAudioBitrateKbps: Int = DownloadStreamPreferences.DEFAULT_AUDIO_BITRATE_KBPS,
         val uiScale: Float = UiScaleOptions.DEFAULT,
         val decoderMode: PlaybackDecoderMode = PlaybackDecoderMode.SYSTEM_DEFAULT,
+        val autoEnableSubtitles: Boolean = false,
+        val preferredSubtitleLanguage: String = PlaybackSubtitlePreferences.DEFAULT_LANGUAGE,
+        val doubleTapSeekSeconds: Int = DoubleTapSeekOptions.DEFAULT_SECONDS,
+        val pauseWatchHistory: Boolean = false,
     )
 
     fun encode(snapshot: Snapshot): String {
@@ -62,6 +66,10 @@ internal object SettingsTransferRepository {
             .put("FeedPreset", snapshot.feedPreset)
             .put("PageSize", snapshot.pageSize)
             .put("Decoder", snapshot.decoderMode.transferValue)
+            .put("AutoSubtitles", snapshot.autoEnableSubtitles)
+            .put("SubtitleLanguage", snapshot.preferredSubtitleLanguage)
+            .put("DoubleTapSeekSeconds", snapshot.doubleTapSeekSeconds)
+            .put("PauseWatchHistory", snapshot.pauseWatchHistory)
             .toString(2)
     }
 
@@ -105,6 +113,10 @@ internal object SettingsTransferRepository {
             feedPreset = int(root, "FeedPreset", "feedPreset", fallback.feedPreset),
             pageSize = int(root, "PageSize", "pageSize", fallback.pageSize),
             decoderMode = decoderMode(root, fallback.decoderMode),
+            autoEnableSubtitles = bool(root, "AutoSubtitles", "autoEnableSubtitles", fallback.autoEnableSubtitles),
+            preferredSubtitleLanguage = string(root, "SubtitleLanguage", "preferredSubtitleLanguage", fallback.preferredSubtitleLanguage),
+            doubleTapSeekSeconds = int(root, "DoubleTapSeekSeconds", "doubleTapSeekSeconds", fallback.doubleTapSeekSeconds),
+            pauseWatchHistory = bool(root, "PauseWatchHistory", "pauseWatchHistory", fallback.pauseWatchHistory),
         )
         validate(result)
         return result
@@ -179,6 +191,8 @@ internal object SettingsTransferRepository {
         require(snapshot.uiScale in UiScaleOptions.VALUES) { "Unsupported interface scale." }
         require(snapshot.feedPreset in 0..2) { "Unsupported subscription feed refresh preset." }
         require(snapshot.pageSize in 1..250) { "Unsupported page size." }
+        require(snapshot.preferredSubtitleLanguage in PlaybackSubtitlePreferences.SUPPORTED_LANGUAGES) { "Unsupported subtitle language." }
+        require(snapshot.doubleTapSeekSeconds in DoubleTapSeekOptions.SUPPORTED_SECONDS) { "Unsupported double-tap seek step." }
         PlaybackBufferPreferences(
             maximumSeconds = snapshot.bufferSeconds,
             memoryLimitMiB = snapshot.bufferMiB,

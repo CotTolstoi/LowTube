@@ -71,6 +71,7 @@ internal class DownloadJobStore(context: Context, databaseName: String = DEFAULT
         writableDatabase.update("jobs", values, "id=?", arrayOf(id.toString()))
     }
     @Synchronized fun remove(id: Long) { writableDatabase.delete("jobs", "id=?", arrayOf(id.toString())) }
+    @Synchronized fun removeCompleted(): Int = writableDatabase.delete("jobs", "status=?", arrayOf(DownloadStatus.SUCCESSFUL.toString()))
     @Synchronized fun requeueRetryable(id: Long): Boolean {
         val values = ContentValues().apply {
             put("status", DownloadStatus.PENDING)

@@ -2,6 +2,7 @@ package com.lowtube.android.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.lowtube.android.model.LocalPlaylist
@@ -17,6 +18,7 @@ import java.util.UUID
 class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_NAME) :
     SQLiteOpenHelper(context, databaseName, null, DATABASE_VERSION),
     AccountSubscriptionStore {
+    private val appContext = context.applicationContext ?: context
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -584,7 +586,7 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
     private fun addVideo(db: SQLiteDatabase, playlistId: String, video: VideoItem) {
         require(video.kind != "playlist" && video.id.isNotBlank() && video.url.isNotBlank()) { "Only videos can be added to a local playlist." }
         val count = db.rawQuery("SELECT COUNT(*) FROM playlist_items WHERE playlist_id=?", arrayOf(playlistId)).use { if (it.moveToFirst()) it.getInt(0) else 0 }
-        require(count < MAX_ITEMS_PER_PLAYLIST) { "A local playlist can contain up to $MAX_ITEMS_PER_PLAYLIST videos." }
+        LocalLibraryPolicy.requirePlaylistCapacity(count)
         val nextPosition = db.rawQuery("SELECT COALESCE(MAX(position), -1)+1 FROM playlist_items WHERE playlist_id=?", arrayOf(playlistId)).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         val values = videoValues(video).apply { put("playlist_id", playlistId); put("position", nextPosition) }
         require(db.insert("playlist_items", null, values) != -1L) { "Could not save this video." }
@@ -718,6 +720,24 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         require(db.insert("queue_entries", null, values) != -1L) { "Could not add this item to the queue." }
     }
 
+    fun enqueueAtFront(video: VideoItem): QueueEntry {
+        LocalLibraryPolicy.validatePlayNextVideo(video)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val count = db.rawQuery("SELECT COUNT(*) FROM queue_entries", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+            require(count < MAX_QUEUE_ITEMS) { "The watch queue is full." }
+            db.execSQL("UPDATE queue_entries SET position=position+1")
+            val values = videoValues(video).apply { put("position", 0) }
+            val rowId = db.insert("queue_entries", null, values)
+            require(rowId != -1L) { "Could not add this item to play next." }
+            db.setTransactionSuccessful()
+            return QueueEntry(rowId = rowId, video = video)
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     /** Adds a playlist snapshot atomically, preserving its order and the queue size limit. */
     fun enqueueAll(videos: List<VideoItem>) {
         enqueueVideos(videos, atFront = false)
@@ -828,6 +848,40 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         }
     }
 
+    fun moveQueueEntryToTop(rowId: Long): Boolean {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val rows = ArrayList<Long>()
+            db.rawQuery("SELECT row_id FROM queue_entries ORDER BY position, row_id", null).use { cursor ->
+                while (cursor.moveToNext()) rows += cursor.getLong(0)
+            }
+            val moveOutcome = LocalLibraryPolicy.moveQueueIdToTop(rows, rowId)
+            if (moveOutcome == 0) return false
+            if (moveOutcome > 0) {
+                rows.forEachIndexed { position, entryId ->
+                    db.execSQL("UPDATE queue_entries SET position=? WHERE row_id=?", arrayOf<Any>(position, entryId))
+                }
+            }
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun isWatchHistoryPaused(): Boolean =
+        LocalLibraryPolicy.isWatchHistoryPaused(
+            appContext.getSharedPreferences(SETTINGS_PREFERENCES_NAME, Context.MODE_PRIVATE),
+        )
+
+    fun setWatchHistoryPaused(paused: Boolean) {
+        LocalLibraryPolicy.setWatchHistoryPaused(
+            appContext.getSharedPreferences(SETTINGS_PREFERENCES_NAME, Context.MODE_PRIVATE),
+            paused,
+        )
+    }
+
     @Volatile
     var watchHistoryGeneration: Long = 0
         private set
@@ -840,10 +894,17 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         complete: Boolean = false,
         historyGeneration: Long = watchHistoryGeneration,
     ) {
-        if (historyGeneration != watchHistoryGeneration) return
-        if (!VIDEO_ID.matches(video.id) || video.kind == "live" || video.liveStatus in setOf("is_live", "is_upcoming")) return
-        if (positionMs < 0 || durationMs < 0) return
-        if (positionMs == 0L && !complete) return
+        if (
+            !LocalLibraryPolicy.canRecordWatchProgress(
+                paused = isWatchHistoryPaused(),
+                requestedGeneration = historyGeneration,
+                currentGeneration = watchHistoryGeneration,
+                video = video,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                complete = complete,
+            )
+        ) return
         val db = writableDatabase
         val effectiveDuration = if (durationMs > 0) durationMs else {
             db.rawQuery("SELECT duration_ms FROM watch_history WHERE video_id=?", arrayOf(video.id)).use {
@@ -993,7 +1054,9 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         private const val DATABASE_NAME = "lowtube-library.db"
         private const val DATABASE_VERSION = 11
         private const val YOUTUBE_SUBSCRIPTION_TTL_MS = 30L * 24 * 60 * 60 * 1000
-        private const val WATCH_LATER_ID = "__lowtube_watch_later__"
+        const val WATCH_LATER_ID = "__lowtube_watch_later__"
+        private const val SETTINGS_PREFERENCES_NAME = "lowtube_settings"
+        private const val PREF_PAUSE_WATCH_HISTORY = "pause_watch_history"
         private const val RESUME_THRESHOLD_MS = 5000L
         private const val RESUME_END_GUARD_MS = 10_000L
         private val VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
@@ -1003,5 +1066,59 @@ class LocalLibraryRepository(context: Context, databaseName: String = DATABASE_N
         private const val MAX_LOCAL_AUDIO_URI_LENGTH = 4096
         private const val MAX_LOCAL_AUDIO_TITLE_LENGTH = 512
         private const val MAX_CHANNEL_CATEGORY_LENGTH = 64
+    }
+}
+
+internal object LocalLibraryPolicy {
+    private val VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
+
+    fun requirePlaylistCapacity(currentCount: Int) {
+        require(currentCount < LocalLibraryRepository.MAX_ITEMS_PER_PLAYLIST) {
+            "A local playlist can contain up to ${LocalLibraryRepository.MAX_ITEMS_PER_PLAYLIST} videos."
+        }
+    }
+
+    fun validatePlayNextVideo(video: VideoItem) {
+        require(
+            video.id.isNotBlank() &&
+                video.url.isNotBlank() &&
+                video.kind != "playlist" &&
+                video.kind != "unavailable" &&
+                video.kind != "channel",
+        ) { "Only playable videos can be played next." }
+    }
+
+    /** Returns `0` when absent, `1` when already at index 0, `2` when moved to index 0. */
+    fun moveQueueIdToTop(rowIds: MutableList<Long>, rowId: Long): Int {
+        val from = rowIds.indexOf(rowId)
+        if (from < 0) return 0
+        if (from == 0) return 1
+        rowIds.removeAt(from)
+        rowIds.add(0, rowId)
+        return 2
+    }
+
+    fun isWatchHistoryPaused(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean("pause_watch_history", false)
+
+    fun setWatchHistoryPaused(prefs: SharedPreferences, paused: Boolean) {
+        prefs.edit().putBoolean("pause_watch_history", paused).apply()
+    }
+
+    fun canRecordWatchProgress(
+        paused: Boolean,
+        requestedGeneration: Long,
+        currentGeneration: Long,
+        video: VideoItem,
+        positionMs: Long,
+        durationMs: Long,
+        complete: Boolean,
+    ): Boolean {
+        if (paused) return false
+        if (requestedGeneration != currentGeneration) return false
+        if (!VIDEO_ID.matches(video.id) || video.kind == "live" || video.liveStatus in setOf("is_live", "is_upcoming")) return false
+        if (positionMs < 0 || durationMs < 0) return false
+        if (positionMs == 0L && !complete) return false
+        return true
     }
 }

@@ -27,6 +27,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -53,11 +55,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.lowtube.android.AppLocale
 import com.lowtube.android.R
+import com.lowtube.android.data.DoubleTapSeekOptions
 import com.lowtube.android.data.PlaybackStreamPreferences
+import com.lowtube.android.data.PlaybackSubtitlePreferences
 import com.lowtube.android.data.PlaybackDecoderMode
 import com.lowtube.android.data.PlaybackBufferPreferences
 import com.lowtube.android.data.DownloadStreamPreferences
@@ -115,6 +120,14 @@ internal fun SettingsScreen(
     localLibraryRepository: LocalLibraryRepository? = null,
     onLocalLibraryChanged: () -> Unit = {},
     libraryImport: LibraryImportViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
+    autoEnableSubtitles: Boolean = false,
+    onAutoEnableSubtitlesChanged: (Boolean) -> Unit = {},
+    preferredSubtitleLanguage: String = PlaybackSubtitlePreferences.DEFAULT_LANGUAGE,
+    onPreferredSubtitleLanguageChanged: (String) -> Unit = {},
+    doubleTapSeekSeconds: Int = DoubleTapSeekOptions.DEFAULT_SECONDS,
+    onDoubleTapSeekSecondsChanged: (Int) -> Unit = {},
+    pauseWatchHistory: Boolean = false,
+    onPauseWatchHistoryChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     var language by remember { mutableStateOf(AppLocale.language(context)) }
@@ -123,6 +136,8 @@ internal fun SettingsScreen(
     }
     var qualityMenuExpanded by remember { mutableStateOf(false) }
     var decoderModeMenuExpanded by remember { mutableStateOf(false) }
+    var subtitleLanguageMenuExpanded by remember { mutableStateOf(false) }
+    var doubleTapSeekMenuExpanded by remember { mutableStateOf(false) }
     var downloadQualityMenuExpanded by remember { mutableStateOf(false) }
     var downloadAudioBitrateMenuExpanded by remember { mutableStateOf(false) }
     var discoveryLanguageMenuExpanded by remember { mutableStateOf(false) }
@@ -143,19 +158,14 @@ internal fun SettingsScreen(
     var downloadTreeUri by remember(context) { mutableStateOf(DownloadDestination.selectedTreeUri(context)) }
     var downloadFolderError by remember { mutableStateOf(false) }
     val transferScope = rememberCoroutineScope()
-    val diagnosticReportExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+    val diagExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         val report = pendingDiagnosticReport
         pendingDiagnosticReport = null
         if (uri != null && report == null) diagnosticReportFailed = true
         if (uri != null && report != null) transferScope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(report.toByteArray(Charsets.UTF_8)) }
-                        ?: throw IOException("Could not open the selected diagnostics file.")
-                }
-            }
-            diagnosticReportExported = result.isSuccess
-            if (result.isFailure) diagnosticReportFailed = true
+            val ok = runCatching { writeDiagReport(context, uri, report) }.isSuccess
+            diagnosticReportExported = ok
+            if (!ok) diagnosticReportFailed = true
         }
     }
     val downloadFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -171,7 +181,7 @@ internal fun SettingsScreen(
     }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) transferScope.launch {
-            val snapshot = SettingsTransferRepository.Snapshot(language, darkTheme, discoveryTopic, discoveryLanguage, playbackPreferences.maxHeight, playbackPreferences.h264Only, playbackPreferences.fps30Only, playbackPreferences.audioOnly, downloadPreferences.maxHeight, downloadPreferences.h264Only, downloadPreferences.fps30Only, downloadPreferences.limitKiB, resumePlayback, playbackBufferPreferences.maximumSeconds, playbackBufferPreferences.memoryLimitMiB, playbackBufferPreferences.backBufferMiB, playbackBufferPreferences.startupSeconds, autoRecover, autoNext, preloadNext, feedRefreshPreset, pageSize, downloadPreferences.audioBitrateKbps, uiScale, playbackPreferences.decoderMode)
+            val snapshot = SettingsTransferRepository.Snapshot(language, darkTheme, discoveryTopic, discoveryLanguage, playbackPreferences.maxHeight, playbackPreferences.h264Only, playbackPreferences.fps30Only, playbackPreferences.audioOnly, downloadPreferences.maxHeight, downloadPreferences.h264Only, downloadPreferences.fps30Only, downloadPreferences.limitKiB, resumePlayback, playbackBufferPreferences.maximumSeconds, playbackBufferPreferences.memoryLimitMiB, playbackBufferPreferences.backBufferMiB, playbackBufferPreferences.startupSeconds, autoRecover, autoNext, preloadNext, feedRefreshPreset, pageSize, downloadPreferences.audioBitrateKbps, uiScale, playbackPreferences.decoderMode, autoEnableSubtitles, preferredSubtitleLanguage, DoubleTapSeekOptions.normalize(doubleTapSeekSeconds), pauseWatchHistory)
             val result = runCatching {
                 val json = SettingsTransferRepository.encode(snapshot)
                 withContext(Dispatchers.IO) {
@@ -184,7 +194,7 @@ internal fun SettingsScreen(
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) transferScope.launch {
-            val fallback = SettingsTransferRepository.Snapshot(language, darkTheme, discoveryTopic, discoveryLanguage, playbackPreferences.maxHeight, playbackPreferences.h264Only, playbackPreferences.fps30Only, playbackPreferences.audioOnly, downloadPreferences.maxHeight, downloadPreferences.h264Only, downloadPreferences.fps30Only, downloadPreferences.limitKiB, resumePlayback, playbackBufferPreferences.maximumSeconds, playbackBufferPreferences.memoryLimitMiB, playbackBufferPreferences.backBufferMiB, playbackBufferPreferences.startupSeconds, autoRecover, autoNext, preloadNext, feedRefreshPreset, pageSize, downloadPreferences.audioBitrateKbps, uiScale, playbackPreferences.decoderMode)
+            val fallback = SettingsTransferRepository.Snapshot(language, darkTheme, discoveryTopic, discoveryLanguage, playbackPreferences.maxHeight, playbackPreferences.h264Only, playbackPreferences.fps30Only, playbackPreferences.audioOnly, downloadPreferences.maxHeight, downloadPreferences.h264Only, downloadPreferences.fps30Only, downloadPreferences.limitKiB, resumePlayback, playbackBufferPreferences.maximumSeconds, playbackBufferPreferences.memoryLimitMiB, playbackBufferPreferences.backBufferMiB, playbackBufferPreferences.startupSeconds, autoRecover, autoNext, preloadNext, feedRefreshPreset, pageSize, downloadPreferences.audioBitrateKbps, uiScale, playbackPreferences.decoderMode, autoEnableSubtitles, preferredSubtitleLanguage, DoubleTapSeekOptions.normalize(doubleTapSeekSeconds), pauseWatchHistory)
             val result = runCatching {
                 val json = withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use(::readSettingsTransfer)
@@ -204,6 +214,10 @@ internal fun SettingsScreen(
                 onAutoRecoverChanged(imported.autoRecover)
                 onAutoNextChanged(imported.autoNext)
                 onPreloadNextChanged(imported.preloadNext)
+                onAutoEnableSubtitlesChanged(imported.autoEnableSubtitles)
+                onPreferredSubtitleLanguageChanged(imported.preferredSubtitleLanguage)
+                onDoubleTapSeekSecondsChanged(imported.doubleTapSeekSeconds)
+                onPauseWatchHistoryChanged(imported.pauseWatchHistory)
                 selectedFeedPreset = imported.feedPreset
                 onFeedRefreshPresetChanged(imported.feedPreset)
                 onPageSizeChanged(imported.pageSize)
@@ -262,7 +276,7 @@ internal fun SettingsScreen(
             },
         )
     }
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.settings)) }, navigationIcon = { TextButton(onClick = onBack) { Text(stringResource(R.string.back)) } }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.settings)) }, navigationIcon = { IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.back)) } }) }) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
         val configuration = LocalConfiguration.current
         val density = LocalDensity.current
@@ -282,7 +296,7 @@ internal fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(stringResource(R.string.dark_theme))
+                Text(stringResource(R.string.dark_theme), modifier = Modifier.weight(1f).padding(end = 12.dp))
                 Switch(checked = darkTheme, onCheckedChange = {
                     darkTheme = it
                     onDarkThemeChanged(it)
@@ -373,6 +387,56 @@ internal fun SettingsScreen(
             PreferenceSwitch(stringResource(R.string.auto_recover_playback), autoRecover, onAutoRecoverChanged)
             PreferenceSwitch(stringResource(R.string.auto_play_next), autoNext, onAutoNextChanged)
             PreferenceSwitch(stringResource(R.string.preload_next_video), preloadNext, onPreloadNextChanged)
+            PreferenceSwitch(stringResource(R.string.pause_watch_history), pauseWatchHistory, onPauseWatchHistoryChanged)
+            PreferenceSwitch(stringResource(R.string.auto_enable_subtitles), autoEnableSubtitles, onAutoEnableSubtitlesChanged)
+            Text(stringResource(R.string.preferred_subtitle_language), style = MaterialTheme.typography.bodyMedium)
+            val autoSubtitleLabel = stringResource(R.string.subtitle_language_auto)
+            val currentSubtitleLabel = if (preferredSubtitleLanguage == PlaybackSubtitlePreferences.DEFAULT_LANGUAGE) {
+                autoSubtitleLabel
+            } else {
+                DISCOVERY_LANGUAGES.firstOrNull { it.first == preferredSubtitleLanguage }?.second ?: autoSubtitleLabel
+            }
+            androidx.compose.foundation.layout.Box {
+                TextButton(onClick = { subtitleLanguageMenuExpanded = true }) {
+                    Text(currentSubtitleLabel)
+                }
+                DropdownMenu(expanded = subtitleLanguageMenuExpanded, onDismissRequest = { subtitleLanguageMenuExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text(autoSubtitleLabel) },
+                        onClick = {
+                            subtitleLanguageMenuExpanded = false
+                            onPreferredSubtitleLanguageChanged(PlaybackSubtitlePreferences.DEFAULT_LANGUAGE)
+                        },
+                    )
+                    DISCOVERY_LANGUAGES.filterNot { it.first == "any" }.forEach { (code, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                subtitleLanguageMenuExpanded = false
+                                onPreferredSubtitleLanguageChanged(code)
+                            },
+                        )
+                    }
+                }
+            }
+            Text(stringResource(R.string.double_tap_seek_step), style = MaterialTheme.typography.bodyMedium)
+            val normalizedSeekSeconds = DoubleTapSeekOptions.normalize(doubleTapSeekSeconds)
+            androidx.compose.foundation.layout.Box {
+                TextButton(onClick = { doubleTapSeekMenuExpanded = true }) {
+                    Text(stringResource(R.string.duration_seconds_short, normalizedSeekSeconds))
+                }
+                DropdownMenu(expanded = doubleTapSeekMenuExpanded, onDismissRequest = { doubleTapSeekMenuExpanded = false }) {
+                    DoubleTapSeekOptions.SUPPORTED_SECONDS.forEach { seconds ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.duration_seconds_short, seconds)) },
+                            onClick = {
+                                doubleTapSeekMenuExpanded = false
+                                onDoubleTapSeekSecondsChanged(seconds)
+                            },
+                        )
+                    }
+                }
+            }
             Text(stringResource(R.string.maximum_quality), style = MaterialTheme.typography.bodyMedium)
             androidx.compose.foundation.layout.Box {
                 TextButton(onClick = { qualityMenuExpanded = true }) {
@@ -627,7 +691,7 @@ internal fun SettingsScreen(
                             resourceSample = resourceSample,
                             downloadRepository = downloadRepository,
                         )
-                        diagnosticReportExportLauncher.launch("lowtube-diagnostics.txt")
+                        diagExport.launch("lowtube-diagnostics.txt")
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
@@ -792,8 +856,15 @@ private fun PreferenceSwitch(label: String, checked: Boolean, onCheckedChange: (
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(label)
+        Text(label, modifier = Modifier.weight(1f).padding(end = 12.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+private suspend fun writeDiagReport(context: Context, uri: android.net.Uri, report: String) {
+    withContext(Dispatchers.IO) {
+        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(report.toByteArray(Charsets.UTF_8)) }
+            ?: throw IOException("Could not open the selected diagnostics file.")
     }
 }
 
