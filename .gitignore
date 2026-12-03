@@ -11,7 +11,6 @@ obj/
 tools/**
 !tools/README.md
 !tools/COMPONENT_SOURCES.md
-!tools/versions.json
 # Local setup/build/test artifacts
 /.checks-temp/
 /download-cache/
