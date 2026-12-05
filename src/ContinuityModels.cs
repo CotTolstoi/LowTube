@@ -18,7 +18,7 @@ namespace LowTube {
                 Double.IsNaN(duration) || Double.IsInfinity(duration))return WatchedUpdate.Unchanged;
             WatchedVideo previous;values.TryGetValue(key,out previous);
             if(duration<=0)duration=previous==null?0:previous.Duration;
-            complete=complete || ResumeRules.AtEnd(position,duration);
+            complete=complete || ResumeRules.AtEnd(position,duration) || (previous!=null && previous.Complete && position>=5);
             if(previous!=null && previous.Position==position && previous.Duration==duration && previous.Complete==complete)
                 return WatchedUpdate.Unchanged;
             values[key]=new WatchedVideo{Key=key,Position=position,Duration=duration,Complete=complete,Updated=DateTime.UtcNow.Ticks};

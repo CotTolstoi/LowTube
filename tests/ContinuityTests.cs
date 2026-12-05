@@ -24,6 +24,7 @@ public static class ContinuityTests {
         var saved=Json.Serializer().Deserialize<List<WatchedVideo>>(Json.Serializer().Serialize(watched.Values.ToList()));Check(saved[0].Complete && WatchedRules.Fraction(saved[0])==1,"completed state survives a restart");
         WatchedRules.Record(watched,url,Double.NaN,600,false);Check(watched[key].Complete,"invalid samples preserve completed state");
         WatchedRules.Record(watched,url,20,600,true);Check(watched[key].Complete,"live stream does not overwrite watched VOD state");
+        WatchedRules.Record(watched,url,120,600,false);Check(watched[key].Complete && WatchedRules.Fraction(watched[key])==1,"mid-video backward seek preserves completed state");
         WatchedRules.Record(watched,url,0,600,false);Check(!watched[key].Complete && WatchedRules.Fraction(watched[key])==0,"replay starts a new progress bar");
         WatchedRules.Record(watched,url,150,0,false);Check(watched[key].Duration==600,"temporary unknown duration preserves known progress scale");
         WatchedRules.Record(watched,"https://example.invalid/",20,100,false);Check(watched.Count==1,"foreign URLs are ignored");

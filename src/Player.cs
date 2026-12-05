@@ -403,6 +403,7 @@ namespace LowTube {
                                         NativeStopped();
                                     }
                                 }
+                                if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-seek-reload") && Object.Equals(args[1],session))awaitingEntry=true;
                                 if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-load-error") && Object.Equals(args[1],session) && loaded!=null)loaded.TrySetException(new StreamOpenException("unknown"));
                                 if(args!=null && args.Length==3 && Object.Equals(args[0],"lowtube-quick") && QuickSettingRequested!=null)QuickSettingRequested(Convert.ToString(args[1]),Convert.ToString(args[2]));
                                 if(args!=null && args.Length==1 && Object.Equals(args[0],"lowtube-settings") && SettingsRequested!=null)SettingsRequested();

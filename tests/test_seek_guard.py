@@ -156,3 +156,45 @@ g.props['fullscreen']=False;g.props['osd-dimensions']['mt']=60;g.observers['full
 check(g.props['video-zoom']==0,'genuine aspect bars remain outside the rounding correction')
 g.props['video-zoom']=.25;g.props['osd-dimensions']['mt']=1;g.observers['osd-dimensions']()
 check(g.props['video-zoom']==.25,'edge correction respects explicit zoom')
+
+# fMP4 backward-seek reload guard: reload once when seeking before resumed start offset,
+# preserve audio/pause/speed, coalesce rapid seeks, and leave WebM untouched.
+lua,g=fixture()
+g.props['file-format']='mov,mp4,m4a,3gp,3g2,mj2';g.props['duration']=242;g.props['speed']=1.25;g.props['pause']=False
+g.payload=lua.table_from({'session':'fmp4-a','debug':False,'safe_seek':True,'language':'en','audio':'audio-a','url':'stream-a','options':lua.table_from({'start':'230.2','pause':'no','speed':'1'})})
+g.messages['lowtube-load']('{}');g.hooks['on_load']();g.events['file-loaded']()
+g.native_command=None;cmd_before=len(g.commands)
+g.props['time-pos']=1.0;g.events['seek']()
+check(g.native_command is not None and g.native_command['flags']=='replace' and g.native_command['url']=='stream-a','fMP4 backward seek before start triggers in-place loadfile replace')
+check(g.native_command['options']['start']=='1.000' and g.native_command['options']['pause']=='no' and g.native_command['options']['speed']=='1.25','reload preserves target, pause and speed')
+check(any(g.commands[i][1]=='script-message' and g.commands[i][2]=='lowtube-seek-reload' and g.commands[i][3]=='fmp4-a' for i in range(cmd_before+1,len(g.commands)+1)),'reload notifies host before loadfile')
+# End-file + internal startup seek before file-loaded must not loop or overwrite pending target.
+g.events['end-file']();g.props['path']='stream-a';g.hooks['on_load']()
+check(g.props['file-local-options/audio-files'][1]=='audio-a','reload re-attaches external audio on load hook')
+g.native_command=None;g.props['time-pos']=0.0;g.events['seek']()
+check(g.native_command is None,'startup seek before file-loaded never loops or queues spurious seek')
+g.props['time-pos']=1.0;g.events['file-loaded']()
+# Subsequent seek >= 1.0 must use normal fast mpv seeking without reload.
+g.native_command=None;g.props['time-pos']=5.0;g.events['seek']()
+check(g.native_command is None,'subsequent seek within >= min_parsed_pos does not reload')
+
+# Rapid seek coalescing during active reload before end-file.
+lua,g=fixture()
+g.props['file-format']='mov,mp4,m4a,3gp,3g2,mj2';g.props['duration']=242;g.props['speed']=1;g.props['pause']=False
+g.payload=lua.table_from({'session':'fmp4-b','debug':False,'safe_seek':True,'language':'en','audio':'','url':'stream-a','options':lua.table_from({'start':'230.2'})})
+g.messages['lowtube-load']('{}');g.hooks['on_load']();g.events['file-loaded']()
+g.props['time-pos']=80.0;g.events['seek']()
+g.native_command=None
+g.props['time-pos']=40.0;g.events['seek']()
+check(g.native_command is None,'rapid second seek during active reload does not spawn concurrent loadfile')
+g.events['end-file']();g.hooks['on_load']();g.events['file-loaded']()
+check(g.native_command is not None and g.native_command['options']['start']=='40.000','coalesced earlier target executes cleanly after file-loaded')
+
+# WebM container never triggers reload guard.
+lua,g=fixture()
+g.props['file-format']='matroska,webm';g.props['duration']=242;g.props['pause']=False
+g.payload=lua.table_from({'session':'webm-a','debug':False,'safe_seek':True,'language':'en','audio':'','url':'stream-w','options':lua.table_from({'start':'230.2'})})
+g.messages['lowtube-load']('{}');g.hooks['on_load']();g.events['file-loaded']()
+g.native_command=None;g.props['time-pos']=1.0;g.events['seek']()
+check(g.native_command is None,'WebM backward seek uses normal mpv seek without reload')
+print('TOTAL:',n,'Lua checks passed including fMP4 backward-seek reload guard')

@@ -10,6 +10,8 @@ local labels = {
 }
 local text = labels[opts.language] or labels.en
 local guard, timer
+local active_media, min_parsed_pos, seek_reload_active, seek_reload_pending = nil, 0, false, nil
+local copy_options, is_fmp4_vod, reload_at
 local function clear()
  if timer then timer:kill(); timer = nil end
  guard = nil
@@ -23,6 +25,17 @@ mp.add_forced_key_binding('N', 'lowtube-next-video', function() mp.commandv('scr
 -- mpv handles both streams and audio-clock synchronization. Hold user pause
 -- during a seek so already buffered audio cannot run ahead of a blocked frame.
 mp.register_event('seek', function()
+ if seek_reload_active then
+  if progress_active then
+   local target = mp.get_property_number('time-pos', -1)
+   if target >= 0 and math.abs(target - min_parsed_pos) > 0.5 then seek_reload_pending = target end
+  end
+  return
+ end
+ if min_parsed_pos > 0 and is_fmp4_vod() then
+  local target = mp.get_property_number('time-pos', -1)
+  if target >= 0 and target < min_parsed_pos - 0.5 then reload_at(target); return end
+ end
  if not opts.safe_seek or not mp.get_property_native('current-tracks/video') then return end
  local resume = not mp.get_property_native('pause')
  if guard and not resume then resume = guard.resume end
@@ -102,6 +115,34 @@ local function cancel_next(ticket)
   mp.set_property_native('prefetch-playlist',false)
  end
 end
+copy_options = function(src)
+ local out = {}
+ if src then for k, v in pairs(src) do out[k] = v end end
+ return out
+end
+is_fmp4_vod = function()
+ if not active_media or not progress_active or progress_session == '' then return false end
+ if mp.get_property_number('duration', 0) <= 0 then return false end
+ local fmt = mp.get_property_native('file-format') or ''
+ return fmt:find('mov', 1, true) ~= nil or fmt:find('mp4', 1, true) ~= nil
+end
+reload_at = function(target)
+ target = math.max(0, target)
+ local paused_intent = (guard and not guard.resume) or (mp.get_property_native('pause') == true)
+ local speed = mp.get_property_number('speed', 1)
+ clear()
+ cancel_next()
+ local reload_opts = copy_options(active_media.options)
+ reload_opts['start'] = string.format('%.3f', target)
+ reload_opts['pause'] = paused_intent and 'yes' or 'no'
+ reload_opts['speed'] = tostring(speed)
+ min_parsed_pos = target
+ seek_reload_active = true
+ pending_load = {url = active_media.url, audio = active_media.audio}
+ mp.commandv('script-message', 'lowtube-seek-reload', progress_session)
+ local result, err = mp.command_native({name='loadfile', url=active_media.url, flags='replace', options=reload_opts})
+ if result == nil and err then pending_load = nil; seek_reload_active = false end
+end
 mp.register_script_message('lowtube-cancel-next',function(ticket) cancel_next(ticket);mp.commandv('script-message','lowtube-next-cancelled',ticket) end)
 mp.register_script_message('lowtube-play-next',function(owner,ticket)
  if pending_next and pending_next.owner==owner and pending_next.session==ticket and progress_session==owner then
@@ -138,6 +179,12 @@ mp.add_hook('on_load',50,function()
  end
  if not pending_next or path~=pending_next.url then return end
  local data=pending_next;pending_next=nil;restore_cache=data
+ local media_opts=copy_options(data.options)
+ if data.cache_mib then media_opts['demuxer-max-bytes']=tostring(data.cache_mib)..'MiB' end
+ if data.back_mib then media_opts['demuxer-max-back-bytes']=tostring(data.back_mib)..'MiB' end
+ active_media={url=data.url,audio=data.audio,options=media_opts}
+ min_parsed_pos=tonumber(media_opts['start']) or 0
+ seek_reload_active=false;seek_reload_pending=nil
  if transition_controls then
   for name,value in pairs(transition_controls) do mp.set_property_native('file-local-options/'..name,value) end
   transition_controls=nil
@@ -154,8 +201,16 @@ mp.register_event('file-loaded',function()
   restore_cache=nil
  end
  progress_active=true;progress_sample(true)
+ if seek_reload_active then
+  seek_reload_active=false
+  if seek_reload_pending~=nil then
+   local next_target=seek_reload_pending;seek_reload_pending=nil
+   if next_target < min_parsed_pos - 0.5 then reload_at(next_target)
+   else mp.commandv('seek', next_target, 'absolute') end
+  end
+ end
 end)
-mp.register_event('end-file',function() progress_sample(true);progress_active=false end)
+mp.register_event('end-file',function() if not seek_reload_active then progress_sample(true) end;progress_active=false end)
 -- Integer renderer rounding can leave a one-pixel edge at an otherwise fitted aspect.
 -- Cover only those rounding pixels, preserving aspect and respecting user zoom.
 local edge_zoom, edge_w, edge_h
@@ -191,7 +246,7 @@ mp.register_event('shutdown',function() progress_sample(true) end)
 -- Keep the idle process, not the previous stream or its demuxer buffer.
 local function stop_idle()
  local stopped_session=progress_session
- pending_load=nil
+ pending_load=nil;active_media=nil;min_parsed_pos=0;seek_reload_active=false;seek_reload_pending=nil
  progress_sample(true);progress_active=false;progress_session='';last_progress=nil;restore_cache=nil
  clear()
  -- Identify the closed session before playlist changes can produce late EOF/errors.
@@ -212,8 +267,11 @@ mp.register_script_message('lowtube-load', function(payload)
  opts.language = data.language
  text = labels[opts.language] or labels.en
  pending_load=data
+ active_media={url=data.url,audio=data.audio,options=copy_options(data.options)}
+ min_parsed_pos=tonumber(data.options and data.options.start) or 0
+ seek_reload_active=false;seek_reload_pending=nil
  local result, err = mp.command_native({name='loadfile', url=data.url, flags='replace', options=data.options})
- if result == nil and err then pending_load=nil;mp.commandv('script-message', 'lowtube-load-error', progress_session) end
+ if result == nil and err then pending_load=nil;active_media=nil;min_parsed_pos=0;seek_reload_active=false;seek_reload_pending=nil;mp.commandv('script-message', 'lowtube-load-error', progress_session) end
 end)
 
 -- Small settings menu. No timers or drawing while closed.
