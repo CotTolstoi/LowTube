@@ -4,6 +4,24 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
+## 0.12.5
+- Dark-theme disabled buttons are darker than enabled controls (#161616 /
+  #8A8A8A) and disabled checkbox captions (Только H.264, ≤30 FPS, etc.)
+  maintain at least 4.5:1 contrast.
+- Standalone-safe Open instructions button with a built-in fallback dialog,
+  plus standalone-safe error and setup hints.
+- Coalesced watched.json writes during playback checkpoints to reduce disk and
+  CPU churn while keeping 5-second resume.json checkpoints.
+- Synchronous sanitized early-startup crash capture into
+  %LOCALAPPDATA%\LowTube\startup.txt.
+- Unified worker stdin/stdout timeout and cancellation with clean process
+  reaping, plus WinForms disposal-safe background logging.
+- Exclusive per-install-root .setup.lock in Setup.ps1 and hardened tools/
+  swap rollback.
+- Centralized single-source-of-truth versioning (AppVersion.cs), untracked
+  runtime-generated tools/versions.json, and repeatable scripts/Build-Release.ps1
+  packager with relocation smoke.
+
 ## 0.12.4
 - The mpv window follows the video aspect ratio within the last saved normal
   size. Switching between resolutions of the same aspect ratio keeps the

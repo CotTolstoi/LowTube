@@ -2,7 +2,7 @@
 
 LowTube is a lightweight native YouTube client for Windows, designed to stay usable on older x64 PCs. The stable desktop application is written in C# 5 and Windows Forms for .NET Framework 4.8.
 
-The main line in this repository is LowTube **0.12.4**. Experimental interface and platform work lives on separate branches and is not part of the stable Windows release.
+The main line in this repository is LowTube **0.12.5**. Experimental interface and platform work lives on separate branches and is not part of the stable Windows release.
 
 ## Features
 
