@@ -200,7 +200,7 @@ namespace LowTube {
             }catch(Exception e){Error(e);}finally{advancingQueue=false;RefreshQueueRows();}
         }
         bool queuePlaybackCancelled;
-        Form FeatureWindow(string title,Size size){var f=new Form{Text=L.T(title),Size=size,MinimumSize=new Size(600,350),StartPosition=FormStartPosition.CenterParent,Font=Font,AutoScaleMode=AutoScaleMode.Dpi};Ui.Attach(f);return f;}
+        Form FeatureWindow(string title,Size size){var f=new Form{Text=L.T(title),Size=size,MinimumSize=new Size(600,350),StartPosition=FormStartPosition.CenterParent,Font=Font,AutoScaleDimensions=new SizeF(96F,96F),AutoScaleMode=AutoScaleMode.Dpi};Ui.Attach(f);return f;}
         ListView FeatureList(string[] columns,int[] widths){var l=new ListView{Dock=DockStyle.Fill,View=View.Details,FullRowSelect=true,HideSelection=false,MultiSelect=false};for(int i=0;i<columns.Length;i++)l.Columns.Add(L.T(columns[i]),widths[i]);return l;}
         void OpenQueue(){
             if(queueWindow!=null){queueWindow.Activate();return;}

@@ -11,8 +11,9 @@ namespace LowTube {
         readonly Label status;
         CancellationTokenSource pending;
         public ChannelsForm(Settings settings) {
+            SuspendLayout();
             Text=L.T("Local channels");Size=new Size(700,490);MinimumSize=new Size(580,400);
-            StartPosition=FormStartPosition.CenterParent;Font=new Font("Segoe UI",9F);AutoScaleMode=AutoScaleMode.Dpi;
+            StartPosition=FormStartPosition.CenterParent;Font=new Font("Segoe UI",9F);
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=1,RowCount=5};
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,56));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
@@ -44,6 +45,8 @@ namespace LowTube {
                 finally{pending=null;own.Dispose();if(!IsDisposed)add.Enabled=remove.Enabled=show.Enabled=input.Enabled=true;}
             };
             FormClosing+=delegate{if(pending!=null)pending.Cancel();};Ui.Attach(this);
+            AutoScaleDimensions=new SizeF(96F,96F);AutoScaleMode=AutoScaleMode.Dpi;
+            ResumeLayout(false);PerformLayout();
         }
         void RefreshList(){list.BeginUpdate();list.Items.Clear();foreach(var channel in channels)list.Items.Add(channel);list.EndUpdate();}
     }

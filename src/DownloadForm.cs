@@ -25,8 +25,9 @@ namespace LowTube {
         string Kind { get { return container.SelectedItem as string??"MP4"; } }
         public DownloadForm(Settings s,Dictionary<string,object> info) {
             settings=s;formats=Json.Items(info,"formats").ToList();
+            SuspendLayout();
             Text=L.T("Download options");ClientSize=new Size(660,660);MinimumSize=new Size(640,520);
-            Font=new Font("Segoe UI",9F);AutoScaleMode=AutoScaleMode.Dpi;StartPosition=FormStartPosition.CenterParent;
+            Font=new Font("Segoe UI",9F);StartPosition=FormStartPosition.CenterParent;
             MaximizeBox=false;MinimizeBox=false;
             var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(18)};
             Controls.Add(flow);
@@ -59,6 +60,8 @@ namespace LowTube {
             fps.CheckedChanged+=delegate{RefreshFormats();};h264.CheckedChanged+=delegate{RefreshFormats();};
             quality.SelectedIndexChanged+=delegate{UpdateHint();};
             RefreshFormats();Ui.Attach(this);
+            AutoScaleDimensions=new SizeF(96F,96F);AutoScaleMode=AutoScaleMode.Dpi;
+            ResumeLayout(false);PerformLayout();
         }
         void ChangeMode() {
             rebuilding=true;container.Items.Clear();container.Items.AddRange(Audio?new[]{"M4A","MP3","Opus"}:new[]{"MP4","MKV","WebM"});

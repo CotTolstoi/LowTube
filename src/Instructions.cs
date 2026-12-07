@@ -25,10 +25,11 @@ namespace LowTube {
             }
             using (var help = new Form {
                 Text = L.T("Open instructions"), StartPosition = FormStartPosition.CenterParent,
-                ClientSize = new Size(430, 180), Font = owner.Font, AutoScaleMode = AutoScaleMode.Dpi,
+                ClientSize = new Size(430, 180), Font = owner.Font,
                 MinimizeBox = false, MaximizeBox = false, FormBorderStyle = FormBorderStyle.FixedDialog,
                 Padding = new Padding(12)
             }) {
+                help.SuspendLayout();
                 var guide = new TextBox { ReadOnly = true, Multiline = true, Dock = DockStyle.Fill,
                     ScrollBars = ScrollBars.Vertical, Text = L.T("Close LowTube and run SETUP.cmd to install or refresh components.\r\nStart LowTube with START.cmd. Search YouTube or paste a video link, then select Play.") };
                 var close = Ui.Button("Close", help.Close);
@@ -40,6 +41,10 @@ namespace LowTube {
                 help.AcceptButton = close;
                 help.CancelButton = close;
                 Ui.Attach(help);
+                help.AutoScaleDimensions = new SizeF(96F, 96F);
+                help.AutoScaleMode = AutoScaleMode.Dpi;
+                help.ResumeLayout(false);
+                help.PerformLayout();
                 help.ShowDialog(owner);
             }
         }

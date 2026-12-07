@@ -8,7 +8,8 @@ namespace LowTube {
         readonly EqualizerSettings draft;readonly TrackBar[] bands=new TrackBar[10];readonly Label[] values=new Label[10];
         readonly ComboBox preset;readonly NumericUpDown preamp;readonly CheckBox enabled;readonly Label result;bool updating,busy;
         public EqualizerForm(EqualizerSettings initial,Func<EqualizerSettings,Task> apply){
-            draft=AudioEqualizer.Copy(initial);Text=L.T("Equalizer");Size=new Size(810,530);MinimumSize=new Size(720,480);StartPosition=FormStartPosition.CenterParent;Font=new Font("Segoe UI",9F);AutoScaleMode=AutoScaleMode.Dpi;
+            SuspendLayout();
+            draft=AudioEqualizer.Copy(initial);Text=L.T("Equalizer");Size=new Size(810,530);MinimumSize=new Size(720,480);StartPosition=FormStartPosition.CenterParent;Font=new Font("Segoe UI",9F);
             var root=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=1,RowCount=5};
             root.RowStyles.Add(new RowStyle(SizeType.Absolute,48));root.RowStyles.Add(new RowStyle(SizeType.Percent,100));root.RowStyles.Add(new RowStyle(SizeType.Absolute,45));root.RowStyles.Add(new RowStyle(SizeType.Absolute,65));root.RowStyles.Add(new RowStyle(SizeType.Absolute,44));Controls.Add(root);
             var top=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false};root.Controls.Add(top,0,0);
@@ -34,6 +35,8 @@ namespace LowTube {
                 finally{busy=false;if(!IsDisposed)applyButton.Enabled=close.Enabled=true;}
             };
             close.Click+=delegate{Close();};FormClosing+=delegate(object sender,FormClosingEventArgs e){if(busy)e.Cancel=true;};AcceptButton=applyButton;CancelButton=close;RefreshValues();Ui.Attach(this);
+            AutoScaleDimensions=new SizeF(96F,96F);AutoScaleMode=AutoScaleMode.Dpi;
+            ResumeLayout(false);PerformLayout();
         }
         void RememberCustom(){draft.CustomBands=(int[])draft.Bands.Clone();draft.CustomPreamp=draft.Preamp;draft.Preset="custom";updating=true;preset.SelectedIndex=6;updating=false;}
         void RefreshValues(){for(int i=0;i<10;i++)values[i].Text=bands[i].Value.ToString("+0;-0;0")+" dB";}

@@ -11,7 +11,8 @@ namespace LowTube {
         CancellationTokenSource operation;bool closing;
         readonly List<Control> locked=new List<Control>();Label state;Button cancel;
         public GoogleAccountForm(Settings settings){
-            Text=L.T("Google account");Size=new Size(710,620);MinimumSize=new Size(600,480);StartPosition=FormStartPosition.CenterParent;Font=new Font("Segoe UI",9F);AutoScaleMode=AutoScaleMode.Dpi;
+            SuspendLayout();
+            Text=L.T("Google account");Size=new Size(710,620);MinimumSize=new Size(600,480);StartPosition=FormStartPosition.CenterParent;Font=new Font("Segoe UI",9F);
             var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(20)};Controls.Add(panel);
             Add(panel,"Connect YouTube",delegate{using(var session=new AccountForm(settings,true))session.ShowDialog(this);Backend.ClearMetadataCache();});
             state=new Label{AutoSize=true,MaximumSize=new Size(640,0)};panel.Controls.Add(state);
@@ -29,6 +30,8 @@ namespace LowTube {
             panel.Controls.Add(Ui.Label("Browser sessions and cookies remain available for experimental YouTube history and optional signed-in playback. They are separate from Google OAuth.",640));
             cancel=Ui.Button("Cancel sign-in",delegate{if(operation!=null)operation.Cancel();});cancel.Enabled=false;panel.Controls.Add(cancel);
             UpdateState();Ui.Attach(this);FormClosing+=delegate{closing=true;if(operation!=null)operation.Cancel();};
+            AutoScaleDimensions=new SizeF(96F,96F);AutoScaleMode=AutoScaleMode.Dpi;
+            ResumeLayout(false);PerformLayout();
         }
         void Add(Control panel,string label,Action action){var button=Ui.Button(label,delegate{try{action();}catch(Exception e){MessageBox.Show(this,e.Message);}});locked.Add(button);panel.Controls.Add(button);}
         void UpdateState(){state.Text=L.T(GoogleAccount.Connected?"Google: connected (saved session)":GoogleAccount.Configured?"Google: ready to sign in":"Google: OAuth client setup required");}

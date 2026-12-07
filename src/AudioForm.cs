@@ -23,8 +23,9 @@ namespace LowTube {
         bool Current { get { return !IsDisposed && !lifetime.IsCancellationRequested && player.Session==session; } }
         public AudioForm(Player p,string id,string title,string channel,Action onStopped,Func<Task> beforeStop=null) {
             player=p;session=p.Session;stopped=onStopped;
+            SuspendLayout();
             Text=L.T("LowTube — audio only");ClientSize=new Size(420,416);FormBorderStyle=FormBorderStyle.FixedSingle;
-            MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;Font=new Font("Segoe UI",9F);AutoScaleMode=AutoScaleMode.Dpi;
+            MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;Font=new Font("Segoe UI",9F);
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=7,Padding=new Padding(12)};
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             foreach(int h in new[]{190,43,23,40,36,35,25})layout.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
@@ -56,6 +57,8 @@ namespace LowTube {
             };
             FormClosed+=delegate{timer.Stop();lifetime.Cancel();if(stopOnClose && player.Session==session){player.Stop();stopped();}};
             Ui.Attach(this);
+            AutoScaleDimensions=new SizeF(96F,96F);AutoScaleMode=AutoScaleMode.Dpi;
+            ResumeLayout(false);PerformLayout();
         }
         public void CloseForSwitch(){stopOnClose=false;Close();}
         async Task Seek(){if(duration>0 && !updating)await Send("seek",duration*seek.Value/1000.0,"absolute");}

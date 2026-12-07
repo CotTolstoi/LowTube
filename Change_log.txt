@@ -26,6 +26,13 @@ guidance is in docs/README_UK.txt and the account documentation.
   jump back to the tail.
 - Watched completion status stays sticky when seeking backward mid-video
   (position >= 5 s) and still resets on replay from the start.
+- High-DPI and text-scale layout sizing (`AutoScaleDimensions = 96x96`,
+  `.NET 4.8` `EnableWindowsFormsHighDpiAutoResizing`, and font-measured header,
+  sidebar, button, and combo-box bounds) prevents vertical clipping and label
+  truncation across 100%-150% scaling and EN/UK/RU locales.
+- Light-theme enabled and disabled buttons and disabled checkboxes use visible
+  fills and 1 px borders (`#F3F5F8` / `#B7BFCB` enabled, `#F7F8FA` / `#D5DBE3`
+  / `#5F6670` disabled) with >= 4.5:1 contrast while preserving Dark theme.
 
 ## 0.12.4
 - The mpv window follows the video aspect ratio within the last saved normal

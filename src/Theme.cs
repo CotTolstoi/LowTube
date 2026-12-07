@@ -14,12 +14,14 @@ namespace LowTube {
         public static Color Surface { get { return dark?Color.FromArgb(32,32,32):Color.White; } }
         public static Color Text { get { return dark?Color.FromArgb(241,241,241):Color.FromArgb(15,15,15); } }
         public static Color Border { get { return dark?Color.FromArgb(74,81,94):Color.FromArgb(183,191,203); } }
-        public static Color EnabledButtonFill { get { return dark?Color.FromArgb(42,42,42):Surface; } }
-        public static Color DisabledButtonText { get { return Color.FromArgb(138,138,138); } }
-        public static Color DisabledButtonFill { get { return Color.FromArgb(22,22,22); } }
+        public static Color EnabledButtonFill { get { return dark?Color.FromArgb(42,42,42):Color.FromArgb(243,245,248); } }
+        public static Color DisabledButtonText { get { return dark?Color.FromArgb(138,138,138):Color.FromArgb(95,102,112); } }
+        public static Color DisabledButtonFill { get { return dark?Color.FromArgb(22,22,22):Color.FromArgb(247,248,250); } }
         public static Color DisabledCheckBoxText { get { return DisabledButtonText; } }
         static readonly Color DarkButtonBorder=Color.FromArgb(62,62,62);
-        static readonly Color DisabledButtonBorder=Color.FromArgb(36,36,36);
+        static readonly Color DarkDisabledButtonBorder=Color.FromArgb(36,36,36);
+        public static Color EnabledButtonBorder { get { return dark?DarkButtonBorder:Border; } }
+        public static Color DisabledButtonBorder { get { return dark?DarkDisabledButtonBorder:Color.FromArgb(213,219,227); } }
         static Color Selected { get { return dark?Color.FromArgb(39,79,125):SystemColors.Highlight; } }
         public static void Set(string value){bool next=value=="dark";if(next==dark)return;dark=next;if(Changed!=null)Changed();}
         public static void Attach(Form form){
@@ -34,7 +36,7 @@ namespace LowTube {
         }
         static void PaintDisabledButton(object sender, PaintEventArgs e) {
             var button = (Button)sender;
-            if (!dark || button.Enabled || SystemInformation.HighContrast) return;
+            if (button.Enabled || SystemInformation.HighContrast) return;
 
             using (var fill = new SolidBrush(DisabledButtonFill))
                 e.Graphics.FillRectangle(fill, button.ClientRectangle);
@@ -69,7 +71,7 @@ namespace LowTube {
 
         static void PaintDisabledCheckBox(object sender, PaintEventArgs e) {
             var check = (CheckBox)sender;
-            if (!dark || check.Enabled || SystemInformation.HighContrast || check.Appearance != Appearance.Normal) return;
+            if (check.Enabled || SystemInformation.HighContrast || check.Appearance != Appearance.Normal) return;
 
             bool rtl = check.RightToLeft == RightToLeft.Yes;
             var state = check.CheckState == CheckState.Indeterminate ? CheckBoxState.MixedDisabled :
@@ -97,7 +99,7 @@ namespace LowTube {
         static void Apply(Control control){
             control.BackColor=control is TextBoxBase || control is ListControl || control is ListView?Surface:Window;control.ForeColor=Text;
             var button=control as Button;
-            if(button!=null){button.UseVisualStyleBackColor=false;button.FlatStyle=FlatStyle.Flat;button.BackColor=EnabledButtonFill;button.FlatAppearance.BorderColor=dark?DarkButtonBorder:Border;button.FlatAppearance.BorderSize=dark?1:0;button.FlatAppearance.MouseOverBackColor=dark?Color.FromArgb(53,61,74):Color.FromArgb(225,234,246);}
+            if(button!=null){button.UseVisualStyleBackColor=false;button.FlatStyle=FlatStyle.Flat;button.BackColor=EnabledButtonFill;button.FlatAppearance.BorderColor=EnabledButtonBorder;button.FlatAppearance.BorderSize=1;button.FlatAppearance.MouseOverBackColor=dark?Color.FromArgb(53,61,74):Color.FromArgb(225,234,246);}
             if(Object.Equals(control.Tag,"brand")){control.BackColor=Color.FromArgb(230,20,30);control.ForeColor=Color.White;}
             var link=control as LinkLabel;if(link!=null){link.LinkColor=dark?Color.LightSkyBlue:Color.RoyalBlue;link.VisitedLinkColor=link.LinkColor;}
             object unused;
@@ -107,7 +109,7 @@ namespace LowTube {
                 var check=control as CheckBox;
                 if(check!=null)check.Paint+=PaintDisabledCheckBox;
                 var combo=control as ComboBox;
-                if(combo!=null){combo.DrawMode=DrawMode.OwnerDrawFixed;combo.DrawItem+=delegate(object sender,DrawItemEventArgs e){
+                if(combo!=null){combo.DrawMode=DrawMode.OwnerDrawFixed;combo.ItemHeight=Math.Max(15,TextRenderer.MeasureText("Agpq",combo.Font).Height+2);combo.FontChanged+=delegate{combo.ItemHeight=Math.Max(15,TextRenderer.MeasureText("Agpq",combo.Font).Height+2);};combo.DrawItem+=delegate(object sender,DrawItemEventArgs e){
                     bool selected=(e.State & DrawItemState.Selected)!=0;using(var brush=new SolidBrush(selected?Selected:Surface))e.Graphics.FillRectangle(brush,e.Bounds);
                     string label=e.Index>=0?combo.GetItemText(combo.Items[e.Index]):combo.Text;
                     TextRenderer.DrawText(e.Graphics,label,combo.Font,e.Bounds,combo.Enabled?(selected?Color.White:Text):SystemColors.GrayText,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);e.DrawFocusRectangle();

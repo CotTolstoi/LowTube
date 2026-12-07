@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using LowTube;
 
@@ -25,34 +27,57 @@ static class ThemeTests {
     }
 
     static double Contrast(Color foreground, Color background) {
-        return (Luminance(foreground) + 0.05) / (Luminance(background) + 0.05);
+        double l1 = Luminance(foreground), l2 = Luminance(background);
+        return (Math.Max(l1, l2) + 0.05) / (Math.Min(l1, l2) + 0.05);
     }
 
-    static void VerifyPalette() {
-        Require(Luminance(Theme.DisabledButtonFill) < Luminance(Theme.EnabledButtonFill), "disabled fill must be darker");
-        Require(Luminance(Theme.DisabledButtonText) < Luminance(Theme.Text) &&
-                Luminance(Theme.DisabledCheckBoxText) < Luminance(Theme.Text), "disabled text must be dimmer");
-        double buttonContrast = Contrast(Theme.DisabledButtonText, Theme.DisabledButtonFill);
-        double checkContrast = Contrast(Theme.DisabledCheckBoxText, Theme.Surface);
-        Require(buttonContrast >= 4.5 && checkContrast >= 4.5 &&
-                Contrast(Theme.DisabledCheckBoxText, Theme.Window) >= 4.5, "disabled contrast below 4.5:1");
+    static void VerifyPalette(string themeName) {
+        Theme.Set(themeName);
+        if (themeName == "dark") {
+            Require(Theme.EnabledButtonFill.ToArgb() == Color.FromArgb(42, 42, 42).ToArgb(), "dark enabled fill invariant");
+            Require(Theme.Text.ToArgb() == Color.FromArgb(241, 241, 241).ToArgb(), "dark text invariant");
+            Require(Theme.EnabledButtonBorder.ToArgb() == Color.FromArgb(62, 62, 62).ToArgb(), "dark enabled border invariant");
+            Require(Theme.DisabledButtonFill.ToArgb() == Color.FromArgb(22, 22, 22).ToArgb(), "dark disabled fill invariant");
+            Require(Theme.DisabledButtonText.ToArgb() == Color.FromArgb(138, 138, 138).ToArgb(), "dark disabled text invariant");
+            Require(Theme.DisabledButtonBorder.ToArgb() == Color.FromArgb(36, 36, 36).ToArgb(), "dark disabled border invariant");
+            Require(Luminance(Theme.DisabledButtonFill) < Luminance(Theme.EnabledButtonFill), "dark disabled fill must be darker");
+        }
+        Require(Theme.EnabledButtonFill.ToArgb() != Theme.Window.ToArgb(), themeName + ": enabled button fill must differ from Window");
+        Require(Theme.DisabledButtonFill.ToArgb() != Theme.Window.ToArgb(), themeName + ": disabled button fill must differ from Window");
+        Require(Luminance(Theme.DisabledButtonText) < Luminance(Theme.Text) || themeName == "light", themeName + ": disabled text contrast check");
+        double enabledButtonContrast = Contrast(Theme.Text, Theme.EnabledButtonFill);
+        double disabledButtonContrast = Contrast(Theme.DisabledButtonText, Theme.DisabledButtonFill);
+        double checkSurfaceContrast = Contrast(Theme.DisabledCheckBoxText, Theme.Surface);
+        double checkWindowContrast = Contrast(Theme.DisabledCheckBoxText, Theme.Window);
+        Require(enabledButtonContrast >= 4.5, themeName + ": enabled button contrast below 4.5:1");
+        Require(disabledButtonContrast >= 4.5 && checkSurfaceContrast >= 4.5 && checkWindowContrast >= 4.5,
+            themeName + ": disabled contrast below 4.5:1");
         Console.WriteLine(String.Format(CultureInfo.InvariantCulture,
-            "PASS: dark disabled contrast {0:F2}:1 button / {1:F2}:1 checkbox on surface", buttonContrast, checkContrast));
+            "PASS: {0} contrast enabled={1:F2}:1 disabledBtn={2:F2}:1 disabledCheck={3:F2}:1",
+            themeName, enabledButtonContrast, disabledButtonContrast, Math.Min(checkSurfaceContrast, checkWindowContrast)));
+
         if (SystemInformation.HighContrast) return;
         using (var form = new Form())
         using (var button = new Button { Text = "Cancel", Enabled = false, Size = new Size(120, 32) })
         using (var pixels = new Bitmap(120, 32)) {
             form.Controls.Add(button);
             Theme.Attach(form);
+            Require(button.FlatAppearance.BorderSize >= 1, themeName + ": button border size must be >= 1");
+            Require(button.BackColor.ToArgb() == Theme.EnabledButtonFill.ToArgb(), themeName + ": button BackColor must match EnabledButtonFill");
             button.DrawToBitmap(pixels, button.ClientRectangle);
-            Require(pixels.GetPixel(2, 2).ToArgb() == Theme.DisabledButtonFill.ToArgb(), "disabled fill must be painted");
-            var colors = Enumerable.Range(0, pixels.Width).SelectMany(x =>
+            Require(pixels.GetPixel(0, 0).ToArgb() == Theme.DisabledButtonBorder.ToArgb() &&
+                    pixels.GetPixel(0, 0).ToArgb() != Theme.Window.ToArgb(), themeName + ": disabled border must be visible");
+            Require(pixels.GetPixel(2, 2).ToArgb() == Theme.DisabledButtonFill.ToArgb(), themeName + ": disabled fill must be painted");
+            var disabledColors = Enumerable.Range(0, pixels.Width).SelectMany(x =>
                 Enumerable.Range(0, pixels.Height).Select(y => pixels.GetPixel(x, y)));
-            Require(colors.Any(c => c.ToArgb() == Theme.DisabledButtonText.ToArgb()), "disabled caption must be painted");
+            Require(disabledColors.Any(c => c.ToArgb() == Theme.DisabledButtonText.ToArgb()), themeName + ": disabled caption must be painted");
+
             button.Enabled = true;
             button.DrawToBitmap(pixels, button.ClientRectangle);
-            Require(pixels.GetPixel(2, 2).ToArgb() == Theme.EnabledButtonFill.ToArgb(), "enabling restores regular fill");
-            Console.WriteLine("PASS: offscreen disabled paint and enable transition");
+            Require(pixels.GetPixel(0, 0).ToArgb() == Theme.EnabledButtonBorder.ToArgb() &&
+                    pixels.GetPixel(0, 0).ToArgb() != Theme.Window.ToArgb(), themeName + ": enabled border must be visible");
+            Require(pixels.GetPixel(2, 2).ToArgb() == Theme.EnabledButtonFill.ToArgb(), themeName + ": enabling restores regular fill");
+            Console.WriteLine("PASS: " + themeName + " offscreen disabled/enabled button border & fill");
         }
         using (var form = new Form())
         using (var check = new CheckBox { Text = "H.264 only", Checked = true, Enabled = false, Size = new Size(130, 30) })
@@ -61,9 +86,32 @@ static class ThemeTests {
             Theme.Attach(form);
             check.DrawToBitmap(pixels, check.ClientRectangle);
             Require(Enumerable.Range(20, 100).Any(x => Enumerable.Range(0, 30).Any(y =>
-                pixels.GetPixel(x, y).ToArgb() == Theme.DisabledCheckBoxText.ToArgb())), "disabled checkbox caption must be painted");
-            Console.WriteLine("PASS: offscreen disabled checkbox caption");
+                pixels.GetPixel(x, y).ToArgb() == Theme.DisabledCheckBoxText.ToArgb())), themeName + ": disabled checkbox caption must be painted");
+            Console.WriteLine("PASS: " + themeName + " offscreen disabled checkbox caption");
         }
+    }
+
+    static void VerifyAutoScaleContract() {
+        var forms = new Form[] {
+            new MainForm(),
+            new ChannelsForm(new Settings()),
+            new EqualizerForm(new EqualizerSettings(), _ => Task.CompletedTask),
+            new GoogleAccountForm(new Settings()),
+            new VideoSettingsForm(new Settings(), 1.0)
+        };
+        foreach (var form in forms) {
+            try {
+                Require(!form.IsHandleCreated, form.GetType().Name + " must remain hidden");
+                Require(form.AutoScaleMode == AutoScaleMode.Dpi, form.GetType().Name + " AutoScaleMode must be Dpi");
+                Require(form.AutoScaleDimensions.Width >= 96F && form.AutoScaleDimensions.Height >= 96F,
+                    form.GetType().Name + " AutoScaleDimensions must be initialized (>=96F)");
+                Require(form.AutoScaleDimensions == form.CurrentAutoScaleDimensions,
+                    form.GetType().Name + " AutoScaleDimensions must match CurrentAutoScaleDimensions");
+            } finally {
+                form.Dispose();
+            }
+        }
+        Console.WriteLine("PASS: AutoScaleDimensions & Dpi mode contract on MainForm + 4 secondary Forms");
     }
 
     static T Field<T>(MainForm form, string name) {
@@ -82,46 +130,86 @@ static class ThemeTests {
         var children = group.Controls.Cast<Control>().Where(LocallyVisible).ToArray();
         Require(children.Length > 0, "no layout children in " + group.Name);
         foreach (Control child in children) {
-            string label = child.Text + " " + child.Bounds + " in " + group.Name + " " + group.ClientRectangle;
+            string label = child.Name + "[" + child.GetType().Name + "] '" + child.Text + "' " + child.Bounds + " in " + group.Name + " " + group.ClientRectangle;
             Require(child.Width > 0 && child.Height > 0 && group.ClientRectangle.Contains(child.Bounds), "clipped " + label);
             Require(!children.Any(other => other != child && child.Bounds.IntersectsWith(other.Bounds)), "overlap: " + label);
             if (child is Button) {
                 var size = TextRenderer.MeasureText(child.Text, child.Font);
-                Require(size.Width <= child.ClientSize.Width - child.Padding.Horizontal &&
-                        size.Height <= child.ClientSize.Height - child.Padding.Vertical, "clipped button text: " + label);
+                Require(size.Width <= child.ClientSize.Width - child.Padding.Horizontal, "clipped button width: " + label);
+                Require(size.Height + 4 <= child.ClientSize.Height - child.Padding.Vertical, "clipped button height (<4px clearance): " + label);
+            }
+            var combo = child as ComboBox;
+            if (combo != null) {
+                int maxItemWidth = 0;
+                foreach (object item in combo.Items) {
+                    string text = combo.GetItemText(item);
+                    if (text.Length > 0) maxItemWidth = Math.Max(maxItemWidth, TextRenderer.MeasureText(text, combo.Font).Width);
+                }
+                Require(combo.Width >= maxItemWidth + SystemInformation.VerticalScrollBarWidth + 8,
+                    "truncated ComboBox " + combo.Name + " (" + combo.Width + " < " + (maxItemWidth + SystemInformation.VerticalScrollBarWidth + 8) + ")");
             }
         }
     }
 
-    static void VerifyLayout(string language, float scale) {
-        Json.Save(Path.Combine(Paths.Data, "settings.json"), new Settings { Language = language, Theme = "dark" });
+    static int VerifyLayout(string language, string theme, float controlScale, float fontScale, int formWidth, int formHeight) {
+        Json.Save(Path.Combine(Paths.Data, "settings.json"), new Settings { Language = language, Theme = theme });
         using (var form = new MainForm()) {
             form.AutoScaleMode = AutoScaleMode.None;
-            using (var font = new Font(form.Font.FontFamily, form.Font.Size * scale)) {
-                if (scale != 1f) form.Scale(new SizeF(scale, scale));
-                form.Font = font;
-                form.Size = new Size(960, 640);
+            var brand = Field<Label>(form, "brand");
+            var feedTitle = Field<Label>(form, "feedTitle");
+            var search = Field<TextBox>(form, "search");
+            var customFonts = new List<Font>();
+            try {
+                if (controlScale != 1f) form.Scale(new SizeF(controlScale, controlScale));
+                if (fontScale != 1f) {
+                    foreach (Control c in new Control[] { brand, feedTitle, search }) {
+                        var scaledFont = new Font(c.Font.FontFamily, c.Font.Size * fontScale, c.Font.Style);
+                        customFonts.Add(scaledFont);
+                        c.Font = scaledFont;
+                    }
+                    var formFont = new Font(form.Font.FontFamily, form.Font.Size * fontScale, form.Font.Style);
+                    customFonts.Add(formFont);
+                    form.Font = formFont;
+                }
+                form.Size = new Size(formWidth, formHeight);
                 Field<ComboBox>(form, "channelFilter").Visible = true;
                 Field<Label>(form, "accountLabel").Text = L.T("Saved YouTube session");
                 Field<Label>(form, "now").Text = new string('W', 150);
                 form.PerformLayout();
                 Require(!form.IsHandleCreated, "layout probe must keep the form hidden");
-                var actions = form.Controls.Find("Actions", true).Single();
-                var main = (TableLayoutPanel)actions.Parent;
-                var sidebar = form.Controls.Find("Sidebar", true).Single();
-                var nav = sidebar.Controls.OfType<FlowLayoutPanel>().Single();
-                var decode = main.GetControlFromPosition(0, 3);
-                foreach (Control group in new[] { main.GetControlFromPosition(0, 1), main.GetControlFromPosition(0, 2),
-                    decode, sidebar, nav, actions, form.Controls.Find("PlaybackButtons", true).Single(),
-                    form.Controls.Find("PlaybackBar", true).Single() }.Concat(nav.Controls.OfType<TableLayoutPanel>()))
+
+                var shell = Field<TableLayoutPanel>(form, "shell");
+                var top = Field<TableLayoutPanel>(form, "top");
+                var actions = Field<FlowLayoutPanel>(form, "actions");
+                var main = Field<TableLayoutPanel>(form, "mainLayout");
+                var sidebar = Field<Panel>(form, "sidebar");
+                var nav = Field<FlowLayoutPanel>(form, "nav");
+                var views = Field<FlowLayoutPanel>(form, "views");
+                var decode = Field<FlowLayoutPanel>(form, "row2");
+
+                foreach (Control group in new Control[] {
+                    shell, top, main, main.GetControlFromPosition(0, 1), main.GetControlFromPosition(0, 2),
+                    decode, sidebar, nav, actions, Field<FlowLayoutPanel>(form, "playbackButtons"),
+                    form.Controls.Find("PlaybackBar", true).Single()
+                }.Concat(nav.Controls.OfType<TableLayoutPanel>()))
                     VerifyGroup(group);
+
+                Require(feedTitle.Bottom <= views.Top, "header overlaps views row: feedTitle.Bottom=" + feedTitle.Bottom + " views.Top=" + views.Top);
+                foreach (Label lbl in new[] { feedTitle, brand }) {
+                    var sz = TextRenderer.MeasureText(lbl.Text, lbl.Font);
+                    Require(sz.Height <= lbl.ClientSize.Height, "vertical label clip on " + lbl.Text + ": text=" + sz.Height + " client=" + lbl.ClientSize.Height);
+                }
+
                 Require(decode.Controls.Cast<Control>().Max(c => c.Top) < decode.Controls.Cast<Control>().Min(c => c.Bottom),
-                        "decoder/renderer row wrapped");
+                        "decoder/renderer row wrapped (" + language + ", " + controlScale + "/" + fontScale + ")");
                 Require(Field<Panel>(form, "videoHost").Height >= 20, "collapsed video viewport");
                 var log = Field<TextBox>(form, "log");
                 Require((GetWindowLong(log.Handle, -16) & 0x00300000) == 0 && log.ScrollBars == ScrollBars.None,
                         "extra log scrollbar");
-                Console.WriteLine("PASS: 960x640 " + language + " at " + (scale * 100) + "%: zero clipping or extra scrollbars, one decoder/renderer row");
+
+                return nav.Controls.OfType<Button>().First().Height;
+            } finally {
+                foreach (var f in customFonts) f.Dispose();
             }
         }
     }
@@ -130,16 +218,28 @@ static class ThemeTests {
     static void Main() {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Theme.Set("dark");
-        VerifyPalette();
 
         string profile = Path.Combine(Path.GetTempPath(), "LowTube layout " + Guid.NewGuid().ToString("N"));
         typeof(Paths).GetField("Data").SetValue(null, profile);
         Require(Paths.Data == profile, "layout probe requires a disposable profile");
         Directory.CreateDirectory(profile);
         try {
-            foreach (string language in new[] { "en", "uk", "ru" })
-                foreach (float scale in new[] { 1f, 1.25f }) VerifyLayout(language, scale);
+            VerifyPalette("dark");
+            VerifyPalette("light");
+            VerifyAutoScaleContract();
+
+            int layoutCases = 0;
+            foreach (string theme in new[] { "light", "dark" }) {
+                foreach (string language in new[] { "en", "uk", "ru" }) {
+                    int baseNavH = VerifyLayout(language, theme, 1.0f, 1.0f, 960, 640);
+                    int nav125H = VerifyLayout(language, theme, 1.25f, 1.25f, 960, 640);
+                    Require(nav125H < baseNavH * 1.5, "double-scaled nav height detected: base=" + baseNavH + " at125=" + nav125H);
+                    VerifyLayout(language, theme, 1.5f, 1.5f, 1440, 960);
+                    VerifyLayout(language, theme, 1.0f, 1.25f, 960, 640);
+                    layoutCases += 4;
+                }
+            }
+            Console.WriteLine("PASS: " + layoutCases + " layout matrix cases (en/uk/ru x light/dark x 100%/125%/150%/font-only-125%): zero clipping, zero overlap, zero double-scaling");
         } finally { Directory.Delete(profile, true); }
     }
 }

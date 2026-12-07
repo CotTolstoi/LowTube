@@ -21,6 +21,11 @@ namespace LowTube {
         CancellationTokenSource startupSessionRefresh;
         Task startupRefreshTask=Task.FromResult(false);
         bool sessionRefreshNeedsSync;
+        TableLayoutPanel shell,mainLayout,top;
+        Label brand;
+        Panel sidebar;
+        FlowLayoutPanel nav,views,pageNavigation,row1,row2,actions,playbackButtons;
+        Button searchButton,accountButton;
         TextBox search,log;
         ListView videos;
         VideoGrid cards;Panel videoHost;Label feedTitle;CheckBox pin;bool updatingPin;
@@ -55,25 +60,25 @@ namespace LowTube {
             Text=L.WindowTitle;
             Size=new Size(1200,820); StartPosition=FormStartPosition.CenterScreen;
             Font=new Font("Segoe UI",9F); BackColor=Color.FromArgb(245,247,250);
-            AutoScaleMode=AutoScaleMode.Dpi;
-            var shell=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Padding=new Padding(14,10,14,8)};
+            shell=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Padding=new Padding(14,10,14,8)};
             shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,200));shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            shell.RowStyles.Add(new RowStyle(SizeType.Absolute,44));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));Controls.Add(shell);
-            var brand=new Label {Text="▶ LowTube",Tag="brand",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Font=new Font("Segoe UI",17F,FontStyle.Bold),Margin=new Padding(0,0,20,12)};shell.Controls.Add(brand,0,0);
+            shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));Controls.Add(shell);
+            brand=new Label {Text="▶ LowTube",Tag="brand",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Font=new Font("Segoe UI",17F,FontStyle.Bold),Margin=new Padding(0,0,20,8)};shell.Controls.Add(brand,0,0);
             var layout=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=9,Padding=new Padding(12,0,0,0) };
+            mainLayout=layout;
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            for(int i=0;i<8;i++)layout.RowStyles.Add(i==4?new RowStyle(SizeType.Percent,100):new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,26));
+            for(int i=0;i<9;i++)layout.RowStyles.Add(i==4?new RowStyle(SizeType.Percent,100):new RowStyle(SizeType.AutoSize));
             shell.Controls.Add(layout,1,1);
-            var top=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=3,RowCount=1 };
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,115)); top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,125));
+            top=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Margin=Padding.Empty };
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             search=new TextBox { Dock=DockStyle.Fill,Margin=new Padding(0,5,8,0),Font=new Font("Segoe UI",11F) };
             search.KeyDown+=async delegate(object sender,KeyEventArgs e) { if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; if(operation==null && !initializing) await Search(); } };
-            top.Controls.Add(search,0,0); top.Controls.Add(Button(L.T("Search / URL"),async delegate { await Search(); },true),1,0);
-            top.Controls.Add(Button(L.T("Account"),delegate { Account(); },true),2,0);
+            searchButton=Button(L.T("Search / URL"),async delegate { await Search(); },true);searchButton.AutoSizeMode=AutoSizeMode.GrowAndShrink;
+            accountButton=Button(L.T("Account"),delegate { Account(); },true);accountButton.AutoSizeMode=AutoSizeMode.GrowAndShrink;
+            top.Controls.Add(search,0,0); top.Controls.Add(searchButton,1,0); top.Controls.Add(accountButton,2,0);
             shell.Controls.Add(top,1,0);
-            var sidebar=new Panel{Dock=DockStyle.Fill,Name="Sidebar",Padding=new Padding(0,0,12,0)};
-            var nav=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Margin=Padding.Empty};
+            sidebar=new Panel{Dock=DockStyle.Fill,Name="Sidebar",Padding=new Padding(0,0,12,0)};
+            nav=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Margin=Padding.Empty};
             nav.Controls.Add(NavButton("Recommendations",async delegate{await Recommendations(0);}));
             nav.Controls.Add(NavButton("Subscriptions",async delegate{await Subscriptions();}));
             nav.Controls.Add(NavButton("YouTube subscriptions",async delegate{await SubscriptionView(true);}));
@@ -84,8 +89,8 @@ namespace LowTube {
             AddNavPair(nav,NavButton("Channels",async delegate{await ManageChannels();}),NavButton("Folder",delegate{OpenFolder();}));
             accountLabel=new Label{Dock=DockStyle.Bottom,Height=26,AutoSize=false,AutoEllipsis=true,Padding=new Padding(0,0,0,5),TextAlign=ContentAlignment.MiddleLeft};
             sidebar.Controls.Add(nav);sidebar.Controls.Add(accountLabel);shell.Controls.Add(sidebar,0,1);
-            feedTitle=new Label{AutoEllipsis=true,Text=L.T("Local history"),Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",14F,FontStyle.Bold),Tag="data"};layout.Controls.Add(feedTitle,0,0);
-            var views=Flow();
+            feedTitle=new Label{AutoSize=true,AutoEllipsis=true,Text=L.T("Local history"),Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",14F,FontStyle.Bold),Tag="data"};layout.Controls.Add(feedTitle,0,0);
+            views=Flow();
             views.Controls.Add(Button(L.T("Cards"),delegate{SetView(true);},false));views.Controls.Add(Button(L.T("List"),delegate{SetView(false);},false));
             contentType=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=110};foreach(string name in ContentFeeds.Labels)contentType.Items.Add(L.T(name));contentType.SelectedIndex=0;views.Controls.Add(contentType);locked.Add(contentType);
             channelFilter=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=135,DisplayMember="Title"};channelFilter.Items.Add(new LocalChannel{Title=L.T("All channels")});channelFilter.SelectedIndex=0;views.Controls.Add(channelFilter);locked.Add(channelFilter);
@@ -93,13 +98,13 @@ namespace LowTube {
             channelFilter.SelectedIndexChanged+=async delegate{if(!changingFilters && (currentTarget==":local-subscriptions" || currentTarget==":youtube-subscriptions"))await SubscriptionView(currentTarget==":youtube-subscriptions");};
             previousPage=CompactButton("← Previous",async delegate{await ChangePage(Math.Max(0,page-1));},true);
             nextPageButton=CompactButton("Next →",async delegate{await NextPage();},true);
-            var navigation=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=false,Margin=Padding.Empty};navigation.Controls.Add(previousPage);navigation.Controls.Add(nextPageButton);views.Controls.Add(navigation);layout.Controls.Add(views,0,1);
-            var row1=Flow();row1.MinimumSize=new Size(0,29);quality=Combo(new[]{"144","240","360","480","720","1080","1440","2160"},settings.Height.ToString(),78);
+            pageNavigation=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=false,Margin=Padding.Empty};pageNavigation.Controls.Add(previousPage);pageNavigation.Controls.Add(nextPageButton);views.Controls.Add(pageNavigation);layout.Controls.Add(views,0,1);
+            row1=Flow();row1.MinimumSize=new Size(0,29);quality=Combo(new[]{"144","240","360","480","720","1080","1440","2160"},settings.Height.ToString(),78);
             avc=new CheckBox { Text=L.T("H.264 only"),Checked=settings.H264,AutoSize=true,Margin=new Padding(9,7,2,0) };
             fps=new CheckBox { Text="≤30 FPS",Checked=settings.Fps30,AutoSize=true,Margin=new Padding(9,7,2,0) };
             SetCompactTip(fps,"Playback: up to 30 FPS");
             row1.Controls.Add(Label(L.T("Resolution:"))); row1.Controls.Add(quality); row1.Controls.Add(avc); row1.Controls.Add(fps);
-            var row2=Flow(); decoder=Combo(Rules.Decoders,settings.Decoder,112);renderer=Combo(Rules.Renderers,settings.Renderer,82);
+            row2=Flow(); decoder=Combo(Rules.Decoders,settings.Decoder,112);renderer=Combo(Rules.Renderers,settings.Renderer,82);
             Action matchRenderer=delegate{renderer.SelectedItem=Rules.CompatibleRenderer((string)decoder.SelectedItem,(string)renderer.SelectedItem);};
             decoder.SelectedIndexChanged+=delegate{matchRenderer();};renderer.SelectedIndexChanged+=delegate{matchRenderer();};matchRenderer();
             SetCompactTip(decoder,"Decoder:");SetCompactTip(renderer,"Renderer:");
@@ -107,7 +112,7 @@ namespace LowTube {
             row2.Controls.Add(CompactButton("Available formats",async delegate { await Formats(); },true));
             row2.Controls.Add(CompactButton("Player diagnostics",async delegate { await Diagnose(); },false));
             foreach(Control child in views.Controls)Tighten(child);
-            foreach(Control child in navigation.Controls)Tighten(child);
+            foreach(Control child in pageNavigation.Controls)Tighten(child);
             foreach(Control child in row2.Controls)Tighten(child);
             layout.Controls.Add(row1,0,2);layout.Controls.Add(row2,0,3);
             foreach(Control c in new Control[]{quality,avc,fps,decoder,renderer}) locked.Add(c);
@@ -119,7 +124,7 @@ namespace LowTube {
             cards.SelectionChanged+=delegate{if(cards.Focused)WarmSelectedVideo();};
             videos.SelectedIndexChanged+=delegate{if(!settings.CardView && videos.Focused)WarmSelectedVideo();};
             cards.Visible=settings.CardView;videos.Visible=!settings.CardView;layout.Controls.Add(videoHost,0,4);
-            var actions=Flow();actions.Name="Actions";
+            actions=Flow();actions.Name="Actions";
             playButton=Button(L.T("▶ Video"),async delegate { await Play(false); },true);actions.Controls.Add(playButton);
             actions.Controls.Add(CompactButton("♫ Audio only",async delegate { await Play(true); },true));
             actions.Controls.Add(Button(L.T("Download"),async delegate { await Download(); },true));
@@ -128,7 +133,8 @@ namespace LowTube {
 
 
             cancel=Button(L.T("Cancel"),delegate { playRequest++;if(operation!=null) operation.Cancel(); },false);cancel.Enabled=false;actions.Controls.Add(cancel);layout.Controls.Add(actions,0,5);
-            var controls=Flow();controls.Name="PlaybackButtons";
+            playbackButtons=Flow();playbackButtons.Name="PlaybackButtons";
+            var controls=playbackButtons;
             controls.Controls.Add(Button(L.T("Pause"),async delegate { await Control("cycle","pause"); },false));
             controls.Controls.Add(Button(L.T("−10 s"),async delegate { await Control("seek",-10,"relative"); },false));
             controls.Controls.Add(Button(L.T("+10 s"),async delegate { await Control("seek",10,"relative"); },false));
@@ -196,7 +202,13 @@ namespace LowTube {
                 now.Text=player.Running?L.T(mediaAudio?"Audio only: {0}":"Video: {0}",mediaTitle):L.T("Player stopped");
             };
             L.Changed+=languageChanged;Disposed+=delegate{L.Changed-=languageChanged;};Ui.Attach(this);
-            ResumeLayout(true);StartupTrace.Mark("main controls ready");
+            Action metricsChanged=delegate{if(!IsDisposed){UpdateMetricsForFont();PerformLayout();}};
+            L.Changed+=metricsChanged;Disposed+=delegate{L.Changed-=metricsChanged;};
+            AutoScaleDimensions=new SizeF(96F,96F);
+            AutoScaleMode=AutoScaleMode.Dpi;
+            ResumeLayout(false);PerformLayout();
+            UpdateMetricsForFont();PerformLayout();
+            StartupTrace.Mark("main controls ready");
             FormClosing+=async delegate(object sender,FormClosingEventArgs e){await CloseWorkspace(e);};
         }
         async Task RefreshSessionAtStartup(){
@@ -222,10 +234,58 @@ namespace LowTube {
             var area=Screen.FromControl(this).WorkingArea;
             if(area==layoutWorkingArea)return;
             layoutWorkingArea=area;
-            int minHeight=AutoScaleDimensions.Height>=144?700:640;
+            int minHeight=CurrentAutoScaleDimensions.Height>=144?700:640;
             MinimumSize=new Size(Math.Min(960,area.Width),Math.Min(minHeight,area.Height));
             int width=Math.Min(Width,area.Width),height=Math.Min(Height,area.Height);
             Bounds=new Rectangle(Math.Max(area.Left,Math.Min(Left,area.Right-width)),Math.Max(area.Top,Math.Min(Top,area.Bottom-height)),width,height);
+        }
+        protected override void OnFontChanged(EventArgs e){
+            base.OnFontChanged(e);
+            if(shell!=null){UpdateMetricsForFont();PerformLayout();}
+        }
+        static void SizeCombo(ComboBox combo,int minWidth,int maxWidth){
+            if(combo==null)return;
+            int maxText=0;
+            foreach(object item in combo.Items){
+                string label=combo.GetItemText(item);
+                if(label.Length>0)maxText=Math.Max(maxText,TextRenderer.MeasureText(label,combo.Font).Width);
+            }
+            int target=Math.Max(minWidth,maxText+SystemInformation.VerticalScrollBarWidth+14);
+            if(maxWidth>0)target=Math.Min(maxWidth,target);
+            if(combo.Width!=target)combo.Width=target;
+        }
+        void UpdateMetricsForFont(){
+            if(shell==null)return;
+            int lineHeight=TextRenderer.MeasureText("Agpq",Font).Height;
+            int buttonHeight=Math.Max(26,lineHeight+8);
+            int navHeight=Math.Max(26,lineHeight+8);
+            brand.MinimumSize=new Size(0,TextRenderer.MeasureText(brand.Text,brand.Font).Height+8);
+            feedTitle.MinimumSize=new Size(0,TextRenderer.MeasureText(String.IsNullOrEmpty(feedTitle.Text)?"Agpq":feedTitle.Text,feedTitle.Font).Height+4);
+            searchButton.MinimumSize=new Size(0,buttonHeight);
+            accountButton.MinimumSize=new Size(0,buttonHeight);
+            foreach(Control group in new Control[]{views,pageNavigation,row2,actions,playbackButtons})
+                foreach(Control c in group.Controls){var b=c as Button;if(b!=null)b.MinimumSize=new Size(0,buttonHeight);}
+            row1.MinimumSize=new Size(0,Math.Max(29,buttonHeight+4));
+            now.MaximumSize=new Size(0,Math.Max(26,lineHeight+8));
+            if(status.Parent is TableLayoutPanel)status.Parent.MinimumSize=new Size(0,Math.Max(25,lineHeight+6));
+            int maxSingle=0,maxPairHalf=0;
+            foreach(Control c in nav.Controls){
+                var single=c as Button;
+                if(single!=null)maxSingle=Math.Max(maxSingle,TextRenderer.MeasureText(single.Text,single.Font).Width+single.Padding.Horizontal+12);
+                var pair=c as TableLayoutPanel;
+                if(pair!=null)foreach(Control child in pair.Controls){var b=child as Button;if(b!=null)maxPairHalf=Math.Max(maxPairHalf,TextRenderer.MeasureText(b.Text,b.Font).Width+14);}
+            }
+            int navWidth=Math.Max(174,Math.Max(maxSingle,maxPairHalf*2));
+            foreach(Control c in nav.Controls){
+                if(c is Button || c is TableLayoutPanel)c.Size=new Size(navWidth,navHeight);
+            }
+            shell.ColumnStyles[0].Width=navWidth+sidebar.Padding.Horizontal+8;
+            accountLabel.Height=Math.Max(26,TextRenderer.MeasureText("Agpq",accountLabel.Font).Height+8);
+            SizeCombo(contentType,110,0);
+            SizeCombo(channelFilter,135,220);
+            SizeCombo(quality,78,0);
+            SizeCombo(decoder,112,0);
+            SizeCombo(renderer,82,0);
         }
         Button NavButton(string text,Action action){var b=Button(L.T(text),action,true);b.AutoSize=false;b.AutoEllipsis=true;b.MinimumSize=Size.Empty;b.Size=new Size(174,23);b.Margin=new Padding(0,0,2,1);b.TextAlign=ContentAlignment.MiddleLeft;b.Padding=new Padding(7,0,0,0);return b;}
         static void AddNavPair(FlowLayoutPanel nav,Button left,Button right){
@@ -342,6 +402,7 @@ namespace LowTube {
         void ConfigureChannels(List<LocalChannel> channels){
             string id=ChannelFilterId;changingFilters=true;
             try{channelFilter.Items.Clear();channelFilter.Items.Add(new LocalChannel{Title=L.T("All channels")});foreach(var c in channels)channelFilter.Items.Add(c);channelFilter.SelectedIndex=0;for(int i=1;i<channelFilter.Items.Count;i++)if(((LocalChannel)channelFilter.Items[i]).Id==id)channelFilter.SelectedIndex=i;}finally{changingFilters=false;}
+            SizeCombo(channelFilter,135,220);
         }
         async Task Subscriptions(){await SubscriptionView(false);}
         async Task SubscriptionView(bool youtube,int nextPage=0){
@@ -628,7 +689,8 @@ namespace LowTube {
         void Preferences(){
             int previousSize=PageSize;
             feedModal=true;if(feedRequest!=null)feedRequest.Cancel();try{
-            using(var form=new Form{Text=L.T("LowTube settings"),Size=new Size(690,690),StartPosition=FormStartPosition.CenterParent,Font=Font,AutoScaleMode=AutoScaleMode.Dpi,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}){
+            using(var form=new Form{Text=L.T("LowTube settings"),Size=new Size(690,690),StartPosition=FormStartPosition.CenterParent,Font=Font,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}){
+                form.SuspendLayout();
                 var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,Padding=new Padding(16),WrapContents=false,AutoScroll=true};form.Controls.Add(flow);
                 flow.Controls.Add(Ui.Label("Language",620));
                 string[] codes={"en","uk","ru"};
@@ -665,7 +727,7 @@ namespace LowTube {
                 var update=new Button{Text=L.T("Update components (after closing LowTube)"),AutoSize=true};update.Click+=delegate{MessageBox.Show(form,L.T("Close LowTube and run SETUP.cmd again to update yt-dlp, mpv, FFmpeg, Node.js. Internet access is required."));};flow.Controls.Add(update);
                 var clear=new Button{Text=L.T("Clear local history"),AutoSize=true};clear.Click+=delegate{history.Clear();if(watched.Count>0){watched.Clear();checkpoints.MarkWatchedDirty();}resumePoints.Clear();SaveResume();FlushWatched();SaveHistory();ShowVideos(history,L.T("Local history cleared"));};flow.Controls.Add(clear);
                 var help=new Button{Text=L.T("Open instructions"),AutoSize=true};help.Click+=delegate{Instructions.Open(form);};flow.Controls.Add(help);
-                var save=new Button{Text=L.T("Save"),AutoSize=true};save.Click+=delegate{try{string full=Path.GetFullPath(folder.Text.Trim());Directory.CreateDirectory(full);settings.DownloadFolder=full;buffer.Write(settings);settings.ResumePlayback=resumePlayback.Checked;settings.AutoRecover=autoRecover.Checked;settings.PreloadNext=preload.Checked;if(!settings.PreloadNext)CancelSelectedPreload();settings.DownloadLimitKiB=(int)downloadRate.Value;QueueChanged();settings.PageSize=(int)pageSizeInput.Value;settings.FeedPreset=feedPreset.SelectedIndex;nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);settings.Language=codes[language.SelectedIndex];settings.Theme=theme.SelectedIndex==1?"dark":"light";settings.DiscoveryTopic=topic.Text.Trim();settings.DiscoveryLanguage=LocalFeeds.LanguageCodes[recommendationLanguage.SelectedIndex];L.Set(settings.Language);Theme.Set(settings.Theme);SaveSettings();form.Close();}catch(Exception e){MessageBox.Show(form,e.Message);}};var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=45,Padding=new Padding(16,0,0,0)};footer.Controls.Add(save);form.Controls.Add(footer);form.AcceptButton=save;Ui.Attach(form);form.ShowDialog(this);
+                var save=new Button{Text=L.T("Save"),AutoSize=true};save.Click+=delegate{try{string full=Path.GetFullPath(folder.Text.Trim());Directory.CreateDirectory(full);settings.DownloadFolder=full;buffer.Write(settings);settings.ResumePlayback=resumePlayback.Checked;settings.AutoRecover=autoRecover.Checked;settings.PreloadNext=preload.Checked;if(!settings.PreloadNext)CancelSelectedPreload();settings.DownloadLimitKiB=(int)downloadRate.Value;QueueChanged();settings.PageSize=(int)pageSizeInput.Value;settings.FeedPreset=feedPreset.SelectedIndex;nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);settings.Language=codes[language.SelectedIndex];settings.Theme=theme.SelectedIndex==1?"dark":"light";settings.DiscoveryTopic=topic.Text.Trim();settings.DiscoveryLanguage=LocalFeeds.LanguageCodes[recommendationLanguage.SelectedIndex];L.Set(settings.Language);Theme.Set(settings.Theme);SaveSettings();form.Close();}catch(Exception e){MessageBox.Show(form,e.Message);}};var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=45,Padding=new Padding(16,0,0,0)};footer.Controls.Add(save);form.Controls.Add(footer);form.AcceptButton=save;Ui.Attach(form);form.AutoScaleDimensions=new SizeF(96F,96F);form.AutoScaleMode=AutoScaleMode.Dpi;form.ResumeLayout(false);form.PerformLayout();form.ShowDialog(this);
             }
             }finally{feedModal=false;}
             if(PageSize!=previousSize){

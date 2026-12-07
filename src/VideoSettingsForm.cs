@@ -18,8 +18,9 @@ namespace LowTube {
             }return true;
         }
         public VideoSettingsForm(Settings source,double speed,string actualDecoder="?"){
+            SuspendLayout();
             Text=L.T("Video settings");Size=new Size(680,650);MinimumSize=new Size(620,480);Font=new Font("Segoe UI",9F);
-            StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.Dpi;MaximizeBox=false;TopMost=true;
+            StartPosition=FormStartPosition.CenterScreen;MaximizeBox=false;TopMost=true;
             var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(16)};Controls.Add(flow);
             flow.Controls.Add(Ui.Label("Quality changes reuse mpv and keep position, pause and volume. A new stream must buffer. Changing renderer may restart mpv.",610));
             flow.Controls.Add(Ui.Label("Max. height, px:",610));var quality=Ui.Combo(new[]{"144","240","360","480","720","1080","1440","2160"},source.Height.ToString(),150);flow.Controls.Add(quality);
@@ -68,6 +69,8 @@ namespace LowTube {
                 buffer.Write(Selection);Speed=(double)rate.Value;DialogResult=DialogResult.OK;Close();
             });footer.Controls.Add(apply);AcceptButton=apply;
             var cancel=Ui.Button("Cancel",delegate{Close();});footer.Controls.Add(cancel);CancelButton=cancel;Ui.Attach(this);
+            AutoScaleDimensions=new SizeF(96F,96F);AutoScaleMode=AutoScaleMode.Dpi;
+            ResumeLayout(false);PerformLayout();
         }
     }
 }
