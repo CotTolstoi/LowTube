@@ -1,0 +1,2071 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0B0B0D">
+<title>LowTube Remote</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  :root{
+    --bg-canvas:#0B0B0D;--bg-surface:#141418;--bg-elevated:#1E1E26;
+    --border-subtle:rgba(255,255,255,0.08);
+    --text-primary:#F5F5F7;--text-secondary:#9B9BA6;
+    --accent-red:#FF1E27;--accent-red-soft:rgba(255,30,39,0.16);
+    --font:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+    --safe-b:env(safe-area-inset-bottom,0px);
+    --safe-t:env(safe-area-inset-top,0px);
+    --ease:cubic-bezier(.22,.9,.3,1);
+  }
+  html,body{width:100%;min-height:100%;background:var(--bg-canvas);color:var(--text-primary);
+    font-family:var(--font);font-weight:500;overflow-x:hidden;-webkit-text-size-adjust:100%}
+  body{user-select:none;-webkit-user-select:none}
+  button{font-family:inherit;font-weight:600;color:inherit;border:none;background:none;cursor:pointer;touch-action:manipulation}
+  svg{display:block;fill:currentColor}
+  input,select{font-family:inherit}
+
+  #app{max-width:720px;margin:0 auto;min-height:100vh;
+    padding-bottom:calc(96px + var(--safe-b))}
+
+  /* ── Header ── */
+  header{position:sticky;top:0;z-index:50;height:calc(56px + var(--safe-t));padding:var(--safe-t) 14px 0;
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    background:rgba(11,11,13,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border-bottom:1px solid var(--border-subtle)}
+  .brand{display:flex;align-items:center;gap:9px;font-size:20px;font-weight:800;letter-spacing:-.3px}
+  .logo-badge{width:34px;height:25px;border-radius:7px;background:var(--accent-red);
+    display:flex;align-items:center;justify-content:center;box-shadow:0 2px 10px rgba(255,30,39,.35)}
+  .logo-badge svg{width:14px;height:14px;fill:#fff}
+  .status-pill{display:flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:15px;
+    font-size:12px;font-weight:600;color:var(--text-secondary);background:var(--bg-surface);border:1px solid var(--border-subtle)}
+  .status-dot{width:8px;height:8px;border-radius:50%;background:#5c5c66;transition:background .3s}
+  .status-pill.online{color:var(--text-primary)}
+  .status-pill.online .status-dot{background:var(--accent-red);animation:pulse 1.8s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,30,39,.6)}70%{box-shadow:0 0 0 7px rgba(255,30,39,0)}100%{box-shadow:0 0 0 0 rgba(255,30,39,0)}}
+
+  /* ── Device Selector Bar ── */
+  .device-bar{display:flex;align-items:center;gap:8px;padding:10px 14px 2px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .device-bar::-webkit-scrollbar{display:none}
+  .device-bar[hidden]{display:none}
+  .device-chip{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 11px;border-radius:16px;
+    font-size:12px;font-weight:600;color:var(--text-secondary);background:var(--bg-surface);border:1px solid var(--border-subtle);
+    white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
+  .device-chip.active{background:var(--bg-elevated);border-color:var(--accent-red);color:var(--text-primary)}
+  .device-chip-dot{width:7px;height:7px;border-radius:50%;background:#5c5c66;flex-shrink:0}
+  .device-chip.online .device-chip-dot{background:#22c55e}
+  .device-chip-tag{font-size:10px;font-weight:800;letter-spacing:.04em;color:var(--text-secondary);
+    padding:1px 5px;border-radius:4px;background:rgba(255,255,255,.06)}
+  .device-chip.active .device-chip-tag{color:#fff;background:var(--accent-red-soft)}
+
+  /* ── Search & Suggest ── */
+  .search-section{padding:12px 14px 4px;position:relative;z-index:40}
+  .search-wrap{position:relative}
+  .search-bar{display:flex;align-items:center;gap:8px;height:48px;padding:0 4px 0 14px;border-radius:14px;
+    background:var(--bg-surface);border:1px solid var(--border-subtle);transition:border-color .15s}
+  .search-bar:focus-within{border-color:var(--accent-red)}
+  .search-bar>svg{width:20px;height:20px;color:var(--text-secondary);flex-shrink:0}
+  #q-input{flex:1;min-width:0;height:100%;background:none;border:none;outline:none;color:var(--text-primary);
+    font-size:16px;-webkit-appearance:none;appearance:none;user-select:text;-webkit-user-select:text}
+  #q-input::placeholder{color:var(--text-secondary)}
+  #q-input::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+  .suggest-dropdown{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:45;
+    background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:12px;
+    box-shadow:0 12px 32px rgba(0,0,0,.6);overflow:hidden}
+  .suggest-dropdown[hidden]{display:none}
+  .suggest-item{width:100%;padding:11px 14px;display:flex;align-items:center;gap:10px;text-align:left;
+    font-size:14px;font-weight:500;color:var(--text-primary);border-bottom:1px solid var(--border-subtle)}
+  .suggest-item:last-child{border-bottom:none}
+  .suggest-item:active{background:rgba(255,255,255,.08)}
+  .suggest-item svg{width:16px;height:16px;color:var(--text-secondary);flex-shrink:0}
+  .icon-btn{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    color:var(--text-primary);transition:transform 120ms ease-out,background 120ms}
+  .icon-btn svg{width:22px;height:22px}
+  .icon-btn:active{transform:scale(.94);background:rgba(255,255,255,.08)}
+  #btn-clear-input{width:36px;height:36px;color:var(--text-secondary);visibility:hidden}
+  #btn-clear-input.show{visibility:visible}
+  #btn-clear-input svg{width:18px;height:18px}
+  #btn-search{width:40px;height:40px;background:var(--accent-red);color:#fff;border-radius:11px}
+  #btn-search:active{background:var(--accent-red);filter:brightness(.85)}
+  #btn-search svg{width:20px;height:20px}
+
+  /* ── Tabs ── */
+  .tabs{margin:10px 14px 4px;padding:4px;display:flex;gap:4px;border-radius:12px;background:var(--bg-surface);
+    border:1px solid var(--border-subtle);overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{flex:0 0 auto;height:36px;padding:0 12px;border-radius:9px;display:flex;align-items:center;justify-content:center;gap:6px;
+    font-size:13px;white-space:nowrap;color:var(--text-secondary);transition:background .15s,color .15s}
+  .tab[hidden]{display:none}
+  .tab.active{background:var(--bg-elevated);color:var(--text-primary)}
+  .badge{min-width:18px;height:18px;padding:0 5px;border-radius:9px;font-size:11px;font-weight:700;line-height:18px;text-align:center;
+    background:var(--accent-red-soft);color:var(--accent-red)}
+
+  .pane{display:none;padding:8px 14px}
+  .pane.active{display:block}
+
+  /* ── Results ── */
+  .status-msg{text-align:center;padding:36px 16px;color:var(--text-secondary);font-size:14px;min-height:20px}
+  .status-msg:empty{display:none}
+  .status-msg.loading{display:flex;align-items:center;justify-content:center;gap:10px}
+  .spinner{width:18px;height:18px;border-radius:50%;border:2px solid var(--border-subtle);border-top-color:var(--accent-red);animation:spin .7s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #results-list,#queue-list,#feed-list,#history-list,#wl-list,#rss-list{display:flex;flex-direction:column;gap:6px}
+  .video-card,.queue-item{display:flex;align-items:center;gap:12px;padding:8px;border-radius:12px;
+    background:var(--bg-surface);border:1px solid var(--border-subtle);transition:background .12s}
+  .video-card{cursor:pointer}
+  .video-card:active{background:var(--bg-elevated)}
+  .card-thumb-wrap{position:relative;width:112px;aspect-ratio:16/9;flex-shrink:0;border-radius:8px;overflow:hidden;background:#000}
+  .card-thumb-wrap img{width:100%;height:100%;object-fit:cover;display:block}
+  .card-dur{position:absolute;bottom:4px;right:4px;padding:1px 5px;border-radius:4px;background:rgba(0,0,0,.82);font-size:10px;font-weight:700;color:#fff}
+  .card-resume{position:absolute;top:4px;left:4px;padding:1px 5px;border-radius:4px;background:rgba(255,30,39,.92);font-size:10px;font-weight:700;color:#fff}
+  .card-prog{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.22)}
+  .card-prog>span{display:block;height:100%;background:var(--accent-red)}
+  .card-info,.queue-item-info{flex:1;min-width:0}
+  .card-title,.queue-item-title{font-size:14px;font-weight:600;line-height:1.3;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .card-channel{margin-top:3px;font-size:12px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card-actions{display:grid;grid-template-columns:repeat(2,36px);gap:2px;flex-shrink:0}
+  .card-actions.single-col{grid-template-columns:36px}
+  .card-actions .icon-btn,.btn-q-remove{width:36px;height:36px;color:var(--text-secondary)}
+  .card-actions .icon-btn svg{width:19px;height:19px}
+  .card-actions .icon-btn:active,.btn-q-remove:active{color:var(--accent-red)}
+  .btn-wl.in-wl{color:var(--accent-red)}
+  .queue-item .card-thumb-wrap{width:96px}
+  .queue-item{cursor:pointer}
+  .queue-item:active{background:var(--bg-elevated)}
+
+  .queue-head,.pane-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 2px 10px}
+  .queue-title,.pane-title{font-size:13px;font-weight:700;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.08em}
+  .pane-head-actions{display:flex;align-items:center;gap:8px}
+  .btn-clear-queue,.btn-pill-sm{height:32px;padding:0 12px;border-radius:16px;font-size:12px;font-weight:700;
+    color:var(--text-primary);background:var(--bg-surface);border:1px solid var(--border-subtle);transition:transform 120ms}
+  .btn-clear-queue,.btn-danger-sm{color:var(--accent-red);background:var(--accent-red-soft);border-color:rgba(255,30,39,.3)}
+  .btn-danger-sm.armed{background:var(--accent-red);color:#fff}
+  .btn-clear-queue:active,.btn-pill-sm:active{transform:scale(.95)}
+  .btn-primary-sm{height:34px;padding:0 14px;border-radius:10px;font-size:13px;font-weight:700;background:var(--accent-red);color:#fff}
+  .btn-primary-sm:disabled,.btn-pill-sm:disabled{opacity:.5;cursor:not-allowed}
+
+  /* ── RSS & System panels ── */
+  .warn-banner{margin-bottom:8px;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.4;
+    background:rgba(255,165,0,.14);border:1px solid rgba(255,165,0,.4);color:#ffd580}
+  .warn-banner[hidden]{display:none}
+  .panel-card{margin-bottom:12px;padding:14px;border-radius:14px;background:var(--bg-surface);border:1px solid var(--border-subtle)}
+  .panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+  .panel-title{font-size:14px;font-weight:700;color:var(--text-primary)}
+  .panel-sub{font-size:12px;color:var(--text-secondary);line-height:1.4}
+  .panel-toggle{width:100%;padding:10px 12px;margin-bottom:10px;border-radius:12px;background:var(--bg-surface);
+    border:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;
+    font-size:13px;font-weight:700;color:var(--text-primary)}
+  .panel-toggle svg{width:16px;height:16px;color:var(--text-secondary);transition:transform .2s}
+  .panel-toggle.open svg{transform:rotate(180deg)}
+  .form-row{display:flex;gap:8px;align-items:center;margin-top:8px}
+  .txt-input,.txt-area{width:100%;padding:9px 12px;border-radius:10px;background:var(--bg-canvas);
+    border:1px solid var(--border-subtle);color:var(--text-primary);font-size:14px;font-family:inherit;
+    outline:none;user-select:text;-webkit-user-select:text}
+  .txt-input:focus,.txt-area:focus{border-color:var(--accent-red)}
+  .txt-area{min-height:84px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
+  .file-label{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:10px;
+    background:var(--bg-elevated);border:1px solid var(--border-subtle);font-size:12px;font-weight:700;cursor:pointer}
+  .file-label input{display:none}
+  .ch-list{margin-top:10px;display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto}
+  .ch-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;
+    background:var(--bg-canvas);border:1px solid var(--border-subtle)}
+  .ch-meta{min-width:0;flex:1}
+  .ch-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ch-id{font-size:11px;color:var(--text-secondary);font-family:ui-monospace,Consolas,monospace}
+  .kv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+  .kv-box{padding:8px 10px;border-radius:10px;background:var(--bg-canvas);border:1px solid var(--border-subtle)}
+  .kv-k{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-secondary)}
+  .kv-v{margin-top:2px;font-size:13px;font-weight:700;word-break:break-word}
+  .cap-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .cap-chip{padding:3px 8px;border-radius:8px;font-size:11px;font-weight:700;border:1px solid var(--border-subtle);background:var(--bg-canvas);color:var(--text-secondary)}
+  .cap-chip.ok{border-color:rgba(68,214,116,.4);color:#6be696;background:rgba(68,214,116,.1)}
+  .cap-chip.no{border-color:rgba(255,30,39,.3);color:#ff8a8f}
+  .msg-box{margin-top:8px;padding:8px 10px;border-radius:8px;font-size:12px;line-height:1.4;
+    background:var(--bg-canvas);border:1px solid var(--border-subtle);color:var(--text-secondary)}
+  .msg-box.ok{border-color:rgba(68,214,116,.4);color:#7cf0a4}
+  .msg-box.err{border-color:rgba(255,30,39,.4);color:#ff8f94}
+  .msg-box[hidden]{display:none}
+  details.guide{margin:8px 0;padding:8px 10px;border-radius:10px;background:var(--bg-canvas);border:1px solid var(--border-subtle);font-size:12px;color:var(--text-secondary)}
+  details.guide summary{cursor:pointer;font-weight:700;color:var(--text-primary)}
+  details.guide ol{margin:8px 0 2px 18px;line-height:1.5}
+  code{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--text-primary)}
+  .empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:48px 16px;color:var(--text-secondary);font-size:14px;text-align:center}
+  .empty svg{width:40px;height:40px;opacity:.5}
+  #queue-list:not(:empty)+.empty,#queue-list.has-items+.empty{display:none}
+
+  /* ── For You ── */
+  .foryou-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 0 10px}
+  .sub-pills{display:flex;align-items:center;gap:6px;min-width:0}
+  .sub-pill{height:32px;padding:0 13px;border-radius:16px;font-size:13px;font-weight:600;
+    background:var(--bg-surface);border:1px solid var(--border-subtle);color:var(--text-secondary);
+    transition:background .15s,border-color .15s,color .15s,transform 120ms}
+  .sub-pill:active{transform:scale(.96)}
+  .sub-pill.active{background:var(--accent-red-soft);border-color:var(--accent-red);color:var(--text-primary)}
+  #btn-feed-refresh{width:34px;height:34px;color:var(--text-secondary);flex-shrink:0}
+  #btn-feed-refresh svg{width:19px;height:19px}
+  #btn-feed-refresh.spinning svg{animation:spin .7s linear infinite}
+  #btn-feed-refresh:active{color:var(--text-primary)}
+  .feed-error{margin-bottom:8px;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.4;
+    background:var(--accent-red-soft);border:1px solid rgba(255,30,39,.35);color:var(--text-primary)}
+  .feed-error[hidden]{display:none}
+
+  /* ── Mini player ── */
+  #mini-player{position:fixed;z-index:80;left:8px;right:8px;bottom:calc(8px + var(--safe-b));max-width:704px;margin:0 auto;
+    height:64px;display:flex;align-items:center;gap:4px;padding:0 6px 0 8px;overflow:hidden;
+    border-radius:14px;background:var(--bg-elevated);border:1px solid var(--border-subtle);box-shadow:0 8px 28px rgba(0,0,0,.55);
+    transition:transform .35s var(--ease),opacity .25s}
+  body.sheet-open #mini-player{transform:translateY(140%);opacity:0;pointer-events:none}
+  .mini-main{flex:1;min-width:0;height:100%;display:flex;align-items:center;gap:10px;text-align:left;cursor:pointer}
+  .mini-thumb{width:64px;aspect-ratio:16/9;border-radius:6px;object-fit:cover;background:#000;flex-shrink:0}
+  .mini-text{flex:1;min-width:0}
+  .np-title{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .np-state-text{margin-top:2px;font-size:12px;color:var(--accent-red);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:5px}
+  .mini-progress{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.08)}
+  #mini-progress-fill{height:100%;width:0;background:var(--accent-red);transition:width .9s linear}
+
+  /* ── Now Playing sheet ── */
+  #np-sheet{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;
+    padding:var(--safe-t) 20px calc(16px + var(--safe-b));
+    background:radial-gradient(120% 50% at 50% 22%,rgba(255,30,39,.22),transparent 70%),var(--bg-canvas);
+    transform:translateY(100%);visibility:hidden;transition:transform .42s var(--ease),visibility 0s .42s}
+  #np-sheet.open{transform:translateY(0);visibility:visible;transition:transform .42s var(--ease),visibility 0s}
+  .sheet-inner{width:100%;max-width:520px;margin:0 auto;display:flex;flex-direction:column;flex:1}
+  .sheet-top{height:56px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;margin:0 -8px}
+  .sheet-label{font-size:12px;font-weight:700;letter-spacing:.14em;color:var(--text-secondary)}
+  .np-art{margin-top:8px;width:100%;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#000;
+    box-shadow:0 18px 50px rgba(0,0,0,.6),0 0 60px rgba(255,30,39,.14);border:1px solid var(--border-subtle)}
+  .np-art img{width:100%;height:100%;object-fit:cover;display:block}
+  .np-big-title{margin-top:20px;font-size:21px;font-weight:800;line-height:1.25;letter-spacing:-.2px;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.5em}
+  .meta-pills{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
+  .meta-pill{height:24px;padding:0 10px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:.04em;line-height:24px;
+    background:var(--bg-elevated);color:var(--text-secondary);border:1px solid var(--border-subtle)}
+
+  .seek-wrap{margin-top:18px}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;background:transparent;outline:none;cursor:pointer;touch-action:pan-y}
+  input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:3px;
+    background:linear-gradient(to right,var(--accent-red) var(--pct,0%),rgba(255,255,255,.16) var(--pct,0%))}
+  input[type=range]::-moz-range-track{height:5px;border-radius:3px;background:rgba(255,255,255,.16)}
+  input[type=range]::-moz-range-progress{height:5px;border-radius:3px;background:var(--accent-red)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;border-radius:50%;margin-top:-5.5px;
+    background:#fff;box-shadow:0 0 0 4px rgba(255,30,39,.35),0 0 12px rgba(255,30,39,.8)}
+  input[type=range]::-moz-range-thumb{width:16px;height:16px;border:none;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgba(255,30,39,.35),0 0 12px rgba(255,30,39,.8)}
+  .seek-slider{height:36px;display:block}
+  .seek-times{display:flex;justify-content:space-between;margin-top:-2px;font-size:12px;font-weight:600;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+  .seek-times .sep{opacity:.5;margin:0 4px}
+  .seek-times .cur{color:var(--text-primary)}
+
+  .transport{margin-top:12px;display:flex;align-items:center;justify-content:space-between;padding:0 4px}
+  .transport .icon-btn{width:52px;height:52px}
+  .transport .icon-btn svg{width:30px;height:30px}
+  .btn-play-pause{width:60px;height:60px;border-radius:50%;background:var(--accent-red);color:#fff;
+    display:flex;align-items:center;justify-content:center;box-shadow:0 6px 22px rgba(255,30,39,.45);transition:transform 120ms ease-out}
+  .btn-play-pause svg{width:30px;height:30px;fill:#fff}
+  .btn-play-pause:active{transform:scale(.94)}
+
+  .vol-wrap{margin-top:12px;display:flex;align-items:center;gap:10px}
+  #vol-icon{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--text-secondary);flex-shrink:0}
+  #vol-icon svg{width:22px;height:22px}
+  .vol-slider{height:36px;flex:1}
+
+  .pill-bar{margin-top:auto;padding-top:16px;display:flex;flex-wrap:wrap;gap:8px}
+  .pill-bar>*{flex:1 1 30%;min-width:0}
+  .pill{position:relative;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;gap:6px;
+    padding:0 12px;background:var(--bg-surface);border:1px solid var(--border-subtle);color:var(--text-primary);
+    font-size:13px;font-weight:700;transition:background .15s,border-color .15s,transform 120ms}
+  .pill:active{transform:scale(.96)}
+  .pill.active{background:var(--accent-red-soft);border-color:var(--accent-red)}
+  .pill svg{width:14px;height:14px;color:var(--text-secondary);flex-shrink:0}
+  .pill .lbl{color:var(--text-secondary);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+  .pill select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer;-webkit-appearance:none;appearance:none;background:var(--bg-surface);color:var(--text-primary)}
+  .pill .val{white-space:nowrap}
+
+  /* ── Toast ── */
+  #toast{position:fixed;left:50%;bottom:calc(88px + var(--safe-b));transform:translateX(-50%) translateY(12px);z-index:120;
+    max-width:calc(100% - 32px);padding:10px 16px;border-radius:20px;font-size:13px;font-weight:600;white-space:nowrap;
+    background:rgba(30,30,38,.96);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--border-subtle);
+    box-shadow:0 8px 24px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .22s,transform .22s}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  body.sheet-open #toast{bottom:calc(24px + var(--safe-b))}
+
+  /* ── Live ── */
+  .live-badge{display:inline-flex;align-items:center;flex-shrink:0;height:18px;padding:0 6px;border-radius:4px;
+    background:var(--accent-red);color:#fff;font-size:10px;font-weight:800;letter-spacing:.08em;line-height:18px}
+  .live-badge[hidden]{display:none}
+  .card-thumb-wrap .live-badge{position:absolute;bottom:4px;left:4px}
+  .mini-title-row{display:flex;align-items:center;gap:6px;min-width:0}
+  .mini-title-row .np-title{min-width:0;flex:1}
+  .meta-pills .live-badge{height:24px;padding:0 10px;border-radius:12px;font-size:11px;line-height:24px}
+  .seek-wrap.is-live .seek-slider{display:none}
+  .seek-wrap.is-live .seek-times{margin-top:0;justify-content:center}
+  .seek-wrap.is-live .seek-times .live-txt{display:inline}
+  .seek-times .live-txt{display:none;color:var(--accent-red);font-weight:800;letter-spacing:.08em;animation:pulse-txt 1.6s ease-in-out infinite}
+  .seek-wrap.is-live .seek-times .vod-txt{display:none}
+  @keyframes pulse-txt{0%,100%{opacity:1}50%{opacity:.55}}
+  .mini-progress.is-live{display:none}
+
+  ::-webkit-scrollbar{width:0;height:0}
+  @media (min-width:600px){#app{padding-top:4px}.card-thumb-wrap{width:128px}}
+  @media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+</style>
+</head>
+<body>
+
+<!-- SVG sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 001.5.86l12-7.5a1 1 0 000-1.72l-12-7.5A1 1 0 007 4.5z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4.5" height="16" rx="1.4"/><rect x="13.5" y="4" width="4.5" height="16" rx="1.4"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5.2v13.6a.9.9 0 001.4.74l9.6-6.8a.9.9 0 000-1.48L7.4 4.46A.9.9 0 006 5.2z"/><rect x="17.5" y="5" width="2.5" height="14" rx="1.1"/></symbol>
+    <symbol id="i-back10" viewBox="0 0 24 24"><path d="M12 5V2L7 6.5 12 11V8a6 6 0 11-6 6H4a8 8 0 108-9z"/><text x="12" y="17.5" text-anchor="middle" font-size="7.5" font-weight="700" font-family="Arial,sans-serif">10</text></symbol>
+    <symbol id="i-fwd10" viewBox="0 0 24 24"><path d="M12 5V2l5 4.5L12 11V8a6 6 0 106 6h2a8 8 0 11-8-9z"/><text x="12" y="17.5" text-anchor="middle" font-size="7.5" font-weight="700" font-family="Arial,sans-serif">10</text></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M10.5 3a7.5 7.5 0 015.9 12.1l4.3 4.3a1 1 0 01-1.4 1.4l-4.3-4.3A7.5 7.5 0 1110.5 3zm0 2a5.5 5.5 0 100 11 5.5 5.5 0 000-11z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.7 5.3L12 10.6l5.3-5.3a1 1 0 011.4 1.4L13.4 12l5.3 5.3a1 1 0 01-1.4 1.4L12 13.4l-5.3 5.3a1 1 0 01-1.4-1.4l5.3-5.3-5.3-5.3a1 1 0 011.4-1.4z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M11 5a1 1 0 012 0v6h6a1 1 0 010 2h-6v6a1 1 0 01-2 0v-6H5a1 1 0 010-2h6z"/></symbol>
+    <symbol id="i-playnext" viewBox="0 0 24 24"><path d="M3 6a1 1 0 011-1h9a1 1 0 010 2H4a1 1 0 01-1-1zm0 6a1 1 0 011-1h6a1 1 0 010 2H4a1 1 0 01-1-1zm0 6a1 1 0 011-1h6a1 1 0 010 2H4a1 1 0 01-1-1zM14 11.2a.8.8 0 011.2-.7l6 3.8a.8.8 0 010 1.4l-6 3.8a.8.8 0 01-1.2-.7z"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="M5.3 8.8a1 1 0 011.4 0l5.3 5.3 5.3-5.3a1 1 0 111.4 1.4l-6 6a1 1 0 01-1.4 0l-6-6a1 1 0 010-1.4z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5.5" y="5.5" width="13" height="13" rx="2.5"/></symbol>
+    <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.5v5a1 1 0 001 1h3l4.3 3.7a1 1 0 001.7-.75V5.55a1 1 0 00-1.7-.75L8 8.5H5a1 1 0 00-1 1zm13.2-2.2a1 1 0 011.4.1 7.5 7.5 0 010 9.2 1 1 0 01-1.5-1.3 5.5 5.5 0 000-6.6 1 1 0 01.1-1.4z"/></symbol>
+    <symbol id="i-vol-low" viewBox="0 0 24 24"><path d="M4 9.5v5a1 1 0 001 1h3l4.3 3.7a1 1 0 001.7-.75V5.55a1 1 0 00-1.7-.75L8 8.5H5a1 1 0 00-1 1zm13 1.2a1 1 0 011.5-.1 3 3 0 010 2.8 1 1 0 01-1.5-1.3z"/></symbol>
+    <symbol id="i-vol-mute" viewBox="0 0 24 24"><path d="M4 9.5v5a1 1 0 001 1h3l4.3 3.7a1 1 0 001.7-.75V5.55a1 1 0 00-1.7-.75L8 8.5H5a1 1 0 00-1 1zm12.3.3a1 1 0 011.4 0l1.8 1.8 1.8-1.8a1 1 0 111.4 1.4L20.9 13l1.8 1.8a1 1 0 01-1.4 1.4l-1.8-1.8-1.8 1.8a1 1 0 01-1.4-1.4l1.8-1.8-1.8-1.8a1 1 0 010-1.4z"/></symbol>
+    <symbol id="i-chev-small" viewBox="0 0 24 24"><path d="M6.3 9.3a1 1 0 011.4 0l4.3 4.3 4.3-4.3a1 1 0 111.4 1.4l-5 5a1 1 0 01-1.4 0l-5-5a1 1 0 010-1.4z"/></symbol>
+    <symbol id="i-queue" viewBox="0 0 24 24"><path d="M4 6a1 1 0 011-1h14a1 1 0 010 2H5a1 1 0 01-1-1zm0 6a1 1 0 011-1h14a1 1 0 010 2H5a1 1 0 01-1-1zm0 6a1 1 0 011-1h8a1 1 0 010 2H5a1 1 0 01-1-1z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M17.65 6.35A7.95 7.95 0 0012 4a8 8 0 108 8h-2a6 6 0 11-1.76-4.24L13 11h7V4l-2.35 2.35z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1010 10A10 10 0 0012 2zm0 18a8 8 0 118-8 8 8 0 01-8 8zm.5-13H11v6l5.2 3.1.8-1.2-4.5-2.7z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M6 7h12v13a2 2 0 01-2 2H8a2 2 0 01-2-2V7zm3-4h6l1 2h4v2H4V5h4l1-2z"/></symbol>
+  </defs>
+</svg>
+
+<div id="app">
+  <header>
+    <div class="brand">
+      <span class="logo-badge"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></span>LowTube
+    </div>
+    <div id="status-pill" class="status-pill">
+      <span class="status-dot"></span>
+      <span id="status-text">Connecting…</span>
+    </div>
+  </header>
+
+  <div id="device-bar" class="device-bar" hidden></div>
+
+  <section class="search-section">
+    <div class="search-wrap">
+      <div class="search-bar">
+        <svg><use href="#i-search"/></svg>
+        <input id="q-input" type="search" placeholder="Search YouTube or paste URL" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+        <button id="btn-clear-input" class="icon-btn" aria-label="Clear"><svg><use href="#i-close"/></svg></button>
+        <button id="btn-search" class="icon-btn" aria-label="Search"><svg><use href="#i-search"/></svg></button>
+      </div>
+      <div id="suggest-dropdown" class="suggest-dropdown" hidden></div>
+    </div>
+  </section>
+
+  <nav class="tabs" role="tablist">
+    <button id="tab-search" class="tab active" role="tab">Search</button>
+    <button id="tab-foryou" class="tab" role="tab" hidden>For You</button>
+    <button id="btn-queue-toggle" class="tab" role="tab" aria-label="Open Queue">Queue <span id="queue-badge" class="badge">0</span></button>
+    <button id="tab-history" class="tab" role="tab">History</button>
+    <button id="tab-wl" class="tab" role="tab">Watch Later</button>
+    <button id="tab-rss" class="tab" role="tab">RSS</button>
+    <button id="tab-system" class="tab" role="tab">System</button>
+  </nav>
+
+  <!-- Search pane -->
+  <section id="results-container" class="pane active">
+    <div id="results-status" class="status-msg">Search for videos or paste a link above.</div>
+    <div id="results-list"></div>
+  </section>
+
+  <!-- For You pane -->
+  <section id="foryou-pane" class="pane">
+    <div class="foryou-head">
+      <div class="sub-pills">
+        <button id="pill-feed-rec" class="sub-pill active" data-type="rec">Recommended</button>
+        <button id="pill-feed-subs" class="sub-pill" data-type="subs">Subscriptions</button>
+      </div>
+      <button id="btn-feed-refresh" class="icon-btn" title="Refresh" aria-label="Refresh"><svg><use href="#i-refresh"/></svg></button>
+    </div>
+    <div id="feed-error" class="feed-error" hidden></div>
+    <div id="feed-status" class="status-msg"></div>
+    <div id="feed-list"></div>
+  </section>
+
+  <!-- Queue pane -->
+  <section id="queue-drawer" class="pane">
+    <div class="queue-head">
+      <div class="queue-title">Up Next (<span id="queue-count-title">0</span>)</div>
+      <button id="btn-clear-queue" class="btn-clear-queue">Clear</button>
+    </div>
+    <div id="queue-list"></div>
+    <div id="queue-empty" class="empty"><svg><use href="#i-queue"/></svg><div>Queue is empty. Tap + on any video to add.</div></div>
+  </section>
+
+  <!-- History pane -->
+  <section id="history-pane" class="pane">
+    <div class="pane-head">
+      <div class="pane-title">Watch History</div>
+      <div class="pane-head-actions">
+        <button id="btn-history-refresh" class="btn-pill-sm">Refresh</button>
+        <button id="btn-history-clear" class="btn-pill-sm btn-danger-sm">Clear History</button>
+      </div>
+    </div>
+    <div id="history-status" class="status-msg"></div>
+    <div id="history-list"></div>
+  </section>
+
+  <!-- Watch Later pane -->
+  <section id="wl-pane" class="pane">
+    <div class="pane-head">
+      <div class="pane-title">Watch Later</div>
+      <div class="pane-head-actions">
+        <button id="btn-wl-refresh" class="btn-pill-sm">Refresh</button>
+      </div>
+    </div>
+    <div id="wl-status" class="status-msg"></div>
+    <div id="wl-list"></div>
+  </section>
+
+  <!-- RSS pane -->
+  <section id="rss-pane" class="pane">
+    <div class="pane-head">
+      <div class="pane-title">RSS Subscriptions (<span id="rss-ch-count">0</span>)</div>
+      <div class="pane-head-actions">
+        <button id="btn-rss-refresh" class="btn-pill-sm">Refresh</button>
+      </div>
+    </div>
+    <div id="rss-circuit-warn" class="warn-banner" hidden></div>
+    <button id="btn-rss-manage-toggle" class="panel-toggle" type="button">
+      <span>Manage Channels &amp; Import</span>
+      <svg><use href="#i-chev-small"/></svg>
+    </button>
+    <div id="rss-manage-panel" class="panel-card" hidden>
+      <div class="panel-sub">Add a channel by <code>@handle</code>, channel URL, or <code>UC...</code> ID.</div>
+      <div class="form-row">
+        <input id="rss-add-input" class="txt-input" type="text" placeholder="@handle, channel URL, or UC...">
+        <button id="btn-rss-add" class="btn-primary-sm" type="button">Add</button>
+      </div>
+      <div class="panel-sub" style="margin-top:12px">Import subscriptions (OPML/XML or Takeout CSV):</div>
+      <div class="form-row">
+        <label class="file-label">Choose File<input id="rss-import-file" type="file" accept=".opml,.xml,.csv,.txt"></label>
+        <button id="btn-rss-import" class="btn-primary-sm" type="button">Import Pasted</button>
+      </div>
+      <textarea id="rss-import-text" class="txt-area" style="margin-top:8px" placeholder="Or paste OPML / CSV subscriptions here…"></textarea>
+      <div id="rss-import-msg" class="msg-box" hidden></div>
+      <div class="panel-head" style="margin-top:12px;margin-bottom:4px">
+        <span class="panel-title">Subscribed Channels</span>
+      </div>
+      <div id="rss-channels-list" class="ch-list"></div>
+    </div>
+    <div id="rss-status" class="status-msg"></div>
+    <div id="rss-list"></div>
+  </section>
+
+  <!-- System / Auth pane -->
+  <section id="system-pane" class="pane">
+    <div class="panel-card">
+      <div class="panel-head">
+        <span class="panel-title">Authentication &amp; RSS Health</span>
+        <button id="btn-auth-refresh" class="btn-pill-sm" type="button">Refresh</button>
+      </div>
+      <div id="auth-status-grid" class="kv-grid">
+        <div class="kv-box"><div class="kv-k">Source</div><div id="auth-source" class="kv-v">—</div></div>
+        <div class="kv-box"><div class="kv-k">Label</div><div id="auth-label" class="kv-v">—</div></div>
+        <div class="kv-box"><div class="kv-k">Cookie Age</div><div id="auth-age" class="kv-v">—</div></div>
+        <div class="kv-box"><div class="kv-k">Earliest Expiry</div><div id="auth-expiry" class="kv-v">—</div></div>
+        <div class="kv-box"><div class="kv-k">Auth Failures</div><div id="auth-fails" class="kv-v">0</div></div>
+        <div class="kv-box"><div class="kv-k">RSS Channels</div><div id="auth-rss" class="kv-v">0</div></div>
+      </div>
+      <div id="auth-last-err" class="msg-box err" hidden></div>
+    </div>
+
+    <div class="panel-card">
+      <div class="panel-head">
+        <span class="panel-title">Headless cookies.txt Uploader</span>
+        <button id="btn-cookies-clear" class="btn-pill-sm btn-danger-sm" type="button">Clear Managed Cookies</button>
+      </div>
+      <details class="guide">
+        <summary>Anti-rotation export walkthrough (4 steps)</summary>
+        <ol>
+          <li>Open a Private / Incognito browser window and sign in with a spare YouTube account.</li>
+          <li>Navigate to <code>https://www.youtube.com/robots.txt</code> in that same window.</li>
+          <li>Export cookies in Netscape <code>cookies.txt</code> format using your cookie exporter extension.</li>
+          <li>Close the Private / Incognito window directly <strong>without</strong> clicking Sign Out.</li>
+        </ol>
+      </details>
+      <div class="form-row">
+        <label class="file-label">Upload .txt<input id="cookies-file" type="file" accept=".txt"></label>
+        <button id="btn-cookies-upload" class="btn-primary-sm" type="button">Test &amp; Save Cookies</button>
+      </div>
+      <textarea id="cookies-text" class="txt-area" style="margin-top:8px" placeholder="# Netscape HTTP Cookie File&#10;Paste cookies.txt contents here…"></textarea>
+      <div id="cookies-msg" class="msg-box" hidden></div>
+    </div>
+
+    <div class="panel-card">
+      <div class="panel-head">
+        <span class="panel-title">TV Diagnostics</span>
+        <button id="btn-copy-diag" class="btn-pill-sm" type="button">Copy JSON</button>
+      </div>
+      <div id="diag-summary" class="panel-sub">Waiting for TV telemetry…</div>
+      <div id="diag-grid" class="kv-grid" hidden></div>
+      <div id="diag-mse" class="cap-chips"></div>
+      <div id="diag-js-err" class="msg-box err" hidden></div>
+    </div>
+  </section>
+</div>
+
+<!-- Floating mini-player -->
+<footer id="mini-player">
+  <div id="mini-main" class="mini-main" role="button" aria-label="Open Now Playing">
+    <img id="np-thumb" class="mini-thumb" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 9'%3E%3Crect width='16' height='9' fill='%23141418'/%3E%3C/svg%3E" alt="">
+    <div class="mini-text">
+      <div class="mini-title-row"><span id="mini-live" class="live-badge" hidden>LIVE</span><div id="mini-title" class="np-title">No media playing</div></div>
+      <div id="np-state-text" class="np-state-text">TV Idle</div>
+    </div>
+  </div>
+  <button id="btn-mini-play" class="icon-btn" aria-label="Play / Pause"><svg id="mini-play-icon"><use href="#i-play"/></svg></button>
+  <button id="btn-mini-next" class="icon-btn" aria-label="Next"><svg><use href="#i-next"/></svg></button>
+  <div class="mini-progress"><div id="mini-progress-fill"></div></div>
+</footer>
+
+<!-- Full Now Playing sheet -->
+<div id="np-sheet" aria-hidden="true">
+  <div class="sheet-inner">
+    <div class="sheet-top">
+      <button id="btn-collapse" class="icon-btn" aria-label="Collapse"><svg><use href="#i-chev-down"/></svg></button>
+      <div class="sheet-label">PLAYING ON TV</div>
+      <button id="btn-stop" class="icon-btn" title="Stop &amp; Back to TV Menu" aria-label="Stop"><svg><use href="#i-stop"/></svg></button>
+    </div>
+
+    <div class="np-art"><img id="np-art-img" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 9'%3E%3Crect width='16' height='9' fill='%23141418'/%3E%3C/svg%3E" alt=""></div>
+    <div id="np-title" class="np-big-title">No media playing</div>
+    <div class="meta-pills">
+      <span id="np-live-badge" class="live-badge" hidden>LIVE</span>
+      <span id="meta-quality" class="meta-pill">Auto</span>
+      <span id="meta-mode" class="meta-pill">DASH</span>
+      <span id="meta-speed" class="meta-pill">1.0x</span>
+    </div>
+
+    <div id="seek-wrap" class="seek-wrap">
+      <input id="seek-slider" class="seek-slider" type="range" min="0" max="100" value="0" step="1" aria-label="Seek">
+      <div class="seek-times"><span class="vod-txt"><span id="lbl-cur-time" class="cur">0:00</span><span class="sep">/</span><span id="lbl-dur-time">0:00</span></span><span class="live-txt">● LIVE</span></div>
+    </div>
+
+    <div class="transport">
+      <button id="btn-rwd" class="icon-btn" title="Rewind 10s" aria-label="Back 10 seconds"><svg><use href="#i-back10"/></svg></button>
+      <button id="btn-play-pause" class="btn-play-pause" title="Play / Pause" aria-label="Play / Pause"><svg id="play-icon"><use href="#i-play"/></svg></button>
+      <button id="btn-fwd" class="icon-btn" title="Forward 10s" aria-label="Forward 10 seconds"><svg><use href="#i-fwd10"/></svg></button>
+      <button id="btn-next" class="icon-btn" title="Next in Queue" aria-label="Next"><svg><use href="#i-next"/></svg></button>
+    </div>
+
+    <div class="vol-wrap">
+      <button id="vol-icon" aria-label="Mute"><svg id="vol-svg"><use href="#i-vol"/></svg></button>
+      <input id="vol-slider" class="vol-slider" type="range" min="0" max="100" value="100" aria-label="Volume">
+    </div>
+
+    <div class="pill-bar">
+      <label class="pill" id="pill-quality"><span class="lbl">Quality</span><span class="val" id="val-quality">Auto</span><svg><use href="#i-chev-small"/></svg>
+        <select id="sel-quality" title="Quality"><option value="">Auto</option></select></label>
+      <label class="pill" id="pill-speed"><span class="lbl">Speed</span><span class="val" id="val-speed">1x</span><svg><use href="#i-chev-small"/></svg>
+        <select id="sel-speed" title="Speed">
+          <option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option>
+          <option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+        </select></label>
+      <label class="pill" id="pill-codec"><span class="lbl">Codec</span><span class="val" id="val-codec">Auto</span><svg><use href="#i-chev-small"/></svg>
+        <select id="sel-codec" title="Codec"><option value="auto" selected>Auto</option><option value="av1">AV1</option><option value="vp9">VP9</option><option value="h264">H.264</option></select></label>
+      <label class="pill" id="pill-maxfps"><span class="lbl">FPS</span><span class="val" id="val-maxfps">60</span><svg><use href="#i-chev-small"/></svg>
+        <select id="sel-maxfps" title="Max FPS"><option value="60" selected>60 fps</option><option value="30">30 fps</option></select></label>
+      <button id="btn-mode-toggle" class="pill" title="Switch Player Mode">DASH</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+
+/* ─────────────────────────── App State ─────────────────────────── */
+const API = '';
+let tvState = null;
+let isScrubbing = false;
+let isAdjustingVol = false;
+let queueDrawerOpen = false;
+let activeTab = 'search';
+let accountEnabled = false;
+let feedType = 'rec';
+const feedCache = { rec: null, subs: null };
+let feedLoading = false;
+let feedRequestSeq = 0;
+let scrubTimer = null;
+let volTimer = null;
+let lastVol = 100;
+const wlIds = new Set();
+let suggestTimer = null;
+let suggestAbort = null;
+let clearHistArmed = false;
+let clearHistTimer = null;
+let clearCookiesArmed = false;
+let clearCookiesTimer = null;
+let lastDiagJson = '';
+let lastDiagKey = null;
+let selectedDeviceId = '';
+try { selectedDeviceId = localStorage.getItem('lowtube_remote_device') || ''; } catch (e) {}
+let tvDevices = [];
+let pollTvTimer = null;
+
+/* ─────────────────────────── DOM Elements ──────────────────────── */
+const $ = id => document.getElementById(id);
+const statusPill      = $('status-pill');
+const statusText      = $('status-text');
+const deviceBar       = $('device-bar');
+const queueBadge      = $('queue-badge');
+const btnQueueToggle  = $('btn-queue-toggle');
+const tabSearch       = $('tab-search');
+const tabForYou       = $('tab-foryou');
+const tabHistory      = $('tab-history');
+const tabWl           = $('tab-wl');
+const tabRss          = $('tab-rss');
+const tabSystem       = $('tab-system');
+const queueDrawer     = $('queue-drawer');
+const resultsContainer= $('results-container');
+const forYouPane      = $('foryou-pane');
+const historyPane     = $('history-pane');
+const wlPane          = $('wl-pane');
+const rssPane         = $('rss-pane');
+const systemPane      = $('system-pane');
+const pillFeedRec     = $('pill-feed-rec');
+const pillFeedSubs    = $('pill-feed-subs');
+const btnFeedRefresh  = $('btn-feed-refresh');
+const feedError       = $('feed-error');
+const feedStatus      = $('feed-status');
+const feedList        = $('feed-list');
+const btnClearQueue   = $('btn-clear-queue');
+const queueCountTitle = $('queue-count-title');
+const queueListEl     = $('queue-list');
+const queueEmptyEl    = $('queue-empty');
+
+const qInput          = $('q-input');
+const btnSearch       = $('btn-search');
+const btnClearInput   = $('btn-clear-input');
+const suggestDropdown = $('suggest-dropdown');
+const resultsStatus   = $('results-status');
+const resultsList     = $('results-list');
+
+const historyStatus   = $('history-status');
+const historyList     = $('history-list');
+const btnHistRefresh  = $('btn-history-refresh');
+const btnHistClear    = $('btn-history-clear');
+const wlStatus        = $('wl-status');
+const wlList          = $('wl-list');
+const btnWlRefresh    = $('btn-wl-refresh');
+
+const rssChCount      = $('rss-ch-count');
+const rssCircuitWarn  = $('rss-circuit-warn');
+const btnRssRefresh   = $('btn-rss-refresh');
+const btnRssManage    = $('btn-rss-manage-toggle');
+const rssManagePanel  = $('rss-manage-panel');
+const rssAddInput     = $('rss-add-input');
+const btnRssAdd       = $('btn-rss-add');
+const rssImportFile   = $('rss-import-file');
+const rssImportText   = $('rss-import-text');
+const btnRssImport    = $('btn-rss-import');
+const rssImportMsg    = $('rss-import-msg');
+const rssChannelsList = $('rss-channels-list');
+const rssStatus       = $('rss-status');
+const rssList         = $('rss-list');
+
+const btnAuthRefresh  = $('btn-auth-refresh');
+const authSource      = $('auth-source');
+const authLabel       = $('auth-label');
+const authAge         = $('auth-age');
+const authExpiry      = $('auth-expiry');
+const authFails       = $('auth-fails');
+const authRss         = $('auth-rss');
+const authLastErr     = $('auth-last-err');
+const btnCookiesClear = $('btn-cookies-clear');
+const cookiesFile     = $('cookies-file');
+const cookiesText     = $('cookies-text');
+const btnCookiesUpload= $('btn-cookies-upload');
+const cookiesMsg      = $('cookies-msg');
+const btnCopyDiag     = $('btn-copy-diag');
+const diagSummary     = $('diag-summary');
+const diagGrid        = $('diag-grid');
+const diagMse         = $('diag-mse');
+const diagJsErr       = $('diag-js-err');
+
+const npThumb         = $('np-thumb');
+const npArt           = $('np-art-img');
+const npTitle         = $('np-title');
+const miniTitle       = $('mini-title');
+const npStateText     = $('np-state-text');
+const btnStop         = $('btn-stop');
+const lblCurTime      = $('lbl-cur-time');
+const lblDurTime      = $('lbl-dur-time');
+const seekSlider      = $('seek-slider');
+const btnRwd          = $('btn-rwd');
+const btnPlayPause    = $('btn-play-pause');
+const btnMiniPlay     = $('btn-mini-play');
+const btnMiniNext     = $('btn-mini-next');
+const btnFwd          = $('btn-fwd');
+const btnNext         = $('btn-next');
+const volSlider       = $('vol-slider');
+const volIcon         = $('vol-icon');
+const selQuality      = $('sel-quality');
+const selSpeed        = $('sel-speed');
+const selCodec        = $('sel-codec');
+const selMaxFps       = $('sel-maxfps');
+const btnModeToggle   = $('btn-mode-toggle');
+const toast           = $('toast');
+const npSheet         = $('np-sheet');
+const miniFill        = $('mini-progress-fill');
+const seekWrap        = $('seek-wrap');
+const miniLive        = $('mini-live');
+const npLiveBadge     = $('np-live-badge');
+const miniProgress    = document.querySelector('.mini-progress');
+
+function setLiveUI(on) {
+  miniLive.hidden = !on;
+  npLiveBadge.hidden = !on;
+  seekWrap.classList.toggle('is-live', on);
+  miniProgress.classList.toggle('is-live', on);
+  seekSlider.disabled = on;
+}
+
+/* ─────────────────────────── Toast Notification ────────────────── */
+let toastTimer = null;
+function showToast(msg) {
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 1800);
+}
+
+/* ─────────────────────────── Utilities ─────────────────────────── */
+function fmtTime(s) {
+  s = Math.floor(s || 0);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = s % 60;
+  return h ? `${h}:${String(m).padStart(2,'0')}:${String(ss).padStart(2,'0')}`
+           : `${m}:${String(ss).padStart(2,'0')}`;
+}
+
+function escHtml(s) {
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;')
+                        .replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+function safeThumbUrl(url, id) {
+  const s = typeof url === 'string' ? url.trim() : '';
+  if (/^https?:\/\//i.test(s) || /^data:image\/(?:svg\+xml|png|jpeg|webp)[;,]/i.test(s)) {
+    return s;
+  }
+  return id ? `https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg` : '';
+}
+
+function isYouTubeUrl(str) {
+  const s = (str || '').trim().toLowerCase();
+  return s.includes('youtube.com/') || s.includes('youtu.be/') || s.includes('/shorts/');
+}
+
+function svgIcon(id) { return `<svg><use href="#${id}"/></svg>`; }
+function setIcon(svgEl, id) { svgEl.firstElementChild.setAttribute('href', '#' + id); }
+function setSliderFill(el) {
+  const max = parseFloat(el.max) || 100;
+  el.style.setProperty('--pct', Math.min(100, Math.max(0, (parseFloat(el.value) / max) * 100)) + '%');
+}
+function volIconId(pct) { return pct === 0 ? 'i-vol-mute' : pct < 50 ? 'i-vol-low' : 'i-vol'; }
+
+function fmtCodecLabel(c) {
+  if (c === 'av1') return 'AV1';
+  if (c === 'vp9') return 'VP9';
+  if (c === 'h264') return 'H.264';
+  return 'Auto';
+}
+
+function fmtRelativeSec(sec) {
+  if (sec === null || sec === undefined || !isFinite(sec)) return '—';
+  const abs = Math.abs(Math.round(sec));
+  const d = Math.floor(abs / 86400);
+  const h = Math.floor((abs % 86400) / 3600);
+  const m = Math.floor((abs % 3600) / 60);
+  let txt = d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+  if (sec < 0) return `Expired (${txt} ago)`;
+  return txt;
+}
+
+function parseDurSec(d) {
+  if (typeof d === 'number' && isFinite(d) && d > 0) return Math.round(d);
+  if (typeof d === 'string' && d.includes(':')) {
+    const parts = d.trim().split(':').map(Number);
+    if (parts.every(n => isFinite(n))) {
+      return parts.reduce((acc, n) => acc * 60 + n, 0);
+    }
+  }
+  const num = Number(d);
+  return isFinite(num) && num > 0 ? Math.round(num) : 0;
+}
+
+function showBoxMsg(el, text, kind) {
+  if (!text) { el.hidden = true; el.textContent = ''; el.className = 'msg-box'; return; }
+  el.hidden = false;
+  el.textContent = text;
+  el.className = 'msg-box' + (kind ? ' ' + kind : '');
+}
+
+/* ─────────────────────────── Sheet / Tabs ──────────────────────── */
+function openSheet() {
+  npSheet.classList.add('open');
+  npSheet.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('sheet-open');
+}
+function closeSheet() {
+  npSheet.classList.remove('open');
+  npSheet.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('sheet-open');
+}
+function showTab(which) {
+  if (which === 'foryou' && !accountEnabled) which = 'search';
+  activeTab = which;
+  queueDrawerOpen = which === 'queue';
+  tabSearch.classList.toggle('active', which === 'search');
+  tabForYou.classList.toggle('active', which === 'foryou');
+  btnQueueToggle.classList.toggle('active', which === 'queue');
+  tabHistory.classList.toggle('active', which === 'history');
+  tabWl.classList.toggle('active', which === 'wl');
+  tabRss.classList.toggle('active', which === 'rss');
+  tabSystem.classList.toggle('active', which === 'system');
+  resultsContainer.classList.toggle('active', which === 'search');
+  forYouPane.classList.toggle('active', which === 'foryou');
+  queueDrawer.classList.toggle('active', which === 'queue');
+  historyPane.classList.toggle('active', which === 'history');
+  wlPane.classList.toggle('active', which === 'wl');
+  rssPane.classList.toggle('active', which === 'rss');
+  systemPane.classList.toggle('active', which === 'system');
+  if (which === 'foryou' && !feedCache[feedType] && !feedLoading) {
+    loadFeed(feedType, false);
+  } else if (which === 'history') {
+    loadHistory();
+  } else if (which === 'wl') {
+    loadWatchLater();
+  } else if (which === 'rss') {
+    loadRssFeed(false);
+    loadRssChannels();
+  } else if (which === 'system') {
+    loadAuthStatus();
+    if (tvState) renderTvDiagnostics(tvState.client_caps);
+  }
+}
+
+/* ─────────────────────────── API Calls ─────────────────────────── */
+async function sendCmd(cmd) {
+  try {
+    const payload = { ...cmd };
+    if (selectedDeviceId && !payload.device_id) payload.device_id = selectedDeviceId;
+    const res = await fetch(API + '/api/tv/cmd', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    return await res.json();
+  } catch(e) {
+    showToast('Failed to send command');
+  }
+}
+
+async function sendQueueAction(action, data = {}) {
+  try {
+    const payload = { action, ...data };
+    if (selectedDeviceId && !payload.device_id) payload.device_id = selectedDeviceId;
+    const res = await fetch(API + '/api/tv/queue', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const json = await res.json();
+    if (json.queue) updateQueueUI(json.queue);
+    return json;
+  } catch(e) {
+    showToast('Queue operation failed');
+  }
+}
+
+/* ─────────────────────────── Device Selector & Poll ────────────── */
+function setSelectedDevice(devId) {
+  selectedDeviceId = devId || '';
+  try {
+    if (selectedDeviceId) localStorage.setItem('lowtube_remote_device', selectedDeviceId);
+    else localStorage.removeItem('lowtube_remote_device');
+  } catch (e) {}
+}
+
+function renderDevicesBar(devices, activeDeviceId) {
+  tvDevices = Array.isArray(devices) ? devices : [];
+  if (!tvDevices.length) {
+    deviceBar.hidden = true;
+    deviceBar.innerHTML = '';
+    return;
+  }
+  deviceBar.hidden = false;
+
+  const findDev = id => tvDevices.find(d => d && d.device_id === id) || null;
+  let cur = findDev(selectedDeviceId);
+  const firstOnline = tvDevices.find(d => d && d.online) || null;
+
+  if (!cur) {
+    const defDev = findDev(activeDeviceId) || firstOnline || tvDevices[0];
+    if (defDev && defDev.device_id) {
+      setSelectedDevice(defDev.device_id);
+      cur = defDev;
+    }
+  } else if (!cur.online && firstOnline && firstOnline.device_id !== cur.device_id) {
+    setSelectedDevice(firstOnline.device_id);
+    cur = firstOnline;
+  }
+
+  deviceBar.innerHTML = tvDevices.map(d => {
+    const isSel = d.device_id === selectedDeviceId;
+    const tag = d.is_legacy_tv ? '[TV]' : '[PC]';
+    const cls = 'device-chip' + (d.online ? ' online' : '') + (isSel ? ' active' : '');
+    const label = d.device_name || d.device_id;
+    return `<button type="button" class="${cls}" data-device-id="${escHtml(d.device_id)}">` +
+      `<span class="device-chip-dot"></span>` +
+      `<span>${escHtml(label)}</span>` +
+      `<span class="device-chip-tag">${tag}</span></button>`;
+  }).join('');
+}
+
+deviceBar.addEventListener('click', ev => {
+  const chip = ev.target.closest('.device-chip');
+  if (!chip) return;
+  const devId = chip.dataset.deviceId || '';
+  if (!devId || devId === selectedDeviceId) return;
+  setSelectedDevice(devId);
+  lastDiagKey = null;
+  renderDevicesBar(tvDevices, devId);
+  pollTvState(true);
+});
+
+/* ─────────────────────────── State Poll & UI Sync ──────────────── */
+async function pollTvState(immediateOnly = false) {
+  clearTimeout(pollTvTimer);
+  const query = selectedDeviceId ? ('?device_id=' + encodeURIComponent(selectedDeviceId)) : '';
+  try {
+    const res = await fetch(API + '/api/tv/state' + query);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const prevSelected = selectedDeviceId;
+    if (Array.isArray(data.devices)) {
+      renderDevicesBar(data.devices, data.active_device_id);
+    }
+    if (selectedDeviceId && prevSelected !== selectedDeviceId && !immediateOnly) {
+      const res2 = await fetch(API + '/api/tv/state?device_id=' + encodeURIComponent(selectedDeviceId));
+      if (res2.ok) {
+        const data2 = await res2.json();
+        tvState = data2;
+        if (Array.isArray(data2.devices)) renderDevicesBar(data2.devices, data2.active_device_id);
+        renderTvState(data2);
+        return;
+      }
+    }
+    tvState = data;
+    renderTvState(data);
+  } catch(e) {
+    setOfflineUI();
+  } finally {
+    pollTvTimer = setTimeout(() => pollTvState(false), 1000);
+  }
+}
+
+function setOfflineUI() {
+  statusPill.classList.remove('online');
+  statusText.textContent = 'TV Offline';
+  npStateText.textContent = 'TV Offline · Reconnecting…';
+}
+
+function setPlayIcons(playing) {
+  const id = playing ? 'i-pause' : 'i-play';
+  setIcon($('play-icon'), id);
+  setIcon($('mini-play-icon'), id);
+}
+
+function renderTvState(state) {
+  // 1. Connection status
+  if (state.tv_online) {
+    statusPill.classList.add('online');
+    statusText.textContent = 'TV Connected';
+  } else {
+    statusPill.classList.remove('online');
+    statusText.textContent = 'TV Offline';
+  }
+
+  // 2. Queue count badge & list
+  const qLen = (state.queue && state.queue.length) || 0;
+  queueBadge.textContent = qLen;
+  queueCountTitle.textContent = qLen;
+  if (state.queue) updateQueueUI(state.queue);
+
+  // 3. Playback info
+  if (state.video_id) {
+    const title = state.title || state.video_id;
+    const thumb = safeThumbUrl(state.thumb, state.video_id);
+    npTitle.textContent = title;
+    miniTitle.textContent = title;
+    if (npThumb.getAttribute('src') !== thumb) npThumb.src = thumb;
+    if (npArt.getAttribute('src') !== thumb) npArt.src = thumb;
+
+    const live = !!state.is_live;
+    setLiveUI(live);
+    const cur = state.current_time || 0;
+    const dur = live ? 0 : (state.duration || 0);
+    npStateText.textContent = state.playing ? 'Playing on TV' : 'Paused on TV';
+    miniFill.style.width = dur > 0 ? Math.min(100, (cur / dur) * 100) + '%' : '0%';
+
+    // Timeline seek slider (only if user is not dragging it right now)
+    if (!isScrubbing && !live) {
+      seekSlider.max = Math.floor(dur);
+      seekSlider.value = Math.floor(cur);
+      setSliderFill(seekSlider);
+      lblCurTime.textContent = fmtTime(cur);
+      lblDurTime.textContent = fmtTime(dur);
+    }
+
+    setPlayIcons(!!state.playing);
+
+    // Volume slider sync
+    if (!isAdjustingVol) {
+      const vPct = Math.round((state.volume !== undefined ? state.volume : 1) * 100);
+      volSlider.value = vPct;
+      setSliderFill(volSlider);
+      setIcon($('vol-svg'), volIconId(vPct));
+      if (vPct > 0) lastVol = vPct;
+    }
+
+    // Quality selector sync
+    syncQualitiesDropdown(state.qualities || [], state.quality);
+
+    // Speed selector sync
+    if (state.speed !== undefined) {
+      selSpeed.value = String(state.speed);
+    }
+
+    // Codec selector sync
+    {
+      const codec = ['auto', 'av1', 'vp9', 'h264'].includes(state.codec) ? state.codec : 'auto';
+      selCodec.value = codec;
+      $('val-codec').textContent = fmtCodecLabel(codec);
+      $('pill-codec').classList.toggle('active', codec !== 'auto');
+      selCodec.disabled = live;
+      $('pill-codec').style.display = live ? 'none' : '';
+    }
+
+    // Max FPS selector sync
+    {
+      const fpsVal = (state.max_fps === 30) ? '30' : '60';
+      selMaxFps.value = fpsVal;
+      $('val-maxfps').textContent = fpsVal;
+      $('pill-maxfps').classList.toggle('active', fpsVal === '30');
+      selMaxFps.disabled = live;
+      $('pill-maxfps').style.display = live ? 'none' : '';
+    }
+
+    // Mode toggle sync
+    const mode = live ? 'HLS' : (state.mode || 'dash').toUpperCase();
+    btnModeToggle.textContent = mode;
+    btnModeToggle.classList.toggle('active', mode === 'REMUX');
+    $('meta-mode').textContent = mode;
+  } else {
+    // Idle state
+    setLiveUI(false);
+    npTitle.textContent = state.tv_online ? 'Ready on TV' : 'TV Offline';
+    miniTitle.textContent = state.tv_online ? 'Ready on TV' : 'TV Offline';
+    npStateText.textContent = state.tv_online ? 'Select a video to play' : 'Waiting for TV…';
+    miniFill.style.width = '0%';
+    setPlayIcons(false);
+    const codec = ['auto', 'av1', 'vp9', 'h264'].includes(state.codec) ? state.codec : 'auto';
+    selCodec.value = codec;
+    $('val-codec').textContent = fmtCodecLabel(codec);
+    $('pill-codec').classList.toggle('active', codec !== 'auto');
+    selCodec.disabled = false;
+    $('pill-codec').style.display = '';
+    const fpsVal = (state.max_fps === 30) ? '30' : '60';
+    selMaxFps.value = fpsVal;
+    $('val-maxfps').textContent = fpsVal;
+    $('pill-maxfps').classList.toggle('active', fpsVal === '30');
+    selMaxFps.disabled = false;
+    $('pill-maxfps').style.display = '';
+    if (!isScrubbing) {
+      seekSlider.value = 0;
+      setSliderFill(seekSlider);
+      lblCurTime.textContent = '0:00';
+      lblDurTime.textContent = '0:00';
+    }
+  }
+  renderTvDiagnostics(state.client_caps);
+  updatePills();
+}
+
+function updatePills() {
+  const q = selQuality.value;
+  const sp = parseFloat(selSpeed.value) || 1;
+  $('val-quality').textContent = q ? q + 'p' : 'Auto';
+  $('val-speed').textContent = sp + '×';
+  $('pill-quality').classList.toggle('active', !!q);
+  $('pill-speed').classList.toggle('active', sp !== 1);
+  $('meta-quality').textContent = q ? q + 'p' : 'Auto';
+  $('meta-speed').textContent = sp.toFixed(sp % 1 === 0 || (sp * 10) % 1 === 0 ? 1 : 2) + 'x';
+}
+
+/* ─────────────────────────── Quality Dropdown ──────────────────── */
+let lastQualitiesJson = '';
+function syncQualitiesDropdown(qualities, currentQuality) {
+  const jsonStr = JSON.stringify(qualities);
+  if (jsonStr !== lastQualitiesJson) {
+    lastQualitiesJson = jsonStr;
+    selQuality.innerHTML = '<option value="">Auto</option>';
+    qualities.forEach(h => {
+      const opt = document.createElement('option');
+      opt.value = String(h);
+      opt.textContent = `${h}p`;
+      selQuality.appendChild(opt);
+    });
+  }
+  selQuality.value = currentQuality === null || currentQuality === undefined ? '' : String(currentQuality);
+}
+
+/* ─────────────────────────── Queue UI ──────────────────────────── */
+let lastQueueJson = '';
+function updateQueueUI(queue) {
+  const json = JSON.stringify(queue || []);
+  if (json === lastQueueJson) return;
+  lastQueueJson = json;
+
+  if (!queue || !queue.length) {
+    queueListEl.innerHTML = '';
+    queueListEl.classList.remove('has-items');
+    queueEmptyEl.style.display = 'flex';
+    queueBadge.textContent = '0';
+    queueCountTitle.textContent = '0';
+    return;
+  }
+  queueEmptyEl.style.display = 'none';
+  queueListEl.classList.add('has-items');
+  queueBadge.textContent = queue.length;
+  queueCountTitle.textContent = queue.length;
+
+  queueListEl.innerHTML = '';
+  queue.forEach((item, idx) => {
+    const row = document.createElement('div');
+    row.className = 'queue-item';
+    const safeThumb = safeThumbUrl(item.thumb, item.id);
+    row.innerHTML = `
+      <div class="card-thumb-wrap"><img src="${escHtml(safeThumb)}" alt="" loading="lazy"></div>
+      <div class="queue-item-info">
+        <div class="queue-item-title">${escHtml(item.title || item.id)}</div>
+      </div>
+      <button class="icon-btn btn-q-remove" title="Remove" aria-label="Remove">${svgIcon('i-close')}</button>
+    `;
+
+    // Tap row: Play Now from Queue
+    row.addEventListener('click', async () => {
+      await sendCmd({ type: 'play', id: item.id, title: item.title, thumb: item.thumb });
+      await sendQueueAction('remove', { index: idx });
+      showToast('Playing on TV');
+    });
+
+    // Remove from Queue
+    row.querySelector('.btn-q-remove').addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await sendQueueAction('remove', { index: idx });
+      showToast('Removed from queue');
+    });
+
+    queueListEl.appendChild(row);
+  });
+}
+
+/* ─────────────────────────── Search, Suggest & Paste ───────────── */
+function hideSuggest() {
+  clearTimeout(suggestTimer);
+  suggestTimer = null;
+  if (suggestAbort) { try { suggestAbort.abort(); } catch (e) {} suggestAbort = null; }
+  suggestDropdown.hidden = true;
+  suggestDropdown.innerHTML = '';
+}
+
+function renderSuggestDropdown(suggestions, expectedQuery) {
+  if (qInput.value.trim() !== expectedQuery) return;
+  const list = Array.isArray(suggestions) ? suggestions.slice(0, 8) : [];
+  if (!list.length) { hideSuggest(); return; }
+  suggestDropdown.innerHTML = '';
+  list.forEach(text => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'suggest-item';
+    btn.innerHTML = `${svgIcon('i-search')}<span>${escHtml(text)}</span>`;
+    btn.addEventListener('click', () => {
+      qInput.value = text;
+      btnClearInput.classList.add('show');
+      hideSuggest();
+      handleSearchOrPaste();
+    });
+    suggestDropdown.appendChild(btn);
+  });
+  suggestDropdown.hidden = false;
+}
+
+async function fetchSuggest(query) {
+  if (suggestAbort) { try { suggestAbort.abort(); } catch (e) {} }
+  suggestAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  try {
+    const res = await fetch(
+      API + `/api/suggest?q=${encodeURIComponent(query)}`,
+      suggestAbort ? { signal: suggestAbort.signal } : undefined
+    );
+    if (!res.ok) return;
+    const data = await res.json();
+    renderSuggestDropdown(data && data.suggestions, query);
+  } catch (e) {}
+}
+
+async function handleSearchOrPaste() {
+  const val = qInput.value.trim();
+  if (!val) return;
+  hideSuggest();
+  showTab('search');
+  qInput.blur();
+
+  // Case 1: Pasted YouTube URL → Play immediately on TV
+  if (isYouTubeUrl(val)) {
+    showToast('Playing on TV');
+    await sendCmd({ type: 'play', url: val, id: val });
+    qInput.value = '';
+    btnClearInput.classList.remove('show');
+    return;
+  }
+
+  // Case 2: Regular search query
+  resultsStatus.className = 'status-msg loading';
+  resultsStatus.innerHTML = '<span class="spinner"></span><span>Searching…</span>';
+  resultsList.innerHTML = '';
+
+  try {
+    const res = await fetch(API + `/api/search?q=${encodeURIComponent(val)}`);
+    if (!res.ok) throw new Error('Search failed');
+    const items = await res.json();
+    resultsStatus.className = 'status-msg';
+    if (!items || !items.length) {
+      resultsStatus.textContent = 'No videos found.';
+      return;
+    }
+    resultsStatus.textContent = '';
+    renderSearchResults(items);
+  } catch(e) {
+    resultsStatus.className = 'status-msg';
+    resultsStatus.textContent = 'Search error: ' + e.message;
+  }
+}
+
+async function toggleWatchLater(item, btnEl) {
+  if (!item || !item.id) return;
+  const thumb = item.thumb || `https://i.ytimg.com/vi/${item.id}/mqdefault.jpg`;
+  try {
+    const res = await fetch(API + '/api/watch_later', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'toggle',
+        id: item.id,
+        title: item.title || item.id,
+        channel: item.channel || '',
+        thumb,
+        duration: parseDurSec(item.duration)
+      })
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (data.in_watch_later) wlIds.add(item.id);
+    else wlIds.delete(item.id);
+    if (btnEl) btnEl.classList.toggle('in-wl', !!data.in_watch_later);
+    showToast(data.in_watch_later ? 'Saved to Watch Later' : 'Removed from Watch Later');
+    if (activeTab === 'wl') loadWatchLater();
+  } catch (e) {
+    showToast('Watch Later update failed');
+  }
+}
+
+function renderVideoList(container, items, opts = {}) {
+  container.innerHTML = '';
+  const showResume = !!opts.showResume;
+  const removeKind = opts.removeKind || '';
+  const showPlayNext = opts.showPlayNext !== false;
+  const showWlBtn = opts.showWlBtn !== false;
+
+  items.forEach(item => {
+    const thumb = safeThumbUrl(item.thumb, item.id);
+    const durSec = parseDurSec(item.duration);
+    const durLabel = (typeof item.duration === 'string' && item.duration.includes(':'))
+      ? item.duration
+      : (durSec > 0 ? fmtTime(durSec) : '');
+    const posSec = Number(item.position_sec || 0);
+    const hasResume = showResume && posSec >= 5;
+    const progPct = (hasResume && durSec > 0) ? Math.min(100, Math.round((posSec / durSec) * 100)) : 0;
+    const inWl = wlIds.has(item.id);
+
+    const card = document.createElement('div');
+    card.className = 'video-card';
+    card.innerHTML = `
+      <div class="card-thumb-wrap">
+        <img src="${escHtml(thumb)}" alt="" loading="lazy">
+        ${hasResume ? `<span class="card-resume">Resume ${escHtml(fmtTime(posSec))}</span>` : ''}
+        ${item.is_live ? '<span class="live-badge">LIVE</span>' : durLabel ? `<span class="card-dur">${escHtml(durLabel)}</span>` : ''}
+        ${progPct > 0 ? `<div class="card-prog"><span style="width:${progPct}%"></span></div>` : ''}
+      </div>
+      <div class="card-info">
+        <div class="card-title">${escHtml(item.title || item.id)}</div>
+        <div class="card-channel">${escHtml(item.channel || '')}</div>
+      </div>
+      <div class="card-actions">
+        <button class="icon-btn btn-add-queue" title="Add to Queue" aria-label="Add to Queue">${svgIcon('i-plus')}</button>
+        ${showPlayNext ? `<button class="icon-btn btn-play-next" title="Play Next" aria-label="Play Next">${svgIcon('i-playnext')}</button>` : ''}
+        ${showWlBtn ? `<button class="icon-btn btn-wl ${inWl ? 'in-wl' : ''}" title="Watch Later" aria-label="Watch Later">${svgIcon('i-clock')}</button>` : ''}
+        ${removeKind ? `<button class="icon-btn btn-remove-item" title="Remove" aria-label="Remove">${svgIcon('i-trash')}</button>` : ''}
+      </div>
+    `;
+    const qItem = { id: item.id, title: item.title || item.id, thumb };
+
+    card.addEventListener('click', async () => {
+      await sendCmd({ type: 'play', id: item.id, title: item.title || item.id, thumb });
+      showToast('Playing on TV');
+    });
+
+    card.querySelector('.btn-add-queue').addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await sendQueueAction('add', { item: qItem });
+      showToast('Added to queue');
+    });
+
+    const btnNext = card.querySelector('.btn-play-next');
+    if (btnNext) {
+      btnNext.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await sendQueueAction('play_next', { item: qItem });
+        showToast('Playing next');
+      });
+    }
+
+    const btnWl = card.querySelector('.btn-wl');
+    if (btnWl) {
+      btnWl.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await toggleWatchLater(item, btnWl);
+      });
+    }
+
+    const btnRm = card.querySelector('.btn-remove-item');
+    if (btnRm) {
+      btnRm.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (removeKind === 'history') await removeHistoryItem(item.id);
+        else if (removeKind === 'wl') await removeWatchLaterItem(item.id);
+      });
+    }
+
+    container.appendChild(card);
+  });
+}
+
+function renderSearchResults(items) {
+  renderVideoList(resultsList, items);
+}
+
+/* ─────────────────────────── Account, History, WL, RSS, System ─── */
+async function initAccount() {
+  try {
+    const res = await fetch(API + '/api/account');
+    if (res.ok) {
+      const data = await res.json();
+      accountEnabled = !!(data && data.enabled);
+      tabForYou.hidden = !accountEnabled;
+    }
+  } catch (e) {}
+  try {
+    const wlRes = await fetch(API + '/api/watch_later');
+    if (wlRes.ok) {
+      const wlData = await wlRes.json();
+      wlIds.clear();
+      (wlData.items || []).forEach(it => { if (it && it.id) wlIds.add(it.id); });
+    }
+  } catch (e) {}
+}
+
+async function loadHistory() {
+  historyStatus.className = 'status-msg loading';
+  historyStatus.innerHTML = '<span class="spinner"></span><span>Loading history…</span>';
+  try {
+    const res = await fetch(API + '/api/history?limit=100');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const items = data.items || [];
+    historyStatus.className = 'status-msg';
+    if (!items.length) {
+      historyList.innerHTML = '';
+      historyStatus.textContent = 'No watch history yet.';
+      return;
+    }
+    historyStatus.textContent = '';
+    renderVideoList(historyList, items, { showResume: true, removeKind: 'history', showPlayNext: false });
+  } catch (e) {
+    historyStatus.className = 'status-msg';
+    historyStatus.textContent = 'Failed to load history: ' + e.message;
+  }
+}
+
+async function removeHistoryItem(id) {
+  try {
+    const res = await fetch(API + '/api/history/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id })
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    showToast('Removed from history');
+    loadHistory();
+  } catch (e) {
+    showToast('Remove failed');
+  }
+}
+
+function disarmClearHistory() {
+  clearHistArmed = false;
+  clearTimeout(clearHistTimer);
+  btnHistClear.classList.remove('armed');
+  btnHistClear.textContent = 'Clear History';
+}
+
+async function loadWatchLater() {
+  wlStatus.className = 'status-msg loading';
+  wlStatus.innerHTML = '<span class="spinner"></span><span>Loading Watch Later…</span>';
+  try {
+    const res = await fetch(API + '/api/watch_later');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const items = data.items || [];
+    wlIds.clear();
+    items.forEach(it => { if (it && it.id) wlIds.add(it.id); });
+    wlStatus.className = 'status-msg';
+    if (!items.length) {
+      wlList.innerHTML = '';
+      wlStatus.textContent = 'Watch Later is empty.';
+      return;
+    }
+    wlStatus.textContent = '';
+    renderVideoList(wlList, items, { removeKind: 'wl', showWlBtn: false });
+  } catch (e) {
+    wlStatus.className = 'status-msg';
+    wlStatus.textContent = 'Failed to load Watch Later: ' + e.message;
+  }
+}
+
+async function removeWatchLaterItem(id) {
+  try {
+    const res = await fetch(API + '/api/watch_later', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'remove', id })
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    wlIds.delete(id);
+    showToast('Removed from Watch Later');
+    loadWatchLater();
+  } catch (e) {
+    showToast('Remove failed');
+  }
+}
+
+async function loadRssFeed(refresh) {
+  if (!rssList.children.length) {
+    rssStatus.className = 'status-msg loading';
+    rssStatus.innerHTML = '<span class="spinner"></span><span>Loading RSS feed…</span>';
+  }
+  try {
+    const res = await fetch(API + `/api/rss/feed?max=60&refresh=${refresh ? 1 : 0}`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    rssChCount.textContent = String(data.channel_count || 0);
+    if (data.circuit_open) {
+      rssCircuitWarn.hidden = false;
+      rssCircuitWarn.textContent = `YouTube RSS rate-limit circuit open. Retrying in ${fmtRelativeSec(data.circuit_retry_in_s || 0)}. Showing cached videos.`;
+    } else {
+      rssCircuitWarn.hidden = true;
+    }
+    const items = data.items || [];
+    rssStatus.className = 'status-msg';
+    if (!items.length) {
+      rssList.innerHTML = '';
+      rssStatus.textContent = (data.channel_count || 0)
+        ? (data.refreshing ? 'Fetching RSS videos in background… Tap Refresh shortly.' : 'No videos cached yet.')
+        : 'No RSS channels yet. Open "Manage Channels & Import" above.';
+      return;
+    }
+    rssStatus.textContent = '';
+    renderVideoList(rssList, items);
+  } catch (e) {
+    rssStatus.className = 'status-msg';
+    rssStatus.textContent = 'RSS error: ' + e.message;
+  }
+}
+
+async function loadRssChannels() {
+  try {
+    const res = await fetch(API + '/api/rss/channels');
+    if (!res.ok) return;
+    const data = await res.json();
+    const channels = data.channels || [];
+    rssChCount.textContent = String(data.count !== undefined ? data.count : channels.length);
+    rssChannelsList.innerHTML = '';
+    if (!channels.length) {
+      rssChannelsList.innerHTML = '<div class="panel-sub">No subscribed RSS channels.</div>';
+      return;
+    }
+    channels.forEach(ch => {
+      const row = document.createElement('div');
+      row.className = 'ch-row';
+      row.innerHTML = `
+        <div class="ch-meta">
+          <div class="ch-name">${escHtml(ch.title || ch.channel_id)}</div>
+          <div class="ch-id">${escHtml(ch.channel_id)}</div>
+        </div>
+        <button class="icon-btn btn-ch-del" title="Unsubscribe" aria-label="Remove channel">${svgIcon('i-trash')}</button>
+      `;
+      row.querySelector('.btn-ch-del').addEventListener('click', async () => {
+        try {
+          const r = await fetch(API + '/api/rss/channels', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'remove', channel_id: ch.channel_id })
+          });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          showToast('Channel removed');
+          loadRssChannels();
+          loadRssFeed(false);
+        } catch (e) {
+          showToast('Remove failed');
+        }
+      });
+      rssChannelsList.appendChild(row);
+    });
+  } catch (e) {}
+}
+
+async function addSingleRssChannel() {
+  const raw = rssAddInput.value.trim();
+  if (!raw) return;
+  btnRssAdd.disabled = true;
+  showBoxMsg(rssImportMsg, 'Resolving channel…', '');
+  try {
+    const res = await fetch(API + '/api/rss/channels', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'add', input: raw })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
+    rssAddInput.value = '';
+    showBoxMsg(rssImportMsg, `Added ${data.title || data.channel_id}`, 'ok');
+    loadRssChannels();
+    loadRssFeed(false);
+  } catch (e) {
+    showBoxMsg(rssImportMsg, 'Add failed: ' + e.message, 'err');
+  } finally {
+    btnRssAdd.disabled = false;
+  }
+}
+
+async function importRssContent(content) {
+  const text = String(content || '').trim();
+  if (!text) {
+    showBoxMsg(rssImportMsg, 'Select a file or paste OPML/CSV content first.', 'err');
+    return;
+  }
+  btnRssImport.disabled = true;
+  showBoxMsg(rssImportMsg, 'Importing subscriptions…', '');
+  try {
+    const res = await fetch(API + '/api/rss/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: text })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+    showBoxMsg(
+      rssImportMsg,
+      `Added: ${data.added}, Skipped: ${data.skipped}, Malformed: ${data.malformed}, Total: ${data.total}`,
+      'ok'
+    );
+    loadRssChannels();
+    loadRssFeed(false);
+  } catch (e) {
+    showBoxMsg(rssImportMsg, 'Import failed: ' + e.message, 'err');
+  } finally {
+    btnRssImport.disabled = false;
+  }
+}
+
+async function loadAuthStatus() {
+  try {
+    const res = await fetch(API + '/api/auth/status');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    accountEnabled = !!d.enabled;
+    tabForYou.hidden = !accountEnabled;
+    authSource.textContent = d.source || 'none';
+    authLabel.textContent = d.label || 'Anonymous';
+    authAge.textContent = d.cookie_age_s !== null && d.cookie_age_s !== undefined ? fmtRelativeSec(d.cookie_age_s) : '—';
+    authExpiry.textContent = d.expires_in_s !== null && d.expires_in_s !== undefined ? fmtRelativeSec(d.expires_in_s) : '—';
+    authFails.textContent = String(d.auth_fail_count || 0);
+    authRss.textContent = `${d.rss_channels || 0}${d.rss_circuit_open ? ' (circuit open)' : ''}`;
+    if (d.last_error) {
+      authLastErr.hidden = false;
+      authLastErr.textContent = 'Last error: ' + d.last_error;
+    } else {
+      authLastErr.hidden = true;
+    }
+  } catch (e) {
+    authSource.textContent = 'error';
+  }
+}
+
+async function uploadCookies(rawText) {
+  const txt = String(rawText || '').trim();
+  if (!txt) {
+    showBoxMsg(cookiesMsg, 'Choose a cookies.txt file or paste cookie text first.', 'err');
+    return;
+  }
+  btnCookiesUpload.disabled = true;
+  showBoxMsg(cookiesMsg, 'Testing cookies…', '');
+  try {
+    const res = await fetch(API + '/api/cookies', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cookies_txt: txt })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
+    const expStr = data.earliest_expiry ? new Date(data.earliest_expiry * 1000).toLocaleDateString() : 'session';
+    showBoxMsg(cookiesMsg, `Active! ${data.cookie_count} cookies saved (earliest expiry: ${expStr}).`, 'ok');
+    cookiesText.value = '';
+    loadAuthStatus();
+  } catch (e) {
+    showBoxMsg(cookiesMsg, 'Cookie test failed: ' + e.message, 'err');
+  } finally {
+    btnCookiesUpload.disabled = false;
+  }
+}
+
+function disarmClearCookies() {
+  clearCookiesArmed = false;
+  clearTimeout(clearCookiesTimer);
+  btnCookiesClear.classList.remove('armed');
+  btnCookiesClear.textContent = 'Clear Managed Cookies';
+}
+
+function renderTvDiagnostics(caps) {
+  const nextKey = (caps && typeof caps === 'object') ? JSON.stringify(caps) : '';
+  if (nextKey === lastDiagKey) return;
+  lastDiagKey = nextKey;
+  if (!caps || typeof caps !== 'object') {
+    lastDiagJson = '';
+    diagSummary.textContent = 'No TV telemetry received yet (open /tv on TV).';
+    diagGrid.hidden = true;
+    diagMse.innerHTML = '';
+    diagJsErr.hidden = true;
+    return;
+  }
+  lastDiagJson = JSON.stringify(caps, null, 2);
+  const ua = caps.user_agent || caps.ua || '—';
+  diagSummary.textContent = ua;
+  diagGrid.hidden = false;
+  diagGrid.innerHTML = `
+    <div class="kv-box"><div class="kv-k">Screen / DPR</div><div class="kv-v">${escHtml(caps.screen || '—')} @ ${escHtml(caps.dpr ?? 1)}×</div></div>
+    <div class="kv-box"><div class="kv-k">Engine Mode</div><div class="kv-v">${caps.is_legacy_tv ? 'Legacy TV' : 'Modern'}</div></div>
+    <div class="kv-box"><div class="kv-k">dash.js</div><div class="kv-v">${caps.dash_loaded ? 'Loaded' : 'Missing'}</div></div>
+    <div class="kv-box"><div class="kv-k">hls.js / MSE</div><div class="kv-v">${caps.hls_loaded ? 'HLS OK' : 'No HLS'} · ${caps.has_mse ? 'MSE' : 'No MSE'}</div></div>
+  `;
+  const mse = caps.mse && typeof caps.mse === 'object' ? caps.mse : {};
+  const keys = ['av01', 'vp09', 'vp9', 'avc1', 'mp4a', 'opus'];
+  diagMse.innerHTML = keys.map(k => {
+    const ok = !!mse[k];
+    return `<span class="cap-chip ${ok ? 'ok' : 'no'}">${escHtml(k)}: ${ok ? 'YES' : 'NO'}</span>`;
+  }).join('');
+  if (caps.last_js_error) {
+    diagJsErr.hidden = false;
+    diagJsErr.textContent = 'Last TV JS error: ' + caps.last_js_error;
+  } else {
+    diagJsErr.hidden = true;
+  }
+}
+
+/* ─────────────────────────── For You Feed ──────────────────────── */
+
+function renderFeedData(data) {
+  const items = Array.isArray(data.items) ? data.items : [];
+  const err = data.error ? String(data.error) : '';
+  feedError.textContent = err;
+  feedError.hidden = !err;
+  feedStatus.className = 'status-msg';
+  if (items.length) {
+    feedStatus.textContent = '';
+    renderVideoList(feedList, items);
+  } else {
+    feedList.innerHTML = '';
+    feedStatus.textContent = err ? '' : 'No videos available.';
+  }
+}
+
+async function loadFeed(type, refresh) {
+  const seq = ++feedRequestSeq;
+  feedLoading = true;
+  btnFeedRefresh.classList.add('spinning');
+  feedError.hidden = true;
+  feedError.textContent = '';
+  if (!feedList.children.length) {
+    feedStatus.className = 'status-msg loading';
+    feedStatus.innerHTML = '<span class="spinner"></span><span>Loading…</span>';
+  }
+  try {
+    const res = await fetch(API + `/api/feed?type=${encodeURIComponent(type)}&refresh=${refresh ? 1 : 0}`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (seq !== feedRequestSeq) return;
+    if (data && data.enabled === false) {
+      accountEnabled = false;
+      tabForYou.hidden = true;
+      if (activeTab === 'foryou') showTab('search');
+      return;
+    }
+    if (data && !data.error && Array.isArray(data.items)) {
+      feedCache[type] = data;
+    }
+    if (type === feedType) renderFeedData(data || {});
+  } catch(e) {
+    if (seq !== feedRequestSeq) return;
+    if (type === feedType) {
+      feedStatus.className = 'status-msg';
+      feedStatus.textContent = '';
+      feedError.textContent = 'Could not load feed: ' + e.message;
+      feedError.hidden = false;
+    }
+  } finally {
+    if (seq === feedRequestSeq) {
+      feedLoading = false;
+      btnFeedRefresh.classList.remove('spinning');
+    }
+  }
+}
+
+function setFeedType(type) {
+  const next = type === 'subs' ? 'subs' : 'rec';
+  if (next === feedType && (feedCache[next] || feedLoading)) return;
+  feedType = next;
+  pillFeedRec.classList.toggle('active', feedType === 'rec');
+  pillFeedSubs.classList.toggle('active', feedType === 'subs');
+  if (feedCache[feedType]) {
+    renderFeedData(feedCache[feedType]);
+  } else {
+    feedList.innerHTML = '';
+    loadFeed(feedType, false);
+  }
+}
+
+/* ─────────────────────────── Event Listeners ───────────────────── */
+
+// Search input events & 250ms debounced Google Suggest
+btnSearch.addEventListener('click', handleSearchOrPaste);
+qInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') handleSearchOrPaste();
+  else if (e.key === 'Escape') hideSuggest();
+});
+qInput.addEventListener('input', () => {
+  const val = qInput.value.trim();
+  btnClearInput.classList.toggle('show', !!qInput.value);
+  clearTimeout(suggestTimer);
+  if (val.length < 2 || isYouTubeUrl(val)) {
+    hideSuggest();
+    return;
+  }
+  suggestTimer = setTimeout(() => fetchSuggest(val), 250);
+});
+btnClearInput.addEventListener('click', () => {
+  qInput.value = '';
+  btnClearInput.classList.remove('show');
+  hideSuggest();
+  qInput.focus();
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest('.search-wrap')) hideSuggest();
+});
+
+// Auto-detect paste in search input
+qInput.addEventListener('paste', () => {
+  setTimeout(() => {
+    btnClearInput.classList.toggle('show', !!qInput.value);
+    if (isYouTubeUrl(qInput.value.trim())) {
+      hideSuggest();
+      handleSearchOrPaste();
+    }
+  }, 100);
+});
+
+// Tabs
+tabSearch.addEventListener('click', () => showTab('search'));
+tabForYou.addEventListener('click', () => showTab('foryou'));
+btnQueueToggle.addEventListener('click', () => showTab('queue'));
+tabHistory.addEventListener('click', () => showTab('history'));
+tabWl.addEventListener('click', () => showTab('wl'));
+tabRss.addEventListener('click', () => showTab('rss'));
+tabSystem.addEventListener('click', () => showTab('system'));
+pillFeedRec.addEventListener('click', () => setFeedType('rec'));
+pillFeedSubs.addEventListener('click', () => setFeedType('subs'));
+btnFeedRefresh.addEventListener('click', () => loadFeed(feedType, true));
+btnClearQueue.addEventListener('click', async () => {
+  await sendQueueAction('clear');
+  showToast('Queue cleared');
+});
+
+// History & Watch Later controls
+btnHistRefresh.addEventListener('click', loadHistory);
+btnHistClear.addEventListener('click', async () => {
+  if (!clearHistArmed) {
+    clearHistArmed = true;
+    btnHistClear.classList.add('armed');
+    btnHistClear.textContent = 'Confirm Clear';
+    clearTimeout(clearHistTimer);
+    clearHistTimer = setTimeout(disarmClearHistory, 4000);
+    return;
+  }
+  disarmClearHistory();
+  try {
+    const res = await fetch(API + '/api/history/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    showToast('History cleared');
+    loadHistory();
+  } catch (e) {
+    showToast('Clear history failed');
+  }
+});
+btnWlRefresh.addEventListener('click', loadWatchLater);
+
+// RSS controls
+btnRssRefresh.addEventListener('click', () => loadRssFeed(true));
+btnRssManage.addEventListener('click', () => {
+  const open = rssManagePanel.hidden;
+  rssManagePanel.hidden = !open;
+  btnRssManage.classList.toggle('open', open);
+  if (open) loadRssChannels();
+});
+btnRssAdd.addEventListener('click', addSingleRssChannel);
+rssAddInput.addEventListener('keydown', e => { if (e.key === 'Enter') addSingleRssChannel(); });
+btnRssImport.addEventListener('click', () => importRssContent(rssImportText.value));
+rssImportFile.addEventListener('change', async () => {
+  const file = rssImportFile.files && rssImportFile.files[0];
+  if (!file) return;
+  const content = await file.text();
+  rssImportFile.value = '';
+  importRssContent(content);
+});
+
+// System / Auth / Cookies / Diagnostics controls
+btnAuthRefresh.addEventListener('click', loadAuthStatus);
+btnCookiesUpload.addEventListener('click', () => uploadCookies(cookiesText.value));
+cookiesFile.addEventListener('change', async () => {
+  const file = cookiesFile.files && cookiesFile.files[0];
+  if (!file) return;
+  const text = await file.text();
+  cookiesText.value = text;
+  cookiesFile.value = '';
+  uploadCookies(text);
+});
+btnCookiesClear.addEventListener('click', async () => {
+  if (!clearCookiesArmed) {
+    clearCookiesArmed = true;
+    btnCookiesClear.classList.add('armed');
+    btnCookiesClear.textContent = 'Confirm Clear';
+    clearTimeout(clearCookiesTimer);
+    clearCookiesTimer = setTimeout(disarmClearCookies, 4000);
+    return;
+  }
+  disarmClearCookies();
+  try {
+    const res = await fetch(API + '/api/cookies', { method: 'DELETE' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    showBoxMsg(cookiesMsg, 'Managed cookies cleared.', 'ok');
+    loadAuthStatus();
+  } catch (e) {
+    showBoxMsg(cookiesMsg, 'Clear failed: ' + e.message, 'err');
+  }
+});
+btnCopyDiag.addEventListener('click', async () => {
+  if (!lastDiagJson) { showToast('No TV diagnostics yet'); return; }
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(lastDiagJson);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = lastDiagJson;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast('Diagnostics copied');
+  } catch (e) {
+    showToast('Copy failed');
+  }
+});
+
+// Sheet open / close
+$('mini-main').addEventListener('click', openSheet);
+$('btn-collapse').addEventListener('click', closeSheet);
+(function swipeDown() {
+  let y0 = null;
+  npSheet.addEventListener('touchstart', e => {
+    y0 = (npSheet.scrollTop <= 0 && !e.target.closest('input,select,button')) ? e.touches[0].clientY : null;
+  }, { passive: true });
+  npSheet.addEventListener('touchend', e => {
+    if (y0 !== null && e.changedTouches[0].clientY - y0 > 90) closeSheet();
+    y0 = null;
+  }, { passive: true });
+})();
+
+// Playback Control Buttons
+btnPlayPause.addEventListener('click', () => { sendCmd({ type: 'toggle' }); });
+btnMiniPlay.addEventListener('click', () => { sendCmd({ type: 'toggle' }); });
+
+btnRwd.addEventListener('click', () => {
+  sendCmd({ type: 'seek', delta: -10 });
+  showToast('-10s');
+});
+
+btnFwd.addEventListener('click', () => {
+  sendCmd({ type: 'seek', delta: 10 });
+  showToast('+10s');
+});
+
+btnNext.addEventListener('click', () => {
+  sendCmd({ type: 'next' });
+  showToast('Skipping to next…');
+});
+btnMiniNext.addEventListener('click', () => {
+  sendCmd({ type: 'next' });
+  showToast('Skipping to next…');
+});
+
+btnStop.addEventListener('click', () => {
+  sendCmd({ type: 'stop' });
+  showToast('Playback stopped');
+  closeSheet();
+});
+
+// Seek timeline slider (drag lock: polling never overwrites while scrubbing)
+function endScrub() {
+  clearTimeout(scrubTimer);
+  scrubTimer = setTimeout(() => { isScrubbing = false; }, 300);
+}
+seekSlider.addEventListener('pointerdown', () => { isScrubbing = true; clearTimeout(scrubTimer); });
+seekSlider.addEventListener('touchstart', () => { isScrubbing = true; clearTimeout(scrubTimer); }, { passive: true });
+seekSlider.addEventListener('input', () => {
+  isScrubbing = true;
+  clearTimeout(scrubTimer);
+  setSliderFill(seekSlider);
+  lblCurTime.textContent = fmtTime(seekSlider.value);
+});
+seekSlider.addEventListener('change', () => {
+  const targetSec = parseFloat(seekSlider.value);
+  sendCmd({ type: 'seek', time: targetSec });
+  endScrub();
+});
+seekSlider.addEventListener('pointercancel', endScrub);
+
+// Volume slider
+volSlider.addEventListener('pointerdown', () => { isAdjustingVol = true; clearTimeout(volTimer); });
+volSlider.addEventListener('input', () => {
+  isAdjustingVol = true;
+  clearTimeout(volTimer);
+  const pct = parseInt(volSlider.value, 10);
+  setSliderFill(volSlider);
+  setIcon($('vol-svg'), volIconId(pct));
+  if (pct > 0) lastVol = pct;
+});
+volSlider.addEventListener('change', () => {
+  const pct = parseInt(volSlider.value, 10);
+  sendCmd({ type: 'volume', volume: pct / 100 });
+  clearTimeout(volTimer);
+  volTimer = setTimeout(() => { isAdjustingVol = false; }, 300);
+});
+
+// Mute toggle via speaker icon
+volIcon.addEventListener('click', () => {
+  const pct = parseInt(volSlider.value, 10);
+  const next = pct === 0 ? (lastVol || 100) : 0;
+  volSlider.value = next;
+  setSliderFill(volSlider);
+  setIcon($('vol-svg'), volIconId(next));
+  isAdjustingVol = true;
+  clearTimeout(volTimer);
+  sendCmd({ type: 'volume', volume: next / 100 });
+  volTimer = setTimeout(() => { isAdjustingVol = false; }, 600);
+});
+
+// Quality dropdown
+selQuality.addEventListener('change', () => {
+  const val = selQuality.value ? parseInt(selQuality.value, 10) : null;
+  sendCmd({ type: 'quality', quality: val });
+  updatePills();
+  showToast(val ? `Quality: ${val}p` : 'Quality: Auto');
+});
+
+// Speed dropdown
+selSpeed.addEventListener('change', () => {
+  const val = parseFloat(selSpeed.value);
+  sendCmd({ type: 'speed', speed: val });
+  updatePills();
+  showToast(`Speed: ${val}×`);
+});
+
+// Codec selector
+selCodec.addEventListener('change', () => {
+  const val = selCodec.value;
+  sendCmd({ type: 'codec', value: val });
+  $('val-codec').textContent = fmtCodecLabel(val);
+  $('pill-codec').classList.toggle('active', val !== 'auto');
+  showToast('Codec: ' + $('val-codec').textContent);
+});
+
+// Max FPS selector
+selMaxFps.addEventListener('change', () => {
+  const val = Number(selMaxFps.value);
+  sendCmd({ type: 'max_fps', value: val });
+  $('val-maxfps').textContent = String(val);
+  $('pill-maxfps').classList.toggle('active', val === 30);
+  showToast('Max FPS: ' + val + ' fps');
+});
+
+// Player mode toggle
+btnModeToggle.addEventListener('click', () => {
+  const curMode = (tvState && tvState.mode) || 'dash';
+  const newMode = curMode === 'dash' ? 'remux' : 'dash';
+  sendCmd({ type: 'mode', mode: newMode });
+  showToast(`Mode: ${newMode.toUpperCase()}`);
+});
+
+/* ─────────────────────────── Start Polling ─────────────────────── */
+setSliderFill(seekSlider);
+setSliderFill(volSlider);
+showTab('search');
+initAccount();
+pollTvState();
+</script>
+</body>
+</html>

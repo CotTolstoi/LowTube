@@ -1,0 +1,37 @@
+#!/sbin/openrc-run
+# OpenRC service for LowTube_TV (Alpine Linux)
+
+name="lowtube"
+description="LowTube TV Local Proxy & Remote Server"
+
+supervisor="supervise-daemon"
+command="/opt/lowtube/start_tv_server.sh"
+command_user="lowtube:lowtube"
+directory="/opt/lowtube"
+pidfile="/run/lowtube.pid"
+output_log="/var/log/lowtube/lowtube.log"
+error_log="/var/log/lowtube/lowtube.err"
+retry="TERM/15/KILL/5"
+
+export LOWTUBE_PORT="${LOWTUBE_PORT:-8080}"
+export OPENSSL_CONF="/etc/lowtube/openssl.cnf"
+export NODE_OPTIONS="--max-old-space-size=256"
+LOWTUBE_LOG_MAX_BYTES="${LOWTUBE_LOG_MAX_BYTES:-2097152}"
+
+depend() {
+    need net
+    after firewall
+}
+
+start_pre() {
+    checkpath --directory --owner lowtube:lowtube --mode 0755 /var/log/lowtube
+    for lf in "$output_log" "$error_log"; do
+        if [ -f "$lf" ]; then
+            sz=$(wc -c < "$lf" 2>/dev/null || echo 0)
+            if [ "$sz" -gt "$LOWTUBE_LOG_MAX_BYTES" ] 2>/dev/null; then
+                mv -f "$lf" "${lf}.1"
+            fi
+        fi
+        checkpath --file --owner lowtube:lowtube --mode 0644 "$lf"
+    done
+}

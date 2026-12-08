@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.db
+*.db-*
+*.sqlite*
+*cookies*.txt
+*.log
+cache/
+tmp/
+bin/
+bin/*.exe
+*.wgt
+.DS_Store
+Thumbs.db
