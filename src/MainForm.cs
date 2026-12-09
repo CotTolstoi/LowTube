@@ -395,7 +395,7 @@ namespace LowTube {
                     browser=choice.Browser;profile=choice.Profile;Append(L.T("Importing from: {0}",choice.Label));
                 }
                 await SavedSession.CaptureBrowser(browser,profile,ct,true);ct.ThrowIfCancellationRequested();
-                settings.Auth="saved";settings.AuthMedia=true;settings.BrowserName=browser;settings.BrowserProfile=profile;SaveSettings();UpdateAccountLabel();
+                AccountForm.ApplySavedSession(settings,browser,profile);SaveSettings();UpdateAccountLabel();
                 await SyncFeeds(ct);currentTarget=":youtube-subscriptions";page=0;ConfigureChannels(ContentFeeds.Load().Channels);ShowVideos(ContentFeeds.Load().Subscriptions,L.T("YouTube subscriptions"));
             });
         }
@@ -737,6 +737,14 @@ namespace LowTube {
         }
     }
     public sealed class AccountForm : Form {
+        public static void ApplySavedSession(Settings s,string browser,string profile) {
+            s.Auth="saved";
+            if(!String.IsNullOrWhiteSpace(browser)){
+                s.BrowserName=browser;
+                s.BrowserProfile=(profile??"").Trim();
+                if(browser=="firefox")s.FirefoxProfile=s.BrowserProfile;
+            }
+        }
         public AccountForm(Settings s,bool autoConnectOnShow=false,bool showAdvanced=false) {
             Text=L.T("YouTube account — local browser session");Size=new Size(690,680);StartPosition=FormStartPosition.CenterParent;Font=new Font("Segoe UI",9F);FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;
             var outer=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(16)};Controls.Add(outer);
@@ -793,9 +801,8 @@ namespace LowTube {
                     autoStatus.Text=L.T("Importing YouTube session...");
                     await SavedSession.CaptureBrowser(selected.Browser,selected.Profile,capture.Token,true);
                     if(IsDisposed)return;
-                    browser.SelectedItem=selected.Browser;profile.Text=selected.Profile;mode.SelectedIndex=3;media.Checked=true;
-                    s.Auth="saved";s.AuthMedia=true;s.BrowserName=selected.Browser;s.BrowserProfile=selected.Profile;
-                    if(selected.Browser=="firefox")s.FirefoxProfile=selected.Profile;
+                    browser.SelectedItem=selected.Browser;profile.Text=selected.Profile;mode.SelectedIndex=3;
+                    ApplySavedSession(s,selected.Browser,selected.Profile);
                     Backend.ClearMetadataCache();
                     autoStatus.Text=L.T("YouTube session saved. The browser is no longer needed for playback.");
                 }catch(OperationCanceledException){}catch(Exception e){if(!IsDisposed)autoStatus.Text=e.Message;}
@@ -803,11 +810,11 @@ namespace LowTube {
             };
             copySession.Click+=async delegate{
                 autoConnect.Enabled=advancedToggle.Enabled=browser.Enabled=profile.Enabled=profileButtons.Enabled=mode.Enabled=copySession.Enabled=importSession.Enabled=removeSession.Enabled=save.Enabled=false;
-                try{await SavedSession.CaptureBrowser(browser.Text,profile.Text,capture.Token);if(!IsDisposed){mode.SelectedIndex=3;media.Checked=true;s.Auth="saved";s.AuthMedia=true;s.BrowserName=browser.Text;s.BrowserProfile=profile.Text.Trim();MessageBox.Show(this,L.T("YouTube session saved. The browser is no longer needed for playback."));}}
+                try{await SavedSession.CaptureBrowser(browser.Text,profile.Text,capture.Token);if(!IsDisposed){mode.SelectedIndex=3;ApplySavedSession(s,browser.Text,profile.Text);MessageBox.Show(this,L.T("YouTube session saved. The browser is no longer needed for playback."));}}
                 catch(OperationCanceledException){}catch(Exception e){if(!IsDisposed)MessageBox.Show(this,e.Message);}
                 finally{if(!IsDisposed)autoConnect.Enabled=advancedToggle.Enabled=browser.Enabled=profile.Enabled=profileButtons.Enabled=mode.Enabled=copySession.Enabled=importSession.Enabled=removeSession.Enabled=save.Enabled=true;}
             };
-            importSession.Click+=delegate{using(var d=new OpenFileDialog{Filter=L.T("Cookies (*.txt)|*.txt|All files|*.*")})if(d.ShowDialog(this)==DialogResult.OK)try{SavedSession.Import(d.FileName);mode.SelectedIndex=3;media.Checked=true;s.Auth="saved";s.AuthMedia=true;}catch(Exception e){MessageBox.Show(this,e.Message);}};
+            importSession.Click+=delegate{using(var d=new OpenFileDialog{Filter=L.T("Cookies (*.txt)|*.txt|All files|*.*")})if(d.ShowDialog(this)==DialogResult.OK)try{SavedSession.Import(d.FileName);mode.SelectedIndex=3;ApplySavedSession(s,null,null);}catch(Exception e){MessageBox.Show(this,e.Message);}};
             removeSession.Click+=delegate{try{SavedSession.Remove();if(mode.SelectedIndex==3)mode.SelectedIndex=0;}catch(Exception e){MessageBox.Show(this,e.Message);}};
             save.Click+=delegate{
                 if(mode.SelectedIndex==3 && !SavedSession.Exists){MessageBox.Show(this,L.T("Save a YouTube session in Account first."));return;}

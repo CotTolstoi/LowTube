@@ -15,6 +15,7 @@ static class StandaloneTests {
         string[] whitelist = File.ReadAllLines(Path.Combine(root, "scripts", "Standalone-Files.txt"));
         Check(whitelist.Distinct(StringComparer.OrdinalIgnoreCase).Count() == whitelist.Length &&
               whitelist.All(path => File.Exists(Path.Combine(root, path))), "standalone whitelist files exist");
+        Check(whitelist.Contains("LowTube.exe.config"), "standalone whitelist includes LowTube.exe.config");
         string standalone = Path.Combine(Path.GetTempPath(), "LowTube standalone test " + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(standalone);
         try {

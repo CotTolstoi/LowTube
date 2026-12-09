@@ -1,4 +1,5 @@
 LowTube.exe
+LowTube.exe.config
 player/MPV-Copyright.txt
 player/MPV-LICENSE.GPL
 player/OSC-SOURCE.txt

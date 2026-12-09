@@ -311,7 +311,7 @@ namespace LowTube {
                     await loaded.Task;
                 }
                 ct.ThrowIfCancellationRequested();
-                if(!audio && media.AudioUrl.Length>0)await VerifyAudioTrack(trace);
+                if(!audio && media.AudioUrl.Length>0)await VerifyAudioTrack(trace,ct);
                 if(!audio){await FitVideoRounding(session);await SyncMenu(s,false);await FocusWhenReady(generation);}
                 if(generation!=stopGeneration)throw new OperationCanceledException();
             }catch(Exception e){failure=e;}
@@ -445,18 +445,38 @@ namespace LowTube {
             return await connection.Send(command).ConfigureAwait(false);
         }
         public Task SyncMenu(Settings s,bool busy){return Command("script-message","lowtube-menu-state",Json.Serializer().Serialize(new{height=s.Height,h264=s.H264,fps=s.Fps30,language=s.Language,busy=busy}));}
-        async Task VerifyAudioTrack(StartupTrace.Attempt trace){
-            var tracks=await Command("get_property","track-list") as System.Collections.IEnumerable;
-            if(tracks!=null && tracks.Cast<object>().OfType<Dictionary<string,object>>().Any(t=>Json.Str(t,"type")=="audio" && Object.Equals(t.ContainsKey("selected")?t["selected"]:null,true))){
-                if(trace!=null)trace.Event("mpv external audio track selected");
-                return;
+        Task VerifyAudioTrack(StartupTrace.Attempt trace,CancellationToken ct){
+            return VerifyAudioTrackWithRetry(()=>Command("get_property","track-list"),trace,ct);
+        }
+        public static async Task VerifyAudioTrackWithRetry(Func<Task<object>> getTrackList,StartupTrace.Attempt trace,CancellationToken ct,int maxAttempts=4,int delayMs=100){
+            int lastAudioCount=0;bool lastAudioSelected=false;
+            for(int attempt=1;attempt<=maxAttempts;attempt++){
+                ct.ThrowIfCancellationRequested();
+                var tracks=await getTrackList() as System.Collections.IEnumerable;
+                int audioCount=0;bool audioSelected=false;
+                if(tracks!=null){
+                    foreach(var entry in tracks.Cast<object>().OfType<Dictionary<string,object>>()){
+                        if(Json.Str(entry,"type")!="audio")continue;
+                        audioCount++;
+                        if(Object.Equals(entry.ContainsKey("selected")?entry["selected"]:null,true))audioSelected=true;
+                    }
+                }
+                lastAudioCount=audioCount;lastAudioSelected=audioSelected;
+                if(audioSelected){
+                    if(trace!=null)trace.Event("mpv external audio track selected"+(attempt>1?" (attempt "+attempt+")":""));
+                    return;
+                }
+                if(attempt<maxAttempts)await Task.Delay(delayMs,ct).ConfigureAwait(false);
             }
-            if(trace!=null)trace.Event("mpv stream error: missing external audio");
+            if(trace!=null){
+                trace.Event("mpv track-list summary: audio_tracks="+lastAudioCount+"; audio_selected="+(lastAudioSelected?"true":"false")+"; attempts="+maxAttempts);
+                trace.Event("mpv stream error: missing external audio");
+            }
             throw new StreamOpenException("missing external audio");
         }
         async void CompletePreparedOpen(string ticket,bool needsAudio){
             bool opened=true;
-            try{if(needsAudio)await VerifyAudioTrack(null);}
+            try{if(needsAudio)await VerifyAudioTrack(null,CancellationToken.None);}
             catch(Exception){opened=false;}
             if(session!=ticket)return;
             preparedAudioVerified=opened;

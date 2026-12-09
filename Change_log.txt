@@ -33,6 +33,14 @@ guidance is in docs/README_UK.txt and the account documentation.
 - Light-theme enabled and disabled buttons and disabled checkboxes use visible
   fills and 1 px borders (`#F3F5F8` / `#B7BFCB` enabled, `#F7F8FA` / `#D5DBE3`
   / `#5F6670` disabled) with >= 4.5:1 contrast while preserving Dark theme.
+- Release packages now include `LowTube.exe.config` so `.NET 4.8` High-DPI
+  auto-resizing applies in standalone ZIPs.
+- Connecting, importing, or synchronizing a browser session keeps `AuthMedia`
+  opt-in (`false` by default) so public video playback retains the fast guest
+  worker path unless explicitly opted in.
+- External audio verification retries briefly (`up to 4 checks / 300 ms`) with
+  sanitized track-list diagnostics, and `web_embedded` fallback omits
+  `--cookies`.
 
 ## 0.12.4
 - The mpv window follows the video aspect ratio within the last saved normal

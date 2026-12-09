@@ -564,7 +564,10 @@ namespace LowTube {
             return selected;
         }
         List<string> MetadataArguments(bool embedded,bool noJs,string clients){
-            var args=Common(!noJs && settings.AuthMedia,noJs);
+            return BuildMetadataArguments(settings,embedded,noJs,clients,Path.GetDirectoryName(Paths.Tool("ffmpeg")),noJs?null:JavaScriptRuntime.Argument,trace);
+        }
+        public static List<string> BuildMetadataArguments(Settings settings,bool embedded,bool noJs,string clients,string ffmpegDirectory,string javascript,StartupTrace.Attempt trace=null){
+            var args=ExtractorArguments(settings,!noJs && !embedded && settings.AuthMedia,ffmpegDirectory,noJs?null:javascript);
             if(noJs && trace!=null)trace.Event("guest extraction without JavaScript");
             if(trace!=null)args.Add("--verbose");
             if(embedded){
