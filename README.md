@@ -43,6 +43,8 @@ LowTube Android is structured as a single-module (`:app`) Jetpack Compose applic
 Run all commands from the `android/` directory (use `.\gradlew.bat` on Windows):
 
 ```bash
+cd android
+
 # Build debug APK
 ./gradlew :app:assembleDebug
 

@@ -1,8 +1,8 @@
 # LowTube — instructions for coding agents (Android branch)
 
 Read `android/ROADMAP_UK.md`, `android/ANDROID_FEATURE_PARITY_UK.md` and `android/ANDROID_RESOURCE_PROFILE_UK.md` before changes.
-The `android-main` branch is dedicated to the **Android** application in `android/` (Kotlin, Jetpack Compose, AndroidX Media3, SQLite, `minSdk 23`, current snapshot `0.1.137-android-dev`, `versionCode 138`).
-The stable **Windows** WinForms `0.12.3` client lives on the `lowtube-main` branch. **Do not edit Windows `src/` on `android-main`.**
+The `android-main` branch is a clean **Android-only** branch dedicated to the Android application in `android/` (Kotlin, Jetpack Compose, AndroidX Media3, SQLite, `minSdk 23`, current snapshot `0.1.137-android-dev`, `versionCode 138`).
+The **Windows** WinForms client lives separately on the `lowtube-main` branch. Merging `android-main` into `lowtube-main` (or `lowtube-main` into `android-main`) is forbidden.
 
 ## User requirements
 
@@ -16,9 +16,9 @@ The stable **Windows** WinForms `0.12.3` client lives on the `lowtube-main` bran
 
 ## Git workflow
 
-- Follow `GIT_WORKFLOW_UK.md`. Start by checking `git status --short --branch`; preserve any existing local changes.
+- Start by checking `git status --short --branch`; preserve any existing local changes.
 - Use one task branch from `android-main` per Android code or documentation task; merge completed task branches into `android-main` only after review and relevant validation.
-- Clean `origin` (`CotTolstoi/LowTube`) tracks `origin/lowtube-main`, `origin/android-main`, and `origin/experiment/new-ui-0124` (former unrelated branches moved to `LowTube-archive`). Never merge `origin/lowtube-main` or archive release branches into `android-main`, and never overwrite Windows files from this branch.
+- Clean `origin` (`CotTolstoi/LowTube`) tracks `origin/lowtube-main`, `origin/android-main`, and `origin/experiment/new-ui-0124` (former unrelated branches moved to `LowTube-archive`). `android-main` is Android-only: never merge `origin/lowtube-main` or archive release branches into `android-main`, and never merge `android-main` into `lowtube-main`.
 - Stage explicit reviewed paths, not the whole workspace by default. Never commit `.apk`, `.gradle`, `build/`, user data, local diagnostics or secrets into code branches.
 - Do not push changes (`git push`) or modify remote branches without an explicit user request.
 - Use small commits with `<type>: <short description>` messages. Report the commit and validation result when finishing a task.
@@ -32,4 +32,4 @@ The stable **Windows** WinForms `0.12.3` client lives on the `lowtube-main` bran
 - **Strict playback test cap:** launch video playback only when player behavior changed; **never let a video play to completion** — stop well before the end (at most 2 minutes, and within the first few seconds for Shorts/short clips).
 - Keep requested decoder preference separate from verified actual decoder; do not claim GPU/performance improvements without measured evidence (`android/tools/Measure-ResourceUsage.ps1`).
 - Separate build, unit tests, AVD instrumentation and physical device observations in every report.
-- `handoff/ANDROID_*.md` here are pointers only; the authoritative Android docs live in `android/`.
+- Authoritative Android docs live in `android/`, and the project overview is in `README.md`.
