@@ -23,15 +23,19 @@ namespace LowTube {
     if(!File.Exists(output))throw new IOException("Downloaded clip was not created.");
    }finally{if(lease!=null)lease.Dispose();}
   }
-  public static async Task<BenchResult> Run(BenchCase test,string file,int seconds,Action<string> log,CancellationToken ct){
+  public static Task<BenchResult> Run(BenchCase test,string file,int seconds,Action<string> log,CancellationToken ct){
+   return Run(test,file,seconds,3,log,ct);
+  }
+  public static async Task<BenchResult> Run(BenchCase test,string file,int seconds,int warmupSeconds,Action<string> log,CancellationToken ct){
+   int effectiveWarmup=Math.Max(0,warmupSeconds);
    string dir=Path.Combine(Path.GetTempPath(),"LowTube-bench-worker-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
    string input=Path.Combine(dir,"input.json"),output=Path.Combine(dir,"result.json");
-   Json.Save(input,new BenchWorkerInput{Test=new BenchCaseData{Name=test.Name,Options=BenchCheckpoint.Clean(test.Options)},File=file,Output=output,Seconds=seconds});
+   Json.Save(input,new BenchWorkerInput{Test=new BenchCaseData{Name=test.Name,Options=BenchCheckpoint.Clean(test.Options)},File=file,Output=output,Seconds=seconds,WarmupSeconds=effectiveWarmup});
    string remainder="";object outputGate=new object();Action<string> forward=raw=>{lock(outputGate){remainder+=raw;int newline;while((newline=remainder.IndexOf('\n'))>=0){log(remainder.Substring(0,newline).TrimEnd('\r'));remainder=remainder.Substring(newline+1);}}};
    try{
     // A separate process owns mpv. Runner's job object kills the whole worker tree on timeout/cancel,
     // including when WMI, performance counters or IPC inside the worker stop responding.
-    var run=await Runner.Run(typeof(BenchmarkProgram).Assembly.Location,new[]{"--worker",input},ct,seconds+60,false,forward);
+    var run=await Runner.Run(typeof(BenchmarkProgram).Assembly.Location,new[]{"--worker",input},ct,seconds+effectiveWarmup+60,false,forward);
     if(run.Code!=0 || !System.IO.File.Exists(output)){log("WORKER FAILED: "+run.Code);return new BenchResult{Name=test.Name,Status="WORKER_FAILED"};}
     return Json.Load(output,new BenchResult{Name=test.Name,Status="WORKER_RESULT_MISSING"});
    }catch(OperationCanceledException){if(ct.IsCancellationRequested)throw;log("WATCHDOG TIMEOUT: "+test.Name);return new BenchResult{Name=test.Name,Status="WATCHDOG_TIMEOUT"};}
@@ -39,7 +43,11 @@ namespace LowTube {
    catch(Exception e){log("WORKER ERROR: "+Rules.Redact(e.Message));return new BenchResult{Name=test.Name,Status="WORKER_FAILED"};}
    finally{try{Directory.Delete(dir,true);}catch(Exception){}}
   }
-  public static async Task<BenchResult> RunLocal(BenchCase test,string file,int seconds,Action<string> log,CancellationToken ct){
+  public static Task<BenchResult> RunLocal(BenchCase test,string file,int seconds,Action<string> log,CancellationToken ct){
+   return RunLocal(test,file,seconds,3,log,ct);
+  }
+  public static async Task<BenchResult> RunLocal(BenchCase test,string file,int seconds,int warmupSeconds,Action<string> log,CancellationToken ct){
+   int effectiveWarmup=Math.Max(0,warmupSeconds);
    var result=new BenchResult{Name=test.Name};string pipe="lowtube-bench-"+Guid.NewGuid().ToString("N");
    var args=Player.BuildArgs(test.Options,new Media{Title="LowTube benchmark: "+test.Name,VideoUrl=file},false,@"\\.\pipe\"+pipe);
    args.RemoveRange(args.Count-2,2);args.RemoveAll(x=>x.StartsWith("--script=") || x.StartsWith("--script-opts=") || x.StartsWith("--autofit=") || x.StartsWith("--keep-open="));
@@ -58,7 +66,7 @@ namespace LowTube {
       using(var reader=new StreamReader(client,Encoding.UTF8,false,8192,true))
       using(var metrics=new BenchMetrics(p)){
        log("COUNTERS "+metrics.Availability);Task<string> pending=null;double ready=-1,measure=-1,firstPos=0,firstDrop=0,firstDecoderDrop=0;
-       while(watch.Elapsed.TotalSeconds<seconds+35){
+       while(watch.Elapsed.TotalSeconds<seconds+effectiveWarmup+35){
         ct.ThrowIfCancellationRequested();if(p.HasExited){result.Status="PROCESS_EXIT";break;}
         if(pending==null)pending=reader.ReadLineAsync();
         if(await Task.WhenAny(pending,Task.Delay(100,ct))!=pending)continue;
@@ -70,7 +78,7 @@ namespace LowTube {
         if(!Object.Equals(BenchPlan.Get(data,"ready"),true))continue;
         if(ready<0){ready=watch.Elapsed.TotalSeconds;result.ReadySeconds=ready;}
         var resources=metrics.Read(p);
-        if(watch.Elapsed.TotalSeconds-ready<3)continue;
+        if(watch.Elapsed.TotalSeconds-ready<effectiveWarmup)continue;
         if(measure<0){measure=watch.Elapsed.TotalSeconds;firstPos=Rules.Number(data,"time-pos");firstDrop=Rules.Number(data,"frame-drop-count");firstDecoderDrop=Rules.Number(data,"decoder-frame-drop-count");}
         result.Fps=Rules.Number(data,"container-fps");result.Samples++;result.Actual=Json.Str(data,"hwdec-current","unknown");
         double cpu=Rules.Number(resources,"mpv_cpu_percent_machine");result.Cpu+=cpu;result.PeakCpu=Math.Max(result.PeakCpu,cpu);result.Ram=Math.Max(result.Ram,Rules.Number(resources,"mpv_working_set_MiB"));

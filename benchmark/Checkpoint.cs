@@ -6,11 +6,13 @@ using System.Security.Cryptography;
 using System.Text;
 namespace LowTube {
  public sealed class BenchCheckpoint {
-  public int Version=12,Seconds;public string Url="",Report="",Pending="",RuntimeKey="";
+  public int Version=12,Seconds;public string Url="",Report="",Pending="",RuntimeKey="",OptionsFingerprint="";
   public Settings Baseline;public List<string> CompletedFormats=new List<string>();public List<BenchSavedResult> Results=new List<BenchSavedResult>();
   public BenchResult Find(string key){var row=Results.FirstOrDefault(x=>x.Key==key);return row==null?null:row.Value;}
   public void Put(string key,BenchResult value){Results.RemoveAll(x=>x.Key==key);Results.Add(new BenchSavedResult{Key=key,Value=value});}
   public static string Key(string text){using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-","").Substring(0,24);}
+  public static string CheckpointHash(string videoId,BenchOptions options){return Key(videoId+"|"+(options??BenchOptions.FromPreset(BenchPreset.Full)).Fingerprint());}
+  public static string ProgressFileName(string videoId,BenchOptions options){return "progress_"+CheckpointHash(videoId,options)+".json";}
   public static Settings Clean(Settings value){var s=BenchPlan.Clone(value);s.Auth="none";s.AuthMedia=false;s.CookiesFile=s.FirefoxProfile=s.BrowserProfile="";return s;}
   public static string Runtime(){var parts=new List<string>{typeof(Player).Assembly.FullName};foreach(string name in new[]{"mpv","ffmpeg","ffprobe","yt-dlp"}){var file=new FileInfo(Paths.Tool(name));parts.Add(name+":"+file.Length+":"+file.LastWriteTimeUtc.Ticks);}return Key(String.Join("|",parts));}
   public static string VideoId(string url){var uri=new Uri(Rules.YouTubeUrl(url));if(uri.Host=="youtu.be")return uri.AbsolutePath.Trim('/');var m=System.Text.RegularExpressions.Regex.Match(uri.Query,@"(?:\?|&)v=([A-Za-z0-9_-]{11})(?:&|$)");if(m.Success)return m.Groups[1].Value;return Key(url);}
@@ -25,6 +27,6 @@ namespace LowTube {
   }
  }
  public sealed class BenchSavedResult {public string Key;public BenchResult Value;}
- public sealed class BenchWorkerInput {public BenchCaseData Test;public string File,Output;public int Seconds;}
+ public sealed class BenchWorkerInput {public BenchCaseData Test;public string File,Output;public int Seconds;public int WarmupSeconds=3;}
  public sealed class BenchCaseData {public string Name;public Settings Options;}
 }

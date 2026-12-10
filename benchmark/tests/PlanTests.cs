@@ -1,43 +1,221 @@
 using System;
+using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
+using System.Windows.Forms;
 using LowTube;
+
 public static class BenchPlanTests {
- static int checks;static void Check(bool value,string text){if(!value)throw new Exception(text);checks++;Console.WriteLine("PASS "+text);}
- public static void Main(){
-  var original=new Settings{D3D11Flip=true,Equalizer=new EqualizerSettings{Enabled=true}};string before=Json.Serializer().Serialize(original);var cases=BenchPlan.Base(original);
-  Check(cases.Count>=12,"base includes direct/copy/software/automatic modes");
-  Check(Json.Serializer().Serialize(original)==before,"planning never changes user settings");
-  Check(cases.All(c=>!c.Options.Equalizer.Enabled && !c.Options.PlayerOnTop),"consistent EQ and stacking");
-  Check(cases.All(c=>Rules.CompatibleRenderer(c.Options.Decoder,c.Options.Renderer)==c.Options.Renderer),"only compatible direct rendering pairs");
-  foreach(var c in cases)Check(Player.BuildArgs(c.Options,new Media{VideoUrl="clip.mkv"},false,"test").Count>0,"valid arguments: "+c.Name);
-  var advanced=BenchPlan.Advanced(new Settings{Decoder="no",Renderer="opengl"});
-  Check(!advanced.Any(c=>c.Name.Contains("D3D11")),"OpenGL excludes D3D11 tuning");
-  Check(advanced.Select(c=>PlayerTuning.Signature(c.Options)).Distinct().Count()==advanced.Count,"no duplicate advanced profiles");
-  Check(advanced.Any(c=>c.Options.DecodeThreads==0) && advanced.Any(c=>c.Options.DecodeThreads==16),"CPU thread sweep");
-  Check(advanced.Any(c=>c.Options.VideoInterpolation && c.Options.VideoSync=="display-resample"),"interpolation has display synchronization");
-  Check(BenchPlan.Advanced(new Settings{Decoder="d3d11va"}).Any(c=>c.Options.D3D11ZeroCopy),"hardware D3D11 zero copy tested");
-  Check(BenchPlan.Status("dxva2","no").StartsWith("FALLBACK"),"CPU fallback never misreported as hardware");
-  Check(BenchPlan.Status("auto","no")=="AUTO_SOFTWARE","auto reports actual software choice");
-  Check(BenchPlan.Status("no","unknown")=="UNKNOWN","missing property is not fabricated software result");
-  var f=Json.Object("{\"vcodec\":\"avc1\",\"height\":720,\"width\":1280,\"fps\":30,\"acodec\":\"none\",\"url\":\"https://example.com/x\"}");
-  Check(BenchPlan.VideoFormat(f),"valid video format admitted");f["has_drm"]=true;Check(!BenchPlan.VideoFormat(f),"DRM excluded");f["has_drm"]=false;
-  string key=BenchPlan.FormatKey(f);f["fps"]=60;Check(key!=BenchPlan.FormatKey(f),"30 and 60fps not collapsed");f["fps"]=30;f["protocol"]="other";Check(key==BenchPlan.FormatKey(f),"transport variants grouped");
-  var low=Json.Object("{\"vcodec\":\"avc1\",\"width\":640,\"height\":360,\"url\":\"https://example.com/x\",\"format_note\":\"360p\"}");
-  Check(!BenchPlan.EligibleFormat(low),"360p excluded before download");
-  low["width"]=854;low["height"]=480;low["format_note"]="480p";Check(BenchPlan.EligibleFormat(low),"480p included");
-  low["width"]=3840;low["height"]=2160;low["format_note"]="2160p60";Check(BenchPlan.EligibleFormat(low),"4K retained");
-  low["width"]=1120;low["height"]=480;low["format_note"]="360p";Check(!BenchPlan.EligibleFormat(low),"explicit YouTube tier takes precedence");
-  low["width"]=1120;low["height"]=468;low["format_note"]="720p";Check(BenchPlan.EligibleFormat(low),"ultrawide 720p retained below 480 physical pixels");
-  Check(BenchPlan.NormalizeCodec("vp9")==BenchPlan.NormalizeCodec("vp09.00.41.08"),"equivalent 8-bit profile 0 VP9 spelling deduplicates");
-  Check(BenchPlan.NormalizeCodec("vp09.02.41.10")!=BenchPlan.NormalizeCodec("vp9"),"10-bit VP9 stays distinct");
-  var rating=new BenchResult{Samples=11,Fps=60,Elapsed=10,Advance=10,AvSync=0.01,Drops=2};rating.Classify();Check(rating.Valid,"smooth playback is valid");
-  rating.AvSync=1.69;rating.Classify();Check(rating.Status=="AV_DESYNC" && !rating.Valid,"large desync cannot be OK");
-  rating.AvSync=0.01;rating.Drops=127;rating.Classify();Check(rating.Status=="FRAME_DROPS" && rating.DropPercent>20,"many dropped frames cannot be OK");
-  rating.Drops=0;rating.Advance=8.3;rating.Classify();Check(rating.Status=="SLOW_OR_STALLED","83 percent playback speed is not smooth");
-  rating.Advance=10;rating.Fps=0;rating.Classify();Check(!rating.Valid,"missing FPS cannot be verified smooth");
-  var saved=new BenchCheckpoint{Url="8AApd803TUE",Seconds=10,Baseline=BenchCheckpoint.Clean(new Settings{CookiesFile="PRIVATE",Auth="saved",AuthMedia=true})};saved.Pending="case";saved.Put("done",rating);
-  var restored=Json.Serializer().Deserialize<BenchCheckpoint>(Json.Serializer().Serialize(saved));Check(restored.Pending=="case" && restored.Find("done")!=null && restored.Baseline.CookiesFile=="" && !restored.Baseline.AuthMedia,"checkpoint restores results and pending case without credentials");
-  string legacy=Environment.GetEnvironmentVariable("LOWTUBE_TEST_REPORT");if(!String.IsNullOrEmpty(legacy)){saved.ImportLegacy(legacy);Check(saved.CompletedFormats.Count==7,"supplied legacy report imports seven distinct completed groups");saved.ImportLegacy(legacy);Check(saved.CompletedFormats.Count==7,"legacy import is idempotent");}
-  Console.WriteLine("TOTAL "+checks+" benchmark planning checks passed");
+ static int checks;
+ static void Check(bool value, string text) {
+  if (!value) throw new Exception(text);
+  checks++;
+  Console.WriteLine("PASS " + text);
+ }
+
+ static void AssertNoSiblingOverlap(Control container, string context) {
+  var children = new List<Control>();
+  foreach (Control c in container.Controls) {
+   if (c.Visible) children.Add(c);
+  }
+  for (int i = 0; i < children.Count; i++) {
+   for (int j = i + 1; j < children.Count; j++) {
+    Rectangle ra = children[i].Bounds;
+    Rectangle rb = children[j].Bounds;
+    if (ra.IntersectsWith(rb)) {
+     throw new Exception("Control overlap at " + context + " between [" + children[i].GetType().Name + " '" + children[i].Text + "' " + ra + "] and [" + children[j].GetType().Name + " '" + children[j].Text + "' " + rb + "]");
+    }
+   }
+  }
+  foreach (Control c in children) {
+   if (c is Panel || c is GroupBox) {
+    AssertNoSiblingOverlap(c, context);
+   }
+  }
+ }
+
+ [STAThread]
+ public static void Main() {
+  var original = new Settings { D3D11Flip = true, Equalizer = new EqualizerSettings { Enabled = true } };
+  string before = Json.Serializer().Serialize(original);
+  var cases = BenchPlan.Base(original);
+  Check(cases.Count >= 12, "base includes direct/copy/software/automatic modes");
+  Check(Json.Serializer().Serialize(original) == before, "planning never changes user settings");
+  Check(cases.All(c => !c.Options.Equalizer.Enabled && !c.Options.PlayerOnTop), "consistent EQ and stacking");
+  Check(cases.All(c => Rules.CompatibleRenderer(c.Options.Decoder, c.Options.Renderer) == c.Options.Renderer), "only compatible direct rendering pairs");
+  foreach (var c in cases) Check(Player.BuildArgs(c.Options, new Media { VideoUrl = "clip.mkv" }, false, "test").Count > 0, "valid arguments: " + c.Name);
+
+  var advanced = BenchPlan.Advanced(new Settings { Decoder = "no", Renderer = "opengl" });
+  Check(!advanced.Any(c => c.Name.Contains("D3D11")), "OpenGL excludes D3D11 tuning");
+  Check(advanced.Select(c => PlayerTuning.Signature(c.Options)).Distinct().Count() == advanced.Count, "no duplicate advanced profiles");
+  Check(advanced.Any(c => c.Options.DecodeThreads == 0) && advanced.Any(c => c.Options.DecodeThreads == 16), "CPU thread sweep");
+  Check(advanced.Any(c => c.Options.VideoInterpolation && c.Options.VideoSync == "display-resample"), "interpolation has display synchronization");
+  Check(BenchPlan.Advanced(new Settings { Decoder = "d3d11va" }).Any(c => c.Options.D3D11ZeroCopy), "hardware D3D11 zero copy tested");
+
+  Check(BenchPlan.Status("dxva2", "no").StartsWith("FALLBACK"), "CPU fallback never misreported as hardware");
+  Check(BenchPlan.Status("auto", "no") == "AUTO_SOFTWARE", "auto reports actual software choice");
+  Check(BenchPlan.Status("no", "unknown") == "UNKNOWN", "missing property is not fabricated software result");
+
+  var f = Json.Object("{\"vcodec\":\"avc1\",\"height\":720,\"width\":1280,\"fps\":30,\"acodec\":\"none\",\"url\":\"https://example.com/x\"}");
+  Check(BenchPlan.VideoFormat(f), "valid video format admitted");
+  f["has_drm"] = true;
+  Check(!BenchPlan.VideoFormat(f), "DRM excluded");
+  f["has_drm"] = false;
+  string key = BenchPlan.FormatKey(f);
+  f["fps"] = 60;
+  Check(key != BenchPlan.FormatKey(f), "30 and 60fps not collapsed");
+  f["fps"] = 30;
+  f["protocol"] = "other";
+  Check(key == BenchPlan.FormatKey(f), "transport variants grouped");
+
+  var low = Json.Object("{\"vcodec\":\"avc1\",\"width\":640,\"height\":360,\"url\":\"https://example.com/x\",\"format_note\":\"360p\"}");
+  Check(!BenchPlan.EligibleFormat(low), "360p excluded before download");
+  low["width"] = 854; low["height"] = 480; low["format_note"] = "480p";
+  Check(BenchPlan.EligibleFormat(low), "480p included");
+  low["width"] = 3840; low["height"] = 2160; low["format_note"] = "2160p60";
+  Check(BenchPlan.EligibleFormat(low), "4K retained");
+  low["width"] = 1120; low["height"] = 480; low["format_note"] = "360p";
+  Check(!BenchPlan.EligibleFormat(low), "explicit YouTube tier takes precedence");
+  low["width"] = 1120; low["height"] = 468; low["format_note"] = "720p";
+  Check(BenchPlan.EligibleFormat(low), "ultrawide 720p retained below 480 physical pixels");
+
+  Check(BenchPlan.NormalizeCodec("vp9") == BenchPlan.NormalizeCodec("vp09.00.41.08"), "equivalent 8-bit profile 0 VP9 spelling deduplicates");
+  Check(BenchPlan.NormalizeCodec("vp09.02.41.10") != BenchPlan.NormalizeCodec("vp9"), "10-bit VP9 stays distinct");
+
+  var rating = new BenchResult { Samples = 11, Fps = 60, Elapsed = 10, Advance = 10, AvSync = 0.01, Drops = 2 };
+  rating.Classify();
+  Check(rating.Valid, "smooth playback is valid");
+  rating.AvSync = 1.69; rating.Classify();
+  Check(rating.Status == "AV_DESYNC" && !rating.Valid, "large desync cannot be OK");
+  rating.AvSync = 0.01; rating.Drops = 127; rating.Classify();
+  Check(rating.Status == "FRAME_DROPS" && rating.DropPercent > 20, "many dropped frames cannot be OK");
+  rating.Drops = 0; rating.Advance = 8.3; rating.Classify();
+  Check(rating.Status == "SLOW_OR_STALLED", "83 percent playback speed is not smooth");
+  rating.Advance = 10; rating.Fps = 0; rating.Classify();
+  Check(!rating.Valid, "missing FPS cannot be verified smooth");
+
+  var saved = new BenchCheckpoint { Url = "8AApd803TUE", Seconds = 10, Baseline = BenchCheckpoint.Clean(new Settings { CookiesFile = "PRIVATE", Auth = "saved", AuthMedia = true }) };
+  saved.Pending = "case";
+  saved.Put("done", rating);
+  var restored = Json.Serializer().Deserialize<BenchCheckpoint>(Json.Serializer().Serialize(saved));
+  Check(restored.Pending == "case" && restored.Find("done") != null && restored.Baseline.CookiesFile == "" && !restored.Baseline.AuthMedia, "checkpoint restores results and pending case without credentials");
+
+  string legacy = Environment.GetEnvironmentVariable("LOWTUBE_TEST_REPORT");
+  if (!String.IsNullOrEmpty(legacy)) {
+   saved.ImportLegacy(legacy);
+   Check(saved.CompletedFormats.Count == 7, "supplied legacy report imports seven distinct completed groups");
+   saved.ImportLegacy(legacy);
+   Check(saved.CompletedFormats.Count == 7, "legacy import is idempotent");
+  }
+
+  // 1. CLI parser tests
+  var helpRes = BenchCli.Parse(new[] { "--help" });
+  Check(helpRes.ShowHelp && !helpRes.HasError, "CLI --help sets ShowHelp");
+  var shortHelp = BenchCli.Parse(new[] { "-h" });
+  Check(shortHelp.ShowHelp && !shortHelp.HasError, "CLI -h sets ShowHelp");
+
+  var quickCli = BenchCli.Parse(new[] { "--preset", "quick" });
+  Check(!quickCli.HasError && !quickCli.Headless && quickCli.Options.Preset == BenchPreset.Quick && !quickCli.Options.AdvancedSweep && quickCli.Options.Heights.SequenceEqual(new[] { 720, 1080 }), "CLI --preset quick applies Quick preset without headless");
+
+  var explicitCli = BenchCli.Parse(new[] {
+   "--url", "https://www.youtube.com/watch?v=8AApd803TUE",
+   "--url", "https://youtu.be/dQw4w9WgXcQ,https://www.youtube.com/watch?v=8AApd803TUE",
+   "--codecs", "h264,vp9",
+   "--heights", "360,720",
+   "--fps", "30",
+   "--decoders", "no,d3d11va",
+   "--renderers", "d3d11",
+   "--seconds", "25",
+   "--warmup", "5",
+   "--repeats", "2",
+   "--no-advanced",
+   "--no-baseline",
+   "--no-resume"
+  });
+  Check(!explicitCli.HasError && explicitCli.Headless && explicitCli.Options.NoPause, "CLI --url enables Headless and NoPause");
+  Check(explicitCli.Options.Urls.Count == 2, "CLI deduplicates repeated URLs across repeatable/comma flags");
+  Check(explicitCli.Options.Preset == BenchPreset.Custom, "CLI customized flags detect Custom preset");
+  Check(explicitCli.Options.FpsMode == BenchFpsMode.Max30 && explicitCli.Options.Seconds == 25 && explicitCli.Options.WarmupSeconds == 5 && explicitCli.Options.Repeats == 2, "CLI timing and fps flags parsed");
+  Check(!explicitCli.Options.AdvancedSweep && !explicitCli.Options.IncludeBaseline && !explicitCli.Options.Resume, "CLI boolean disable flags parsed");
+
+  Check(BenchCli.Parse(new[] { "--invalid-flag" }).HasError, "CLI rejects unknown flag");
+  Check(BenchCli.Parse(new[] { "--seconds", "9" }).HasError, "CLI rejects out-of-range --seconds < 10");
+  Check(BenchCli.Parse(new[] { "--seconds", "121" }).HasError, "CLI rejects out-of-range --seconds > 120");
+  Check(BenchCli.Parse(new[] { "--warmup", "11" }).HasError, "CLI rejects out-of-range --warmup > 10");
+  Check(BenchCli.Parse(new[] { "--repeats", "4" }).HasError, "CLI rejects out-of-range --repeats > 3");
+  Check(BenchCli.Parse(new[] { "--url", "https://www.youtube.com/playlist?list=PL123" }).HasError, "CLI rejects playlist URL");
+  Check(BenchCli.Parse(new[] { "--decoders", "nvdec", "--renderers", "d3d11", "--no-baseline" }).HasError, "CLI rejects zero compatible decoder/renderer pairs when baseline disabled");
+
+  // 2. Codec & format filtering tests
+  Check(BenchPlan.CodecFamily("avc1.640028") == "h264", "avc1 maps to h264 family");
+  Check(BenchPlan.CodecFamily("vp09.00.41.08") == "vp9", "8-bit vp09 maps to vp9 family");
+  Check(BenchPlan.CodecFamily("vp09.02.41.10") == "vp9", "10-bit vp09 maps to vp9 family");
+  Check(BenchPlan.CodecFamily("av01.0.08M.08") == "av1", "av01 maps to av1 family");
+  Check(BenchPlan.CodecFamily("mp4v.20.9") == "other", "unknown codec maps to other family");
+
+  var opt360 = BenchOptions.FromPreset(BenchPreset.Legacy);
+  var f360 = Json.Object("{\"vcodec\":\"avc1.42001E\",\"width\":640,\"height\":360,\"fps\":30,\"url\":\"https://example.com/x\",\"format_note\":\"360p\"}");
+  Check(BenchPlan.EligibleFormat(f360, opt360), "360p opt-in admitted by Legacy options");
+  var f60fps = Json.Object("{\"vcodec\":\"avc1.640020\",\"width\":1280,\"height\":720,\"fps\":60,\"url\":\"https://example.com/x\",\"format_note\":\"720p60\"}");
+  Check(!BenchPlan.EligibleFormat(f60fps, opt360), "Max30 excludes 60fps");
+  var opt60 = BenchOptions.FromPreset(BenchPreset.Quick);
+  opt60.FpsMode = BenchFpsMode.HighFps;
+  Check(BenchPlan.EligibleFormat(f60fps, opt60) && !BenchPlan.EligibleFormat(f360, opt60), "HighFps keeps >30fps and excludes 30fps");
+  var onlyAv1 = BenchOptions.FromPreset(BenchPreset.Quick);
+  onlyAv1.Codecs = new List<string>(new[] { "av1" });
+  var emptyMatched = new[] { f360, f60fps }.Where(x => BenchPlan.EligibleFormat(x, onlyAv1)).ToList();
+  Check(emptyMatched.Count == 0, "empty format filter match returns 0 formats without throwing");
+
+  // 3. Plan generation tests
+  var subsetOpt = BenchOptions.FromPreset(BenchPreset.Full);
+  subsetOpt.Decoders = new List<string>(new[] { "nvdec", "d3d11va", "no" });
+  subsetOpt.Renderers = new List<string>(new[] { "d3d11" });
+  subsetOpt.IncludeBaseline = false;
+  subsetOpt.AdvancedSweep = false;
+  var subsetBase = BenchPlan.Base(original, subsetOpt);
+  Check(subsetBase.Count == 2 && subsetBase.All(c => c.Options.Renderer == "d3d11" && c.Options.Decoder != "nvdec"), "Base enforces decoder/renderer subset and Rules.CompatibleRenderer (nvdec excluded on d3d11)");
+  Check(!subsetBase.Any(c => c.Name.Contains("Current LowTube settings")), "IncludeBaseline=false omits baseline case");
+  Check(BenchPlan.Advanced(original, subsetOpt).Count == 0, "AdvancedSweep=false yields 0 advanced variants");
+
+  string r1 = BenchPlan.CaseKey("k", subsetBase[0], 1, 2);
+  string r2 = BenchPlan.CaseKey("k", subsetBase[0], 2, 2);
+  Check(r1 != r2 && r1.EndsWith("#r1") && r2.EndsWith("#r2"), "Repeats=2 produces distinct deterministic run keys");
+
+  // 4. Checkpoint fingerprint isolation tests
+  var fpA = BenchOptions.FromPreset(BenchPreset.Quick);
+  var fpB = BenchOptions.FromPreset(BenchPreset.Quick);
+  fpB.Codecs = new List<string>(new[] { "av1", "vp9", "h264" });
+  fpB.Heights = new List<int>(new[] { 1080, 720 });
+  Check(BenchCheckpoint.CheckpointHash("8AApd803TUE", fpA) == BenchCheckpoint.CheckpointHash("8AApd803TUE", fpB), "re-ordered same codecs/heights produce identical checkpoint hash");
+  fpB.WarmupSeconds = 5;
+  Check(BenchCheckpoint.CheckpointHash("8AApd803TUE", fpA) != BenchCheckpoint.CheckpointHash("8AApd803TUE", fpB), "changing WarmupSeconds changes checkpoint hash");
+  fpB = BenchOptions.FromPreset(BenchPreset.Quick); fpB.Repeats = 2;
+  Check(BenchCheckpoint.CheckpointHash("8AApd803TUE", fpA) != BenchCheckpoint.CheckpointHash("8AApd803TUE", fpB), "changing Repeats changes checkpoint hash");
+  fpB = BenchOptions.FromPreset(BenchPreset.Quick); fpB.FpsMode = BenchFpsMode.Max30;
+  Check(BenchCheckpoint.CheckpointHash("8AApd803TUE", fpA) != BenchCheckpoint.CheckpointHash("8AApd803TUE", fpB), "changing FpsMode changes checkpoint hash");
+
+  // 5. WinForms High-DPI dialog contract tests
+  using (var form = new BenchConfigForm(BenchOptions.FromPreset(BenchPreset.Full))) {
+   form.CreateControl();
+   form.PerformLayout();
+   Check(form.AutoScaleMode == AutoScaleMode.Dpi, "BenchConfigForm uses AutoScaleMode.Dpi");
+   Check(form.AutoScaleDimensions == new SizeF(96F, 96F), "BenchConfigForm uses 96 DPI AutoScaleDimensions");
+   AssertNoSiblingOverlap(form, "100%");
+
+   Check(form.SelectedPreset == BenchPreset.Full, "dialog opens with Full preset");
+   form.SelectedPreset = BenchPreset.Legacy;
+   var legacyBuilt = form.BuildOptions();
+   Check(form.SelectedPreset == BenchPreset.Legacy && legacyBuilt.FpsMode == BenchFpsMode.Max30 && !legacyBuilt.AdvancedSweep, "switching dialog preset to Legacy updates controls");
+
+   form.SetCodecChecked("vp9", true);
+   Check(form.SelectedPreset == BenchPreset.Custom, "manual control toggle switches dialog preset to Custom");
+
+   form.Scale(new SizeF(1.25F, 1.25F));
+   form.PerformLayout();
+   AssertNoSiblingOverlap(form, "125%");
+   Check(true, "BenchConfigForm has zero sibling control overlap at 100% and 125% scale");
+  }
+
+  Console.WriteLine("TOTAL " + checks + " benchmark planning checks passed");
  }
 }
