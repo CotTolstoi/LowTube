@@ -4,22 +4,13 @@ on:
   push:
     branches:
       - android-main
-    paths:
-      - "android/**"
-      - ".github/workflows/android-checks.yml"
   pull_request:
     branches:
       - android-main
-    paths:
-      - "android/**"
-      - ".github/workflows/android-checks.yml"
 
 jobs:
   unit-tests-and-build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: android
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

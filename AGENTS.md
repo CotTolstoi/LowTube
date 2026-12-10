@@ -1,7 +1,7 @@
 # LowTube — instructions for coding agents (Android branch)
 
-Read `android/ROADMAP_UK.md`, `android/ANDROID_FEATURE_PARITY_UK.md` and `android/ANDROID_RESOURCE_PROFILE_UK.md` before changes.
-The `android-main` branch is a clean **Android-only** branch dedicated to the Android application in `android/` (Kotlin, Jetpack Compose, AndroidX Media3, SQLite, `minSdk 23`, current snapshot `0.1.137-android-dev`, `versionCode 138`).
+Read `ROADMAP_UK.md`, `ANDROID_FEATURE_PARITY_UK.md` and `ANDROID_RESOURCE_PROFILE_UK.md` before changes.
+The `android-main` branch is a clean **Android-only** branch dedicated to the Android application at the repository root (Kotlin, Jetpack Compose, AndroidX Media3, SQLite, `minSdk 23`, current snapshot `0.1.137-android-dev`, `versionCode 138`).
 The **Windows** WinForms client lives separately on the `lowtube-main` branch. Merging `android-main` into `lowtube-main` (or `lowtube-main` into `android-main`) is forbidden.
 
 ## User requirements
@@ -25,11 +25,11 @@ The **Windows** WinForms client lives separately on the `lowtube-main` branch. M
 
 ## Implementation and testing boundaries
 
-- Build and test from `android/` using offline Gradle where cached:
+- Build and test from the repository root using offline Gradle where cached:
   - `.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest --offline --no-configuration-cache`
   - `.\gradlew.bat :app:testDebugUnitTest --offline --no-configuration-cache`
 - **NEVER run `connectedDebugAndroidTest` against a physical device (including Xiaomi Pad 6):** MIUI triggers `AdbInstallActivity` for the test package and risks uninstalling/resetting `com.lowtube.android`. Run instrumentation tests on AVDs only; on a physical device use `adb install -r` for `app-debug.apk` only when requested, without clearing data, and return LowTube `MainActivity` to the foreground afterward.
 - **Strict playback test cap:** launch video playback only when player behavior changed; **never let a video play to completion** — stop well before the end (at most 2 minutes, and within the first few seconds for Shorts/short clips).
-- Keep requested decoder preference separate from verified actual decoder; do not claim GPU/performance improvements without measured evidence (`android/tools/Measure-ResourceUsage.ps1`).
+- Keep requested decoder preference separate from verified actual decoder; do not claim GPU/performance improvements without measured evidence (`tools/Measure-ResourceUsage.ps1`).
 - Separate build, unit tests, AVD instrumentation and physical device observations in every report.
-- Authoritative Android docs live in `android/`, and the project overview is in `README.md`.
+- Authoritative Android docs live at the repository root (`ROADMAP_UK.md`, `ANDROID_FEATURE_PARITY_UK.md`, `ANDROID_RESOURCE_PROFILE_UK.md`, `TEST_READY.md`), and the project overview is in `README.md`.

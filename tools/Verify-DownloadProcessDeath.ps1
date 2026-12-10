@@ -7,9 +7,9 @@ param(
 $ErrorActionPreference = "Stop"
 $sdkPath = if ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA "Android\Sdk" }
 $adbPath = Join-Path $sdkPath "platform-tools\adb.exe"
-$projectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$appApk = Join-Path $projectRoot "android\app\build\outputs\apk\debug\app-debug.apk"
-$testApk = Join-Path $projectRoot "android\app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk"
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$appApk = Join-Path $projectRoot "app\build\outputs\apk\debug\app-debug.apk"
+$testApk = Join-Path $projectRoot "app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk"
 $instrumentation = "com.lowtube.android.test/androidx.test.runner.AndroidJUnitRunner"
 $testClass = "com.lowtube.android.downloads.DownloadServiceAcceptanceTest"
 $databaseName = "lowtube-process-death-$([guid]::NewGuid().ToString('N')).db"

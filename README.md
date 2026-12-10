@@ -40,11 +40,9 @@ LowTube Android is structured as a single-module (`:app`) Jetpack Compose applic
 
 ### Gradle Commands
 
-Run all commands from the `android/` directory (use `.\gradlew.bat` on Windows):
+Run all commands from the repository root (use `.\gradlew.bat` on Windows):
 
 ```bash
-cd android
-
 # Build debug APK
 ./gradlew :app:assembleDebug
 
@@ -61,7 +59,7 @@ cd android
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-For signed release builds, provide `releaseStoreFile`, `releaseStorePassword`, `releaseKeyAlias`, and `releaseKeyPassword` via Gradle `-P` properties or `android/local.properties`.
+For signed release builds, provide `releaseStoreFile`, `releaseStorePassword`, `releaseKeyAlias`, and `releaseKeyPassword` via Gradle `-P` properties or `local.properties`.
 
 ## Roadmap & Known Limitations
 

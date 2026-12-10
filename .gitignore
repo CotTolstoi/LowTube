@@ -9,9 +9,7 @@
 bin/
 obj/
 tools/**
-!tools/README.md
-!tools/COMPONENT_SOURCES.md
-!tools/versions.json
+!tools/*.ps1
 # Local setup/build/test artifacts
 /.checks-temp/
 /download-cache/
@@ -46,18 +44,18 @@ session*.bin
 *.dpapi
 Downloads/
 # Keep Android source code distinct from user download directories on Windows.
-!android/app/src/main/kotlin/com/lowtube/android/downloads/
-!android/app/src/main/kotlin/com/lowtube/android/downloads/**
-!android/app/src/androidTest/kotlin/com/lowtube/android/downloads/
-!android/app/src/androidTest/kotlin/com/lowtube/android/downloads/**
-!android/app/src/androidTest/assets/
-!android/app/src/androidTest/assets/**
-!android/app/src/androidTest/assets/com/lowtube/android/downloads/
-!android/app/src/androidTest/assets/com/lowtube/android/downloads/**
-!android/app/src/main/kotlin/com/lowtube/android/ui/downloads/
-!android/app/src/main/kotlin/com/lowtube/android/ui/downloads/**
-!android/app/src/androidTest/kotlin/com/lowtube/android/ui/downloads/
-!android/app/src/androidTest/kotlin/com/lowtube/android/ui/downloads/**
+!app/src/main/kotlin/com/lowtube/android/downloads/
+!app/src/main/kotlin/com/lowtube/android/downloads/**
+!app/src/androidTest/kotlin/com/lowtube/android/downloads/
+!app/src/androidTest/kotlin/com/lowtube/android/downloads/**
+!app/src/androidTest/assets/
+!app/src/androidTest/assets/**
+!app/src/androidTest/assets/com/lowtube/android/downloads/
+!app/src/androidTest/assets/com/lowtube/android/downloads/**
+!app/src/main/kotlin/com/lowtube/android/ui/downloads/
+!app/src/main/kotlin/com/lowtube/android/ui/downloads/**
+!app/src/androidTest/kotlin/com/lowtube/android/ui/downloads/
+!app/src/androidTest/kotlin/com/lowtube/android/ui/downloads/**
 BrowserProfiles/
 # Local diagnostics can contain environment or playback details
 setup-diagnostics.txt
@@ -72,3 +70,20 @@ playback-debug*.txt
 __pycache__/
 *.pyc
 *.zip.sha256.txt
+# Android / Gradle / NDK / IDE / Signing
+local.properties
+.gradle/
+.gradle-user/
+/.gradle-local-user/
+.kotlin/
+build/
+app/build/
+app/.cxx/
+.cxx/
+.externalNativeBuild/
+*.iml
+.idea/
+*.jks
+*.keystore
+.DS_Store
+/captures

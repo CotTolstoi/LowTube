@@ -1,7 +1,7 @@
 # LowTube Android — E2E & Verification Readiness (`TEST_READY.md`)
 
 **Branch:** `android-main`
-**Scope:** LowTube Android (`android/`) — Milestones M1–M5 (Features `#1`–`#17`)
+**Scope:** LowTube Android (root of `android-main`) — Milestones M1–M5 (Features `#1`–`#17`)
 
 ---
 
@@ -34,7 +34,7 @@
 
 ---
 
-## 2. Offline Verification Commands (Run inside `android/`)
+## 2. Offline Verification Commands (Run from repository root)
 
 1. **EN/UK/RU Localization Parity**:
    ```powershell

@@ -5,7 +5,7 @@ param(
     [string]$Serial,
 
     [string]$LowTubeExecutable = [IO.Path]::GetFullPath(
-        (Join-Path $PSScriptRoot '..\..\..\LowTube\LowTube.exe')
+        (Join-Path $PSScriptRoot '..\..\LowTube\LowTube.exe')
     ),
 
     [switch]$TransferConfirmed

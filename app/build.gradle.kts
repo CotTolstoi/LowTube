@@ -7,7 +7,7 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
-// Priority: CLI/Gradle property (-P) -> android/local.properties (untracked) -> default.
+// Priority: CLI/Gradle property (-P) -> local.properties (untracked) -> default.
 val localReleaseProperties = Properties().apply {
   providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.orNull
     ?.let { text -> load(StringReader(text)) }

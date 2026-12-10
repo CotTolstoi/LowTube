@@ -14,7 +14,7 @@
 У PowerShell з каталогу `LowTube-Android` переглянь serial у `adb devices -l`, потім виконай:
 
 ```powershell
-.\android\tools\Import-WindowsSavedYouTubeSession.ps1 -Serial "DEVICE_SERIAL" -TransferConfirmed
+.\tools\Import-WindowsSavedYouTubeSession.ps1 -Serial "DEVICE_SERIAL" -TransferConfirmed
 ```
 
 Скрипт читає сесію Windows LowTube під поточним Windows-користувачем. Він створює тимчасову host-копію з ACL лише для цього користувача, передає її у `/data/local/tmp`, копіює під UID LowTube до внутрішнього `filesDir` і видаляє ADB staging-файл та host-копію. Вміст cookie-файла не виводиться.
