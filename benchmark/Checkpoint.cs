@@ -14,7 +14,18 @@ namespace LowTube {
   public static string CheckpointHash(string videoId,BenchOptions options){return Key(videoId+"|"+(options??BenchOptions.FromPreset(BenchPreset.Full)).Fingerprint());}
   public static string ProgressFileName(string videoId,BenchOptions options){return "progress_"+CheckpointHash(videoId,options)+".json";}
   public static Settings Clean(Settings value){var s=BenchPlan.Clone(value);s.Auth="none";s.AuthMedia=false;s.CookiesFile=s.FirefoxProfile=s.BrowserProfile="";return s;}
-  public static string Runtime(){var parts=new List<string>{typeof(Player).Assembly.FullName};foreach(string name in new[]{"mpv","ffmpeg","ffprobe","yt-dlp"}){var file=new FileInfo(Paths.Tool(name));parts.Add(name+":"+file.Length+":"+file.LastWriteTimeUtc.Ticks);}return Key(String.Join("|",parts));}
+  public static string Runtime(){
+   var parts=new List<string>{typeof(Player).Assembly.FullName};
+   foreach(string name in new[]{"mpv","ffmpeg","ffprobe"}){var file=new FileInfo(Paths.Tool(name));parts.Add(name+":"+file.Length+":"+file.LastWriteTimeUtc.Ticks);}
+   var ytdlp=BenchRunner.ResolveYtDlp();
+   var ytExe=new FileInfo(ytdlp.Executable);
+   parts.Add("yt-dlp:"+ytdlp.Mode+":"+ytExe.Length+":"+ytExe.LastWriteTimeUtc.Ticks);
+   if(!String.IsNullOrEmpty(ytdlp.FingerprintPath) && !String.Equals(ytdlp.FingerprintPath,ytdlp.Executable,StringComparison.OrdinalIgnoreCase) && File.Exists(ytdlp.FingerprintPath)){
+    var fp=new FileInfo(ytdlp.FingerprintPath);
+    parts.Add("yt-dlp-entry:"+fp.Length+":"+fp.LastWriteTimeUtc.Ticks);
+   }
+   return Key(String.Join("|",parts));
+  }
   public static string VideoId(string url){var uri=new Uri(Rules.YouTubeUrl(url));if(uri.Host=="youtu.be")return uri.AbsolutePath.Trim('/');var m=System.Text.RegularExpressions.Regex.Match(uri.Query,@"(?:\?|&)v=([A-Za-z0-9_-]{11})(?:&|$)");if(m.Success)return m.Groups[1].Value;return Key(url);}
   public void ImportLegacy(string path){
    string header=File.ReadLines(path).FirstOrDefault()??"";var match=System.Text.RegularExpressions.Regex.Match(header,@"URL=([^;\s]+)");if(!match.Success || VideoId(match.Groups[1].Value)!=Url)throw new InvalidOperationException("This report belongs to another video.");

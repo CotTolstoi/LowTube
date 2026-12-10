@@ -9,7 +9,44 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 namespace LowTube {
+ public sealed class YtDlpCommand {
+  public string Executable = "";
+  public string[] PrefixArgs = new string[0];
+  public string FingerprintPath = "";
+  public string Mode = "";
+  public IEnumerable<string> BuildArgs(IEnumerable<string> args) {
+   return (PrefixArgs ?? new string[0]).Concat(args ?? Enumerable.Empty<string>());
+  }
+ }
  public static class BenchRunner {
+  public static YtDlpCommand ResolveYtDlp() {
+   return ResolveYtDlp(Paths.Root);
+  }
+  public static YtDlpCommand ResolveYtDlp(string rootDir) {
+   string root = rootDir ?? "";
+   string bundle = Path.Combine(root, "tools", "yt-dlp");
+   string python = Path.Combine(bundle, "python", "python.exe");
+   string mainPy = Path.Combine(bundle, "packages", "yt_dlp", "__main__.py");
+   if (File.Exists(python) && File.Exists(mainPy)) {
+    return new YtDlpCommand {
+     Executable = python,
+     PrefixArgs = new[] { "-I", "-B", "-m", "yt_dlp" },
+     FingerprintPath = mainPy,
+     Mode = "bundled-python"
+    };
+   }
+   foreach (string exe in new[] { Path.Combine(bundle, "yt-dlp.exe"), Path.Combine(root, "tools", "yt-dlp.exe") }) {
+    if (File.Exists(exe)) {
+     return new YtDlpCommand {
+      Executable = exe,
+      PrefixArgs = new string[0],
+      FingerprintPath = exe,
+      Mode = "standalone-exe"
+     };
+    }
+   }
+   throw new FileNotFoundException("Not found: bundled Python yt_dlp or yt-dlp.exe. Run SETUP.cmd in the LowTube folder.");
+  }
   public static async Task Download(Settings settings,string url,string selector,string output,double start,double end,CancellationToken ct){
    var a=new List<string>{"--ignore-config","--no-plugin-dirs","--encoding","utf-8","--no-colors","--no-progress","--socket-timeout","20","--retries","1","--fragment-retries","1","--extractor-retries","1","--no-js-runtimes","--js-runtimes",JavaScriptRuntime.Argument,"--ffmpeg-location",Path.GetDirectoryName(Paths.Tool("ffmpeg")),"--no-playlist","--no-part","--force-overwrites","--download-sections","*"+start.ToString("0.###",CultureInfo.InvariantCulture)+"-"+end.ToString("0.###",CultureInfo.InvariantCulture),"--format",selector,"--merge-output-format","mkv","--remux-video","mkv","--output",Path.Combine(Path.GetDirectoryName(output),"clip.%(ext)s")};
    SavedSession.Lease lease=null;
@@ -19,7 +56,7 @@ namespace LowTube {
      else if(settings.Auth=="file")a.AddRange(new[]{"--cookies",settings.CookiesFile});
      else if(settings.Auth=="firefox" || settings.Auth=="browser")a.AddRange(new[]{"--cookies-from-browser",BrowserSessions.Argument(BrowserSessions.Browser(settings),BrowserSessions.Profile(settings))});
     }
-    a.Add("--");a.Add(url);var r=await Runner.Run(Paths.Tool("yt-dlp"),a,ct,300,false,null);if(r.Code!=0)throw new InvalidOperationException(r.Error);
+    a.Add("--");a.Add(url);var ytdlp=ResolveYtDlp();var r=await Runner.Run(ytdlp.Executable,ytdlp.BuildArgs(a),ct,300,false,null);if(r.Code!=0)throw new InvalidOperationException(r.Error);
     if(!File.Exists(output))throw new IOException("Downloaded clip was not created.");
    }finally{if(lease!=null)lease.Dispose();}
   }

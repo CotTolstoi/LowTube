@@ -83,6 +83,15 @@ namespace LowTube {
    string baseKey=formatKey+"::"+test.Name+"::"+BenchCheckpoint.Key(Json.Serializer().Serialize(test.Options));
    return totalRepeats>1?baseKey+"#r"+repeatIndex:baseKey;
   }
+  public static int ProtocolRank(Dictionary<string,object> f){
+   string p=Json.Str(f,"protocol").ToLowerInvariant();
+   if(p=="https" || p=="http")return 0;
+   if(p.Contains("m3u8"))return 2;
+   return 1;
+  }
+  public static Dictionary<string,object> SelectRepresentative(IEnumerable<Dictionary<string,object>> group){
+   return group.OrderBy(ProtocolRank).ThenByDescending(f=>Rules.Number(f,"tbr")).First();
+  }
   public static bool VideoFormat(Dictionary<string,object> f){string c=Json.Str(f,"vcodec");return c!="" && c!="none" && c!="images" && Rules.Number(f,"height")>0 && Json.Str(f,"url")!="" && !Object.Equals(Get(f,"has_drm"),true);}
   public static object Get(Dictionary<string,object> d,string key){object v;return d.TryGetValue(key,out v)?v:null;}
   public static string Status(string requested,string actual){

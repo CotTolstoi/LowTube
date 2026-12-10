@@ -182,10 +182,13 @@ namespace LowTube {
       log("LowTube benchmark 1.2; URL=" + url + "; LowTube assembly=" + typeof(Player).Assembly.GetName().Version);
       log("METHODOLOGY: same downloaded clip per format; stream-copy, no transcoding. 960x540 target window, 1x speed, EQ disabled. Warm-up " + options.WarmupSeconds + "s, measurement " + options.Seconds + "s, repeats " + options.Repeats + ". Each case is a fresh process. Advanced sweep changes one setting at a time on best valid base case, not an exhaustive Cartesian product. CPU%=share of all logical CPUs. Ready time is observed IPC readiness, NOT measured first screen frame. Ranking is provisional. Temperature/power=N/A. Background apps can affect results. No settings are changed.");
       log(BenchMetrics.Hardware());
-      foreach (string tool in new[] { "mpv", "ffmpeg", "yt-dlp" }) {
+      foreach (string tool in new[] { "mpv", "ffmpeg" }) {
        var version = await Runner.Run(Paths.Tool(tool), new[] { tool == "ffmpeg" ? "-version" : "--version" }, ct, 20, true, null);
        log("VERSION " + tool + ": " + version.Output.Split('\n').FirstOrDefault());
       }
+      var ytdlp = BenchRunner.ResolveYtDlp();
+      var ytVersion = await Runner.Run(ytdlp.Executable, ytdlp.BuildArgs(new[] { "--version" }), ct, 20, true, null);
+      log("VERSION yt-dlp (" + ytdlp.Mode + "): " + ytVersion.Output.Split('\n').FirstOrDefault());
       Console.WriteLine("Reading available formats...");
       var root = await new Backend(settings).Resolve(url, false, ct, null, true);
       log("TITLE " + Json.Str(root, "title"));
@@ -214,7 +217,7 @@ namespace LowTube {
       }
       var formats = all.Where(f => BenchPlan.EligibleFormat(f, options))
        .GroupBy(BenchPlan.FormatKey)
-       .Select(g => g.OrderByDescending(f => Rules.Number(f, "tbr")).First())
+       .Select(BenchPlan.SelectRepresentative)
        .OrderBy(f => Rules.Number(f, "height"))
        .ThenBy(f => Rules.Number(f, "fps"))
        .ToList();

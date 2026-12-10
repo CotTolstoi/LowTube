@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using LowTube;
@@ -215,6 +216,49 @@ public static class BenchPlanTests {
    AssertNoSiblingOverlap(form, "125%");
    Check(true, "BenchConfigForm has zero sibling control overlap at 100% and 125% scale");
   }
+
+  // 6. yt-dlp runtime resolution tests
+  string tmpRoot = Path.Combine(Path.GetTempPath(), "LowTube-ytdlp-resolve-" + Guid.NewGuid().ToString("N"));
+  try {
+   Directory.CreateDirectory(tmpRoot);
+   bool threwMissing = false;
+   try {
+    BenchRunner.ResolveYtDlp(tmpRoot);
+   } catch (FileNotFoundException ex) {
+    threwMissing = ex.Message.Contains("Run SETUP.cmd in the LowTube folder");
+   }
+   Check(threwMissing, "ResolveYtDlp throws clear missing-tool error when neither runtime exists");
+
+   string standaloneDir = Path.Combine(tmpRoot, "tools", "yt-dlp");
+   Directory.CreateDirectory(standaloneDir);
+   string standaloneExe = Path.Combine(standaloneDir, "yt-dlp.exe");
+   File.WriteAllText(standaloneExe, "");
+   var legacyCmd = BenchRunner.ResolveYtDlp(tmpRoot);
+   Check(legacyCmd.Mode == "standalone-exe" && String.Equals(legacyCmd.Executable, standaloneExe, StringComparison.OrdinalIgnoreCase), "ResolveYtDlp falls back to standalone yt-dlp.exe");
+   Check(legacyCmd.PrefixArgs.Length == 0 && legacyCmd.BuildArgs(new[] { "--version" }).SequenceEqual(new[] { "--version" }), "standalone yt-dlp.exe uses empty prefix args");
+
+   string pyDir = Path.Combine(standaloneDir, "python");
+   string pkgDir = Path.Combine(standaloneDir, "packages", "yt_dlp");
+   Directory.CreateDirectory(pyDir);
+   Directory.CreateDirectory(pkgDir);
+   string pyExe = Path.Combine(pyDir, "python.exe");
+   string mainPy = Path.Combine(pkgDir, "__main__.py");
+   File.WriteAllText(pyExe, "");
+   File.WriteAllText(mainPy, "");
+   var bundledCmd = BenchRunner.ResolveYtDlp(tmpRoot);
+   Check(bundledCmd.Mode == "bundled-python" && String.Equals(bundledCmd.Executable, pyExe, StringComparison.OrdinalIgnoreCase), "ResolveYtDlp prefers bundled Python when present");
+   Check(bundledCmd.PrefixArgs.SequenceEqual(new[] { "-I", "-B", "-m", "yt_dlp" }) && bundledCmd.BuildArgs(new[] { "--version" }).SequenceEqual(new[] { "-I", "-B", "-m", "yt_dlp", "--version" }), "bundled Python prepends -I -B -m yt_dlp before caller args");
+  } finally {
+   try { Directory.Delete(tmpRoot, true); } catch { }
+  }
+
+  // 7. Protocol preference tests
+  var hls720 = Json.Object("{\"format_id\":\"232\",\"vcodec\":\"avc1.64001F\",\"width\":1280,\"height\":720,\"fps\":30,\"tbr\":1923.4,\"protocol\":\"m3u8_native\",\"url\":\"https://example.com/232\"}");
+  var https720 = Json.Object("{\"format_id\":\"136\",\"vcodec\":\"avc1.64001F\",\"width\":1280,\"height\":720,\"fps\":30,\"tbr\":1207.0,\"protocol\":\"https\",\"url\":\"https://example.com/136\"}");
+  var selected = BenchPlan.SelectRepresentative(new[] { hls720, https720 });
+  Check(Json.Str(selected, "format_id") == "136", "SelectRepresentative prefers direct https over higher-tbr m3u8_native");
+  var onlyHls = BenchPlan.SelectRepresentative(new[] { hls720 });
+  Check(Json.Str(onlyHls, "format_id") == "232", "SelectRepresentative keeps m3u8_native when no direct https candidate exists");
 
   Console.WriteLine("TOTAL " + checks + " benchmark planning checks passed");
  }
