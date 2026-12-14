@@ -57,8 +57,14 @@ namespace LowTube {
         static bool Usable(Dictionary<string,object> f){
             Uri u;return !String.Equals(Json.Str(f,"has_drm"),"True",StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(Json.Str(f,"url"),UriKind.Absolute,out u) && (u.Scheme=="https" || u.Scheme=="http") && String.IsNullOrEmpty(u.UserInfo);
         }
-        static bool Audio(Dictionary<string,object> f){string codec=Json.Str(f,"acodec");return codec.Length>0 && codec!="none";}
-        static bool Video(Dictionary<string,object> f){string codec=Json.Str(f,"vcodec");return codec.Length>0 && codec!="none" && codec!="images";}
+        internal static bool Audio(Dictionary<string,object> f){
+            string codec=Json.Str(f,"acodec");
+            if(codec.Length>0)return codec!="none";
+            // YouTube HLS audio-only renditions (e.g. itag 233/234) omit CODECS in the master playlist,
+            // leaving acodec unset while vcodec is "none" on an m3u8/m3u8_native stream.
+            return IsHls(f) && Json.Str(f,"vcodec")=="none";
+        }
+        internal static bool Video(Dictionary<string,object> f){string codec=Json.Str(f,"vcodec");return codec.Length>0 && codec!="none" && codec!="images";}
         internal static bool IsHls(Dictionary<string,object> format){
             string protocol=Json.Str(format,"protocol");
             return protocol=="m3u8" || protocol=="m3u8_native";

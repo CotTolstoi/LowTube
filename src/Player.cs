@@ -98,14 +98,14 @@ namespace LowTube {
             if(streams.Count==0) streams.Add(root);
             foreach(var stream in streams) {
                 string url=Json.Str(stream,"url"); if(url.Length==0) continue;
-                string vc=Json.Str(stream,"vcodec"),ac=Json.Str(stream,"acodec");
+                bool hasVideo=FormatPicker.Video(stream),hasAudio=FormatPicker.Audio(stream);
                 string protocol=Json.Str(stream,"protocol");
-                if(audio?ac.Length>0 && ac!="none":vc.Length>0 && vc!="none"){
+                if(audio?hasAudio:hasVideo){
                     m.VideoUrl=PlayerUrl(url,protocol,m.IsLive,certAvailable);
                     m.MissingCdnCa|=!certAvailable && PlayerUrl(url,protocol,m.IsLive,true).StartsWith("lavf://",StringComparison.Ordinal);
                     foreach(var header in InnerTubeJson.Map(InnerTubeJson.At(stream,"http_headers")))headers[header.Key]=header.Value;
                     if(audio)break;
-                }else if(!audio && ac.Length>0 && ac!="none"){
+                }else if(!audio && hasAudio){
                     m.AudioUrl=PlayerUrl(url,protocol,m.IsLive,certAvailable);
                     m.MissingCdnCa|=!certAvailable && PlayerUrl(url,protocol,m.IsLive,true).StartsWith("lavf://",StringComparison.Ordinal);
                 }

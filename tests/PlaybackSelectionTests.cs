@@ -131,6 +131,43 @@ public static class PlaybackSelectionTests {
   Check((bool)satisfiesTarget.Invoke(null,new object[]{root60FpsUpload,v720Only,guest1080}),"GuestFastSatisfiesTarget accepts 720p30 without Node.js escalation when 1080p60 H.264 proves upload is 60fps-only at 1080p");
   Check(!(bool)satisfiesTarget.Invoke(null,new object[]{Root(audio,v720Only),v720Only,guest1080}),"GuestFastSatisfiesTarget still escalates to Node.js when no 1080p stream is visible in no-JS");
 
+  // Livestream HLS audio-only renditions with unset acodec (yt-dlp itag 233/234 on m3u8_native)
+  var liveAudLow=new Dictionary<string,object>{{"format_id","233"},{"vcodec","none"},{"acodec",null},{"ext","mp4"},{"protocol","m3u8_native"},{"url","https://example.invalid/live233.m3u8"}};
+  var liveAudHigh=new Dictionary<string,object>{{"format_id","234"},{"vcodec","none"},{"acodec",null},{"ext","mp4"},{"protocol","m3u8_native"},{"url","https://example.invalid/live234.m3u8"}};
+  var live720=Video("232",720,false,"avc1.4D401F",30);live720["protocol"]="m3u8_native";
+  var live1080=Video("270",1080,false,"avc1.640028",30);live1080["protocol"]="m3u8_native";
+  var liveRoot=Root(liveAudLow,liveAudHigh,live720,live1080);liveRoot["is_live"]=true;liveRoot["live_status"]="is_live";liveRoot["title"]="Live Test";
+
+  foreach(int h in new[]{720,1080})
+  foreach(bool h264 in new[]{false,true})
+  foreach(bool fps30 in new[]{false,true}){
+   var liveCfg=new Settings{Height=h,H264=h264,Fps30=fps30};
+   var liveSel=FormatPicker.Select(liveRoot,liveCfg,false);
+   string expectedId=(h==1080?"270":"232")+"+234";
+   Check(Json.Str(liveSel,"format_id")==expectedId,"livestream selects "+expectedId+" with unset-acodec HLS audio (h="+h+",h264="+h264+",fps30="+fps30+")");
+   var liveMedia=Media.From(liveSel,false);
+   Check(liveMedia.IsLive && liveMedia.VideoUrl.EndsWith("/"+(h==1080?"270":"232")) && liveMedia.AudioUrl=="https://example.invalid/live234.m3u8","Media.From preserves live HLS video and unset-acodec HLS audio URLs (h="+h+")");
+  }
+  var liveAudioOnly=FormatPicker.Select(liveRoot,new Settings{Height=720},true);
+  Check(Json.Str(System.Linq.Enumerable.First(Json.Items(liveAudioOnly,"requested_formats")),"format_id")=="234","audio-only livestream selects highest HLS audio rendition 234");
+  var liveAudioMedia=Media.From(liveAudioOnly,true);
+  Check(liveAudioMedia.IsLive && liveAudioMedia.VideoUrl=="https://example.invalid/live234.m3u8","Media.From resolves audio-only livestream URL for unset-acodec HLS audio");
+
+  // Live stream on no-js (skip=hls -> 0 formats, is_live=true) escalates cleanly to node without throwing no-audio error
+  int liveNodeCalls=0;
+  var isLiveMethod=typeof(FormatPicker).GetMethod("IsLive",BindingFlags.NonPublic|BindingFlags.Static);
+  var liveNoJsEmpty=new Dictionary<string,object>{{"is_live",true},{"live_status","is_live"},{"formats",new object[0]}};
+  Func<System.Threading.Tasks.Task<Dictionary<string,object>>> fastLive=()=>{
+   if(!(bool)isLiveMethod.Invoke(null,new object[]{liveNoJsEmpty}))return System.Threading.Tasks.Task.FromResult(FormatPicker.Select(liveNoJsEmpty,guest1080,false));
+   return System.Threading.Tasks.Task.FromResult<Dictionary<string,object>>(null);
+  };
+  Func<System.Threading.Tasks.Task<Dictionary<string,object>>> nodeLive=()=>{
+   liveNodeCalls++;
+   return System.Threading.Tasks.Task.FromResult(FormatPicker.Select(liveRoot,guest1080,false));
+  };
+  var escalatedLive=((System.Threading.Tasks.Task<Dictionary<string,object>>)guest.Invoke(null,new object[]{fastLive,nodeLive,System.Threading.CancellationToken.None})).GetAwaiter().GetResult();
+  Check(Json.Str(escalatedLive,"format_id")=="270+234" && liveNodeCalls==1,"live stream on no-JS skip=hls escalates once to Node.js and selects 270+234");
+
   Console.WriteLine("TOTAL: "+count+" playback selection checks passed");return 0;
  }catch(Exception e){Console.Error.WriteLine(e);return 1;}}
 }
