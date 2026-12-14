@@ -44,6 +44,16 @@ namespace LowTube {
             if(Double.IsInfinity(coverage) || coverage>1)return false;
             return coverage>=1 || Rules.DownloadTier(format)>=targetHeight;
         }
+        internal static bool GuestFastSatisfiesTarget(Dictionary<string,object> root,Dictionary<string,object> selectedVideo,Settings settings){
+            if(selectedVideo==null || settings==null)return false;
+            if(MeetsTargetHeight(selectedVideo,settings.Height))return true;
+            if(!settings.Fps30)return false;
+            // On 50/60 FPS uploads YouTube provides >=1080p at high FPS only and <=720p at 30 FPS.
+            // If no-JS already returned a usable direct high-FPS stream at the target height, Node.js cannot invent a 1080p30 stream.
+            return Json.Items(root,"formats").Any(f=>Usable(f) && IsDirect(f) && Video(f) &&
+                (!settings.H264 || Json.Str(f,"vcodec").StartsWith("avc1",StringComparison.Ordinal)) &&
+                Number(f,"fps",0)>30 && MeetsTargetHeight(f,settings.Height));
+        }
         static bool Usable(Dictionary<string,object> f){
             Uri u;return !String.Equals(Json.Str(f,"has_drm"),"True",StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(Json.Str(f,"url"),UriKind.Absolute,out u) && (u.Scheme=="https" || u.Scheme=="http") && String.IsNullOrEmpty(u.UserInfo);
         }

@@ -197,4 +197,14 @@ g.payload=lua.table_from({'session':'webm-a','debug':False,'safe_seek':True,'lan
 g.messages['lowtube-load']('{}');g.hooks['on_load']();g.events['file-loaded']()
 g.native_command=None;g.props['time-pos']=1.0;g.events['seek']()
 check(g.native_command is None,'WebM backward seek uses normal mpv seek without reload')
+
+# fMP4 backward seek while safe_seek guard is temporarily holding pause=True (guard.resume=True) must preserve playing state (pause='no').
+lua,g=fixture()
+g.props['file-format']='mov,mp4,m4a,3gp,3g2,mj2';g.props['duration']=242;g.props['pause']=False;g.props['seeking']=True
+g.payload=lua.table_from({'session':'fmp4-guard','debug':False,'safe_seek':True,'language':'en','audio':'audio-a','url':'stream-a','options':lua.table_from({'start':'230.2','pause':'no'})})
+g.messages['lowtube-load']('{}');g.hooks['on_load']();g.events['file-loaded']()
+g.props['time-pos']=231.0;g.events['seek']()
+check(g.props['pause'] is True,'forward seek engages temporary safe_seek pause')
+g.native_command=None;g.props['time-pos']=1.0;g.events['seek']()
+check(g.native_command is not None and g.native_command['options']['pause']=='no','fMP4 backward seek during active safe_seek guard preserves playing intent (pause=no)')
 print('TOTAL:',n,'Lua checks passed including fMP4 backward-seek reload guard')

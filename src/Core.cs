@@ -536,7 +536,7 @@ namespace LowTube {
                         }
                         if(!FormatPicker.IsLive(fast.Root) && !fast.ChallengeFailed){
                             var selected=FormatPicker.Select(fast.Root,settings,audio,false,false);
-                            if(FormatPicker.MeetsTargetHeight(Json.Items(selected,"requested_formats").FirstOrDefault(),settings.Height)){
+                            if(FormatPicker.GuestFastSatisfiesTarget(fast.Root,Json.Items(selected,"requested_formats").FirstOrDefault(),settings)){
                                 selected[GuestFastMarker]=true;
                                 return ReportSelected(selected);
                             }

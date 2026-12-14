@@ -128,7 +128,8 @@ is_fmp4_vod = function()
 end
 reload_at = function(target)
  target = math.max(0, target)
- local paused_intent = (guard and not guard.resume) or (mp.get_property_native('pause') == true)
+ local paused_intent
+ if guard then paused_intent = not guard.resume else paused_intent = (mp.get_property_native('pause') == true) end
  local speed = mp.get_property_number('speed', 1)
  clear()
  cancel_next()

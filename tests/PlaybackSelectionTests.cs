@@ -125,6 +125,12 @@ public static class PlaybackSelectionTests {
   var canRefreshProp=backend.GetProperty("CanRefreshPlayback",BindingFlags.Instance|BindingFlags.NonPublic);
   Check(Json.Str(direct1080,"format_id")=="137+140" && nodeEscalations==0 && Object.Equals(direct1080["_lowtube_guest_nojs"],true) && (bool)canRefreshProp.GetValue(b1080,null),"1080p present in no-JS skips Node.js and retains single refresh budget for StreamOpenRecovery");
 
+  var satisfiesTarget=typeof(FormatPicker).GetMethod("GuestFastSatisfiesTarget",BindingFlags.NonPublic|BindingFlags.Static);
+  var v1080Fps60=Video("299",1080,false,"avc1",60);v1080Fps60["width"]=1920;v1080Fps60["protocol"]="https";
+  var root60FpsUpload=Root(audio,v720Only,v1080Fps60);
+  Check((bool)satisfiesTarget.Invoke(null,new object[]{root60FpsUpload,v720Only,guest1080}),"GuestFastSatisfiesTarget accepts 720p30 without Node.js escalation when 1080p60 H.264 proves upload is 60fps-only at 1080p");
+  Check(!(bool)satisfiesTarget.Invoke(null,new object[]{Root(audio,v720Only),v720Only,guest1080}),"GuestFastSatisfiesTarget still escalates to Node.js when no 1080p stream is visible in no-JS");
+
   Console.WriteLine("TOTAL: "+count+" playback selection checks passed");return 0;
  }catch(Exception e){Console.Error.WriteLine(e);return 1;}}
 }
