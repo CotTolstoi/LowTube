@@ -182,14 +182,18 @@ namespace LowTube {
                 }catch(Exception e){if(!closing)Error(e);}
                 finally{initializing=false;if(!closing && !closePending){foreach(var control in locked)control.Enabled=true;UpdatePageButtons();StartupTrace.Mark("history and tool checks ready");}}
                 if(!closing && !closePending){
+                    bool willRefreshBrowser=settings.Auth=="saved" && SavedSession.Exists && !String.IsNullOrWhiteSpace(BrowserSessions.Profile(settings));
+                    if(!willRefreshBrowser && ExtractorRuntime.Embedded && operation==null && (!settings.AuthMedia || settings.Auth=="none"))
+                        GuestExtractor.Shared.Maintain(FeedSettings());
                     StartFeeds();
                     if(settings.Auth=="saved" && SavedSession.Exists){
-                        if(!String.IsNullOrWhiteSpace(BrowserSessions.Profile(settings)))startupRefreshTask=RefreshSessionAtStartup();
+                        if(willRefreshBrowser)startupRefreshTask=RefreshSessionAtStartup();
                         else Append(L.T("Automatic session refresh needs a selected browser profile. Connect YouTube in Account."));
                     }
-                    await StartupTrace.Save();
+                    var saveTrace=StartupTrace.Save();
+                    try{await player.Prepare(settings,Append);}catch(Exception e){if(!closing)Append(Rules.Redact(e.Message));}
+                    await saveTrace;
                 }
-                if(!closing && !closePending)try{await player.Prepare(settings,Append);}catch(Exception e){if(!closing)Append(Rules.Redact(e.Message));}
             };
             player.PlaybackEnded+=(endedSession,preparedNext)=>{if(!closing && !IsDisposed)BeginInvoke(new Action(async delegate{try{await OnEnded(endedSession,preparedNext);}catch(Exception e){Error(e);}}));};
             player.QuickSettingRequested+=delegate(string key,string value){if(!closing && !IsDisposed)BeginInvoke(new Action(async delegate{await VideoSettings(key,value);}));};
@@ -221,7 +225,11 @@ namespace LowTube {
                 Append(L.T(changed?"Saved YouTube session refreshed from the selected browser.":"Saved YouTube session is already up to date."));
             }catch(OperationCanceledException){if(!closing && !closePending && !feedModal && operation==null)Append(L.T("Session refresh timed out; the previous session is unchanged."));}
             catch(Exception){if(!closing && !closePending)Append(L.T("Could not refresh the YouTube session. The previous session is unchanged; reconnect it in Account if needed."));}
-            finally{if(startupSessionRefresh==own)startupSessionRefresh=null;own.Dispose();}
+            finally{
+                if(startupSessionRefresh==own)startupSessionRefresh=null;own.Dispose();
+                if(!initializing && !closing && !closePending && ExtractorRuntime.Embedded && operation==null && !recovering && !preparingNext && (!settings.AuthMedia || settings.Auth=="none"))
+                    GuestExtractor.Shared.Maintain(FeedSettings());
+            }
         }
         async Task CancelStartupRefresh(){
             if(startupSessionRefresh!=null)startupSessionRefresh.Cancel();
@@ -855,6 +863,7 @@ namespace LowTube {
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 NodeFirst=args.Contains("--node-first",StringComparer.Ordinal);
                 StartupTrace.Begin();
+                InnerTubeClient.ConfigureHttpDefaults();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 StartupTrace.Mark("Windows styles ready");

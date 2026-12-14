@@ -162,6 +162,8 @@ public static class InnerTubeTests {
         var slow=new InnerTubeClient(new Settings(),false,"en",async(request,ct)=>{await Task.Delay(30000,ct);return Config();});
         using(var during=new CancellationTokenSource(50))await Reject(()=>slow.Browse("ytsearch1:x",0,1,false,during.Token,null),"in-flight request honors cancellation");
         rows=await client.Browse("ytsearch100:hello",0,2,false,CancellationToken.None,null);Check(rows.Count==2,"cancellation releases the catalogue operation gate");
+        InnerTubeClient.ConfigureHttpDefaults();
+        Check(!System.Net.ServicePointManager.Expect100Continue && !System.Net.ServicePointManager.UseNagleAlgorithm && System.Net.ServicePointManager.DefaultConnectionLimit>=8,"HTTP defaults disable Expect100Continue/Nagle and lift 2-connection cap");
     }
     static async Task Public(){
         // Explicit opt-in. Public YouTube only; never load user settings or sessions.

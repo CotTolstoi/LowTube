@@ -26,6 +26,12 @@ namespace LowTube {
         static readonly Dictionary<string,InnerTubeClient> clients=new Dictionary<string,InnerTubeClient>();
         static readonly object cacheGate=new object();
         static readonly InnerTubeBackoff networkBackoff=new InnerTubeBackoff();
+        static InnerTubeClient(){ConfigureHttpDefaults();}
+        public static void ConfigureHttpDefaults(){
+            ServicePointManager.Expect100Continue=false;
+            ServicePointManager.UseNagleAlgorithm=false;
+            if(ServicePointManager.DefaultConnectionLimit<8)ServicePointManager.DefaultConnectionLimit=8;
+        }
         readonly Settings settings;
         readonly bool authenticated;
         readonly string language;
@@ -324,6 +330,7 @@ namespace LowTube {
         static void Trim(ListState state,long? keepFrom){int trim=Math.Max(0,state.Items.Count-MaxItems);if(keepFrom.HasValue)trim=(int)Math.Min(trim,Math.Max(0,keepFrom.Value-state.Offset));if(trim>0){state.Items.RemoveRange(0,trim);state.Offset+=trim;}}
         static async Task<string> Http(InnerTubeRequest input,CancellationToken ct){
             var request=(HttpWebRequest)WebRequest.Create(Origin+input.Path);
+            request.ServicePoint.Expect100Continue=false;request.ServicePoint.UseNagleAlgorithm=false;
             request.Method=input.Body==null?"GET":"POST";request.CookieContainer=input.Cookies;request.AllowAutoRedirect=false;
             request.UserAgent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
             request.Accept="*/*";request.Referer=Origin+"/";request.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
