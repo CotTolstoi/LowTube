@@ -223,7 +223,7 @@ namespace LowTube {
             }
         }
         internal async Task<RunResult> TryExtract(IEnumerable<string> args,Use use,CancellationToken ct,int timeoutSeconds,StartupTrace.Attempt trace) {
-            if(use==Use.Cli || !ExtractorRuntime.Embedded || !File.Exists(ExtractorRuntime.WorkerScript))return null;
+            if(use==Use.Cli || args.Any(a=>a!=null && a.StartsWith("--cookies",StringComparison.Ordinal)) || !ExtractorRuntime.Embedded || !File.Exists(ExtractorRuntime.WorkerScript))return null;
             bool foreground=use==Use.Foreground;
             bool fast=!args.Contains("--js-runtimes");
             Session worker;

@@ -322,16 +322,25 @@ namespace LowTube {
         readonly InnerTubeClient catalogue;
         static readonly FormatCache metadata=new FormatCache();
         Dictionary<string,object> embeddedRoot,embeddedSelection;
-        bool usedGuestNodeFallback;
+        bool usedGuestNodeFallback,escalatedToSaved;
         const string GuestFastSuffix="\nguest-nojs";
         const string GuestFastMarker="_lowtube_guest_nojs";
-        internal bool CanRefreshPlayback {get{return !usedGuestNodeFallback;}}
+        internal const string SavedFallbackMarker="_lowtube_saved_fallback";
+        internal Func<bool> HasSavedSessionOverride;
+        internal Func<string> SavedSessionStampOverride;
+        internal Func<string,bool,bool,List<string>,GuestExtractor.Use,CancellationToken,Task<RunResult>> RawExtractorOverride;
+        internal bool CanRefreshPlayback {get{return !usedGuestNodeFallback && !escalatedToSaved;}}
         public static void ClearMetadataCache(){metadata.Clear();InnerTubeClient.ClearCache();}
-        string CacheKey(string url){
+        bool HasSavedSession {get{return HasSavedSessionOverride!=null?HasSavedSessionOverride():SavedSession.Exists;}}
+        string CurrentSavedStamp {get{return SavedSessionStampOverride!=null?SavedSessionStampOverride():SavedSession.Stamp;}}
+        bool CanFallbackToSaved {get{return GuestMedia && settings.Auth=="saved" && HasSavedSession;}}
+        string CacheKey(string url){return MediaCacheKey(url,false);}
+        string MediaCacheKey(string url,bool forceSavedAuth){
             string id=ResumeRules.Key(url);
             string mediaKey=(id.Length==0?url:id)+"\n"+JavaScriptRuntime.Profile;
+            if(forceSavedAuth)return mediaKey+"\nsaved\n"+CurrentSavedStamp;
             if(!settings.AuthMedia || settings.Auth=="none")return mediaKey;
-            if(settings.Auth=="saved")return mediaKey+"\nsaved\n"+SavedSession.Stamp;
+            if(settings.Auth=="saved")return mediaKey+"\nsaved\n"+CurrentSavedStamp;
             if(settings.Auth=="file"){
                 string stamp=File.Exists(settings.CookiesFile)?File.GetLastWriteTimeUtc(settings.CookiesFile).Ticks.ToString():"";
                 return mediaKey+"\nfile\n"+settings.CookiesFile+"\n"+stamp;
@@ -339,6 +348,38 @@ namespace LowTube {
             return mediaKey+"\n"+settings.Auth+"\n"+BrowserSessions.Browser(settings)+"\n"+BrowserSessions.Profile(settings);
         }
         bool GuestMedia {get{return !settings.AuthMedia || settings.Auth=="none";}}
+        sealed class AuthGateException : InvalidOperationException {
+            public readonly bool AccountOnly;
+            public AuthGateException(string message,bool accountOnly):base(message){AccountOnly=accountOnly;}
+        }
+        static string NormalizeGateText(string message){
+            return (message??"").Replace('\u2019','\'').Replace('\u2018','\'').ToLowerInvariant();
+        }
+        public static bool IsAccountOnlyGate(string message){
+            string text=NormalizeGateText(message);
+            if(text.Length==0)return false;
+            return text.Contains("sign in to confirm your age")
+                || text.Contains("age-restricted")
+                || text.Contains("inappropriate for some users")
+                || text.Contains("members-only")
+                || text.Contains("members only")
+                || text.Contains("join this channel to get access")
+                || text.Contains("available to this channel's members")
+                || text.Contains("private video")
+                || text.Contains("sign in if you've been granted access");
+        }
+        public static bool IsAuthGateError(string message){
+            if(IsAccountOnlyGate(message))return true;
+            string text=NormalizeGateText(message);
+            if(text.Length==0)return false;
+            return text.Contains("sign in to confirm you're not a bot")
+                || text.Contains("login required")
+                || text.Contains("please sign in");
+        }
+        internal static bool IsAuthGateAvailability(string availability){
+            string a=(availability??"").Trim().ToLowerInvariant();
+            return a=="needs_auth" || a=="subscriber_only" || a=="premium_only" || a=="private";
+        }
         string GuestNodeClients {
             get {
                 string configured=(settings.GuestPlaybackClients??"").Trim();
@@ -351,11 +392,13 @@ namespace LowTube {
             return new{fast=backend.MetadataArguments(false,true,""),node=backend.MetadataArguments(false,false,backend.GuestNodeClients)};
         }
         public void InvalidateStreamCache(string url){
-            string key=CacheKey(Rules.YouTubeUrl(url));
+            string clean=Rules.YouTubeUrl(url);
+            string key=CacheKey(clean);
             metadata.Remove(key);
             metadata.Remove(key+ClientCacheSuffix(GuestNodeClients));
             metadata.Remove(key+"\nembedded");
             metadata.Remove(key+GuestFastSuffix);
+            if(settings.Auth=="saved")metadata.Remove(MediaCacheKey(clean,true));
         }
         public Backend(Settings s,StartupTrace.Attempt attempt=null):this(s,attempt,null){}
         public Backend(Settings s,StartupTrace.Attempt attempt,InnerTubeClient catalogue) { settings=s;trace=attempt;this.catalogue=catalogue; }
@@ -470,30 +513,58 @@ namespace LowTube {
                 if(trace!=null)trace.Event("using verified embedded playback from memory");
                 return ReportSelected(FormatPicker.Select(verified,settings,audio,true,null));
             }
-            if(!fresh && allowGuestFast && CanTryGuestFast(url,audio)){
-                return await ResolveGuestStages(async delegate{
-                    var fast=await GetFormats(url,false,false,ct,progress,true,"",trace!=null?GuestExtractor.Use.Foreground:GuestExtractor.Use.Cli);
-                    if(!FormatPicker.IsLive(fast.Root) && !fast.ChallengeFailed){
-                        var selected=FormatPicker.Select(fast.Root,settings,audio,false,false);
-                        if(FormatPicker.MeetsTargetHeight(Json.Items(selected,"requested_formats").FirstOrDefault(),settings.Height)){
-                            selected[GuestFastMarker]=true;
-                            return ReportSelected(selected);
-                        }
-                    }
-                    return null;
-                },delegate{
-                    usedGuestNodeFallback=true;
-                    if(trace!=null)trace.Event("guest fast path did not provide requested playback; enabling Node.js");
-                    return Resolve(url,audio,ct,progress,false,true,true,false);
-                },ct);
+            bool canFallbackSaved=CanFallbackToSaved;
+            if(!fresh && canFallbackSaved && metadata.Get(MediaCacheKey(url,true))!=null){
+                if(trace!=null)trace.Event("reusing cached saved-session metadata for auth-gated video");
+                var cachedSaved=await Resolve(url,audio,ct,progress,false,false,true,false,true);
+                cachedSaved[SavedFallbackMarker]=true;
+                return cachedSaved;
             }
-            return await Resolve(url,audio,ct,progress,false,fresh,true,false);
+            bool escalateSaved=false;
+            try{
+                if(!fresh && allowGuestFast && CanTryGuestFast(url,audio)){
+                    return await ResolveGuestStages(async delegate{
+                        ExtractedFormats fast;
+                        try{
+                            fast=await GetFormats(url,false,false,ct,progress,true,"",trace!=null?GuestExtractor.Use.Foreground:GuestExtractor.Use.Cli,false);
+                        }catch(InvalidOperationException ex){
+                            if(canFallbackSaved && IsAccountOnlyGate(ex.Message))throw new AuthGateException(ex.Message,true);
+                            throw;
+                        }
+                        if(!FormatPicker.HasMedia(fast.Root,audio) && (fast.AccountOnlyGate || IsAuthGateAvailability(Json.Str(fast.Root,"availability")))){
+                            if(canFallbackSaved)throw new AuthGateException("YouTube requires account authentication for this video.",true);
+                        }
+                        if(!FormatPicker.IsLive(fast.Root) && !fast.ChallengeFailed){
+                            var selected=FormatPicker.Select(fast.Root,settings,audio,false,false);
+                            if(FormatPicker.MeetsTargetHeight(Json.Items(selected,"requested_formats").FirstOrDefault(),settings.Height)){
+                                selected[GuestFastMarker]=true;
+                                return ReportSelected(selected);
+                            }
+                        }
+                        return null;
+                    },delegate{
+                        usedGuestNodeFallback=true;
+                        if(trace!=null)trace.Event("guest fast path did not provide requested playback; enabling Node.js");
+                        return Resolve(url,audio,ct,progress,false,true,true,false,false);
+                    },ct);
+                }
+                return await Resolve(url,audio,ct,progress,false,fresh,true,false,false);
+            }catch(InvalidOperationException ex){
+                if(!canFallbackSaved || escalatedToSaved || ex is FormatSelectionException || (!(ex is AuthGateException) && !IsAuthGateError(ex.Message)))throw;
+                escalateSaved=true;
+            }
+            if(!escalateSaved)throw new InvalidOperationException();
+            escalatedToSaved=true;
+            if(trace!=null)trace.Event("guest extraction hit auth gate; retrying once with saved session");
+            var saved=await Resolve(url,audio,ct,progress,false,fresh,true,false,true);
+            saved[SavedFallbackMarker]=true;
+            return saved;
         }
         internal static async Task<Dictionary<string,object>> ResolveGuestStages(Func<Task<Dictionary<string,object>>> fast,Func<Task<Dictionary<string,object>>> node,CancellationToken ct){
             try{
                 var selected=await fast();
                 if(selected!=null)return selected;
-            }catch(InvalidOperationException){}catch(TimeoutException){}
+            }catch(AuthGateException ex){if(ex.AccountOnly)throw;}catch(InvalidOperationException){}catch(TimeoutException){}
             ct.ThrowIfCancellationRequested();
             return await node();
         }
@@ -512,11 +583,16 @@ namespace LowTube {
             if(trace!=null)trace.Event("retry using alternate stream from existing metadata");
             return ReportSelected(alternate);
         }
-        internal Task<Dictionary<string,object>> RefreshPlayback(string url,bool audio,Dictionary<string,object> initial,CancellationToken ct,Action<string> progress) {
+        internal async Task<Dictionary<string,object>> RefreshPlayback(string url,bool audio,Dictionary<string,object> initial,CancellationToken ct,Action<string> progress) {
+            if(initial!=null && initial.ContainsKey(SavedFallbackMarker)){
+                var refreshedSaved=await Resolve(url,audio,ct,progress,false,true,true,false,true);
+                refreshedSaved[SavedFallbackMarker]=true;
+                return refreshedSaved;
+            }
             // The same client may return the same rejected CDN route. The embedded
             // client can offer HLS for public VOD, but has more limited availability.
             bool embedded=!initial.ContainsKey(GuestFastMarker) && !FormatPicker.UsesHls(initial) && !FormatPicker.IsLive(initial) && Json.Str(initial,"availability")=="public";
-            return Resolve(url,audio,ct,progress,false,true,true,embedded);
+            return await Resolve(url,audio,ct,progress,false,true,true,embedded,false);
         }
         internal Task PrimePlayback(string url,CancellationToken ct){
             ct.ThrowIfCancellationRequested();
@@ -524,29 +600,34 @@ namespace LowTube {
             if(VerifiedEmbedded(url,false)!=null)return Task.FromResult(false);
             bool noJs=CanTryGuestFast(url,false);
             return GetFormats(url,false,false,ct,null,noJs,!noJs && GuestMedia?GuestNodeClients:"",
-                GuestMedia?GuestExtractor.Use.Prefetch:GuestExtractor.Use.Cli);
+                GuestMedia?GuestExtractor.Use.Prefetch:GuestExtractor.Use.Cli,false);
         }
-        Task<ExtractedFormats> GetFormats(string url,bool embedded,bool fresh,CancellationToken ct,Action<string> progress,bool noJs=false,string clients="",GuestExtractor.Use use=GuestExtractor.Use.Cli){
-            string key=CacheKey(url)+(noJs?GuestFastSuffix:embedded?"\nembedded":ClientCacheSuffix(clients));
-            return metadata.GetOrExtract(key,fresh,ct,token=>Extract(url,embedded,token,progress,noJs,clients,use),source=>{
+        Task<ExtractedFormats> GetFormats(string url,bool embedded,bool fresh,CancellationToken ct,Action<string> progress,bool noJs=false,string clients="",GuestExtractor.Use use=GuestExtractor.Use.Cli,bool forceSavedAuth=false){
+            string key=MediaCacheKey(url,forceSavedAuth)+(noJs?GuestFastSuffix:embedded?"\nembedded":ClientCacheSuffix(clients));
+            return metadata.GetOrExtract(key,fresh,ct,token=>Extract(url,embedded,token,progress,noJs,clients,use,forceSavedAuth),source=>{
                 bool cached=source=="cache";
                 if(trace!=null)trace.Event(cached?"format cache HIT (no yt-dlp process)":source=="pending"?"joined active yt-dlp extraction":"format cache MISS (absent, expired or evicted)");
                 if(cached && progress!=null)progress(L.T("Using recent stream metadata (memory cache)."));
             });
         }
-        async Task<Dictionary<string,object>> Resolve(string url,bool audio,CancellationToken ct,Action<string> progress,bool formatsOnly,bool fresh,bool playback,bool embedded) {
+        async Task<Dictionary<string,object>> Resolve(string url,bool audio,CancellationToken ct,Action<string> progress,bool formatsOnly,bool fresh,bool playback,bool embedded,bool forceSavedAuth=false) {
             ct.ThrowIfCancellationRequested();
             url=Rules.YouTubeUrl(url);
-            string clients=playback && !audio && !embedded && GuestMedia?GuestNodeClients:"";
-            var use=playback && !audio && GuestMedia && trace!=null?GuestExtractor.Use.Foreground:GuestExtractor.Use.Cli;
-            var extraction=await GetFormats(url,embedded,fresh,ct,progress,false,clients,use);
+            bool effectiveGuest=GuestMedia && !forceSavedAuth;
+            string clients=playback && !audio && !embedded && effectiveGuest?GuestNodeClients:"";
+            var use=playback && !audio && effectiveGuest && trace!=null?GuestExtractor.Use.Foreground:GuestExtractor.Use.Cli;
+            var extraction=await GetFormats(url,embedded,fresh,ct,progress,false,clients,use,forceSavedAuth);
             ct.ThrowIfCancellationRequested();
             var root=extraction.Root;
+            string availability=Json.Str(root,"availability");
+            if(!FormatPicker.HasMedia(root,!formatsOnly && audio) && (extraction.AuthRequired || IsAuthGateAvailability(availability)))
+                throw new AuthGateException(L.T("Connect a browser session in Account first."),extraction.AccountOnlyGate || IsAuthGateAvailability(availability));
             if(extraction.ChallengeFailed && !FormatPicker.HasMedia(root,!formatsOnly && audio))
                 throw new InvalidOperationException(L.T("yt-dlp could not solve YouTube's JavaScript challenge or retrieve a stream. Close LowTube, run SETUP.cmd, then try again."));
-            bool preferHls=playback && !FormatPicker.IsLive(root) && (embedded || (settings.AuthMedia && settings.Auth!="none"));
+            bool authenticatedMedia=forceSavedAuth || (settings.AuthMedia && settings.Auth!="none");
+            bool preferHls=playback && !FormatPicker.IsLive(root) && (embedded || authenticatedMedia);
             try{
-                var selected=formatsOnly?root:FormatPicker.Select(root,settings,audio,preferHls,null,preferHls && settings.Auth=="saved" && settings.AuthMedia);
+                var selected=formatsOnly?root:FormatPicker.Select(root,settings,audio,preferHls,null,preferHls && (forceSavedAuth || (settings.Auth=="saved" && settings.AuthMedia)));
                 if(embedded && playback){embeddedRoot=root;embeddedSelection=selected;}
                 return ReportSelected(selected);
             }catch(FormatSelectionException error){
@@ -555,7 +636,7 @@ namespace LowTube {
             }
             if(trace!=null)trace.Event("no playable media returned; refreshing once");
             if(progress!=null)progress(L.T("No suitable formats returned. Checking once more…"));
-            return await Resolve(url,audio,ct,progress,formatsOnly,true,playback,embedded);
+            return await Resolve(url,audio,ct,progress,formatsOnly,true,playback,embedded,forceSavedAuth);
         }
         Dictionary<string,object> ReportSelected(Dictionary<string,object> selected){
             if(trace!=null){
@@ -564,11 +645,14 @@ namespace LowTube {
             }
             return selected;
         }
-        List<string> MetadataArguments(bool embedded,bool noJs,string clients){
-            return BuildMetadataArguments(settings,embedded,noJs,clients,Path.GetDirectoryName(Paths.Tool("ffmpeg")),noJs?null:JavaScriptRuntime.Argument,trace);
+        List<string> MetadataArguments(bool embedded,bool noJs,string clients,bool forceSavedAuth=false){
+            return BuildMetadataArguments(settings,embedded,noJs,clients,Path.GetDirectoryName(Paths.Tool("ffmpeg")),noJs?null:JavaScriptRuntime.Argument,trace,forceSavedAuth);
         }
         public static List<string> BuildMetadataArguments(Settings settings,bool embedded,bool noJs,string clients,string ffmpegDirectory,string javascript,StartupTrace.Attempt trace=null){
-            var args=ExtractorArguments(settings,!noJs && !embedded && settings.AuthMedia,ffmpegDirectory,noJs?null:javascript);
+            return BuildMetadataArguments(settings,embedded,noJs,clients,ffmpegDirectory,javascript,trace,false);
+        }
+        internal static List<string> BuildMetadataArguments(Settings settings,bool embedded,bool noJs,string clients,string ffmpegDirectory,string javascript,StartupTrace.Attempt trace,bool forceSavedAuth){
+            var args=ExtractorArguments(settings,!noJs && !embedded && (settings.AuthMedia || forceSavedAuth),ffmpegDirectory,noJs?null:javascript);
             if(noJs && trace!=null)trace.Event("guest extraction without JavaScript");
             if(trace!=null)args.Add("--verbose");
             if(embedded){
@@ -581,25 +665,34 @@ namespace LowTube {
             args.AddRange(new[]{"--no-playlist","--dump-single-json","--skip-download","--ignore-no-formats-error"});
             return args;
         }
-        async Task<ExtractedFormats> Extract(string url,bool embedded,CancellationToken ct,Action<string> progress,bool noJs,string clients,GuestExtractor.Use use){
-            var args=MetadataArguments(embedded,noJs,clients);
+        async Task<ExtractedFormats> Extract(string url,bool embedded,CancellationToken ct,Action<string> progress,bool noJs,string clients,GuestExtractor.Use use,bool forceSavedAuth=false){
+            var args=MetadataArguments(embedded,noJs,clients,forceSavedAuth);
             args.AddRange(new[]{"--",url});
             var clock=Stopwatch.StartNew();
-            var result=await GuestExtractor.Shared.TryExtract(args,use,ct,noJs?12:240,trace);
-            if(result==null)result=await Execute(args,ct,noJs?12:240,true,progress);
-            else{
-                if(trace!=null)trace.Event("extractor worker returned; code="+result.Code+"; elapsed="+clock.Elapsed.TotalSeconds.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture)+" s");
+            RunResult result;
+            if(RawExtractorOverride!=null){
+                result=await RawExtractorOverride(url,embedded,noJs,args,use,ct);
                 if(result.Code!=0)throw new InvalidOperationException(String.IsNullOrWhiteSpace(result.Error)?L.T("yt-dlp exited with code ")+result.Code:result.Error);
+            }else{
+                result=await GuestExtractor.Shared.TryExtract(args,use,ct,noJs?12:240,trace);
+                if(result==null)result=await Execute(args,ct,noJs?12:240,true,progress);
+                else{
+                    if(trace!=null)trace.Event("extractor worker returned; code="+result.Code+"; elapsed="+clock.Elapsed.TotalSeconds.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture)+" s");
+                    if(result.Code!=0)throw new InvalidOperationException(String.IsNullOrWhiteSpace(result.Error)?L.T("yt-dlp exited with code ")+result.Code:result.Error);
+                }
             }
             if(trace!=null)trace.Event("metadata parsing started");
             var root=Json.Object(result.Output);
             ct.ThrowIfCancellationRequested();
             if(Json.Str(root,"live_status")=="is_upcoming")throw new InvalidOperationException(L.T("This live stream has not started yet."));
             if(trace!=null)trace.Event("metadata parsing complete");
-            bool challengeFailed=result.Error.IndexOf("challenge solving failed",StringComparison.OrdinalIgnoreCase)>=0
-                || result.Error.IndexOf("Signature solving failed",StringComparison.OrdinalIgnoreCase)>=0
-                || result.Error.IndexOf("[jsc] Error solving",StringComparison.OrdinalIgnoreCase)>=0;
-            return new ExtractedFormats(root,Encoding.UTF8.GetByteCount(result.Output),challengeFailed);
+            string err=result.Error??"";
+            bool challengeFailed=err.IndexOf("challenge solving failed",StringComparison.OrdinalIgnoreCase)>=0
+                || err.IndexOf("Signature solving failed",StringComparison.OrdinalIgnoreCase)>=0
+                || err.IndexOf("[jsc] Error solving",StringComparison.OrdinalIgnoreCase)>=0;
+            bool accountOnly=IsAccountOnlyGate(err);
+            bool authRequired=accountOnly || IsAuthGateError(err);
+            return new ExtractedFormats(root,Encoding.UTF8.GetByteCount(result.Output),challengeFailed,authRequired,accountOnly);
         }
 
         public async Task Download(string url,string kind,CancellationToken ct,Action<string> progress,DownloadSelection selection=null) {
