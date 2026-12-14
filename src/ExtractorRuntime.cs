@@ -11,7 +11,12 @@ namespace LowTube {
     internal static class ExtractorRuntime {
         internal static string Bundle { get { return Path.Combine(Paths.Root,"tools","yt-dlp"); } }
         internal static string Python { get { return Path.Combine(Bundle,"python","python.exe"); } }
-        internal static string WorkerScript { get { return Path.Combine(Bundle,"worker.py"); } }
+        internal static string WorkerScript {
+            get {
+                string rootScript=Path.Combine(Paths.Root,"yt-dlp-worker.py");
+                return File.Exists(rootScript)?rootScript:Path.Combine(Bundle,"worker.py");
+            }
+        }
         internal static bool Embedded {
             get { return File.Exists(Python) && File.Exists(Path.Combine(Bundle,"packages","yt_dlp","__main__.py")); }
         }

@@ -26,9 +26,15 @@ def reply(request_id, code, output="", error=""):
                      ensure_ascii=True, separators=(",", ":")), flush=True)
 
 
-def extractor(options):
-    if any(arg.startswith("--cookies") for arg in options):
+def validate_guest_options(options):
+    if not isinstance(options, list):
+        raise ValueError("Expected extractor argument list.")
+    if any(isinstance(arg, str) and arg.startswith("--cookies") for arg in options):
         raise ValueError("Cookies are unavailable in the guest worker.")
+
+
+def extractor(options):
+    validate_guest_options(options)
     key = tuple(arg for arg in options if arg != "--verbose")
     mode = "--js-runtimes" in key
     session = sessions.get(mode)
@@ -71,7 +77,7 @@ def main():
             return
         options = json.loads(line)
         extractor(options["fast"])
-        extractor(options["node"])
+        validate_guest_options(options["node"])
         print("ready 1", flush=True)
         for line in sys.stdin:
             request = json.loads(line)

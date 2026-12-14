@@ -79,6 +79,37 @@ static class WorkerTransportTests {
             VerifyReap(false,dir);
             VerifyReap(true,dir);
             VerifyUi();
+            VerifyRealWorkerScript();
         }finally{Directory.Delete(dir,true);}
+    }
+    static void VerifyRealWorkerScript(){
+        var runtimeType=typeof(Backend).Assembly.GetType("LowTube.ExtractorRuntime");
+        bool embedded=(bool)runtimeType.GetProperty("Embedded",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static).GetValue(null,null);
+        string script=(string)runtimeType.GetProperty("WorkerScript",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static).GetValue(null,null);
+        Check(script.EndsWith("yt-dlp-worker.py",StringComparison.OrdinalIgnoreCase) && File.Exists(script),"WorkerScript prefers shipped root yt-dlp-worker.py");
+        if(!embedded)return;
+        string py=(string)runtimeType.GetProperty("Python",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static).GetValue(null,null);
+        // Reject cookies in node options during lazy-node validation at startup
+        var rejectStart=new ProcessStartInfo(py,Rules.Arguments(new[]{"-I","-B",script})){WorkingDirectory=Paths.Root};
+        var rejectSession=new GuestExtractor.Session(delegate{},rejectStart);
+        try{
+            bool started=false;
+            try{started=rejectSession.Start(new{fast=new[]{"--no-playlist"},node=new[]{"--cookies","secret.txt"}}).GetAwaiter().GetResult();}
+            catch(Exception){started=false;}
+            Check(!started,"lazy-node worker startup still rejects --cookies in node options");
+        }finally{rejectSession.Stop(false);}
+
+        // Start real worker with lazy node init, verify fast readiness and offline request validation
+        var guestOpts=typeof(Backend).GetMethod("GuestWorkerOptions",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static).Invoke(null,new object[]{new Settings()});
+        var liveSession=new GuestExtractor.Session(delegate{},new ProcessStartInfo(py,Rules.Arguments(new[]{"-I","-B",script})){WorkingDirectory=Paths.Root});
+        try{
+            var sw=Stopwatch.StartNew();
+            bool ok=liveSession.Start(guestOpts).GetAwaiter().GetResult();
+            Check(ok,"real yt-dlp-worker.py reaches ready 1 with lazy node session ("+sw.ElapsedMilliseconds+" ms)");
+            var badHost=liveSession.Exchange(1,new[]{"--no-playlist","--","https://example.invalid/x"},3000,CancellationToken.None).GetAwaiter().GetResult();
+            Check(badHost.Code==1 && badHost.Error.Contains("Expected a YouTube video URL"),"real yt-dlp-worker.py rejects non-YouTube URLs offline");
+            var cookieReq=liveSession.Exchange(2,new[]{"--cookies","secret.txt","--","https://www.youtube.com/watch?v=rMW2sfAWIJU"},3000,CancellationToken.None).GetAwaiter().GetResult();
+            Check(cookieReq.Code==1 && cookieReq.Error.Contains("Cookies are unavailable"),"real yt-dlp-worker.py rejects --cookies requests offline");
+        }finally{liveSession.Stop(true);}
     }
 }
