@@ -456,8 +456,9 @@ namespace LowTube {
         Dictionary<string,object> VerifiedEmbedded(string url,bool audio){
             return metadata.GetVerifiedPlayback(CacheKey(url)+"\nembedded",PlaybackSelection(audio));
         }
+        internal const int MaxGuestFastHeight=1080;
         bool CanTryGuestFast(string url,bool audio){
-            return !Program.NodeFirst && !audio && settings.AutoRecover && GuestMedia && settings.Height<=720 &&
+            return !Program.NodeFirst && !audio && settings.AutoRecover && GuestMedia && settings.Height<=MaxGuestFastHeight &&
                 ResumeRules.Key(url).Length>0 && !new Uri(url).AbsolutePath.StartsWith("/live/",StringComparison.OrdinalIgnoreCase) &&
                 metadata.Get(CacheKey(url)+ClientCacheSuffix(GuestNodeClients))==null;
         }
@@ -474,7 +475,7 @@ namespace LowTube {
                     var fast=await GetFormats(url,false,false,ct,progress,true,"",trace!=null?GuestExtractor.Use.Foreground:GuestExtractor.Use.Cli);
                     if(!FormatPicker.IsLive(fast.Root) && !fast.ChallengeFailed){
                         var selected=FormatPicker.Select(fast.Root,settings,audio,false,false);
-                        if(FormatPicker.FrameCoverage(Json.Items(selected,"requested_formats").First(),settings.Height)==1){
+                        if(FormatPicker.MeetsTargetHeight(Json.Items(selected,"requested_formats").FirstOrDefault(),settings.Height)){
                             selected[GuestFastMarker]=true;
                             return ReportSelected(selected);
                         }

@@ -34,6 +34,12 @@ namespace LowTube {
             double longSide=Math.Max(width,height),shortSide=Math.Min(width,height);
             return Math.Max(longSide/longLimit,shortSide/shortLimit);
         }
+        internal static bool MeetsTargetHeight(Dictionary<string,object> format,int targetHeight){
+            if(format==null || targetHeight<=0)return false;
+            double coverage=FrameCoverage(format,targetHeight);
+            if(Double.IsInfinity(coverage) || coverage>1)return false;
+            return coverage>=1 || Rules.DownloadTier(format)>=targetHeight;
+        }
         static bool Usable(Dictionary<string,object> f){
             Uri u;return !String.Equals(Json.Str(f,"has_drm"),"True",StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(Json.Str(f,"url"),UriKind.Absolute,out u) && (u.Scheme=="https" || u.Scheme=="http") && String.IsNullOrEmpty(u.UserInfo);
         }

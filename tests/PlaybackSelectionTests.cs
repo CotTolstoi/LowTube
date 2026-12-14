@@ -67,6 +67,64 @@ public static class PlaybackSelectionTests {
   var loadOptions=typeof(Player).GetMethod("LoadOptions",BindingFlags.NonPublic|BindingFlags.Static);
   var options=(Dictionary<string,object>)loadOptions.Invoke(null,new object[]{new Settings(),new Media{AudioUrl="https://example.invalid/audio"},false,0d,false,1d});
   Check(!options.ContainsKey("volume") && !options.ContainsKey("audio-files"),"IPC file options leave volume global and audio attachment to the Lua load hook");
+
+  // 1080p guest-fast eligibility, target-height guard (zero silent downgrade), and recovery tests
+  Backend.ClearMetadataCache();
+  var canFast=backend.GetMethod("CanTryGuestFast",BindingFlags.Instance|BindingFlags.NonPublic);
+  var meetsTarget=typeof(FormatPicker).GetMethod("MeetsTargetHeight",BindingFlags.NonPublic|BindingFlags.Static);
+  var guest1080=new Settings{Height=1080,AutoRecover=true,Auth="none",AuthMedia=false,H264=true,Fps30=true};
+  var b1080=new Backend(guest1080);
+  Check((bool)canFast.Invoke(b1080,new object[]{"https://www.youtube.com/watch?v=rMW2sfAWIJU",false}),"CanTryGuestFast admits 1080p guest VOD");
+  Check(!(bool)canFast.Invoke(b1080,new object[]{"https://www.youtube.com/watch?v=rMW2sfAWIJU",true}),"CanTryGuestFast excludes audio-only");
+  Check(!(bool)canFast.Invoke(b1080,new object[]{"https://www.youtube.com/live/rMW2sfAWIJU",false}),"CanTryGuestFast excludes /live/ URLs");
+  var guest1440=new Settings{Height=1440,AutoRecover=true,Auth="none",AuthMedia=false};
+  Check(!(bool)canFast.Invoke(new Backend(guest1440),new object[]{"https://www.youtube.com/watch?v=rMW2sfAWIJU",false}),"CanTryGuestFast excludes >1080p caps to avoid double-fetch on 1080p-max uploads");
+
+  var v1080Exact=Video("137",1080);v1080Exact["width"]=1920;v1080Exact["protocol"]="https";
+  var v1080Ultra=Video("137u",816);v1080Ultra["width"]=1920;v1080Ultra["protocol"]="https";
+  var v1080Cropped=Video("137c",1078);v1080Cropped["width"]=1916;v1080Cropped["protocol"]="https";
+  var v720Only=Video("136",720);v720Only["width"]=1280;v720Only["protocol"]="https";
+  Check((bool)meetsTarget.Invoke(null,new object[]{v1080Exact,1080}),"MeetsTargetHeight accepts standard 1920x1080");
+  Check((bool)meetsTarget.Invoke(null,new object[]{v1080Ultra,1080}),"MeetsTargetHeight accepts ultrawide 1920x816 for 1080p");
+  Check((bool)meetsTarget.Invoke(null,new object[]{v1080Cropped,1080}),"MeetsTargetHeight accepts 2px-cropped 1916x1078 1080p tier");
+  Check(!(bool)meetsTarget.Invoke(null,new object[]{v720Only,1080}),"MeetsTargetHeight rejects 720p when 1080p was requested (zero silent downgrade)");
+
+  // Simulate ResolveGuestStages when no-js returns only 720p for a 1080p request:
+  // Case A: 1080p exists behind Node.js -> escalates once and returns 1080p.
+  int nodeEscalations=0;
+  Func<System.Threading.Tasks.Task<Dictionary<string,object>>> fast720Only=delegate{
+   var sel=FormatPicker.Select(Root(audio,v720Only),guest1080,false);
+   var first=System.Linq.Enumerable.FirstOrDefault(Json.Items(sel,"requested_formats"));
+   return System.Threading.Tasks.Task.FromResult((bool)meetsTarget.Invoke(null,new object[]{first,guest1080.Height})?sel:null);
+  };
+  Func<System.Threading.Tasks.Task<Dictionary<string,object>>> nodeHas1080=delegate{
+   nodeEscalations++;
+   return System.Threading.Tasks.Task.FromResult(FormatPicker.Select(Root(audio,v720Only,v1080Exact),guest1080,false));
+  };
+  var escalated1080=((System.Threading.Tasks.Task<Dictionary<string,object>>)guest.Invoke(null,new object[]{fast720Only,nodeHas1080,System.Threading.CancellationToken.None})).GetAwaiter().GetResult();
+  Check(Json.Str(escalated1080,"format_id")=="137+140" && nodeEscalations==1,"1080p missing in no-JS escalates once to Node.js and delivers 1080p");
+
+  // Case B: Genuinely 720p-max video when 1080p requested -> escalates once to verify, then plays 720p cleanly.
+  nodeEscalations=0;
+  Func<System.Threading.Tasks.Task<Dictionary<string,object>>> nodeMax720=delegate{
+   nodeEscalations++;
+   return System.Threading.Tasks.Task.FromResult(FormatPicker.Select(Root(audio,v720Only),guest1080,false));
+  };
+  var verified720=((System.Threading.Tasks.Task<Dictionary<string,object>>)guest.Invoke(null,new object[]{fast720Only,nodeMax720,System.Threading.CancellationToken.None})).GetAwaiter().GetResult();
+  Check(Json.Str(verified720,"format_id")=="136+140" && nodeEscalations==1,"genuinely 720p-max video escalates once to Node.js and plays 720p without error");
+
+  // Case C: 1080p present in no-JS -> returns immediately with 0 Node.js escalations.
+  nodeEscalations=0;
+  Func<System.Threading.Tasks.Task<Dictionary<string,object>>> fastHas1080=delegate{
+   var sel=FormatPicker.Select(Root(audio,v720Only,v1080Exact),guest1080,false);
+   var first=System.Linq.Enumerable.FirstOrDefault(Json.Items(sel,"requested_formats"));
+   if((bool)meetsTarget.Invoke(null,new object[]{first,guest1080.Height})){sel["_lowtube_guest_nojs"]=true;return System.Threading.Tasks.Task.FromResult(sel);}
+   return System.Threading.Tasks.Task.FromResult<Dictionary<string,object>>(null);
+  };
+  var direct1080=((System.Threading.Tasks.Task<Dictionary<string,object>>)guest.Invoke(null,new object[]{fastHas1080,nodeHas1080,System.Threading.CancellationToken.None})).GetAwaiter().GetResult();
+  var canRefreshProp=backend.GetProperty("CanRefreshPlayback",BindingFlags.Instance|BindingFlags.NonPublic);
+  Check(Json.Str(direct1080,"format_id")=="137+140" && nodeEscalations==0 && Object.Equals(direct1080["_lowtube_guest_nojs"],true) && (bool)canRefreshProp.GetValue(b1080,null),"1080p present in no-JS skips Node.js and retains single refresh budget for StreamOpenRecovery");
+
   Console.WriteLine("TOTAL: "+count+" playback selection checks passed");return 0;
  }catch(Exception e){Console.Error.WriteLine(e);return 1;}}
 }
