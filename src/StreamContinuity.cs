@@ -110,7 +110,8 @@ namespace LowTube {
                     if(batch.HasMore){entry.Page++;added.Add(entry);}watchQueue.InsertRange(index,added);SaveQueue();
                     entry=watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error));if(entry==null || entry.Playlist)return;
                 }
-                var info=await new Backend(snapshot).ResolvePlayback(entry.Video.Url,mediaAudio,ct,Append);ct.ThrowIfCancellationRequested();
+                bool nextKnownLive=entry.Video!=null && entry.Video.IsKnownLive;
+                var info=await new Backend(snapshot).ResolvePlayback(entry.Video.Url,mediaAudio,ct,Append,false,!nextKnownLive,nextKnownLive);ct.ThrowIfCancellationRequested();
                 if(resumeSession!=owner || !player.Running || operation!=null || !settings.AutoNext || !settings.PreloadNext || !Object.ReferenceEquals(watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error)),entry))return;
                 var media=Media.From(info,mediaAudio);if(media.IsLive)return;
                 var item=new PreparedItem{Owner=owner,Ticket=Guid.NewGuid().ToString("N"),Entry=entry,Media=media,Info=info,Audio=mediaAudio,ExpiresAt=FormatCache.SafeExpiry(info,DateTime.UtcNow)};prepared=item;

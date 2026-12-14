@@ -93,6 +93,7 @@ namespace LowTube {
         public string Url = "";
         public string Duration = "";
         public string Date = "";
+        internal bool IsKnownLive { get { return LiveStatus=="is_live" || LiveStatus=="is_upcoming" || (Kind=="live" && LiveStatus!="was_live"); } }
         internal Video Copy(){return (Video)MemberwiseClone();}
         public static Video From(Dictionary<string, object> d) {
             string id = Json.Str(d, "id");
@@ -531,7 +532,7 @@ namespace LowTube {
                 ResumeRules.Key(url).Length>0 && !new Uri(url).AbsolutePath.StartsWith("/live/",StringComparison.OrdinalIgnoreCase) &&
                 metadata.Get(CacheKey(url)+ClientCacheSuffix(GuestNodeClients))==null;
         }
-        internal async Task<Dictionary<string,object>> ResolvePlayback(string url,bool audio,CancellationToken ct,Action<string> progress,bool fresh=false,bool allowGuestFast=true) {
+        internal async Task<Dictionary<string,object>> ResolvePlayback(string url,bool audio,CancellationToken ct,Action<string> progress,bool fresh=false,bool allowGuestFast=true,bool knownLive=false) {
             ct.ThrowIfCancellationRequested();
             url=Rules.YouTubeUrl(url);
             var verified=fresh?null:VerifiedEmbedded(url,audio);
@@ -548,7 +549,8 @@ namespace LowTube {
             }
             bool escalateSaved=false;
             try{
-                if(!fresh && allowGuestFast && CanTryGuestFast(url,audio)){
+                if(knownLive && trace!=null)trace.Event("known live stream; skipping no-JS fast path");
+                if(!fresh && allowGuestFast && !knownLive && CanTryGuestFast(url,audio)){
                     return await ResolveGuestStages(async delegate{
                         ExtractedFormats fast;
                         try{
@@ -620,11 +622,11 @@ namespace LowTube {
             bool embedded=!initial.ContainsKey(GuestFastMarker) && !FormatPicker.UsesHls(initial) && !FormatPicker.IsLive(initial) && Json.Str(initial,"availability")=="public";
             return await Resolve(url,audio,ct,progress,false,true,true,embedded,false);
         }
-        internal Task PrimePlayback(string url,CancellationToken ct){
+        internal Task PrimePlayback(string url,CancellationToken ct,bool knownLive=false){
             ct.ThrowIfCancellationRequested();
             url=Rules.YouTubeUrl(url);
             if(VerifiedEmbedded(url,false)!=null)return Task.FromResult(false);
-            bool noJs=CanTryGuestFast(url,false);
+            bool noJs=!knownLive && CanTryGuestFast(url,false);
             return GetFormats(url,false,false,ct,null,noJs,!noJs && GuestMedia?GuestNodeClients:"",
                 GuestMedia?GuestExtractor.Use.Prefetch:GuestExtractor.Use.Cli,false);
         }

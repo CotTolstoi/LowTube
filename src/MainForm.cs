@@ -537,8 +537,8 @@ namespace LowTube {
                 trace.Event("foreground stream resolution started");
                 // Join an extraction for this item before releasing the prefetch waiter.
                 if(catalogueWarmup!=null)catalogueWarmup.Cancel();
-                var resolution=backend.ResolvePlayback(url,audio,ct,Append,false,selected==null ||
-                    (selected.Kind!="live" && selected.LiveStatus!="is_live" && selected.LiveStatus!="is_upcoming"));
+                bool knownLive=selected!=null && selected.IsKnownLive;
+                var resolution=backend.ResolvePlayback(url,audio,ct,Append,false,!knownLive,knownLive);
                 CancelSelectedPreload();
                 var cleanup=ResetContinuity();
                 var preload=WaitForPreload();
@@ -599,7 +599,7 @@ namespace LowTube {
                     if(windowOnly){await player.Command("set_property","border",!settings.PlayerBorderless);await player.Command("set_property","ontop",settings.PlayerOnTop);await player.Command("set_property","speed",dialog.Speed);return;}
                     await Work(L.T("Applying video settings…"),async delegate(CancellationToken ct){
                         var trace=StartupTrace.StartAttempt("quality/settings change",settings,false);try{
-                        var backend=new Backend(settings,trace);var info=await backend.ResolvePlayback(mediaUrl,false,ct,Append,false,!mediaLive);ct.ThrowIfCancellationRequested();
+                        var backend=new Backend(settings,trace);var info=await backend.ResolvePlayback(mediaUrl,false,ct,Append,false,!mediaLive,mediaLive);ct.ThrowIfCancellationRequested();
                         if(player.Session!=own || !player.Running){trace.Event("CANCELLED: player session changed");return;}
                         double position;bool paused;
                         if(TryPlaybackSnapshot(own,out snapshot) && new[]{"time-pos","pause"}.All(snapshot.ContainsKey)){
