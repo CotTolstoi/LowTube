@@ -322,6 +322,8 @@ namespace LowTube {
         readonly StartupTrace.Attempt trace;
         readonly InnerTubeClient catalogue;
         static readonly FormatCache metadata=new FormatCache();
+        static int guestFastOpenFailures;
+        const int GuestFastBackoffThreshold=2;
         Dictionary<string,object> embeddedRoot,embeddedSelection;
         bool usedGuestNodeFallback,escalatedToSaved;
         const string GuestFastSuffix="\nguest-nojs";
@@ -331,7 +333,13 @@ namespace LowTube {
         internal Func<string> SavedSessionStampOverride;
         internal Func<string,bool,bool,List<string>,GuestExtractor.Use,CancellationToken,Task<RunResult>> RawExtractorOverride;
         internal bool CanRefreshPlayback {get{return !usedGuestNodeFallback && !escalatedToSaved;}}
-        public static void ClearMetadataCache(){metadata.Clear();InnerTubeClient.ClearCache();}
+        public static void ClearMetadataCache(){metadata.Clear();InnerTubeClient.ClearCache();Interlocked.Exchange(ref guestFastOpenFailures,0);}
+        internal static bool IsGuestFast(Dictionary<string,object> info){return info!=null && info.ContainsKey(GuestFastMarker);}
+        internal static void RecordStreamOpenResult(Dictionary<string,object> info,bool succeeded){
+            if(!IsGuestFast(info))return;
+            if(succeeded)Interlocked.Exchange(ref guestFastOpenFailures,0);
+            else Interlocked.Increment(ref guestFastOpenFailures);
+        }
         bool HasSavedSession {get{return HasSavedSessionOverride!=null?HasSavedSessionOverride():SavedSession.Exists;}}
         string CurrentSavedStamp {get{return SavedSessionStampOverride!=null?SavedSessionStampOverride():SavedSession.Stamp;}}
         bool CanFallbackToSaved {get{return GuestMedia && settings.Auth=="saved" && HasSavedSession;}}
@@ -528,7 +536,8 @@ namespace LowTube {
         }
         internal const int MaxGuestFastHeight=1080;
         bool CanTryGuestFast(string url,bool audio){
-            return !Program.NodeFirst && !audio && settings.AutoRecover && GuestMedia && settings.Height<=MaxGuestFastHeight &&
+            return Interlocked.CompareExchange(ref guestFastOpenFailures,0,0)<GuestFastBackoffThreshold &&
+                !Program.NodeFirst && !audio && settings.AutoRecover && GuestMedia && settings.Height<=MaxGuestFastHeight &&
                 ResumeRules.Key(url).Length>0 && !new Uri(url).AbsolutePath.StartsWith("/live/",StringComparison.OrdinalIgnoreCase) &&
                 metadata.Get(CacheKey(url)+ClientCacheSuffix(GuestNodeClients))==null;
         }
@@ -601,25 +610,25 @@ namespace LowTube {
             if(embeddedRoot==null || !Object.ReferenceEquals(selection,embeddedSelection))return;
             metadata.VerifyPlayback(CacheKey(Rules.YouTubeUrl(url))+"\nembedded",embeddedRoot,PlaybackSelection(audio));
         }
-        internal Dictionary<string,object> AlternatePlayback(Dictionary<string,object> initial,bool audio) {
-            if(FormatPicker.IsLive(initial))return null;
-            bool hls=!FormatPicker.UsesHls(initial);
-            try{return ReportAlternate(FormatPicker.Select(initial,settings,audio,false,hls));}
+        internal Dictionary<string,object> AlternatePlayback(Dictionary<string,object> current,bool audio) {
+            if(current==null || FormatPicker.IsLive(current))return null;
+            bool hls=!FormatPicker.UsesHls(current);
+            try{return ReportAlternate(FormatPicker.Select(current,settings,audio,false,hls));}
             catch(FormatSelectionException){return null;}
         }
         Dictionary<string,object> ReportAlternate(Dictionary<string,object> alternate){
             if(trace!=null)trace.Event("retry using alternate stream from existing metadata");
             return ReportSelected(alternate);
         }
-        internal async Task<Dictionary<string,object>> RefreshPlayback(string url,bool audio,Dictionary<string,object> initial,CancellationToken ct,Action<string> progress) {
-            if(initial!=null && initial.ContainsKey(SavedFallbackMarker)){
+        internal async Task<Dictionary<string,object>> RefreshPlayback(string url,bool audio,Dictionary<string,object> current,CancellationToken ct,Action<string> progress) {
+            if(current!=null && current.ContainsKey(SavedFallbackMarker)){
                 var refreshedSaved=await Resolve(url,audio,ct,progress,false,true,true,false,true);
                 refreshedSaved[SavedFallbackMarker]=true;
                 return refreshedSaved;
             }
             // The same client may return the same rejected CDN route. The embedded
             // client can offer HLS for public VOD, but has more limited availability.
-            bool embedded=!initial.ContainsKey(GuestFastMarker) && !FormatPicker.UsesHls(initial) && !FormatPicker.IsLive(initial) && Json.Str(initial,"availability")=="public";
+            bool embedded=current!=null && !IsGuestFast(current) && !FormatPicker.UsesHls(current) && !FormatPicker.IsLive(current) && Json.Str(current,"availability")=="public";
             return await Resolve(url,audio,ct,progress,false,true,true,embedded,false);
         }
         internal Task PrimePlayback(string url,CancellationToken ct,bool knownLive=false){

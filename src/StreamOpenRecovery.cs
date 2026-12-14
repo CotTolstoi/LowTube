@@ -20,30 +20,52 @@ namespace LowTube {
     }
     public static class StreamOpenRecovery {
         public static Task<Dictionary<string,object>> Open(Dictionary<string,object> initial,bool enabled,Func<Task<Dictionary<string,object>>> refresh,Func<Dictionary<string,object>,Task> open,Action invalidate,CancellationToken ct,Action retry=null){
-            return Open(initial,enabled,null,refresh,open,invalidate,ct,retry);
+            return Open(initial,enabled,null,refresh==null?(Func<Dictionary<string,object>,Task<Dictionary<string,object>>>)null:(current=>refresh()),open,invalidate,ct,retry);
         }
-        // Retry one alternate from the same metadata and at most one new extraction.
-        internal static async Task<Dictionary<string,object>> Open(Dictionary<string,object> initial,bool enabled,Func<Dictionary<string,object>> alternate,
-            Func<Task<Dictionary<string,object>>> refresh,Func<Dictionary<string,object>,Task> open,Action invalidate,CancellationToken ct,Action retry=null){
+        // Retry at most once when fast-stage escalates, once via alternate metadata on post-fast, and at most once via embedded refresh.
+        internal static async Task<Dictionary<string,object>> Open(Dictionary<string,object> initial,bool enabled,
+            Func<Dictionary<string,object>,Dictionary<string,object>> alternate,
+            Func<Dictionary<string,object>,Task<Dictionary<string,object>>> refresh,
+            Func<Dictionary<string,object>,Task> open,Action invalidate,CancellationToken ct,Action retry=null,
+            Func<Dictionary<string,object>,bool> isFastStage=null,Action<Dictionary<string,object>,bool> onOpenResult=null){
             var info=initial;
-            bool refreshed=false;
+            bool fastEscalated=false,triedAlternate=false,refreshed=false;
             while(true){
                 ct.ThrowIfCancellationRequested();
                 Dictionary<string,object> candidate=null;
-                try{await open(info);ct.ThrowIfCancellationRequested();return info;}
-                catch(StreamOpenException error){
-                    if(error.CanRefresh)invalidate();
+                try{
+                    await open(info);
                     ct.ThrowIfCancellationRequested();
-                    if(!enabled || refreshed || !error.CanRefresh)throw;
-                    candidate=alternate==null?null:alternate();
-                    alternate=null;
-                    if(candidate==null && refresh==null)throw;
+                    if(onOpenResult!=null)onOpenResult(info,true);
+                    return info;
+                }
+                catch(StreamOpenException error){
+                    ct.ThrowIfCancellationRequested();
+                    if(error.CanRefresh){
+                        invalidate();
+                        if(onOpenResult!=null)onOpenResult(info,false);
+                    }
+                    if(!enabled || !error.CanRefresh)throw;
+                    bool currentIsFast=isFastStage!=null && isFastStage(info);
+                    if(currentIsFast && !fastEscalated){
+                        if(refresh==null)throw;
+                        fastEscalated=true;
+                    }else{
+                        if(!triedAlternate && alternate!=null){
+                            triedAlternate=true;
+                            candidate=alternate(info);
+                        }
+                        if(candidate==null){
+                            if(refreshed || refresh==null)throw;
+                            refreshed=true;
+                        }
+                    }
                 }
                 if(retry!=null)retry();
                 ct.ThrowIfCancellationRequested();
                 if(candidate!=null){info=candidate;continue;}
-                refreshed=true;
-                info=await refresh();
+                info=await refresh(info);
+                if(info==null)throw new StreamOpenException("loading failed");
             }
         }
         // Labels only. These hints are for diagnosis, never recovery decisions.

@@ -31,8 +31,7 @@ namespace LowTube {
         async void WarmSelectedVideo(){
             var video=SelectedVideo();
             string id=video==null?null:ResumeRules.Key(video.Url);
-            if(String.IsNullOrEmpty(id) || video.Kind=="playlist" || video.Kind=="live" ||
-                video.LiveStatus=="is_live" || video.LiveStatus=="is_upcoming" || !CanWarmSelectedVideo()){
+            if(String.IsNullOrEmpty(id) || video.Kind=="playlist" || video.IsKnownLive || !CanWarmSelectedVideo()){
                 CancelSelectedPreload();return;
             }
             if(selectionPreloadId==id)return;
@@ -44,7 +43,7 @@ namespace LowTube {
                 if(!CanWarmSelectedVideo())return;
                 own.CancelAfter(12000);
                 StartupTrace.Mark("selected video stream preparation started");
-                await new Backend(FeedSettings()).PrimePlayback(video.Url,own.Token);
+                await new Backend(FeedSettings()).PrimePlayback(video.Url,own.Token,video.IsKnownLive);
                 StartupTrace.Mark("selected video stream preparation completed");
             }catch(OperationCanceledException){}
             catch(Exception e){StartupTrace.Mark("selected video stream preparation failed: "+e.GetType().Name);}
