@@ -658,6 +658,8 @@ namespace LowTube {
             if(embedded){
                 if(trace!=null)trace.Event("retrying with YouTube embedded player client");
                 args.AddRange(new[]{"--extractor-args","youtube:player_client=web_embedded"});
+            }else if(noJs){
+                args.AddRange(new[]{"--extractor-args","youtube:skip=hls"});
             }else if(clients.Length>0){
                 if(trace!=null)trace.Event("guest Node.js playback client order: "+clients);
                 args.AddRange(new[]{"--extractor-args","youtube:player_client="+clients});
