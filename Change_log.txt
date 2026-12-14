@@ -4,6 +4,22 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
+## 0.12.7
+- Preserved bounded HLS alternate (`m3u8_native`, including unset-`acodec`
+  `itag 234`) and `web_embedded` recovery after `worker; no-js` fallback,
+  fixing `missing external audio` aborts on rejected direct `https` audio
+  tracks; evicted failed `\nguest-nojs` cache entries and added an in-memory
+  session backoff after consecutive `no-js` open failures.
+- Added `Video.IsKnownLive` so finished `was_live` archives stay on the fast
+  VOD path while active livestreams skip `worker; no-js` in foreground play,
+  queue preloads (`PrepareNext`), and `PrimePlayback`.
+- Fixed a `progress_active` forward-scoping bug in `player/lowtube.lua` and
+  wired automatic offline LuaJIT verification (`75` checks) via bundled
+  `tools/mpv/mpv.exe` into `Run-Checks.ps1` (`0 Skipped`).
+- Extended `scripts/Build-Release.ps1` with `-ReuseToolsFrom`,
+  `-IncludeBenchmark`, automatic `tools/yt-dlp/worker.py` synchronization,
+  dynamic `vulkan-1.dll` SHA-256 checks, and built-in ZIP integrity validation.
+
 ## 0.12.6
 - 1080p guest-fast playback (`worker; no-js` with `youtube:skip=hls`) with
   target-height downgrade protection and 60fps fast-path `Fps30` cap handling.

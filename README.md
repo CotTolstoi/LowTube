@@ -37,7 +37,7 @@
 - **Low-latency extraction pipeline:** Persistent warm Python/`yt-dlp` worker (`worker; no-js` guest-fast path, measured `~1.5 s` cold extraction) with in-memory format caching, opt-in media authentication (`AuthMedia = false` by default), and Node.js JS-challenge fallback.
 - **Reusable `mpv` JSON IPC & custom Lua runtime:** Single reused `mpv` process controlled via named-pipe JSON IPC, tuned `lavf://` range requests (`8 MiB`), bounded external audio-track verification retry (up to 4 checks / `300 ms`), and a custom Lua fragmented-MP4 backward-seek reload guard (`lowtube-seek-reload`) working around FFmpeg `mov.c` stalls.
 - **Disk & UI discipline for legacy PCs:** Coalesced `watched.json` writes with 5-second `resume.json` checkpoints, sanitized early-startup diagnostics (`startup.txt`, `playback-debug.txt`), real High-DPI scaling (`AutoScaleDimensions` + `.NET 4.8` `EnableWindowsFormsHighDpiAutoResizing`), Light/Dark themes verified to WCAG `>= 4.5:1` contrast, and complete EN/UK/RU localization.
-- **Repeatable release engineering:** Single-source versioning (`src/AppVersion.cs`, current `0.12.6`), lock-guarded `Setup.ps1` with tools rollback, SHA-256-verified bundled LunarG `vulkan-1.dll`, relocation smoke tests, and `615` automated offline checks.
+- **Repeatable release engineering:** Single-source versioning (`src/AppVersion.cs`, current `0.12.7`), lock-guarded `Setup.ps1` with tools rollback, SHA-256-verified bundled LunarG `vulkan-1.dll`, relocation smoke tests, and `615` automated offline checks.
 
 ---
 
@@ -60,8 +60,8 @@ Requires **Windows 10/11 x64** and **.NET Framework 4.8**.
 
 | Package | Size | Setup | Best For |
 |---|---:|---|---|
-| **Standard ZIP** (`LowTube-0.12.6-win-x64.zip`) | `~341 KB` | Unzip and run `SETUP.cmd` once (downloads & SHA-256-verifies `yt-dlp`, `mpv`, `FFmpeg`, `Node.js 22`, and LunarG Vulkan runtime) | Minimal download when internet access to upstream tool hosts is available |
-| **Full Offline ZIP** (`LowTube-0.12.6-win-x64-full.zip`) | `~195 MB` | Unzip anywhere and launch `LowTube.exe` or `START.cmd` directly (zero setup required) | Portable installs or networks where upstream dependency downloads are blocked |
+| **Standard ZIP** (`LowTube-0.12.7-win-x64.zip`) | `~341 KB` | Unzip and run `SETUP.cmd` once (downloads & SHA-256-verifies `yt-dlp`, `mpv`, `FFmpeg`, `Node.js 22`, and LunarG Vulkan runtime) | Minimal download when internet access to upstream tool hosts is available |
+| **Full Offline ZIP** (`LowTube-0.12.7-win-x64-full.zip`) | `~195 MB` | Unzip anywhere and launch `LowTube.exe` or `START.cmd` directly (zero setup required) | Portable installs or networks where upstream dependency downloads are blocked |
 
 **Source checkout quick start:**
 
