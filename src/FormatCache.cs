@@ -15,10 +15,13 @@ namespace LowTube {
         public readonly bool ChallengeFailed;
         public readonly bool AuthRequired;
         public readonly bool AccountOnlyGate;
+        public readonly string AuthReason;
         public ExtractedFormats(Dictionary<string,object> root,int bytes,bool challengeFailed)
-            :this(root,bytes,challengeFailed,false,false){}
-        public ExtractedFormats(Dictionary<string,object> root,int bytes,bool challengeFailed,bool authRequired,bool accountOnlyGate){
-            Root=root;Bytes=bytes;ChallengeFailed=challengeFailed;AuthRequired=authRequired;AccountOnlyGate=accountOnlyGate;
+            :this(root,bytes,challengeFailed,false,false,""){}
+        public ExtractedFormats(Dictionary<string,object> root,int bytes,bool challengeFailed,bool authRequired,bool accountOnlyGate)
+            :this(root,bytes,challengeFailed,authRequired,accountOnlyGate,""){}
+        public ExtractedFormats(Dictionary<string,object> root,int bytes,bool challengeFailed,bool authRequired,bool accountOnlyGate,string authReason){
+            Root=root;Bytes=bytes;ChallengeFailed=challengeFailed;AuthRequired=authRequired;AccountOnlyGate=accountOnlyGate;AuthReason=authReason??"";
         }
     }
     // Choose the closest frame to the playback limits; yt-dlp order breaks ties.

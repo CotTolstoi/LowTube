@@ -380,6 +380,32 @@ namespace LowTube {
             string a=(availability??"").Trim().ToLowerInvariant();
             return a=="needs_auth" || a=="subscriber_only" || a=="premium_only" || a=="private";
         }
+        internal static string ExtractAuthReason(string error){
+            if(String.IsNullOrWhiteSpace(error))return "";
+            string[] lines=error.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+            string authError="",authAny="",firstError="";
+            foreach(string raw in lines){
+                string line=raw.Trim();
+                if(line.Length==0 || line.StartsWith("[debug]",StringComparison.OrdinalIgnoreCase))continue;
+                bool isErr=line.StartsWith("ERROR:",StringComparison.OrdinalIgnoreCase);
+                bool isAuth=IsAuthGateError(line);
+                if(isErr && isAuth && authError.Length==0){authError=line;break;}
+                if(isAuth && authAny.Length==0)authAny=line;
+                if(isErr && firstError.Length==0)firstError=line;
+            }
+            string chosen=authError.Length>0?authError:(authAny.Length>0?authAny:firstError);
+            if(chosen.Length==0)return "";
+            string clean=Rules.Redact(chosen);
+            clean=Regex.Replace(clean,@"[A-Za-z]:\\[^\s\""'<>]+","[path]").Trim();
+            if(clean.Length>300)clean=clean.Substring(0,300).TrimEnd()+"...";
+            return clean;
+        }
+        static string AuthenticatedAuthGateMessage(string reason,string availability){
+            if(!String.IsNullOrWhiteSpace(reason))return reason;
+            string avail=(availability??"").Trim();
+            if(avail.Length>0)return "YouTube denied access to this video ("+avail+").";
+            return "YouTube denied access to this video.";
+        }
         string GuestNodeClients {
             get {
                 string configured=(settings.GuestPlaybackClients??"").Trim();
@@ -620,11 +646,15 @@ namespace LowTube {
             ct.ThrowIfCancellationRequested();
             var root=extraction.Root;
             string availability=Json.Str(root,"availability");
-            if(!FormatPicker.HasMedia(root,!formatsOnly && audio) && (extraction.AuthRequired || IsAuthGateAvailability(availability)))
-                throw new AuthGateException(L.T("Connect a browser session in Account first."),extraction.AccountOnlyGate || IsAuthGateAvailability(availability));
+            bool authenticatedMedia=forceSavedAuth || (settings.AuthMedia && settings.Auth!="none");
+            if(!FormatPicker.HasMedia(root,!formatsOnly && audio) && (extraction.AuthRequired || IsAuthGateAvailability(availability))){
+                string message=authenticatedMedia
+                    ?AuthenticatedAuthGateMessage(extraction.AuthReason,availability)
+                    :L.T("Connect a browser session in Account first.");
+                throw new AuthGateException(message,extraction.AccountOnlyGate || IsAuthGateAvailability(availability));
+            }
             if(extraction.ChallengeFailed && !FormatPicker.HasMedia(root,!formatsOnly && audio))
                 throw new InvalidOperationException(L.T("yt-dlp could not solve YouTube's JavaScript challenge or retrieve a stream. Close LowTube, run SETUP.cmd, then try again."));
-            bool authenticatedMedia=forceSavedAuth || (settings.AuthMedia && settings.Auth!="none");
             bool preferHls=playback && !FormatPicker.IsLive(root) && (embedded || authenticatedMedia);
             try{
                 var selected=formatsOnly?root:FormatPicker.Select(root,settings,audio,preferHls,null,preferHls && (forceSavedAuth || (settings.Auth=="saved" && settings.AuthMedia)));
@@ -694,7 +724,8 @@ namespace LowTube {
                 || err.IndexOf("[jsc] Error solving",StringComparison.OrdinalIgnoreCase)>=0;
             bool accountOnly=IsAccountOnlyGate(err);
             bool authRequired=accountOnly || IsAuthGateError(err);
-            return new ExtractedFormats(root,Encoding.UTF8.GetByteCount(result.Output),challengeFailed,authRequired,accountOnly);
+            string authReason=ExtractAuthReason(err);
+            return new ExtractedFormats(root,Encoding.UTF8.GetByteCount(result.Output),challengeFailed,authRequired,accountOnly,authReason);
         }
 
         public async Task Download(string url,string kind,CancellationToken ct,Action<string> progress,DownloadSelection selection=null) {
