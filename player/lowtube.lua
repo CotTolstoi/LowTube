@@ -10,7 +10,7 @@ local labels = {
 }
 local text = labels[opts.language] or labels.en
 local guard, timer
-local active_media, min_parsed_pos, seek_reload_active, seek_reload_pending = nil, 0, false, nil
+local active_media, min_parsed_pos, seek_reload_active, seek_reload_pending, progress_active = nil, 0, false, nil, false
 local copy_options, is_fmp4_vod, reload_at
 local function clear()
  if timer then timer:kill(); timer = nil end
@@ -85,7 +85,7 @@ end)
 
 -- One bounded IPC sample per five seconds (one second while the status screen is open).
 -- Session IDs prevent late samples from the previous file changing the new resume point.
-local progress_session, progress_active, status_visible = '', false, false
+local progress_session, status_visible = '', false
 local last_progress, progress_ticks = nil, 0
 local function progress_sample(send)
  if not progress_active or progress_session == '' then return end

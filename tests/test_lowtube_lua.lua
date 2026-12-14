@@ -1,0 +1,335 @@
+-- Offline verification harness for player/lowtube.lua and benchmark/sample.lua.
+-- Executed inside bundled mpv with mocked mp modules so assertions never leak into real mpv state.
+
+local orig_print = function(...)
+    local parts = {}
+    for i = 1, select('#', ...) do parts[i] = tostring(select(i, ...)) end
+    io.stdout:write(table.concat(parts, '\t') .. '\n')
+end
+_G.print = orig_print
+
+local n = 0
+local function check(ok, desc)
+    if not ok then error('FAIL: ' .. desc, 2) end
+    n = n + 1
+    print('PASS: ' .. desc)
+end
+
+local function install_mocks(opts)
+    local paused = opts and opts.paused or false
+    local has_video = (opts == nil or opts.video == nil) and true or opts.video
+    local enabled = (opts == nil or opts.enabled == nil) and true or opts.enabled
+
+    events, bindings, binding_names, props, timers, commands, messages, hooks, observers = {}, {}, {}, {}, {}, {}, {}, {}, {}
+    now = 0
+    last_osd = nil
+    overlay_text = nil
+    diagnostic_values = nil
+    native_command = nil
+    payload = nil
+    mouse_x, mouse_y = 0, 0
+
+    local mock_mp = {}
+    function mock_mp.get_property_native(k) return props[k] end
+    function mock_mp.observe_property(k, t, fn) observers[k] = fn end
+    function mock_mp.set_property_native(k, v) props[k] = v end
+    function mock_mp.get_property_number(k, d) return tonumber(props[k]) or d end
+    function mock_mp.get_osd_size() return 1280, 720 end
+    function mock_mp.get_mouse_pos() return mouse_x or 0, mouse_y or 0 end
+    function mock_mp.remove_key_binding(name)
+        for k, v in pairs(binding_names) do
+            if v == name then bindings[k] = nil end
+        end
+    end
+    function mock_mp.create_osd_overlay()
+        local o = {}
+        function o:update() overlay_text = self.data end
+        function o:remove() overlay_text = nil end
+        return o
+    end
+    function mock_mp.get_time() return now end
+    function mock_mp.log() end
+    function mock_mp.osd_message(s, t) last_osd = s end
+    function mock_mp.commandv(...) commands[#commands + 1] = { ... } end
+    function mock_mp.register_script_message(k, f) messages[k] = f end
+    function mock_mp.command_native(c) native_command = c; return true end
+    function mock_mp.add_hook(name, p, f) hooks[name] = f end
+    function mock_mp.register_event(k, f)
+        local old = events[k]
+        events[k] = function(...) if old then old(...) end; f(...) end
+    end
+    function mock_mp.add_key_binding(k, name, f) bindings[k] = f end
+    function mock_mp.add_forced_key_binding(k, name, f)
+        bindings[k] = f
+        binding_names[k] = name
+    end
+    function mock_mp.add_periodic_timer(interval, f)
+        local t = { active = true, fn = f }
+        function t:kill() self.active = false end
+        timers[#timers + 1] = t
+        return t
+    end
+
+    local mock_assdraw = {
+        ass_new = function()
+            local a = { text = '' }
+            function a:new_event() end
+            function a:append(s) self.text = self.text .. s end
+            function a:draw_start() end
+            function a:draw_stop() end
+            function a:rect_cw() end
+            return a
+        end
+    }
+    local mock_utils = {
+        parse_json = function() return payload end,
+        format_json = function(t) diagnostic_values = t; return '{}' end
+    }
+    local mock_options = {
+        read_options = function(o, id) o.safe_seek = enabled end
+    }
+
+    -- Explicitly override package.loaded and global mp before loading scripts.
+    _G.mp = mock_mp
+    package.loaded['mp'] = mock_mp
+    package.preload['mp'] = function() return mock_mp end
+    package.loaded['mp.options'] = mock_options
+    package.preload['mp.options'] = function() return mock_options end
+    package.loaded['mp.utils'] = mock_utils
+    package.preload['mp.utils'] = function() return mock_utils end
+    package.loaded['mp.assdraw'] = mock_assdraw
+    package.preload['mp.assdraw'] = function() return mock_assdraw end
+
+    props['pause'] = paused
+    props['seeking'] = true
+    if has_video then props['current-tracks/video'] = { id = 1 } end
+end
+
+local function tick(seconds)
+    now = now + seconds
+    for _, t in ipairs(timers) do
+        if t.active then t.fn() end
+    end
+end
+
+local function fixture(opts)
+    install_mocks(opts)
+    dofile('player/lowtube.lua')
+end
+
+local function run_all()
+    -- Seek guard checks
+    fixture()
+    events['seek'](); check(props['pause'], 'seeking freezes audio immediately')
+    tick(3); check(props['pause'], 'time alone cannot release sound before video restart')
+    events['playback-restart'](); tick(0.1); check(props['pause'], 'restart event cannot override seeking=true')
+    props['seeking'] = false; tick(0.1); check(not props['pause'], 'ready video resumes originally playing media')
+
+    fixture({ paused = true })
+    events['seek'](); events['playback-restart'](); props['seeking'] = false; tick(0.1)
+    check(props['pause'], 'original user pause is preserved')
+
+    fixture()
+    events['seek'](); tick(0.5); events['seek'](); events['playback-restart'](); props['seeking'] = false; tick(0.1)
+    check(not props['pause'], 'repeated seeks preserve the original resume intent')
+
+    fixture({ paused = true })
+    events['seek'](); events['playback-restart'](); props['seeking'] = false; props['pause'] = false
+    events['seek'](); events['playback-restart'](); tick(0.1)
+    check(not props['pause'], 'explicit resume followed immediately by seek overrides an old paused guard')
+
+    fixture()
+    events['seek'](); tick(31)
+    check(props['pause'] and last_osd ~= nil and last_osd:find('too long', 1, true) ~= nil, 'timeout remains paused and explains how to resume')
+
+    fixture()
+    events['seek'](); props['pause'] = false; tick(0.1); events['playback-restart'](); tick(0.1)
+    check(not props['pause'], 'manual resume cancels the guard')
+
+    fixture()
+    events['seek'](); events['end-file'](); props['pause'] = true; events['playback-restart'](); tick(40)
+    check(props['pause'], 'old file events cannot resume a new paused file')
+
+    fixture({ video = false })
+    events['seek'](); check(not props['pause'], 'audio-only has no video wait')
+
+    fixture({ enabled = false })
+    events['seek'](); check(not props['pause'], 'user can disable the guard')
+
+    bindings['F4'](); bindings['MBTN_RIGHT']()
+    check(#commands == 2 and commands[1][1] == 'script-message' and commands[1][2] == 'lowtube-settings', 'both in-player settings shortcuts send the IPC event')
+
+    -- Diagnostics checks
+    fixture()
+    props['time-pos'] = 12.5; props['path'] = 'PRIVATE'; props['hwdec-current'] = 'dxva2-copy'
+    events['file-loaded'](); tick(2); check(#commands == 0, 'diagnostics disabled by default')
+    payload = { debug = true, safe_seek = true, language = 'en', audio = '', url = 'https://example.invalid', options = {} }
+    messages['lowtube-load']('{}'); events['file-loaded']()
+    check(commands[#commands][2] == 'lowtube-debug', 'diagnostic payload sent to IPC')
+    check(diagnostic_values['time-pos'] == 12.5 and diagnostic_values['hwdec-current'] == 'dxva2-copy', 'diagnostics include playback position and actual decoder')
+    check(diagnostic_values['path'] == nil, 'diagnostics exclude media path')
+    bindings['F8'](); check(commands[#commands - 1][2] == 'lowtube-debug-mark', 'F8 emits distinct user marker')
+    events['end-file'](); local cnt = #commands; tick(2); check(#commands == cnt, 'diagnostic sampling stops while idle')
+
+    -- Quick menu checks
+    fixture()
+    messages['lowtube-menu-toggle']()
+    check(overlay_text ~= nil and overlay_text:find('Resolution', 1, true) ~= nil and overlay_text:find('Advanced settings', 1, true) ~= nil, 'quick menu renders required settings')
+    bindings['ENTER'](); check(overlay_text:find('2160p', 1, true) ~= nil, 'resolution submenu contains 4K')
+    bindings['ENTER'](); check(commands[#commands][2] == 'lowtube-quick' and commands[#commands][3] == 'height' and commands[#commands][4] == '144', 'resolution choice emits a validated host request')
+    cnt = #commands; bindings['ENTER'](); check(#commands == cnt, 'busy menu suppresses duplicate changes')
+    payload = { height = 144, h264 = false, fps = false, language = 'uk', busy = false }; messages['lowtube-menu-state']('{}')
+    bindings['F4'](); check(commands[#commands][2] == 'lowtube-settings' and overlay_text == nil, 'F4 closes quick menu and opens advanced settings')
+    messages['lowtube-menu-toggle'](); bindings['MBTN_RIGHT'](); check(commands[#commands][2] == 'lowtube-settings', 'right click opens advanced settings from menu')
+    messages['lowtube-menu-toggle'](); bindings['ESC'](); check(overlay_text == nil and not timers[#timers].active, 'closing menu removes overlay and stops redraw timer')
+    bindings['N'](); check(commands[#commands][2] == 'lowtube-next-request', 'N requests the next queued video through the host')
+
+    -- Resume telemetry & external audio hook checks
+    fixture()
+    props['time-pos'] = 123; props['duration'] = 600; props['path'] = 'PRIVATE_STREAM_URL'; props['audio-files'] = { 'audio-previous' }
+    payload = { session = 'session-a', debug = false, safe_seek = true, language = 'en', audio = 'audio-current', url = 'PRIVATE_STREAM_URL', options = {} }
+    messages['lowtube-load']('{}')
+    check(props['file-local-options/audio-files'] == nil, 'replacement waits for the load hook before attaching audio')
+    hooks['on_load'](); events['file-loaded']()
+    check(props['audio-files'][1] == 'audio-previous' and props['file-local-options/audio-files'][1] == 'audio-current', 'load hook attaches the external audio per file')
+    check(commands[#commands][2] == 'lowtube-progress' and diagnostic_values['session'] == 'session-a', 'progress is tied to a playback session')
+    check(diagnostic_values['path'] == nil and diagnostic_values['url'] == nil, 'progress omits stream URLs')
+    local start_cnt = #commands; tick(1); check(#commands == start_cnt, 'hidden status does not emit a sample each second')
+    for _ = 1, 4 do tick(1) end
+    check(#commands == start_cnt + 1, 'hidden status sends a five-second checkpoint')
+    messages['lowtube-status-visible']('yes'); start_cnt = #commands; tick(1)
+    check(#commands == start_cnt + 1, 'open status screen enables one-second sampling')
+    props['time-pos'] = 200; bindings['q']()
+    check(diagnostic_values['time-pos'] == 200, 'closing video sends a final position before stop')
+    events['end-file'](); start_cnt = #commands; tick(20)
+    check(#commands == start_cnt, 'idle player sends no playback samples')
+    payload['session'] = 'session-b'; messages['lowtube-load']('{}'); start_cnt = #commands; tick(5)
+    check(#commands == start_cnt, 'replacement waits for file-loaded before sampling')
+    props['time-pos'] = 0; events['file-loaded']()
+    check(diagnostic_values['session'] == 'session-b' and diagnostic_values['time-pos'] == 0, 'new file starts with fresh session and position')
+
+    -- Native playlist prefetch, cancellation, and transition ownership
+    fixture()
+    props['time-pos'] = 580; props['duration'] = 600; props['path'] = 'stream-a'; props['volume'] = 37; props['speed'] = 1.25; props['pause'] = false
+    payload = { session = 'a', debug = false, safe_seek = true, language = 'en', audio = 'audio-a', url = 'stream-a', options = {} }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    local next_item = { owner = 'a', session = 'b', audio = 'audio-b', url = 'stream-b', cache_mib = 64, back_mib = 4, options = { vid = 'auto' } }
+    payload = next_item; messages['lowtube-stage']('{}')
+    check(native_command['flags'] == 'append' and native_command['url'] == 'stream-b', 'prefetch appends exactly the requested next video')
+    check(props['prefetch-playlist'] == true, 'native prefetch is enabled near the end')
+    check(props['file-local-options/audio-files'][1] == 'audio-a', 'staging never replaces currently playing audio')
+    check(commands[#commands][2] == 'lowtube-stage-ready' and commands[#commands][3] == 'b', 'stage acknowledgement identifies the exact request')
+    hooks['on_unload'](); events['end-file'](); props['path'] = 'stream-b'; hooks['on_load']()
+    check(commands[#commands][2] == 'lowtube-next-start' and commands[#commands][3] == 'b', 'transition announces new session before playback samples')
+    check(props['file-local-options/audio-files'][1] == 'audio-b', 'next video receives its own audio stream')
+    check(props['volume'] == 37 and props['file-local-options/volume'] == nil and props['file-local-options/speed'] == 1.25 and props['file-local-options/pause'] == false, 'transition preserves current controls across file-local option resets')
+    check(props['prefetch-playlist'] == false, 'transition does not prefetch an unrequested third video')
+    props['time-pos'] = 0; events['file-loaded']()
+    check(props['demuxer-max-bytes'] == 64 * 1024 * 1024 and props['demuxer-max-back-bytes'] == 4 * 1024 * 1024, 'new active video restores the user buffer limits')
+    check(diagnostic_values['session'] == 'b', 'next video progress belongs to the new session')
+    messages['lowtube-cancel-next']('b')
+    check(commands[#commands][2] == 'lowtube-next-cancelled', 'late cancellation acknowledges without stopping current video')
+    next_item['owner'] = 'wrong'; next_item['session'] = 'stale'; payload = next_item; messages['lowtube-stage']('{}')
+    check(commands[#commands][2] == 'lowtube-stage-error' and props['prefetch-playlist'] == false, 'stale owner cannot queue a stream')
+    next_item['owner'] = 'b'; next_item['session'] = 'c'; next_item['url'] = 'stream-c'; payload = next_item; messages['lowtube-stage']('{}')
+    messages['lowtube-cancel-next']('unrelated')
+    check(props['prefetch-playlist'] == true, 'unrelated cancellation does not discard another request')
+    messages['lowtube-cancel-next']('c')
+    check(props['prefetch-playlist'] == false and commands[#commands - 1][1] == 'playlist-clear', 'matching cancellation removes queued native entry')
+    start_cnt = #commands; props['path'] = 'stream-c'; hooks['on_load'](); check(#commands == start_cnt, 'cancelled entry cannot adopt a new host session')
+    next_item['session'] = 'd'; payload = next_item; messages['lowtube-stage']('{}'); bindings['q']()
+    check(props['prefetch-playlist'] == false, 'user Stop cancels native prefetch')
+
+    -- Sub-pixel rounding edge correction
+    fixture()
+    props['osd-dimensions'] = { w = 800, h = 450, mt = 1 }
+    events['file-loaded']()
+    check(props['video-zoom'] > 0 and props['video-zoom'] < 0.01, 'normal window crops only the renderer rounding edge')
+    props['fullscreen'] = true; observers['fullscreen']()
+    check(props['video-zoom'] == 0, 'fullscreen restores normal uncropped scaling')
+    props['fullscreen'] = false; props['osd-dimensions']['mt'] = 60; observers['fullscreen']()
+    check(props['video-zoom'] == 0, 'genuine aspect bars remain outside the rounding correction')
+    props['video-zoom'] = 0.25; props['osd-dimensions']['mt'] = 1; observers['osd-dimensions']()
+    check(props['video-zoom'] == 0.25, 'edge correction respects explicit zoom')
+
+    -- fMP4 backward-seek reload guard
+    fixture()
+    props['file-format'] = 'mov,mp4,m4a,3gp,3g2,mj2'; props['duration'] = 242; props['speed'] = 1.25; props['pause'] = false
+    payload = { session = 'fmp4-a', debug = false, safe_seek = true, language = 'en', audio = 'audio-a', url = 'stream-a', options = { start = '230.2', pause = 'no', speed = '1' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    native_command = nil; local cmd_before = #commands
+    props['time-pos'] = 1.0; events['seek']()
+    check(native_command ~= nil and native_command['flags'] == 'replace' and native_command['url'] == 'stream-a', 'fMP4 backward seek before start triggers in-place loadfile replace')
+    check(native_command['options']['start'] == '1.000' and native_command['options']['pause'] == 'no' and native_command['options']['speed'] == '1.25', 'reload preserves target, pause and speed')
+    local notified = false
+    for i = cmd_before + 1, #commands do
+        if commands[i][1] == 'script-message' and commands[i][2] == 'lowtube-seek-reload' and commands[i][3] == 'fmp4-a' then
+            notified = true; break
+        end
+    end
+    check(notified, 'reload notifies host before loadfile')
+    events['end-file'](); props['path'] = 'stream-a'; hooks['on_load']()
+    check(props['file-local-options/audio-files'][1] == 'audio-a', 'reload re-attaches external audio on load hook')
+    native_command = nil; props['time-pos'] = 0.0; events['seek']()
+    check(native_command == nil, 'startup seek before file-loaded never loops or queues spurious seek')
+    props['time-pos'] = 1.0; events['file-loaded']()
+    native_command = nil; props['time-pos'] = 5.0; events['seek']()
+    check(native_command == nil, 'subsequent seek within >= min_parsed_pos does not reload')
+
+    -- Rapid seek coalescing during active reload
+    fixture()
+    props['file-format'] = 'mov,mp4,m4a,3gp,3g2,mj2'; props['duration'] = 242; props['speed'] = 1; props['pause'] = false
+    payload = { session = 'fmp4-b', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-a', options = { start = '230.2' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    props['time-pos'] = 80.0; events['seek']()
+    native_command = nil
+    props['time-pos'] = 40.0; events['seek']()
+    check(native_command == nil, 'rapid second seek during active reload does not spawn concurrent loadfile')
+    events['end-file'](); hooks['on_load'](); events['file-loaded']()
+    check(native_command ~= nil and native_command['options']['start'] == '40.000', 'coalesced earlier target executes cleanly after file-loaded')
+
+    -- WebM container never triggers reload guard
+    fixture()
+    props['file-format'] = 'matroska,webm'; props['duration'] = 242; props['pause'] = false
+    payload = { session = 'webm-a', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-w', options = { start = '230.2' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    native_command = nil; props['time-pos'] = 1.0; events['seek']()
+    check(native_command == nil, 'WebM backward seek uses normal mpv seek without reload')
+
+    -- fMP4 backward seek while safe_seek guard temporarily holds pause=true (guard.resume=true) must preserve pause=no
+    fixture()
+    props['file-format'] = 'mov,mp4,m4a,3gp,3g2,mj2'; props['duration'] = 242; props['pause'] = false; props['seeking'] = true
+    payload = { session = 'fmp4-guard', debug = false, safe_seek = true, language = 'en', audio = 'audio-a', url = 'stream-a', options = { start = '230.2', pause = 'no' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    props['time-pos'] = 231.0; events['seek']()
+    check(props['pause'] == true, 'forward seek engages temporary safe_seek pause')
+    native_command = nil; props['time-pos'] = 1.0; events['seek']()
+    check(native_command ~= nil and native_command['options']['pause'] == 'no', 'fMP4 backward seek during active safe_seek guard preserves playing intent (pause=no)')
+
+    print('TOTAL: ' .. n .. ' Lua checks passed including fMP4 backward-seek reload guard')
+
+    -- benchmark/sample.lua checks (ported from benchmark/tests/test_sample.py)
+    install_mocks({ paused = false, video = true, enabled = true })
+    props['time-pos'] = 12; props['hwdec-current'] = 'dxva2'; props['path'] = 'secret URL'; props['cookies'] = 'secret'
+    dofile('benchmark/sample.lua')
+    local sample_tick = timers[1].fn
+    sample_tick()
+    check(not diagnostic_values['loaded'] and not diagnostic_values['ready'], 'benchmark sampler starts unloaded and unready')
+    events['file-loaded'](); events['playback-restart'](); sample_tick()
+    check(diagnostic_values['loaded'] and diagnostic_values['ready'] and diagnostic_values['restarts'] == 1, 'benchmark sampler tracks file-loaded and playback-restart')
+    check(diagnostic_values['hwdec-current'] == 'dxva2' and diagnostic_values['time-pos'] == 12, 'benchmark sampler captures actual decoder and position')
+    check(diagnostic_values['path'] == nil and diagnostic_values['cookies'] == nil, 'benchmark sampler excludes private path and cookies')
+    check(commands[#commands][1] == 'script-message' and commands[#commands][2] == 'lowtube-benchmark-sample', 'benchmark sampler emits IPC message')
+    events['end-file'](); sample_tick()
+    check(diagnostic_values['ended'] == true, 'benchmark sampler records EOF state')
+
+    print('PASS: 6 sampler checks (lifecycle, readiness, actual decoder, privacy, IPC, EOF)')
+    print('TOTAL: ' .. n .. ' offline Lua checks passed')
+end
+
+local ok, err = xpcall(run_all, debug.traceback)
+if not ok then
+    io.stderr:write(tostring(err) .. '\n')
+    os.exit(1)
+end
+os.exit(0)

@@ -26,6 +26,7 @@ foreach ($name in $testNames) {
     if ($LASTEXITCODE -ne 0) { throw "Test failed: $name" }
 }
 $python = Get-Command python -ErrorAction SilentlyContinue
+$luaRan = $false
 if ($python) {
     if ($WindowsMedia) {
         & $python.Source (Join-Path $root 'tests\test_http_ranges.py')
@@ -39,6 +40,38 @@ if ($python) {
         if ($LASTEXITCODE -ne 0) { throw 'Player Lua regression checks failed.' }
         & $python.Source (Join-Path $root 'benchmark\tests\test_sample.py')
         if ($LASTEXITCODE -ne 0) { throw 'Benchmark sample test failed.' }
-    } else { Write-Host 'Lua sampler check skipped: install optional requirements-dev.txt dependencies.' }
+        $luaRan = $true
+    }
 } else { Write-Host 'Python checks skipped: Python 3 not found.' }
+if (-not $luaRan) {
+    $bundledMpv = Join-Path $root 'tools\mpv\mpv.exe'
+    $luaTest = Join-Path $root 'tests\test_lowtube_lua.lua'
+    if ((Test-Path -LiteralPath $bundledMpv) -and (Test-Path -LiteralPath $luaTest)) {
+        $psi = New-Object Diagnostics.ProcessStartInfo
+        $psi.FileName = $bundledMpv
+        $psi.Arguments = '--no-config --vo=null --ao=null --no-terminal --idle=yes --load-scripts=no "--script=' + $luaTest + '"'
+        $psi.WorkingDirectory = $root
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $proc = [Diagnostics.Process]::Start($psi)
+        try {
+            $outTask = $proc.StandardOutput.ReadToEndAsync()
+            $errTask = $proc.StandardError.ReadToEndAsync()
+            if (-not $proc.WaitForExit(15000)) {
+                & (Join-Path $env:WINDIR 'System32\taskkill.exe') /PID $proc.Id /T /F | Out-Null
+                throw 'Offline Lua test runner timed out after 15 seconds.'
+            }
+            [void][Threading.Tasks.Task]::WaitAll(@($outTask,$errTask), 5000)
+            if ($outTask.Result) { Write-Host $outTask.Result.TrimEnd() }
+            if ($errTask.Result) { Write-Host $errTask.Result.TrimEnd() }
+            if ($proc.ExitCode -ne 0) { throw "Offline Lua regression checks failed (exit $($proc.ExitCode))." }
+        } finally {
+            $proc.Dispose()
+        }
+    } else {
+        Write-Host 'Lua sampler check skipped: install optional requirements-dev.txt dependencies or bundled tools/mpv/mpv.exe.'
+    }
+}
 Write-Host 'Checks completed. Windows playback/GPU performance and long benchmarks are separate manual validations.'
