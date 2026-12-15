@@ -45,28 +45,35 @@ if ($python) {
 } else { Write-Host 'Python checks skipped: Python 3 not found.' }
 $bundledMpv = Join-Path $root 'tools\mpv\mpv.exe'
 function Invoke-MpvLuaTest([string]$scriptPath, [string]$label) {
-    $psi = New-Object Diagnostics.ProcessStartInfo
-    $psi.FileName = $bundledMpv
-    $psi.Arguments = '--no-config --vo=null --ao=null --no-terminal --idle=yes --load-scripts=no "--script=' + $scriptPath + '"'
-    $psi.WorkingDirectory = $root
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $true
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $proc = [Diagnostics.Process]::Start($psi)
+    $tag = [Guid]::NewGuid().ToString('N')
+    $outFile = Join-Path ([IO.Path]::GetTempPath()) ("lowtube-lua-" + $tag + ".out")
+    $errFile = Join-Path ([IO.Path]::GetTempPath()) ("lowtube-lua-" + $tag + ".err")
+    $args = '--no-config --vo=null --ao=null --no-terminal --idle=yes --load-scripts=no "--script=' + $scriptPath + '"'
+    $proc = Start-Process -FilePath $bundledMpv -ArgumentList $args -WorkingDirectory $root -NoNewWindow -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
     try {
-        $outTask = $proc.StandardOutput.ReadToEndAsync()
-        $errTask = $proc.StandardError.ReadToEndAsync()
+        [void]$proc.Handle
         if (-not $proc.WaitForExit(15000)) {
-            & (Join-Path $env:WINDIR 'System32\taskkill.exe') /PID $proc.Id /T /F | Out-Null
+            if (-not $proc.HasExited) {
+                & (Join-Path $env:WINDIR 'System32\taskkill.exe') /PID $proc.Id /T /F | Out-Null
+            }
             throw "$label timed out after 15 seconds."
         }
-        [void][Threading.Tasks.Task]::WaitAll(@($outTask,$errTask), 5000)
-        if ($outTask.Result) { Write-Host $outTask.Result.TrimEnd() }
-        if ($errTask.Result) { Write-Host $errTask.Result.TrimEnd() }
+        $proc.WaitForExit()
+        $outText = if (Test-Path -LiteralPath $outFile) { [IO.File]::ReadAllText($outFile).TrimEnd() } else { '' }
+        $errText = if (Test-Path -LiteralPath $errFile) { [IO.File]::ReadAllText($errFile).TrimEnd() } else { '' }
+        if ($outText) { Write-Host $outText }
+        if ($errText) { Write-Host $errText }
         if ($proc.ExitCode -ne 0) { throw "$label failed (exit $($proc.ExitCode))." }
     } finally {
-        $proc.Dispose()
+        if ($proc -ne $null) {
+            try {
+                if (-not $proc.HasExited) {
+                    & (Join-Path $env:WINDIR 'System32\taskkill.exe') /PID $proc.Id /T /F | Out-Null
+                }
+            } catch { }
+            $proc.Dispose()
+        }
+        Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue
     }
 }
 if (-not $luaRan) {

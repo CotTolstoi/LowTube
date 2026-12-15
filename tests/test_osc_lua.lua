@@ -202,7 +202,11 @@ local function install_harness(cfg)
     local mock_assdraw = {
         ass_new = function()
             local a = { text = '' }
-            function a:new_event() self.text = self.text .. '\n' end
+            function a:new_event()
+                if #self.text > 0 then
+                    self.text = self.text .. '\n'
+                end
+            end
             function a:pos(x, y) self.text = self.text .. string.format('{\\pos(%.2f,%.2f)}', x, y) end
             function a:an(v) self.text = self.text .. string.format('{\\an%d}', v) end
             function a:append(s) self.text = self.text .. tostring(s or '') end
@@ -544,6 +548,12 @@ do
                 list[#list + 1] = { name = 'volume_slider', x1 = x, x2 = x + 56 }
             end
         end
+        for px, py in ass_text:gmatch('{\\pos%(([%d%.]+),([%d%.]+)%)}{\\an5}{\\blur0\\bord0\\shad0\\fscx100\\fscy100[^\n]+{\\p4}') do
+            if math.abs(tonumber(py) - row_y) <= 2 then
+                local cx = tonumber(px)
+                list[#list + 1] = { name = 'audio_track', x1 = cx - 12, x2 = cx + 12 }
+            end
+        end
         for px, py, an, rest in ass_text:gmatch('{\\pos%(([%d%.]+),([%d%.]+)%)}{\\an([46])}([^\n]+)') do
             local x, y, a = tonumber(px), tonumber(py), tonumber(an)
             if math.abs(y - row_y) <= 2 then
@@ -552,7 +562,6 @@ do
                 elseif rest:find('00:30', 1, true) or rest:find('00:25', 1, true) then w, label = 58, 'tc_left'
                 elseif rest:find('02:00', 1, true) or rest:find('-01:', 1, true) then w, label = 64, 'tc_right'
                 elseif rest:find('Cache:', 1, true) then w, label = 92, 'cache'
-                elseif rest:find('⚙', 1, true) then w, label = 24, 'audio_track'
                 elseif has_title_text and rest:find(has_title_text, 1, true) then
                     local cx1, cx2 = rest:match('\\clip%(([%d%.]+),[^,]+,([%d%.]+),')
                     w = (cx1 and cx2) and (tonumber(cx2) - tonumber(cx1)) or 80
@@ -613,12 +622,57 @@ do
     local squeezed_osd = h_squeezed.osd()
     check(squeezed_osd:find('[RECT:0.0,0.0,56.0,4.0]', 1, true) == nil,
           '480x270 with chapters+ms progressively hides volume_slider while retaining volume button')
-    check(squeezed_osd:find('⚙', 1, true) ~= nil, '480x270 keeps quick-menu gear button accessible')
+    check(squeezed_osd:find('{\\p4}', 1, true) ~= nil and squeezed_osd:find('{\\p0}', 1, true) ~= nil,
+          '480x270 keeps vector settings gear button accessible')
 end
 
--- 8. Preserved LowTube IPC hooks & interactive controls
+-- 8. Merged ASS event integrity + vector gear icon hover & IPC hooks
 do
+    local function count_max_pos_per_line(ass_text)
+        local max_pos = 0
+        for line in (ass_text .. '\n'):gmatch('([^\n]*)\n') do
+            local cnt = 0
+            for _ in line:gmatch('{\\pos%(') do cnt = cnt + 1 end
+            if cnt > max_pos then max_pos = cnt end
+        end
+        return max_pos
+    end
+
     local h = install_harness({ border = false, title_bar = false, duration = 120, playback_time = 25 })
+    h.move_mouse(500, 300)
+    local idle_osd = h.osd()
+
+    check(count_max_pos_per_line(idle_osd) <= 1,
+          'every merged ASS event line contains at most one \\pos(...) tag (no stray strip merge under volume_slider or audio_track)')
+    check(idle_osd:find('⚙', 1, true) == nil and idle_osd:find('Segoe UI Symbol', 1, true) == nil,
+          'bottom OSC does not emit raw Unicode ⚙ fallback glyph or Segoe UI Symbol font tag')
+    check(idle_osd:find('{\\an5}{\\blur0\\bord0\\shad0\\fscx100\\fscy100\\1c&HD8D8D8&}', 1, true) ~= nil
+          and idle_osd:find('{\\p4}m 54 4 ', 1, true) ~= nil
+          and idle_osd:find('{\\p0}', 1, true) ~= nil,
+          'settings button renders crisp idle vector ASS gear with \\bord0\\shad0\\fscx100\\fscy100 and closing {\\p0}')
+
+    -- Hover-enter brightens vector gear; hover-leave restores idle tint
+    h.move_mouse(1222, 702)
+    local hover_osd = h.osd()
+    check(hover_osd:find('{\\an5}{\\blur0\\bord0\\shad0\\fscx100\\fscy100\\1c&HFFFFFF&}', 1, true) ~= nil,
+          'vector gear brightens cleanly to #FFFFFF on hover-enter')
+    h.move_mouse(500, 300)
+    local unhover_osd = h.osd()
+    check(unhover_osd:find('{\\an5}{\\blur0\\bord0\\shad0\\fscx100\\fscy100\\1c&HD8D8D8&}', 1, true) ~= nil,
+          'vector gear restores #D8D8D8 on hover-leave')
+
+    -- Hidden OSC performs zero ASS updates on mouse move / tick
+    h.messages['osc-visibility']('never', true)
+    h.advance_time(0.02)
+    local updates_hidden = h.osd_updates()
+    h.move_mouse(1222, 702)
+    h.set_prop('playback-time', 26)
+    h.advance_time(0.02)
+    check(h.osd() == '' and h.osd_updates() == updates_hidden,
+          'hidden OSC triggers zero redraws on gear hover coordinates or playback ticks')
+
+    -- Restore visible OSC for IPC button click verification
+    h.messages['osc-visibility']('auto', true)
     h.move_mouse(500, 300)
 
     -- close-player -> lowtube-stop

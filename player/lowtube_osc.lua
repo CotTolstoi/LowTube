@@ -292,6 +292,8 @@ local state = {
     canvas_suppress_until = 0,
     seekbar_hovered = false,
     seekbar_element = nil,
+    gear_hovered = false,
+    gear_element = nil,
 }
 
 local logo_lines = {
@@ -981,6 +983,22 @@ local function render_yt_slider(element, elem_ass, is_active)
     end
 end
 
+local YT_GEAR_PATH = "{\\p4}m 54 4 l 74 4 75 21 87 26 100 15 113 28 102 41 107 53 124 54 124 74 107 75 102 87 113 100 100 113 87 102 75 107 74 124 54 124 53 107 41 102 28 113 15 100 26 87 21 75 4 74 4 54 21 53 26 41 15 28 28 15 41 26 53 21 m 64 43 b 52 43 43 52 43 64 43 76 52 85 64 85 76 85 85 76 85 64 85 52 76 43 64 43{\\p0}"
+
+local function render_yt_gear(element, elem_ass, is_active)
+    local hovered = mouse_hit(element)
+    local pressed = is_active and hovered
+    local color = pressed and "&H999999&" or (hovered and "&HFFFFFF&" or "&HD8D8D8&")
+    local cx = (element.hitbox.x1 + element.hitbox.x2) / 2
+    local cy = (element.hitbox.y1 + element.hitbox.y2) / 2
+
+    elem_ass:new_event()
+    elem_ass:pos(cx, cy)
+    elem_ass:an(5)
+    elem_ass:append("{\\blur0\\bord0\\shad0\\fscx100\\fscy100\\1c" .. color .. "}" .. yt_slider_alpha(0))
+    elem_ass:append(YT_GEAR_PATH)
+end
+
 local function render_elements(master_ass)
     -- when the slider is dragged or hovered and we have a target chapter name
     -- then we use it instead of the normal title. we calculate it before the
@@ -1045,6 +1063,7 @@ local function render_elements(master_ass)
 
             if slider_lo.yt_style then
                 elem_ass = assdraw.ass_new()
+                elem_ass:append("{}")
                 render_yt_slider(element, elem_ass, state.active_element == n)
             else
 
@@ -1212,6 +1231,12 @@ local function render_elements(master_ass)
 
         elseif element.type == "button" then
 
+            if element.layout.button.yt_gear then
+                elem_ass = assdraw.ass_new()
+                elem_ass:append("{}")
+                render_yt_gear(element, elem_ass, state.active_element == n)
+            else
+
             local buttontext
             if type(element.content) == "function" then
                 buttontext = element.content() -- function objects
@@ -1234,6 +1259,7 @@ local function render_elements(master_ass)
             end
 
             elem_ass:append(buttontext)
+            end
         end
 
         master_ass:merge(elem_ass)
@@ -1904,6 +1930,7 @@ local function yt_bottombar_layout()
     lo = add_layout("audio_track")
     lo.geometry = geo
     lo.style = osc_styles.ytGearBar
+    lo.button.yt_gear = true
     r_cur = geo.x
 
     for i = last_custom_button, 1, -1 do
@@ -2369,6 +2396,7 @@ local function osc_init()
     ne.content = "{\\fnSegoe UI Symbol}⚙"
     bind_mouse_buttons("audio_track")
     ne.eventresponder["mbtn_left_up"] = function() mp.commandv("script-message", "lowtube-menu-toggle") end
+    state.gear_element = ne
     ne = new_element("sub_track", "button")
     ne.visible = false
     ne.enabled = false
@@ -2878,8 +2906,9 @@ local function mouse_leave()
     -- reset mouse position
     state.last_mouseX, state.last_mouseY = nil, nil
     state.mouse_in_window = false
-    if state.seekbar_hovered then
+    if state.seekbar_hovered or state.gear_hovered then
         state.seekbar_hovered = false
+        state.gear_hovered = false
         request_tick()
     end
 end
@@ -2976,8 +3005,10 @@ local function process_event(source, what)
         end
 
         local hovered = state.seekbar_element ~= nil and state.seekbar_element.hitbox ~= nil and mouse_hit(state.seekbar_element)
-        if hovered ~= state.seekbar_hovered then
+        local hovered_gear = state.gear_element ~= nil and state.gear_element.hitbox ~= nil and mouse_hit(state.gear_element)
+        if hovered ~= state.seekbar_hovered or hovered_gear ~= state.gear_hovered then
             state.seekbar_hovered = hovered
+            state.gear_hovered = hovered_gear
             request_tick()
         end
     end
