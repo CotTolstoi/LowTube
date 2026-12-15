@@ -25,7 +25,7 @@ local user_opts = {
     valign = 0.8,               -- vertical alignment, -1 (top) to 1 (bottom)
     halign = 0,                 -- horizontal alignment, -1 (left) to 1 (right)
     barmargin = 0,              -- vertical margin of top/bottombar
-    boxalpha = 80,              -- alpha of the background box,
+    boxalpha = 95,              -- alpha of the background box,
                                 -- 0 (opaque) to 255 (fully transparent)
     hidetimeout = 500,          -- duration in ms until the OSC hides if no
                                 -- mouse movement. enforced non-negative for the
@@ -63,7 +63,7 @@ local user_opts = {
     chapter_fmt = "Chapter: %s", -- chapter print format for seekbar-hover. "no" to disable
     unicodeminus = false,       -- whether to use the Unicode minus sign character
 
-    background_color = "#000000",     -- background color of the osc
+    background_color = "#0A0A0A",     -- background color of the osc
     timecode_color = "#FFFFFF",       -- color of the progress bar and time color
     title_color = "#FFFFFF",          -- color of the title
     time_pos_color = "#FFFFFF",       -- color of the timecode at hovered position
@@ -225,6 +225,14 @@ local function set_osc_styles()
         timecodesBar = "{\\blur0\\bord0\\1c&H" .. osc_color_convert(user_opts.timecode_color) .."\\3c&HFFFFFF\\fs27}",
         timePosBar = "{\\blur0\\bord".. user_opts.tooltipborder .."\\1c&H" .. osc_color_convert(user_opts.time_pos_color) .. "\\3c&H" .. osc_color_convert(user_opts.time_pos_outline_color) .. "\\fs30}",
         vidtitleBar = "{\\blur0\\bord0\\1c&H" .. osc_color_convert(user_opts.title_color) .. "\\3c&HFFFFFF\\fs18\\q2}",
+        ytBox = "{\\rDefault\\blur0\\bord0\\shad0\\1c&H" .. osc_color_convert(user_opts.background_color) .. "}",
+        ytButtonsBar = "{\\blur0\\bord0\\1c&H" .. osc_color_convert(user_opts.buttons_color) .. "\\3c&HFFFFFF\\fs22\\fn" .. icon_font .. "}",
+        ytSmallButtonsBar = "{\\blur0\\bord0\\1c&H" .. osc_color_convert(user_opts.buttons_color) .. "\\3c&HFFFFFF\\fs19\\fn" .. icon_font .. "}",
+        ytGearBar = "{\\blur0\\bord0\\1c&H" .. osc_color_convert(user_opts.buttons_color) .. "\\3c&HFFFFFF\\fs18}",
+        ytTimecodesBar = "{\\blur0\\bord0\\1c&H" .. osc_color_convert(user_opts.timecode_color) .. "\\3c&HFFFFFF\\fs17}",
+        ytCacheBar = "{\\blur0\\bord0\\1c&HCCCCCC\\3c&H0A0A0A\\fs14}",
+        ytTitleBar = "{\\blur0\\bord0\\1c&H" .. osc_color_convert(user_opts.title_color) .. "\\3c&H0A0A0A\\fs16\\q2}",
+        ytTooltipBar = "{\\blur0\\bord2\\shad0\\1c&H" .. osc_color_convert(user_opts.time_pos_color) .. "\\3c&H" .. osc_color_convert(user_opts.time_pos_outline_color) .. "\\fs19}",
 
         wcButtons = "{\\1c&H" .. osc_color_convert(user_opts.buttons_color) .. "\\fs24\\fn" .. icon_font .. "}",
         wcTitle = "{\\1c&H" .. osc_color_convert(user_opts.title_color) .. "\\fs24\\q2}",
@@ -265,7 +273,8 @@ local state = {
     windowcontrols_title = false,
     dmx_cache = 0,
     using_video_margins = false,
-    border = true,
+    border = mp.get_property_bool("border", true),
+    title_bar = mp.get_property_bool("title-bar", true),
     maximized = false,
     osd = mp.create_osd_overlay("ass-events"),
     chapter_list = {},                      -- sorted by time
@@ -274,6 +283,15 @@ local state = {
     osc_chapterlist_warned = false,
     osc_playlist_warned = false,
     osc_tracklist_warned = false,
+    canvas_down = false,
+    canvas_down_x = nil,
+    canvas_down_y = nil,
+    canvas_down_time = nil,
+    canvas_pause_timer = nil,
+    canvas_last_pause_time = nil,
+    canvas_suppress_until = 0,
+    seekbar_hovered = false,
+    seekbar_element = nil,
 }
 
 local logo_lines = {
@@ -710,7 +728,10 @@ local function prepare_elements()
             local foV = slider_lo.border + slider_lo.gap
 
             -- calculate positions of min and max points
-            if slider_lo.stype ~= "bar" then
+            if slider_lo.yt_style then
+                element.slider.min.ele_pos = 0
+                element.slider.max.ele_pos = elem_geo.w
+            elseif slider_lo.stype ~= "bar" then
                 r1 = elem_geo.h / 2
                 element.slider.min.ele_pos = elem_geo.h / 2
                 element.slider.max.ele_pos = elem_geo.w - (elem_geo.h / 2)
@@ -733,60 +754,62 @@ local function prepare_elements()
 
             -- -- --
 
-            static_ass:draw_start()
+            if not slider_lo.yt_style then
+                static_ass:draw_start()
 
-            -- the box
-            ass_draw_rr_h_cw(static_ass, 0, 0, elem_geo.w, elem_geo.h, r1,
-                             slider_lo.stype == "diamond")
+                -- the box
+                ass_draw_rr_h_cw(static_ass, 0, 0, elem_geo.w, elem_geo.h, r1,
+                                 slider_lo.stype == "diamond")
 
-            -- the "hole"
-            ass_draw_rr_h_ccw(static_ass, slider_lo.border, slider_lo.border,
-                              elem_geo.w - slider_lo.border, elem_geo.h - slider_lo.border,
-                              r2, slider_lo.stype == "diamond")
+                -- the "hole"
+                ass_draw_rr_h_ccw(static_ass, slider_lo.border, slider_lo.border,
+                                  elem_geo.w - slider_lo.border, elem_geo.h - slider_lo.border,
+                                  r2, slider_lo.stype == "diamond")
 
-            -- marker nibbles
-            if element.slider.markerF ~= nil and slider_lo.gap > 0 then
-                local markers = element.slider.markerF()
-                for _,marker in pairs(markers) do
-                    if marker > element.slider.min.value and
-                        marker < element.slider.max.value then
+                -- marker nibbles
+                if element.slider.markerF ~= nil and slider_lo.gap > 0 then
+                    local markers = element.slider.markerF()
+                    for _,marker in pairs(markers) do
+                        if marker > element.slider.min.value and
+                            marker < element.slider.max.value then
 
-                        local s = get_slider_ele_pos_for(element, marker)
+                            local s = get_slider_ele_pos_for(element, marker)
 
-                        if slider_lo.gap > 1 then -- draw triangles
+                            if slider_lo.gap > 1 then -- draw triangles
 
-                            local a = slider_lo.gap / 0.5 --0.866
+                                local a = slider_lo.gap / 0.5 --0.866
 
-                            --top
-                            if slider_lo.nibbles_top then
-                                static_ass:move_to(s - (a / 2), slider_lo.border)
-                                static_ass:line_to(s + (a / 2), slider_lo.border)
-                                static_ass:line_to(s, foV)
-                            end
+                                --top
+                                if slider_lo.nibbles_top then
+                                    static_ass:move_to(s - (a / 2), slider_lo.border)
+                                    static_ass:line_to(s + (a / 2), slider_lo.border)
+                                    static_ass:line_to(s, foV)
+                                end
 
-                            --bottom
-                            if slider_lo.nibbles_bottom then
-                                static_ass:move_to(s - (a / 2),
-                                    elem_geo.h - slider_lo.border)
-                                static_ass:line_to(s,
-                                    elem_geo.h - foV)
-                                static_ass:line_to(s + (a / 2),
-                                    elem_geo.h - slider_lo.border)
-                            end
+                                --bottom
+                                if slider_lo.nibbles_bottom then
+                                    static_ass:move_to(s - (a / 2),
+                                        elem_geo.h - slider_lo.border)
+                                    static_ass:line_to(s,
+                                        elem_geo.h - foV)
+                                    static_ass:line_to(s + (a / 2),
+                                        elem_geo.h - slider_lo.border)
+                                end
 
-                        else -- draw 2x1px nibbles
+                            else -- draw 2x1px nibbles
 
-                            --top
-                            if slider_lo.nibbles_top then
-                                static_ass:rect_cw(s - 1, slider_lo.border,
-                                    s + 1, slider_lo.border + slider_lo.gap);
-                            end
+                                --top
+                                if slider_lo.nibbles_top then
+                                    static_ass:rect_cw(s - 1, slider_lo.border,
+                                        s + 1, slider_lo.border + slider_lo.gap);
+                                end
 
-                            --bottom
-                            if slider_lo.nibbles_bottom then
-                                static_ass:rect_cw(s - 1,
-                                    elem_geo.h -slider_lo.border -slider_lo.gap,
-                                    s + 1, elem_geo.h - slider_lo.border);
+                                --bottom
+                                if slider_lo.nibbles_bottom then
+                                    static_ass:rect_cw(s - 1,
+                                        elem_geo.h -slider_lo.border -slider_lo.gap,
+                                        s + 1, elem_geo.h - slider_lo.border);
+                                end
                             end
                         end
                     end
@@ -818,6 +841,142 @@ local function get_chapter(possec)
     for n=#cl,1,-1 do
         if possec >= cl[n].time then
             return cl[n]
+        end
+    end
+end
+
+local function yt_slider_alpha(alpha_base)
+    local a = alpha_base or 0
+    if state.animation then
+        a = mult_alpha(a, state.animation)
+    end
+    return string.format("{\\1a&H%02X&\\2a&HFF&\\3a&HFF&\\4a&HFF&}", math.floor(a + 0.5))
+end
+
+local function render_yt_slider(element, elem_ass, is_active)
+    local slider_lo = element.layout.slider
+    local elem_geo = element.layout.geometry
+    local x1 = element.hitbox.x1
+    local y1 = element.hitbox.y1
+    local w = math.max(0, elem_geo.w)
+    local h = math.max(0, elem_geo.h)
+    if w <= 0 or h <= 0 then
+        return
+    end
+
+    local is_volume = slider_lo.yt_volume == true
+    local hovered = is_active or mouse_hit(element)
+    local track_h = is_volume and 4 or (hovered and 6 or 4)
+    local cy = y1 + (h / 2)
+    local track_y0 = cy - (track_h / 2)
+
+    local pos = element.slider.posF and element.slider.posF() or nil
+    if pos ~= nil and pos ~= pos then
+        pos = nil
+    end
+
+    local seekRanges = element.slider.seekRangesF and element.slider.seekRangesF() or nil
+    local duration = is_volume and 100 or mp.get_property_number("duration")
+    local has_finite_range = is_volume or (duration ~= nil and duration == duration and duration > 0)
+    local valid_pos = pos ~= nil and has_finite_range
+
+    local s_min = element.slider.min.value
+    local s_max = element.slider.max.value
+    local clamped_pos = valid_pos and limit_range(s_min, s_max, pos) or nil
+    local xp = clamped_pos and get_slider_ele_pos_for(element, clamped_pos) or 0
+
+    -- Layer 1: flat dim track background
+    elem_ass:new_event()
+    elem_ass:pos(x1, track_y0)
+    elem_ass:an(7)
+    elem_ass:append("{\\bord0\\shad0\\blur0\\1c&HFFFFFF&}" .. yt_slider_alpha(205))
+    elem_ass:draw_start()
+    elem_ass:rect_cw(0, 0, w, track_h)
+    elem_ass:draw_stop()
+
+    -- Layer 2: translucent buffered/cached ranges (seekbar only)
+    if not is_volume and seekRanges and has_finite_range then
+        local floor_pct = clamped_pos or s_min
+        for _, range in pairs(seekRanges) do
+            local rs = tonumber(range["start"])
+            local re = tonumber(range["end"])
+            if rs and re and rs == rs and re == re then
+                rs = limit_range(floor_pct, s_max, rs)
+                re = limit_range(floor_pct, s_max, re)
+                if re > rs then
+                    local pstart = get_slider_ele_pos_for(element, rs)
+                    local pend = get_slider_ele_pos_for(element, re)
+                    local seg_w = pend - pstart
+                    if seg_w > 0.5 then
+                        elem_ass:new_event()
+                        elem_ass:pos(x1 + pstart, track_y0)
+                        elem_ass:an(7)
+                        elem_ass:append("{\\bord0\\shad0\\blur0\\1c&HFFFFFF&}" .. yt_slider_alpha(145))
+                        elem_ass:draw_start()
+                        elem_ass:rect_cw(0, 0, seg_w, track_h)
+                        elem_ass:draw_stop()
+                    end
+                end
+            end
+        end
+    end
+
+    -- Layer 3: played/active fill (#FF0033 -> BGR &H3300FF& for seekbar, white for volume)
+    local fill_color = is_volume and "&HFFFFFF&" or "&H3300FF&"
+    if valid_pos and xp > 0 then
+        elem_ass:new_event()
+        elem_ass:pos(x1, track_y0)
+        elem_ass:an(7)
+        elem_ass:append("{\\bord0\\shad0\\blur0\\1c" .. fill_color .. "}" .. yt_slider_alpha(0))
+        elem_ass:draw_start()
+        elem_ass:rect_cw(0, 0, xp, track_h)
+        elem_ass:draw_stop()
+    end
+
+    -- Layer 4: subtle chapter ticks on seekbar
+    if not is_volume and element.slider.markerF ~= nil and has_finite_range then
+        local markers = element.slider.markerF()
+        for _, marker in pairs(markers or {}) do
+            if marker > s_min and marker < s_max then
+                local mx = get_slider_ele_pos_for(element, marker)
+                elem_ass:new_event()
+                elem_ass:pos(x1 + mx - 1, track_y0)
+                elem_ass:an(7)
+                elem_ass:append("{\\bord0\\shad0\\blur0\\1c&H141414&}" .. yt_slider_alpha(64))
+                elem_ass:draw_start()
+                elem_ass:rect_cw(0, 0, 2, track_h)
+                elem_ass:draw_stop()
+            end
+        end
+    end
+
+    -- Layer 5: circular scrub knob (on hover/drag for seekbar, always on volume_slider)
+    if valid_pos and (is_volume or (hovered and element.enabled)) then
+        local r = is_volume and 4.5 or 6
+        local kx = limit_range(r, math.max(r, w - r), xp)
+        elem_ass:new_event()
+        elem_ass:pos(x1 + kx - r, cy - r)
+        elem_ass:an(7)
+        elem_ass:append("{\\bord0\\shad0\\blur0\\1c" .. fill_color .. "}" .. yt_slider_alpha(0))
+        elem_ass:draw_start()
+        elem_ass:round_rect_cw(0, 0, r * 2, r * 2, r)
+        elem_ass:draw_stop()
+    end
+
+    -- Layer 6: edge-clamped hover tooltip above slider
+    if element.slider.tooltipF ~= nil and mouse_hit(element) then
+        local sliderpos = get_slider_value(element)
+        local tooltiplabel = element.slider.tooltipF(sliderpos)
+        if tooltiplabel ~= nil and tooltiplabel ~= "" then
+            local pad = math.min(is_volume and 14 or 32, w / 2)
+            local tx = limit_range(x1 + pad, element.hitbox.x2 - pad, get_virt_mouse_pos())
+            local ty = y1 - (is_volume and 6 or 8)
+            elem_ass:new_event()
+            elem_ass:pos(tx, ty)
+            elem_ass:an(2)
+            elem_ass:append(slider_lo.tooltip_style)
+            ass_append_alpha(elem_ass, slider_lo.alpha, 0)
+            elem_ass:append(tooltiplabel)
         end
     end
 end
@@ -883,6 +1042,11 @@ local function render_elements(master_ass)
             local elem_geo = element.layout.geometry
             local s_min = element.slider.min.value
             local s_max = element.slider.max.value
+
+            if slider_lo.yt_style then
+                elem_ass = assdraw.ass_new()
+                render_yt_slider(element, elem_ass, state.active_element == n)
+            else
 
             -- draw pos marker
             local foH, xp
@@ -1042,6 +1206,8 @@ local function render_elements(master_ass)
                     elem_ass:append(tooltiplabel)
 
                 end
+            end
+
             end
 
         elseif element.type == "button" then
@@ -1551,7 +1717,235 @@ layouts["slimbox"] = function ()
     lo.alpha[3] = user_opts.boxalpha
 end
 
+local function yt_bottombar_layout()
+    local osc_h = 54
+    local marginX = 12
+    local minW = 340
+
+    if osc_param.display_aspect > 0 and osc_param.playresx < minW then
+        osc_param.playresy = minW / osc_param.display_aspect
+        osc_param.playresx = osc_param.playresy * osc_param.display_aspect
+    end
+
+    local osc_geo = {
+        x = 0,
+        y = osc_param.playresy - osc_h - user_opts.barmargin,
+        an = 7,
+        w = osc_param.playresx,
+        h = osc_h,
+    }
+
+    osc_param.video_margins.b = osc_h / osc_param.playresy
+    osc_param.areas = {}
+
+    add_area("input", get_hitbox_coords(osc_geo.x, osc_geo.y, osc_geo.an,
+                                        osc_geo.w, osc_geo.h))
+
+    local sh_area_y0 = get_align(-1 + (2 * user_opts.deadzonesize), osc_geo.y, 0, 0)
+    local sh_area_y1 = osc_param.playresy - user_opts.barmargin
+    add_area("showhide", 0, sh_area_y0, osc_param.playresx, sh_area_y1)
+
+    local lo, geo
+
+    -- Flat dark translucent bar
+    new_element("bgbox", "box")
+    lo = add_layout("bgbox")
+    lo.geometry = osc_geo
+    lo.layer = 10
+    lo.style = osc_styles.ytBox
+    lo.alpha[1] = user_opts.boxalpha
+
+    -- Full-width thin YouTube-style seekbar directly above control row
+    local sb_w = math.max(20, osc_geo.w - marginX * 2)
+    lo = add_layout("seekbar")
+    lo.geometry = { x = osc_geo.x + marginX, y = osc_geo.y + 2, an = 7, w = sb_w, h = 16 }
+    lo.layer = 55
+    lo.style = osc_styles.ytTimecodesBar
+    lo.slider.border = 0
+    lo.slider.gap = 0
+    lo.slider.yt_style = true
+    lo.slider.adjust_tooltip = false
+    lo.slider.tooltip_style = osc_styles.ytTooltipBar
+    lo.slider.tooltip_an = 2
+    lo.slider.stype = "bar"
+    lo.slider.rtype = user_opts["seekrangestyle"]
+
+    -- Hide elements not shown in minimalist single-row bottombar
+    if elements["menu"] then elements["menu"].visible = false end
+    if elements["sub_track"] then
+        elements["sub_track"].visible = false
+        elements["sub_track"].enabled = false
+    end
+
+    local row_y = osc_geo.y + 36
+    local row_h = 26
+    local have_ch = (mp.get_property_number("chapters", 0) or 0) > 0
+    local have_duration = (mp.get_property_number("duration", 0) or 0) > 0
+    local cache_avail = cache_enabled()
+
+    local tcL_w = state.tc_ms and 92 or 58
+    local tcR_w = state.tc_ms and 96 or 64
+    local vol_slider_w = 56
+    local cache_w = 92
+
+    local function compute_left_w(with_vol_slider)
+        -- play_pause(26) + gap(6) + prev(20) + gap(4) + next(22)
+        local w = 26 + 6 + 20 + 4 + 22
+        if have_ch then
+            -- gap(6) + ch_prev(20) + gap(4) + ch_next(20)
+            w = w + 6 + 20 + 4 + 20
+        end
+        -- gap(6) + volume(24)
+        w = w + 6 + 24
+        if with_vol_slider then
+            w = w + 4 + vol_slider_w
+        end
+        -- gap(8) + tc_left
+        w = w + 8 + tcL_w
+        if have_duration then
+            w = w + 4 + tcR_w
+        end
+        return w
+    end
+
+    local function compute_right_w(with_cache)
+        -- fullscreen(26) + gap(8) + audio_track(24)
+        local w = 26 + 8 + 24
+        if last_custom_button > 0 then
+            w = w + last_custom_button * (22 + 6)
+        end
+        if with_cache then
+            w = w + 8 + cache_w
+        end
+        return w
+    end
+
+    local xL0 = osc_geo.x + marginX
+    local xR0 = osc_geo.x + osc_geo.w - marginX
+    local min_gap = 8
+
+    -- Progressive narrow-window hiding: title -> cache -> volume_slider
+    local show_vol_slider = true
+    local show_cache = cache_avail
+    local show_title = true
+
+    local avail_for_title = (xR0 - compute_right_w(show_cache)) - (xL0 + compute_left_w(show_vol_slider)) - 16
+    if avail_for_title < 96 then
+        show_title = false
+    end
+    if show_cache and (xL0 + compute_left_w(show_vol_slider) + min_gap > xR0 - compute_right_w(true)) then
+        show_cache = false
+    end
+    if show_vol_slider and (xL0 + compute_left_w(true) + min_gap > xR0 - compute_right_w(show_cache)) then
+        show_vol_slider = false
+    end
+
+    -- Place left controls cleanly left-to-right
+    local cur_x = xL0
+    local function place_left(name, w, style, gap_before)
+        cur_x = cur_x + (gap_before or 0)
+        geo = { x = cur_x, y = row_y, an = 4, w = w, h = row_h }
+        lo = add_layout(name)
+        lo.geometry = geo
+        lo.style = style
+        cur_x = cur_x + w
+        return geo
+    end
+
+    place_left("play_pause", 26, osc_styles.ytButtonsBar, 0)
+    place_left("playlist_prev", 20, osc_styles.ytSmallButtonsBar, 6)
+    place_left("playlist_next", 22, osc_styles.ytSmallButtonsBar, 4)
+
+    if have_ch then
+        place_left("chapter_prev", 20, osc_styles.ytSmallButtonsBar, 6)
+        place_left("chapter_next", 20, osc_styles.ytSmallButtonsBar, 4)
+    else
+        if elements["chapter_prev"] then elements["chapter_prev"].visible = false end
+        if elements["chapter_next"] then elements["chapter_next"].visible = false end
+    end
+
+    place_left("volume", 24, osc_styles.ytSmallButtonsBar, 6)
+
+    if show_vol_slider and elements["volume_slider"] then
+        cur_x = cur_x + 4
+        lo = add_layout("volume_slider")
+        lo.geometry = { x = cur_x, y = row_y - 10, an = 7, w = vol_slider_w, h = 20 }
+        lo.style = osc_styles.ytTimecodesBar
+        lo.slider.border = 0
+        lo.slider.gap = 0
+        lo.slider.yt_style = true
+        lo.slider.yt_volume = true
+        lo.slider.adjust_tooltip = false
+        lo.slider.tooltip_style = osc_styles.ytTooltipBar
+        lo.slider.tooltip_an = 2
+        cur_x = cur_x + vol_slider_w
+    elseif elements["volume_slider"] then
+        elements["volume_slider"].visible = false
+    end
+
+    place_left("tc_left", tcL_w, osc_styles.ytTimecodesBar, 8)
+    if have_duration then
+        place_left("tc_right", tcR_w, osc_styles.ytTimecodesBar, 4)
+    elseif elements["tc_right"] then
+        elements["tc_right"].visible = false
+    end
+
+    local left_end = cur_x
+
+    -- Place right controls right-to-left
+    local r_cur = xR0
+    geo = { x = r_cur - 26, y = row_y, an = 4, w = 26, h = row_h }
+    lo = add_layout("fullscreen")
+    lo.geometry = geo
+    lo.style = osc_styles.ytSmallButtonsBar
+    r_cur = geo.x - 8
+
+    geo = { x = r_cur - 24, y = row_y, an = 4, w = 24, h = row_h }
+    lo = add_layout("audio_track")
+    lo.geometry = geo
+    lo.style = osc_styles.ytGearBar
+    r_cur = geo.x
+
+    for i = last_custom_button, 1, -1 do
+        r_cur = r_cur - 6
+        geo = { x = r_cur, y = row_y, an = 6, w = 22, h = row_h }
+        lo = add_layout("custom_button_" .. i)
+        lo.geometry = geo
+        lo.style = osc_styles.ytSmallButtonsBar
+        r_cur = r_cur - 22
+    end
+
+    if show_cache then
+        r_cur = r_cur - 8
+        geo = { x = r_cur, y = row_y, an = 6, w = cache_w, h = row_h }
+        lo = add_layout("cache")
+        lo.geometry = geo
+        lo.style = osc_styles.ytCacheBar
+        r_cur = r_cur - cache_w
+    elseif elements["cache"] then
+        elements["cache"].visible = false
+    end
+
+    local right_start = r_cur
+
+    if show_title then
+        local title_x = left_end + 8
+        local title_w = math.max(0, right_start - title_x - 8)
+        geo = { x = title_x, y = row_y, an = 4, w = title_w, h = row_h }
+        lo = add_layout("title")
+        lo.geometry = geo
+        lo.style = string.format("%s{\\clip(%f,%f,%f,%f)}",
+            osc_styles.ytTitleBar,
+            geo.x, geo.y - geo.h, geo.x + geo.w, geo.y + geo.h)
+    elseif elements["title"] then
+        elements["title"].visible = false
+    end
+end
+
 local function bar_layout(direction, slim)
+    if direction < 0 and not slim then
+        return yt_bottombar_layout()
+    end
     local osc_geo = {
         x = -2,
         y = nil,
@@ -1969,10 +2363,11 @@ local function osc_init()
     --
     update_tracklist()
 
-    -- LowTube: replace track selector with quick settings; keep mute/volume intact.
+    -- LowTube: replace track selector with quick settings; keep right-click settings and mute/volume intact.
     ne = new_element("audio_track", "button")
     ne.enabled = true
     ne.content = "{\\fnSegoe UI Symbol}⚙"
+    bind_mouse_buttons("audio_track")
     ne.eventresponder["mbtn_left_up"] = function() mp.commandv("script-message", "lowtube-menu-toggle") end
     ne = new_element("sub_track", "button")
     ne.visible = false
@@ -1993,6 +2388,7 @@ local function osc_init()
                  and user_opts.layout ~= "slimbottombar"
                  and user_opts.layout ~= "slimtopbar"
     state.slider_element = ne.enabled and ne or nil  -- used for forced_title
+    state.seekbar_element = ne
     ne.slider.markerF = function ()
         local duration = mp.get_property_number("duration")
         if duration ~= nil then
@@ -2018,19 +2414,45 @@ local function osc_init()
         end
     end
     ne.slider.seekRangesF = function()
-        if user_opts.seekrangestyle == "none" or not cache_enabled() then
+        if user_opts.seekrangestyle == "none" then
             return nil
         end
         local duration = mp.get_property_number("duration")
-        if duration == nil or duration <= 0 then
+        if duration == nil or duration ~= duration or duration <= 0 then
             return nil
         end
         local nranges = {}
-        for _, range in pairs(state.cache_state["seekable-ranges"]) do
-            nranges[#nranges + 1] = {
-                ["start"] = 100 * range["start"] / duration,
-                ["end"] = 100 * range["end"] / duration,
-            }
+        local raw_ranges = state.cache_state and state.cache_state["seekable-ranges"] or nil
+        if raw_ranges and #raw_ranges > 0 then
+            for _, range in pairs(raw_ranges) do
+                local rs = limit_range(0, 100, 100 * range["start"] / duration)
+                local re = limit_range(0, 100, 100 * range["end"] / duration)
+                if re > rs then
+                    nranges[#nranges + 1] = {
+                        ["start"] = rs,
+                        ["end"] = re,
+                    }
+                end
+            end
+        else
+            local cache_time = mp.get_property_number("demuxer-cache-time")
+            local pos_sec = mp.get_property_number("playback-time")
+            if pos_sec == nil then
+                local pct = mp.get_property_number("percent-pos")
+                if pct ~= nil then
+                    pos_sec = duration * (pct / 100)
+                end
+            end
+            if cache_time ~= nil and pos_sec ~= nil and cache_time > pos_sec then
+                local rs = limit_range(0, 100, 100 * pos_sec / duration)
+                local re = limit_range(rs, 100, 100 * cache_time / duration)
+                if re > rs then
+                    nranges[1] = { ["start"] = rs, ["end"] = re }
+                end
+            end
+        end
+        if #nranges == 0 then
+            return nil
         end
         return nranges
     end
@@ -2163,6 +2585,57 @@ local function osc_init()
     end
     bind_mouse_buttons("volume")
 
+    -- volume_slider (compact inline bar)
+    ne = new_element("volume_slider", "slider")
+    ne.slider = { min = { value = 0 }, max = { value = 100 } }
+    ne.slider.posF = function()
+        if mp.get_property_native("mute") then
+            return 0
+        end
+        local volume = mp.get_property_number("volume")
+        if volume == nil then
+            return 100
+        end
+        return limit_range(0, 100, volume)
+    end
+    ne.slider.tooltipF = function(val)
+        return math.floor(limit_range(0, 100, val or 0) + 0.5) .. "%"
+    end
+    local function apply_volume_slider(element)
+        local vol = math.floor(limit_range(0, 100, get_slider_value(element)) + 0.5)
+        if element.state.lastvol ~= vol then
+            if vol > 0 and mp.get_property_native("mute") then
+                mp.set_property_native("mute", false)
+            end
+            mp.set_property_number("volume", vol)
+            element.state.lastvol = vol
+        end
+    end
+    ne.eventresponder["mbtn_left_down"] = function(element)
+        element.state.mbtn_left = true
+        apply_volume_slider(element)
+    end
+    ne.eventresponder["mouse_move"] = function(element)
+        if element.state.mbtn_left then
+            apply_volume_slider(element)
+        end
+    end
+    ne.eventresponder["mbtn_left_up"] = function(element)
+        element.state.mbtn_left = false
+    end
+    ne.eventresponder["mbtn_right_up"] = function()
+        mp.command(user_opts.volume_mbtn_right_command)
+    end
+    ne.eventresponder["reset"] = function(element)
+        element.state.lastvol = nil
+    end
+    if user_opts.scrollcontrols then
+        ne.eventresponder["wheel_up_press"] =
+            function() mp.command(user_opts.volume_wheel_up_command) end
+        ne.eventresponder["wheel_down_press"] =
+            function() mp.command(user_opts.volume_wheel_down_command) end
+    end
+
 
     -- custom buttons
     for i = 1, math.huge do
@@ -2243,8 +2716,159 @@ local function pause_state(_, enabled)
 end
 
 local function cache_state(_, st)
+    local had_cache = cache_enabled()
     state.cache_state = st
-    request_tick()
+    if cache_enabled() ~= had_cache then
+        request_init()
+    else
+        request_tick()
+    end
+end
+
+local function cancel_canvas_pause_timer(clear_history)
+    if state.canvas_pause_timer ~= nil then
+        state.canvas_pause_timer:kill()
+        state.canvas_pause_timer = nil
+    end
+    state.canvas_down = false
+    state.canvas_down_x = nil
+    state.canvas_down_y = nil
+    state.canvas_down_time = nil
+    if clear_history then
+        state.canvas_last_pause_time = nil
+        state.canvas_suppress_until = 0
+    end
+end
+
+local function point_in_area(area_name)
+    local list = osc_param.areas and osc_param.areas[area_name] or nil
+    if not list then
+        return false
+    end
+    local vx, vy
+    if recently_touched() then
+        local sx, sy = get_virt_scale_factor()
+        if sx == 0 or sy == 0 then
+            return false
+        end
+        vx, vy = state.last_touchX * sx, state.last_touchY * sy
+    else
+        local sx, sy = get_virt_scale_factor()
+        if sx == 0 or sy == 0 then
+            return false
+        end
+        local mx, my = mp.get_mouse_pos()
+        vx, vy = mx * sx, my * sy
+    end
+    for _, cords in ipairs(list) do
+        if vx >= cords.x1 and vx <= cords.x2 and vy >= cords.y1 and vy <= cords.y2 then
+            return true
+        end
+    end
+    return false
+end
+
+local function is_in_osc_hitbox()
+    if state.osc_visible and point_in_area("input") then
+        return true
+    end
+    if state.osc_visible and window_controls_enabled() and point_in_area("window-controls") then
+        return true
+    end
+    if state.osc_visible and point_in_area("window-controls-title") then
+        return true
+    end
+    return false
+end
+
+local function canvas_check_drag()
+    if not state.canvas_down or state.canvas_down_x == nil or state.canvas_down_y == nil then
+        return
+    end
+    local mx, my = mp.get_mouse_pos()
+    local dx = math.abs(mx - state.canvas_down_x)
+    local dy = math.abs(my - state.canvas_down_y)
+    if dx > 5 or dy > 5 then
+        state.canvas_down = false
+        state.canvas_down_x = nil
+        state.canvas_down_y = nil
+        state.canvas_down_time = nil
+        if not mp.get_property_bool("border", state.border) and not state.fullscreen and not state.idle then
+            mp.commandv("begin-vo-dragging")
+        end
+    end
+end
+
+local function canvas_mbtn_left_down()
+    local now = mp.get_time()
+    if state.idle or is_in_osc_hitbox() or now < state.canvas_suppress_until then
+        state.canvas_down = false
+        return
+    end
+    local mx, my = mp.get_mouse_pos()
+    state.canvas_down = true
+    state.canvas_down_x = mx
+    state.canvas_down_y = my
+    state.canvas_down_time = now
+end
+
+local function canvas_mbtn_left_up()
+    if not state.canvas_down then
+        return
+    end
+    local down_x, down_y, down_time = state.canvas_down_x, state.canvas_down_y, state.canvas_down_time
+    state.canvas_down = false
+    state.canvas_down_x = nil
+    state.canvas_down_y = nil
+    state.canvas_down_time = nil
+
+    local now = mp.get_time()
+    if state.idle or is_in_osc_hitbox() or now < state.canvas_suppress_until then
+        return
+    end
+    local mx, my = mp.get_mouse_pos()
+    local dx = math.abs(mx - (down_x or mx))
+    local dy = math.abs(my - (down_y or my))
+    local dt = now - (down_time or now)
+    if dx > 5 or dy > 5 or dt > 0.35 then
+        return
+    end
+
+    if state.canvas_pause_timer ~= nil then
+        state.canvas_pause_timer:kill()
+        state.canvas_pause_timer = nil
+    end
+    state.canvas_pause_timer = mp.add_timeout(0.20, function()
+        state.canvas_pause_timer = nil
+        local fire_now = mp.get_time()
+        if not state.idle and fire_now >= state.canvas_suppress_until then
+            state.canvas_last_pause_time = fire_now
+            mp.commandv("cycle", "pause")
+        end
+    end)
+end
+
+local function canvas_mbtn_left_dbl()
+    if state.idle or is_in_osc_hitbox() then
+        return
+    end
+    local now = mp.get_time()
+    state.canvas_down = false
+    state.canvas_down_x = nil
+    state.canvas_down_y = nil
+    state.canvas_down_time = nil
+    state.canvas_suppress_until = now + 0.30
+
+    if state.canvas_pause_timer ~= nil then
+        state.canvas_pause_timer:kill()
+        state.canvas_pause_timer = nil
+    elseif state.canvas_last_pause_time ~= nil and (now - state.canvas_last_pause_time) <= 0.40 then
+        state.canvas_last_pause_time = nil
+        mp.commandv("cycle", "pause")
+    else
+        state.canvas_last_pause_time = nil
+    end
+    mp.commandv("cycle", "fullscreen")
 end
 
 local function mouse_leave()
@@ -2254,6 +2878,10 @@ local function mouse_leave()
     -- reset mouse position
     state.last_mouseX, state.last_mouseY = nil, nil
     state.mouse_in_window = false
+    if state.seekbar_hovered then
+        state.seekbar_hovered = false
+        request_tick()
+    end
 end
 
 local function handle_touch(_, touchpoints)
@@ -2329,6 +2957,7 @@ local function process_event(source, what)
     elseif source == "mouse_move" then
 
         state.mouse_in_window = true
+        canvas_check_drag()
 
         local mouseX, mouseY = get_virt_mouse_pos()
         if user_opts.minmousemove == 0 or
@@ -2344,6 +2973,12 @@ local function process_event(source, what)
         local n = state.active_element
         if element_has_action(elements[n], action) then
             elements[n].eventresponder[action](elements[n])
+        end
+
+        local hovered = state.seekbar_element ~= nil and state.seekbar_element.hitbox ~= nil and mouse_hit(state.seekbar_element)
+        if hovered ~= state.seekbar_hovered then
+            state.seekbar_hovered = hovered
+            request_tick()
         end
     end
 
@@ -2634,6 +3269,7 @@ tick = function()
 end
 
 local function shutdown()
+    cancel_canvas_pause_timer(true)
     reset_margins()
     mp.del_property("user-data/osc")
 end
@@ -2671,6 +3307,9 @@ end
 
 mp.register_event("shutdown", shutdown)
 mp.register_event("start-file", request_init)
+mp.register_event("end-file", function()
+    cancel_canvas_pause_timer(true)
+end)
 mp.observe_property("track-list", "native", request_init)
 mp.observe_property("playlist-count", "native", request_init)
 mp.observe_property("playlist-pos", "native", request_init)
@@ -2735,6 +3374,9 @@ mp.observe_property("window-maximized", "bool", function(_, val)
 end)
 mp.observe_property("idle-active", "bool", function(_, val)
     state.idle = val
+    if val then
+        cancel_canvas_pause_timer(true)
+    end
     request_tick()
 end)
 
@@ -2752,6 +3394,13 @@ mp.observe_property("osd-dimensions", "native", function()
 end)
 mp.observe_property('osd-scale-by-window', 'native', request_init_resize)
 mp.observe_property('touch-pos', 'native', handle_touch)
+
+mp.set_key_bindings({
+    {"mbtn_left",               canvas_mbtn_left_up, canvas_mbtn_left_down},
+    {"mbtn_left_dbl",           canvas_mbtn_left_dbl},
+    {"mouse_move",              canvas_check_drag},
+}, "canvas", "default")
+mp.enable_key_bindings("canvas", "allow-vo-dragging+allow-hide-cursor")
 
 -- mouse show/hide bindings
 mp.set_key_bindings({
@@ -2821,6 +3470,7 @@ local function visibility_mode(mode, no_osd)
         enable_osc(true)
         always_on(true)
     elseif mode == "never" then
+        cancel_canvas_pause_timer(true)
         enable_osc(false)
     else
         msg.warn("Ignoring unknown visibility mode '" .. mode .. "'")
