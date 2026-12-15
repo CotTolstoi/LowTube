@@ -62,7 +62,7 @@ namespace LowTube {
         public static string Key(Video v){return String.IsNullOrEmpty(v.Id)?v.Url:v.Id;}
         public static List<Video> Merge(IEnumerable<Video> fresh,IEnumerable<Video> old){
             var map=new Dictionary<string,Video>();var order=new List<Video>();
-            foreach(var v in fresh.Concat(old).Where(v=>v!=null && !String.IsNullOrEmpty(v.Url))){Video prior;string key=Key(v);if(map.TryGetValue(key,out prior)){if(String.IsNullOrEmpty(prior.Published) && !String.IsNullOrEmpty(v.Published)){prior.Published=v.Published;prior.Date=v.Date;}continue;}map.Add(key,v);order.Add(v);}
+            foreach(var v in fresh.Concat(old).Where(v=>v!=null && !String.IsNullOrEmpty(v.Url))){Video prior;string key=Key(v);if(map.TryGetValue(key,out prior)){if(String.IsNullOrEmpty(prior.Published) && !String.IsNullOrEmpty(v.Published)){prior.Published=v.Published;prior.Date=v.Date;}if(String.IsNullOrEmpty(prior.ChannelUrl) && !String.IsNullOrEmpty(v.ChannelUrl))prior.ChannelUrl=v.ChannelUrl;if(String.IsNullOrEmpty(prior.ChannelAvatarUrl) && !String.IsNullOrEmpty(v.ChannelAvatarUrl))prior.ChannelAvatarUrl=v.ChannelAvatarUrl;continue;}map.Add(key,v);order.Add(v);}
             // LINQ's stable order preserves source order for unknown/tied dates.
             return order.OrderByDescending(v=>v.Published??"",StringComparer.Ordinal).ToList();
         }

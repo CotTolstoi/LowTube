@@ -8,12 +8,16 @@ using CheckBoxState = System.Windows.Forms.VisualStyles.CheckBoxState;
 namespace LowTube {
     public static class Theme {
         static bool dark;
-        static event Action Changed;
+        internal static event Action Changed;
         static readonly ConditionalWeakTable<Control,object> hooked=new ConditionalWeakTable<Control,object>();
         public static Color Window { get { return dark?Color.FromArgb(15,15,15):Color.White; } }
         public static Color Surface { get { return dark?Color.FromArgb(32,32,32):Color.White; } }
         public static Color Text { get { return dark?Color.FromArgb(241,241,241):Color.FromArgb(15,15,15); } }
         public static Color Border { get { return dark?Color.FromArgb(74,81,94):Color.FromArgb(183,191,203); } }
+        public static Color Divider { get { return dark?Color.FromArgb(46,46,46):Color.FromArgb(228,232,238); } }
+        public static Color NavHover { get { return dark?Color.FromArgb(39,39,39):Color.FromArgb(236,239,244); } }
+        public static Color NavActive { get { return dark?Color.FromArgb(52,52,52):Color.FromArgb(224,232,245); } }
+        public static Color NavAccent { get { return Color.FromArgb(220,30,40); } }
         public static Color EnabledButtonFill { get { return dark?Color.FromArgb(42,42,42):Color.FromArgb(243,245,248); } }
         public static Color DisabledButtonText { get { return dark?Color.FromArgb(138,138,138):Color.FromArgb(95,102,112); } }
         public static Color DisabledButtonFill { get { return dark?Color.FromArgb(22,22,22):Color.FromArgb(247,248,250); } }
@@ -34,13 +38,45 @@ namespace LowTube {
             try{int value=dark?1:0;if(DwmSetWindowAttribute(form.Handle,20,ref value,4)!=0)DwmSetWindowAttribute(form.Handle,19,ref value,4);}
             catch(DllNotFoundException){}catch(EntryPointNotFoundException){}
         }
+        static bool IsNavButton(Button button) {
+            string tag = button == null ? null : button.Tag as string;
+            return tag == "nav" || tag == "nav-active";
+        }
+        internal static void StyleButton(Button button) {
+            if (button == null) return;
+            button.UseVisualStyleBackColor = false;
+            button.FlatStyle = FlatStyle.Flat;
+            if (IsNavButton(button)) {
+                bool active = (button.Tag as string) == "nav-active";
+                button.BackColor = active ? NavActive : Window;
+                button.FlatAppearance.BorderColor = Window;
+                button.FlatAppearance.BorderSize = 0;
+                button.FlatAppearance.MouseOverBackColor = NavHover;
+                button.FlatAppearance.MouseDownBackColor = NavActive;
+                button.Invalidate();
+                return;
+            }
+            button.BackColor = EnabledButtonFill;
+            button.FlatAppearance.BorderColor = EnabledButtonBorder;
+            button.FlatAppearance.BorderSize = 1;
+            button.FlatAppearance.MouseOverBackColor = dark ? Color.FromArgb(53,61,74) : Color.FromArgb(225,234,246);
+        }
+        static void PaintNavAccent(object sender, PaintEventArgs e) {
+            var button = sender as Button;
+            if (button == null || !button.Enabled || (button.Tag as string) != "nav-active") return;
+            int h = Math.Max(4, button.ClientSize.Height - 8);
+            int y = (button.ClientSize.Height - h) / 2;
+            using (var accent = new SolidBrush(NavAccent))
+                e.Graphics.FillRectangle(accent, 0, y, 3, h);
+        }
         static void PaintDisabledButton(object sender, PaintEventArgs e) {
             var button = (Button)sender;
             if (button.Enabled || SystemInformation.HighContrast) return;
 
-            using (var fill = new SolidBrush(DisabledButtonFill))
+            bool nav = IsNavButton(button);
+            using (var fill = new SolidBrush(nav ? Window : DisabledButtonFill))
                 e.Graphics.FillRectangle(fill, button.ClientRectangle);
-            if (button.ClientSize.Width > 1 && button.ClientSize.Height > 1)
+            if (!nav && button.ClientSize.Width > 1 && button.ClientSize.Height > 1)
                 using (var border = new Pen(DisabledButtonBorder))
                     e.Graphics.DrawRectangle(border, 0, 0, button.ClientSize.Width - 1, button.ClientSize.Height - 1);
             var padding = button.Padding;
@@ -99,13 +135,14 @@ namespace LowTube {
         static void Apply(Control control){
             control.BackColor=control is TextBoxBase || control is ListControl || control is ListView?Surface:Window;control.ForeColor=Text;
             var button=control as Button;
-            if(button!=null){button.UseVisualStyleBackColor=false;button.FlatStyle=FlatStyle.Flat;button.BackColor=EnabledButtonFill;button.FlatAppearance.BorderColor=EnabledButtonBorder;button.FlatAppearance.BorderSize=1;button.FlatAppearance.MouseOverBackColor=dark?Color.FromArgb(53,61,74):Color.FromArgb(225,234,246);}
-            if(Object.Equals(control.Tag,"brand")){control.BackColor=Color.FromArgb(230,20,30);control.ForeColor=Color.White;}
+            if(button!=null)StyleButton(button);
+            else if(control is Panel && (control.Tag as string)=="divider")control.BackColor=Divider;
+            else if(control is Label && (control.Tag as string)=="nav-header")control.ForeColor=DisabledButtonText;
             var link=control as LinkLabel;if(link!=null){link.LinkColor=dark?Color.LightSkyBlue:Color.RoyalBlue;link.VisitedLinkColor=link.LinkColor;}
             object unused;
             if(!hooked.TryGetValue(control,out unused)) {
                 hooked.Add(control,new object());
-                if(button!=null)button.Paint+=PaintDisabledButton;
+                if(button!=null){button.Paint+=PaintDisabledButton;button.Paint+=PaintNavAccent;}
                 var check=control as CheckBox;
                 if(check!=null)check.Paint+=PaintDisabledCheckBox;
                 var combo=control as ComboBox;

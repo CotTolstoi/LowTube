@@ -370,11 +370,18 @@ try {
     [void][IO.Directory]::CreateDirectory($scratch)
     $build = Join-Path $scratch 'build'
     $buildSrc = Join-Path $build 'src'
+    $buildIcons = Join-Path $build 'icons'
     [void][IO.Directory]::CreateDirectory($buildSrc)
+    [void][IO.Directory]::CreateDirectory($buildIcons)
     foreach ($relative in @('Build.ps1','app.manifest')) {
         $path = Join-Path $source $relative
         Require-Leaf $path
         Copy-Item -LiteralPath $path -Destination $build
+    }
+    foreach ($iconFile in @('lowtube.ico','lowtube-mark.png')) {
+        $iconPath = Join-Path (Join-Path $source 'icons') $iconFile
+        Require-Leaf $iconPath
+        Copy-Item -LiteralPath $iconPath -Destination (Join-Path $buildIcons $iconFile)
     }
     foreach ($file in Get-ChildItem -LiteralPath (Join-Path $source 'src') -Filter '*.cs' -File) {
         Require-Leaf $file.FullName

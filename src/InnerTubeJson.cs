@@ -89,7 +89,18 @@ namespace LowTube {
                 }
                 if(key=="playlistRenderer" || key=="gridPlaylistRenderer"){
                     page.Recognized=true;
-                    string id=Json.Str(r,"playlistId");if(ValidPlaylist(id))page.Items.Add(new Video{Id=id,Title=Text(At(r,"title")),Kind="playlist",Url="https://www.youtube.com/playlist?list="+id,Duration="—",Channel=Text(At(r,"shortBylineText"))});continue;
+                    string id=Json.Str(r,"playlistId");if(ValidPlaylist(id)){
+                        var pv=new Video{Id=id,Title=Text(At(r,"title")),Kind="playlist",Url="https://www.youtube.com/playlist?list="+id,Duration="—"};
+                        var pby=At(r,"shortBylineText")??At(r,"longBylineText");pv.Channel=Text(pby);
+                        foreach(var run in Json.Items(Map(pby),"runs")){
+                            string ch=StringAt(run,"navigationEndpoint","browseEndpoint","browseId");
+                            if(LocalFeeds.ValidChannelId(ch))pv.ChannelId=ch;
+                            if(pv.ChannelUrl.Length==0)pv.ChannelUrl=NormalizeChannelUrl(StringAt(run,"navigationEndpoint","browseEndpoint","canonicalBaseUrl"));
+                            if(LocalFeeds.ValidChannelId(pv.ChannelId))break;
+                        }
+                        page.Items.Add(pv);
+                    }
+                    continue;
                 }
                 if(key=="lockupViewModel"){page.Recognized=true;Video video=Lockup(r);if(video!=null)page.Items.Add(video);continue;}
                 if(key=="shortsLockupViewModel"){
@@ -105,14 +116,70 @@ namespace LowTube {
         }
         static bool ValidVideo(string id){return Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{11}$");}
         static bool ValidPlaylist(string id){return Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{1,256}$");}
+        public static string NormalizeChannelUrl(string raw){
+            if(String.IsNullOrWhiteSpace(raw))return "";
+            string s=raw.Trim();
+            if(s.StartsWith("//",StringComparison.Ordinal))s="https:"+s;
+            else if(s.StartsWith("/",StringComparison.Ordinal))s="https://www.youtube.com"+s;
+            Uri uri;
+            if(!Uri.TryCreate(s,UriKind.Absolute,out uri))return "";
+            if(!uri.Scheme.Equals("https",StringComparison.OrdinalIgnoreCase) || !String.IsNullOrEmpty(uri.UserInfo))return "";
+            string host=uri.Host;
+            if(!host.Equals("youtube.com",StringComparison.OrdinalIgnoreCase) && !host.Equals("www.youtube.com",StringComparison.OrdinalIgnoreCase) && !host.Equals("m.youtube.com",StringComparison.OrdinalIgnoreCase))return "";
+            string path=uri.AbsolutePath.TrimEnd('/');
+            if(path.StartsWith("/@",StringComparison.Ordinal) && path.Length>2)return "https://www.youtube.com"+path;
+            if(path.StartsWith("/channel/",StringComparison.Ordinal)){
+                string cid=path.Substring(9);int slash=cid.IndexOf('/');if(slash>=0)cid=cid.Substring(0,slash);
+                return LocalFeeds.ValidChannelId(cid)?"https://www.youtube.com/channel/"+cid:"";
+            }
+            if((path.StartsWith("/c/",StringComparison.Ordinal) && path.Length>3) || (path.StartsWith("/user/",StringComparison.Ordinal) && path.Length>6))
+                return "https://www.youtube.com"+path;
+            return "";
+        }
+        public static string PickAvatarUrl(object sources){
+            var list=sources as object[];
+            if(list==null){var map=sources as Dictionary<string,object>;if(map!=null)list=(At(map,"thumbnails") as object[])??(At(map,"sources") as object[]);}
+            if(list==null)return "";
+            string bestLarge="",bestSmall="",bestUnknown="";
+            int bestLargeDim=Int32.MaxValue,bestSmallDim=0;
+            foreach(object entry in list){
+                var item=entry as Dictionary<string,object>;if(item==null)continue;
+                string url=Json.Str(item,"url").Trim();if(url.Length==0)continue;
+                if(url.StartsWith("//",StringComparison.Ordinal))url="https:"+url;
+                Uri uri;
+                if(!Uri.TryCreate(url,UriKind.Absolute,out uri) || !uri.Scheme.Equals("https",StringComparison.OrdinalIgnoreCase) || !String.IsNullOrEmpty(uri.UserInfo))continue;
+                int w,h;
+                w=Int32.TryParse(Json.Str(item,"width"),NumberStyles.Integer,CultureInfo.InvariantCulture,out w) && w>0?w:0;
+                h=Int32.TryParse(Json.Str(item,"height"),NumberStyles.Integer,CultureInfo.InvariantCulture,out h) && h>0?h:0;
+                if(w>0 && h>0 && Math.Max(w,h)*2>Math.Min(w,h)*3)continue;
+                int dim=w>0 && h>0?Math.Min(w,h):Math.Max(w,h);
+                if(dim>=48){if(dim<bestLargeDim){bestLargeDim=dim;bestLarge=url;}}
+                else if(dim>0){if(dim>bestSmallDim){bestSmallDim=dim;bestSmall=url;}}
+                else if(bestUnknown.Length==0)bestUnknown=url;
+            }
+            if(bestLarge.Length>0)return bestLarge;
+            if(bestSmall.Length>0)return bestSmall;
+            return bestUnknown;
+        }
+        static string FirstAvatarUrl(params object[] candidates){
+            foreach(object c in candidates){string picked=PickAvatarUrl(c);if(picked.Length>0)return picked;}
+            return "";
+        }
         static Video LegacyVideo(Dictionary<string,object> r,string renderer){
             string id=Json.Str(r,"videoId");if(!ValidVideo(id) || Json.Str(r,"isPlayable").Equals("false",StringComparison.OrdinalIgnoreCase))return null;
             var v=new Video{Id=id,Title=Text(At(r,"title")),Url="https://www.youtube.com/watch?v="+id,Duration=Text(At(r,"lengthText"))};
             if(v.Title=="[Deleted video]" || v.Title=="[Private video]")return null;
             var byline=At(r,"ownerText")??At(r,"shortBylineText")??At(r,"longBylineText");v.Channel=Text(byline);
             foreach(var run in Json.Items(Map(byline),"runs")){
-                string channel=StringAt(run,"navigationEndpoint","browseEndpoint","browseId");if(LocalFeeds.ValidChannelId(channel)){v.ChannelId=channel;break;}
+                string channel=StringAt(run,"navigationEndpoint","browseEndpoint","browseId");
+                if(LocalFeeds.ValidChannelId(channel))v.ChannelId=channel;
+                if(v.ChannelUrl.Length==0)v.ChannelUrl=NormalizeChannelUrl(StringAt(run,"navigationEndpoint","browseEndpoint","canonicalBaseUrl"));
+                if(LocalFeeds.ValidChannelId(v.ChannelId))break;
             }
+            var chThumb=Map(At(r,"channelThumbnailSupportedRenderers","channelThumbnailWithLinkRenderer"));
+            if(v.ChannelId.Length==0){string chId=StringAt(chThumb,"navigationEndpoint","browseEndpoint","browseId");if(LocalFeeds.ValidChannelId(chId))v.ChannelId=chId;}
+            if(v.ChannelUrl.Length==0)v.ChannelUrl=NormalizeChannelUrl(StringAt(chThumb,"navigationEndpoint","browseEndpoint","canonicalBaseUrl"));
+            v.ChannelAvatarUrl=FirstAvatarUrl(At(chThumb,"thumbnail","thumbnails"),At(r,"channelThumbnail","thumbnails"),At(r,"avatar","decoratedAvatarViewModel","avatar","avatarViewModel","image","sources"));
             v.Date=Text(At(r,"publishedTimeText"));
             if(renderer=="reelItemRenderer" || StringAt(r,"navigationEndpoint","commandMetadata","webCommandMetadata","url").StartsWith("/shorts/",StringComparison.Ordinal))v.Kind="shorts";
             string flags=Json.Serializer().Serialize(new object[]{At(r,"badges"),At(r,"thumbnailOverlays")});
@@ -134,10 +201,24 @@ namespace LowTube {
             var md=Map(At(r,"metadata","lockupMetadataViewModel"));
             var v=new Video{Id=id,Title=Text(At(md,"title")),Kind=playlist?"playlist":"video",Url=playlist?"https://www.youtube.com/playlist?list="+id:"https://www.youtube.com/watch?v="+id,Duration="—"};
             foreach(var row in Json.Items(Map(At(md,"metadata","contentMetadataViewModel")),"metadataRows"))foreach(var part in Json.Items(row,"metadataParts")){
-                var text=Map(At(part,"text"));string channel="";
-                foreach(var run in Json.Items(text,"commandRuns")){channel=StringAt(run,"onTap","innertubeCommand","browseEndpoint","browseId");if(LocalFeeds.ValidChannelId(channel))break;}
-                if(LocalFeeds.ValidChannelId(channel)){v.ChannelId=channel;v.Channel=Text(text);}else if(Text(text).Length>0)v.Date=Text(text);
+                var text=Map(At(part,"text"));string channel="",baseUrl="";
+                foreach(var run in Json.Items(text,"commandRuns")){
+                    var be=At(run,"onTap","innertubeCommand","browseEndpoint");
+                    channel=StringAt(be,"browseId");
+                    baseUrl=NormalizeChannelUrl(StringAt(be,"canonicalBaseUrl"));
+                    if(LocalFeeds.ValidChannelId(channel) || baseUrl.Length>0)break;
+                }
+                if(LocalFeeds.ValidChannelId(channel) || baseUrl.Length>0){
+                    if(LocalFeeds.ValidChannelId(channel))v.ChannelId=channel;
+                    if(baseUrl.Length>0)v.ChannelUrl=baseUrl;
+                    v.Channel=Text(text);
+                }else if(Text(text).Length>0)v.Date=Text(text);
             }
+            var avatarVm=At(md,"image","decoratedAvatarViewModel");
+            var avatarTap=At(avatarVm,"rendererContext","commandContext","onTap","innertubeCommand","browseEndpoint");
+            if(v.ChannelId.Length==0){string chId=StringAt(avatarTap,"browseId");if(LocalFeeds.ValidChannelId(chId))v.ChannelId=chId;}
+            if(v.ChannelUrl.Length==0)v.ChannelUrl=NormalizeChannelUrl(StringAt(avatarTap,"canonicalBaseUrl"));
+            v.ChannelAvatarUrl=FirstAvatarUrl(At(avatarVm,"avatar","avatarViewModel","image","sources"),At(md,"image","avatarViewModel","image","sources"));
             FindBadges(At(r,"contentImage"),v,0);
             if(!playlist && v.Date.IndexOf("streamed",StringComparison.OrdinalIgnoreCase)>=0){v.LiveStatus="was_live";v.Kind="live";}
             return v;

@@ -123,15 +123,22 @@ static class ThemeTests {
     static readonly MethodInfo GetState = typeof(Control).GetMethod("GetState", BindingFlags.Instance | BindingFlags.NonPublic);
     static bool LocallyVisible(Control control) { return (bool)GetState.Invoke(control, new object[] { 2 }); }
 
-    static void VerifyGroup(Control group) {
+    static void VerifyGroup(Control group, bool allowVerticalScroll = false) {
         var scrollable = group as ScrollableControl;
-        Require((scrollable == null || !scrollable.AutoScroll) && (GetWindowLong(group.Handle, -16) & 0x00300000) == 0,
-                "extra scrollbar in " + group.Name);
+        int style = GetWindowLong(group.Handle, -16);
+        Require((style & 0x00100000) == 0, "horizontal scrollbar in " + group.Name);
+        if (!allowVerticalScroll) {
+            Require((scrollable == null || !scrollable.AutoScroll) && (style & 0x00300000) == 0,
+                    "extra scrollbar in " + group.Name);
+        }
         var children = group.Controls.Cast<Control>().Where(LocallyVisible).ToArray();
         Require(children.Length > 0, "no layout children in " + group.Name);
         foreach (Control child in children) {
             string label = child.Name + "[" + child.GetType().Name + "] '" + child.Text + "' " + child.Bounds + " in " + group.Name + " " + group.ClientRectangle;
-            Require(child.Width > 0 && child.Height > 0 && group.ClientRectangle.Contains(child.Bounds), "clipped " + label);
+            bool inBounds = allowVerticalScroll
+                ? (child.Left >= group.ClientRectangle.Left && child.Right <= group.ClientRectangle.Right)
+                : group.ClientRectangle.Contains(child.Bounds);
+            Require(child.Width > 0 && child.Height > 0 && inBounds, "clipped " + label);
             Require(!children.Any(other => other != child && child.Bounds.IntersectsWith(other.Bounds)), "overlap: " + label);
             if (child is Button) {
                 var size = TextRenderer.MeasureText(child.Text, child.Font);
@@ -156,6 +163,7 @@ static class ThemeTests {
         using (var form = new MainForm()) {
             form.AutoScaleMode = AutoScaleMode.None;
             var brand = Field<Label>(form, "brand");
+            var brandMark = Field<PictureBox>(form, "brandMark");
             var feedTitle = Field<Label>(form, "feedTitle");
             var search = Field<TextBox>(form, "search");
             var customFonts = new List<Font>();
@@ -174,25 +182,57 @@ static class ThemeTests {
                 form.Size = new Size(formWidth, formHeight);
                 Field<ComboBox>(form, "channelFilter").Visible = true;
                 Field<Label>(form, "accountLabel").Text = L.T("Saved YouTube session");
-                Field<Label>(form, "now").Text = new string('W', 150);
                 form.PerformLayout();
                 Require(!form.IsHandleCreated, "layout probe must keep the form hidden");
 
                 var shell = Field<TableLayoutPanel>(form, "shell");
                 var top = Field<TableLayoutPanel>(form, "top");
-                var actions = Field<FlowLayoutPanel>(form, "actions");
                 var main = Field<TableLayoutPanel>(form, "mainLayout");
                 var sidebar = Field<Panel>(form, "sidebar");
                 var nav = Field<FlowLayoutPanel>(form, "nav");
                 var views = Field<FlowLayoutPanel>(form, "views");
                 var decode = Field<FlowLayoutPanel>(form, "row2");
+                var miniPlayer = Field<MiniPlayerBar>(form, "miniPlayer");
+                var statusBar = Field<TableLayoutPanel>(form, "statusBar");
+                var cancel = Field<Button>(form, "cancel");
+                var consoleToggle = Field<Button>(form, "consoleToggle");
+                var log = Field<TextBox>(form, "log");
+                var videoHost = Field<Panel>(form, "videoHost");
+
+                Require(!LocallyVisible(log) && log.Height == 0, "console must start collapsed at 0px");
+                Require(!LocallyVisible(miniPlayer) && miniPlayer.Height == 0 && main.RowStyles[5].Height == 0, "miniPlayer must start collapsed at 0px");
+                Require(!LocallyVisible(cancel) && LocallyVisible(consoleToggle), "cancel must hide when idle while console toggle remains visible");
+                Require(statusBar.Controls.OfType<Label>().Count() == 1, "statusBar must hold only a single status label (no duplicate Done)");
+                Require(brand.Left - brandMark.Right <= (int)Math.Ceiling(10 * controlScale), "brand header gap should remain tight");
+
+                // Compact 4-group 1-column sidebar checks
+                Require(!nav.Controls.OfType<TableLayoutPanel>().Any(), "sidebar must use 1-column layout without 2-column pair tables");
+                var navButtons = nav.Controls.OfType<Button>().ToArray();
+                var navHeaders = nav.Controls.OfType<Label>().Where(l => (l.Tag as string) == "nav-header").ToArray();
+                Require(navButtons.Length == 15 && navHeaders.Length == 4 && nav.Controls.OfType<Panel>().Count(p => (p.Tag as string) == "divider") == 3,
+                    "sidebar must contain 15 actions in 4 sections (4 nav-header labels + 3 dividers)");
+                int expectedW = navButtons[0].Width;
+                Require(navButtons.All(b => b.Width == expectedW && ((b.Tag as string) == "nav" || (b.Tag as string) == "nav-active")),
+                    "all 1-column sidebar items must have uniform width and nav tag");
+                Require(navButtons.Count(b => (b.Tag as string) == "nav-active") == 1,
+                    "sidebar must highlight exactly one active feed destination");
+                Require(navHeaders.All(h => Object.ReferenceEquals(h.Font, navHeaders[0].Font) && h.ForeColor.ToArgb() == Theme.DisabledButtonText.ToArgb() && h.Width == expectedW),
+                    "all 4 nav-header labels must share one cached Font instance and Theme.DisabledButtonText color");
+                foreach (Label hdr in navHeaders) {
+                    var hsz = TextRenderer.MeasureText(hdr.Text, hdr.Font);
+                    Require(hsz.Width <= hdr.ClientSize.Width - hdr.Padding.Horizontal && hsz.Height <= hdr.ClientSize.Height - hdr.Padding.Vertical,
+                        "clipped nav-header label '" + hdr.Text + "': text=" + hsz + " client=" + hdr.ClientSize);
+                }
 
                 foreach (Control group in new Control[] {
-                    shell, top, main, main.GetControlFromPosition(0, 1), main.GetControlFromPosition(0, 2),
-                    decode, sidebar, nav, actions, Field<FlowLayoutPanel>(form, "playbackButtons"),
-                    form.Controls.Find("PlaybackBar", true).Single()
-                }.Concat(nav.Controls.OfType<TableLayoutPanel>()))
-                    VerifyGroup(group);
+                    shell, top, Field<TableLayoutPanel>(form, "brandHeader"), main, main.GetControlFromPosition(0, 1), main.GetControlFromPosition(0, 2),
+                    decode, sidebar, statusBar
+                })
+                    VerifyGroup(group, false);
+                VerifyGroup(nav, true);
+
+                Require(brand.BackColor.ToArgb() == Theme.Window.ToArgb() && brand.ForeColor.ToArgb() == Theme.Text.ToArgb(),
+                    "brand label must use sidebar Window/Text colors instead of red fill");
 
                 Require(feedTitle.Bottom <= views.Top, "header overlaps views row: feedTitle.Bottom=" + feedTitle.Bottom + " views.Top=" + views.Top);
                 foreach (Label lbl in new[] { feedTitle, brand }) {
@@ -202,16 +242,260 @@ static class ThemeTests {
 
                 Require(decode.Controls.Cast<Control>().Max(c => c.Top) < decode.Controls.Cast<Control>().Min(c => c.Bottom),
                         "decoder/renderer row wrapped (" + language + ", " + controlScale + "/" + fontScale + ")");
-                Require(Field<Panel>(form, "videoHost").Height >= 20, "collapsed video viewport");
-                var log = Field<TextBox>(form, "log");
-                Require((GetWindowLong(log.Handle, -16) & 0x00300000) == 0 && log.ScrollBars == ScrollBars.None,
-                        "extra log scrollbar");
+                Require(videoHost.Height >= 20, "collapsed video viewport");
 
-                return nav.Controls.OfType<Button>().First().Height;
+                // Verify console toggle expand -> collapse restores exact videoHost height
+                int collapsedVideoH = videoHost.Height;
+                var toggleMethod = typeof(MainForm).GetMethod("ToggleConsole", BindingFlags.Instance | BindingFlags.NonPublic);
+                toggleMethod.Invoke(form, null);
+                Require(LocallyVisible(log) && log.Height >= 90 && videoHost.Height < collapsedVideoH,
+                    "expanding console must show log (>=90px) and reduce videoHost height cleanly");
+                toggleMethod.Invoke(form, null);
+                Require(!LocallyVisible(log) && log.Height == 0 && videoHost.Height == collapsedVideoH,
+                    "collapsing console must restore log to 0px and exact original videoHost height");
+
+                // Verify MiniPlayerBar active states (Audio-only & Video) and 0px idle collapse restore
+                var setMiniVisible = typeof(MainForm).GetMethod("SetMiniPlayerVisible", BindingFlags.Instance | BindingFlags.NonPublic);
+                var videoSwitchBtn = miniPlayer.Controls.Find("MiniPlayerVideo", false).Single();
+                var focusBtn = miniPlayer.Controls.Find("MiniPlayerFocus", false).Single();
+                var onTopCheck = miniPlayer.Controls.Find("MiniPlayerOnTop", false).Single();
+
+                setMiniVisible.Invoke(form, new object[] { true });
+                using (var dummyThumb = new Bitmap(64, 36)) {
+                    miniPlayer.SetTrack("dQw4w9WgXcQ", new string('W', 120), "Channel Name", true, false, new Bitmap(dummyThumb));
+                    Require(LocallyVisible(miniPlayer) && miniPlayer.Height >= 50 && main.RowStyles[5].Height > 0 && videoHost.Height < collapsedVideoH,
+                        "activating audio mini-player must expand row 5 cleanly");
+                    Require(LocallyVisible(videoSwitchBtn) && !LocallyVisible(focusBtn) && !LocallyVisible(onTopCheck),
+                        "audio mode must show Video switch button and hide Player/On top controls");
+                    VerifyGroup(miniPlayer, false);
+
+                    miniPlayer.SetTrack("dQw4w9WgXcQ", new string('W', 120), "Channel Name", false, false, new Bitmap(dummyThumb));
+                    Require(!LocallyVisible(videoSwitchBtn) && LocallyVisible(focusBtn) && LocallyVisible(onTopCheck),
+                        "video mode must show Player/On top controls and hide Video switch button");
+                    VerifyGroup(miniPlayer, false);
+                }
+
+                setMiniVisible.Invoke(form, new object[] { false });
+                Require(!LocallyVisible(miniPlayer) && miniPlayer.Height == 0 && main.RowStyles[5].Height == 0 && videoHost.Height == collapsedVideoH,
+                    "collapsing miniPlayer must restore row 5 to 0px and exact original videoHost height");
+
+                return navButtons[0].Height;
             } finally {
                 foreach (var f in customFonts) f.Dispose();
             }
         }
+    }
+
+    static void VerifyBranding() {
+        string repoRoot = Path.GetDirectoryName(typeof(MainForm).Assembly.Location);
+        string icoPath = Path.Combine(repoRoot, "icons", "lowtube.ico");
+        Require(File.Exists(icoPath), "icons/lowtube.ico must exist");
+        byte[] icoBytes = File.ReadAllBytes(icoPath);
+        Require(icoBytes.Length > 6 && BitConverter.ToUInt16(icoBytes, 0) == 0 && BitConverter.ToUInt16(icoBytes, 2) == 1,
+            "icons/lowtube.ico header invalid");
+        int count = BitConverter.ToUInt16(icoBytes, 4);
+        var sizes = new HashSet<int>();
+        for (int i = 0; i < count; i++) {
+            int entryOff = 6 + i * 16;
+            int w = icoBytes[entryOff] == 0 ? 256 : icoBytes[entryOff];
+            sizes.Add(w);
+            if (w == 256) {
+                int imgOff = (int)BitConverter.ToUInt32(icoBytes, entryOff + 12);
+                Require(icoBytes[imgOff] == 0x89 && icoBytes[imgOff + 1] == 0x50 && icoBytes[imgOff + 2] == 0x4E && icoBytes[imgOff + 3] == 0x47,
+                    "256x256 entry must use PNG payload");
+            }
+        }
+        foreach (int expected in new[] { 16, 24, 32, 48, 256 }) {
+            Require(sizes.Contains(expected), "icons/lowtube.ico missing size " + expected);
+            using (var sub = new Icon(icoPath, expected, expected)) {
+                Require(sub.Width > 0 && sub.Height > 0, "Icon failed to load for size " + expected);
+            }
+        }
+        using (var ico = new Icon(icoPath)) { Require(ico.Width > 0 && ico.Height > 0, "default lowtube.ico load"); }
+
+        var names = typeof(MainForm).Assembly.GetManifestResourceNames();
+        Require(names.Contains("LowTube.lowtube.ico") && names.Contains("LowTube.lowtube-mark.png"),
+            "LowTube.exe must embed LowTube.lowtube.ico and LowTube.lowtube-mark.png");
+        using (var assoc = Icon.ExtractAssociatedIcon(typeof(MainForm).Assembly.Location)) {
+            Require(assoc != null && assoc.Width > 0 && assoc.Height > 0, "LowTube.exe Win32 icon extraction");
+        }
+
+        var brandAssets = typeof(MainForm).Assembly.GetType("LowTube.BrandAssets");
+        var tintMethod = brandAssets.GetMethod("CreateTintedMark", BindingFlags.NonPublic | BindingFlags.Static);
+        Theme.Set("dark");
+        Color darkFg = Theme.Text;
+        Theme.Set("light");
+        Color lightFg = Theme.Text;
+        using (var darkBmp = (Bitmap)tintMethod.Invoke(null, new object[] { darkFg, 28 }))
+        using (var lightBmp = (Bitmap)tintMethod.Invoke(null, new object[] { lightFg, 28 })) {
+            Require(darkBmp != null && lightBmp != null && darkBmp.Width == 28 && lightBmp.Width == 28, "CreateTintedMark dimensions");
+            Require(darkBmp.GetPixel(0, 0).A == 0 && lightBmp.GetPixel(0, 0).A == 0, "CreateTintedMark preserves transparent corners");
+            Color darkCore = Color.Empty, lightCore = Color.Empty;
+            for (int y = 0; y < 28 && (darkCore.IsEmpty || lightCore.IsEmpty); y++) {
+                for (int x = 0; x < 28; x++) {
+                    Color dp = darkBmp.GetPixel(x, y);
+                    if (darkCore.IsEmpty && dp.A >= 250) darkCore = dp;
+                    Color lp = lightBmp.GetPixel(x, y);
+                    if (lightCore.IsEmpty && lp.A >= 250) lightCore = lp;
+                }
+            }
+            Require(!darkCore.IsEmpty && !lightCore.IsEmpty && darkCore.ToArgb() != lightCore.ToArgb(), "dark and light tinted marks must differ");
+            Require(Math.Abs(darkCore.R - darkFg.R) <= 2 && Math.Abs(lightCore.R - lightFg.R) <= 2,
+                "tinted mark RGB matches theme foreground (dark=" + darkCore + ", light=" + lightCore + ")");
+        }
+
+        using (var f = new Form()) {
+            Ui.Attach(f);
+            Ui.Attach(f);
+            Require(f.Icon != null && f.Icon.Handle != IntPtr.Zero, "Ui.Attach(form) twice remains idempotent with valid icon");
+        }
+        Console.WriteLine("PASS: ico directory (16,24,32,48,256), embedded resources, Win32 icon, theme tinting, idempotent Ui.Attach");
+    }
+
+    static void VerifyAvatarCacheAndMonogram() {
+        Bitmap b1 = new Bitmap(16, 16);
+        Bitmap b2 = new Bitmap(16, 16);
+        Bitmap b3 = new Bitmap(16, 16);
+        using (var cache = new ChannelAvatarCache(2)) {
+            cache.Put("u1", b1);
+            cache.Put("u2", b2);
+            Require(Object.ReferenceEquals(cache.Get("u1"), b1), "MRU Get returns b1 and promotes u1");
+            cache.Put("u3", b3);
+            Require(cache.Count == 2 && cache.Get("u2") == null && Object.ReferenceEquals(cache.Get("u1"), b1),
+                "LRU eviction must evict least-recently-used u2 while keeping promoted u1");
+            bool disposedEvicted = false;
+            try { int unused = b2.Width; } catch (ArgumentException) { disposedEvicted = true; }
+            Require(disposedEvicted, "LRU eviction must dispose evicted Bitmap deterministically");
+        }
+        bool disposedOnDispose = false;
+        try { int unused = b1.Width; } catch (ArgumentException) { disposedOnDispose = true; }
+        Require(disposedOnDispose, "ChannelAvatarCache.Dispose must dispose retained Bitmaps");
+
+        using (var m1 = ChannelAvatarCache.CreateMonogramBitmap("Alpha Channel", 32))
+        using (var m2 = ChannelAvatarCache.CreateMonogramBitmap("Alpha Channel", 32)) {
+            Require(m1 != null && m1.Width == 32 && m1.Height == 32, "monogram dimensions");
+            Require(m1.GetPixel(0, 0).A == 0, "monogram corners remain transparent");
+            Require(m1.GetPixel(16, 16).ToArgb() == m2.GetPixel(16, 16).ToArgb(), "monogram fill color is deterministic");
+        }
+        Console.WriteLine("PASS: ChannelAvatarCache bounded LRU eviction + Dispose + deterministic monogram fallback");
+    }
+
+    static void VerifyCardsAndContextMenu() {
+        L.Set("en");
+        var normalVideo = new Video { Id = "dQw4w9WgXcQ", Title = "Normal Test Video", Channel = "Test Channel", ChannelId = "UCabcdefghijklmnopqrstuv", Duration = "04:15", Date = "2 days ago", Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ" };
+        var noChannelVideo = new Video { Id = "aaaaaaaaaaa", Title = "No Channel Video", Channel = "", Duration = "01:00", Url = "https://www.youtube.com/watch?v=aaaaaaaaaaa" };
+        var playlistVideo = new Video { Id = "PL1234567890", Title = "Playlist Entry", Channel = "Playlist Channel", ChannelUrl = "/@playlistCreator", Kind = "playlist", Url = "https://www.youtube.com/playlist?list=PL1234567890" };
+
+        foreach (float fontPt in new[] { 9f, 13.5f }) {
+            using (var font = new Font("Segoe UI", fontPt))
+            using (var grid = new VideoGrid { Size = new Size(920, 620), Font = font }) {
+                Require(grid.Controls.Count == 0, "VideoGrid must create zero child WinForms controls");
+                grid.SetVideos(new[] { normalVideo, playlistVideo, noChannelVideo });
+
+                var quick = grid.QuickActionBounds(0);
+                var badge = grid.DurationBadgeBounds(0);
+                var avatarRect = grid.AvatarBounds(0);
+                var titleRect = grid.TitleBounds(0);
+                var chRect = grid.ChannelNameBounds(0);
+                Require(!badge.IsEmpty, "duration badge bounds must exist on normal video card");
+                Require(!titleRect.IsEmpty && titleRect.Height >= font.Height * 2 && titleRect.Height < font.Height * 3,
+                    "title bounds must fit 2 full lines cleanly (<3 lines) at " + fontPt + "pt");
+                Require(!avatarRect.IsEmpty && !chRect.IsEmpty && !avatarRect.IntersectsWith(chRect),
+                    "channel avatar and name bounds must exist and not overlap at " + fontPt + "pt");
+                Require(!titleRect.IntersectsWith(avatarRect) && !titleRect.IntersectsWith(chRect),
+                    "title bounds must not overlap channel avatar or channel name at " + fontPt + "pt");
+                Require(avatarRect.Top > badge.Bottom && chRect.Top > badge.Bottom && !avatarRect.IntersectsWith(badge) && !chRect.IntersectsWith(badge),
+                    "channel avatar/name must sit cleanly below thumbnail & duration badge at " + fontPt + "pt");
+
+                for (int a = 0; a < 3; a++) {
+                    Require(!quick[a].IsEmpty, "quick action " + a + " bounds must exist at " + fontPt + "pt");
+                    Require(!quick[a].IntersectsWith(badge), "quick action " + a + " must not overlap duration badge");
+                    Require(!quick[a].IntersectsWith(avatarRect) && !quick[a].IntersectsWith(chRect),
+                        "quick action " + a + " must not overlap channel avatar/name");
+                    for (int b = a + 1; b < 3; b++) {
+                        Require(!quick[a].IntersectsWith(quick[b]), "quick actions must not overlap each other");
+                    }
+                    int hitCard;
+                    var center = new Point(quick[a].X + quick[a].Width / 2, quick[a].Y + quick[a].Height / 2);
+                    Require(grid.HitTestQuickAction(center, out hitCard) == a && hitCard == 0,
+                        "HitTestQuickAction must resolve action " + a + " on card 0 at " + fontPt + "pt");
+                }
+
+                int chanCard;
+                var avCenter = new Point(avatarRect.X + avatarRect.Width / 2, avatarRect.Y + avatarRect.Height / 2);
+                var chCenter = new Point(chRect.X + chRect.Width / 2, chRect.Y + chRect.Height / 2);
+                Require(grid.HitTestChannel(avCenter, out chanCard) && chanCard == 0, "HitTestChannel hits avatar at " + fontPt + "pt");
+                Require(grid.HitTestChannel(chCenter, out chanCard) && chanCard == 0, "HitTestChannel hits channel name at " + fontPt + "pt");
+
+                var noChTitle = grid.TitleBounds(2);
+                Require(grid.AvatarBounds(2).IsEmpty && grid.ChannelNameBounds(2).IsEmpty,
+                    "channel-page cards without channel metadata omit avatar and channel name bounds at " + fontPt + "pt");
+                Require(!noChTitle.IsEmpty && noChTitle.Width > titleRect.Width,
+                    "channel-page card title expands to full card width when avatar is hidden at " + fontPt + "pt");
+                Require(!grid.HitTestChannel(new Point(noChTitle.X + 8, noChTitle.Y + 8), out chanCard),
+                    "HitTestChannel returns false when video has no channel target");
+
+                int activatedCount = 0;
+                Video requestedChannelVideo = null;
+                grid.Activated += delegate { activatedCount++; };
+                grid.ChannelRequested += v => { requestedChannelVideo = v; };
+                var onDown = typeof(VideoGrid).GetMethod("OnMouseDown", BindingFlags.Instance | BindingFlags.NonPublic);
+                var onDbl = typeof(VideoGrid).GetMethod("OnMouseDoubleClick", BindingFlags.Instance | BindingFlags.NonPublic);
+                onDown.Invoke(grid, new object[] { new MouseEventArgs(MouseButtons.Left, 1, avCenter.X, avCenter.Y, 0) });
+                onDbl.Invoke(grid, new object[] { new MouseEventArgs(MouseButtons.Left, 2, avCenter.X, avCenter.Y, 0) });
+                Require(requestedChannelVideo == normalVideo && activatedCount == 0,
+                    "clicking channel avatar fires ChannelRequested without firing Activated");
+
+                requestedChannelVideo = null;
+                onDown.Invoke(grid, new object[] { new MouseEventArgs(MouseButtons.Left, 1, chCenter.X, chCenter.Y, 0) });
+                onDbl.Invoke(grid, new object[] { new MouseEventArgs(MouseButtons.Left, 2, chCenter.X, chCenter.Y, 0) });
+                Require(requestedChannelVideo == normalVideo && activatedCount == 0,
+                    "clicking channel name fires ChannelRequested without firing Activated");
+
+                var plQuick = grid.QuickActionBounds(1);
+                Require(!plQuick[(int)VideoGrid.QuickAction.Audio].IsEmpty && !plQuick[(int)VideoGrid.QuickAction.Queue].IsEmpty && plQuick[(int)VideoGrid.QuickAction.Download].IsEmpty,
+                    "playlist card shows Audio & Queue quick actions and omits single-file Download");
+            }
+        }
+        Console.WriteLine("PASS: VideoGrid zero-child-control circular avatar/channel layout, hit-testing, and 100%/150% DPI isolation");
+
+        using (var form = new MainForm()) {
+            var buildMenu = typeof(MainForm).GetMethod("BuildVideoContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
+            using (var menu = (ContextMenuStrip)buildMenu.Invoke(form, new object[] { normalVideo })) {
+                var labels = menu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text).ToList();
+                foreach (string expected in new[] { "Play video", "Audio only", "Copy video URL", "Open in browser", "Add to queue", "Open channel", "Download", "Subscribe locally", "Add to local playlist", "Clear watched progress" }) {
+                    Require(labels.Contains(L.T(expected)), "video context menu missing item: " + expected);
+                }
+            }
+            using (var plMenu = (ContextMenuStrip)buildMenu.Invoke(form, new object[] { playlistVideo })) {
+                var labels = plMenu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text).ToList();
+                Require(labels.Contains(L.T("Browse playlist")) && labels.Contains(L.T("Add to queue")) && labels.Contains(L.T("Open channel")) && !labels.Contains(L.T("Download")),
+                    "playlist context menu exposes Browse playlist + Add to queue + Open channel and omits single-file Download");
+            }
+            using (var noChMenu = (ContextMenuStrip)buildMenu.Invoke(form, new object[] { noChannelVideo })) {
+                var labels = noChMenu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text).ToList();
+                Require(!labels.Contains(L.T("Open channel")), "context menu omits Open channel when channel target is missing");
+            }
+        }
+        Console.WriteLine("PASS: Card/List context menu preserves all video, playlist, and Open channel actions");
+    }
+
+    static void VerifyMiniPlayerMath() {
+        Require(MiniPlayerBar.ClampSeekRatio(-0.5) == 0.0, "ClampSeekRatio clamps negative");
+        Require(MiniPlayerBar.ClampSeekRatio(1.5) == 1.0, "ClampSeekRatio clamps >1");
+        Require(MiniPlayerBar.ClampSeekRatio(Double.NaN) == 0.0, "ClampSeekRatio handles NaN");
+        Require(MiniPlayerBar.ClampSeekRatio(Double.PositiveInfinity) == 0.0, "ClampSeekRatio handles Infinity");
+        Require(Math.Abs(MiniPlayerBar.ClampSeekRatio(0.42) - 0.42) < 1e-9, "ClampSeekRatio preserves valid ratio");
+
+        Require(Math.Abs(MiniPlayerBar.SeekPositionFromRatio(0.5, 120.0) - 60.0) < 1e-9, "SeekPositionFromRatio normal");
+        Require(MiniPlayerBar.SeekPositionFromRatio(0.5, 0.0) == 0.0, "SeekPositionFromRatio live duration 0");
+        Require(MiniPlayerBar.SeekPositionFromRatio(0.5, -10.0) == 0.0, "SeekPositionFromRatio negative duration");
+        Require(MiniPlayerBar.SeekPositionFromRatio(0.5, Double.NaN) == 0.0, "SeekPositionFromRatio NaN duration");
+
+        Require(MiniPlayerBar.ClampVolume(-5) == 0, "ClampVolume clamps <0");
+        Require(MiniPlayerBar.ClampVolume(45) == 45, "ClampVolume preserves valid volume");
+        Require(MiniPlayerBar.ClampVolume(150) == 100, "ClampVolume clamps >100");
+        Console.WriteLine("PASS: MiniPlayerBar seek ratio, live-stream zero duration, and volume clamping math");
     }
 
     [STAThread]
@@ -224,9 +508,13 @@ static class ThemeTests {
         Require(Paths.Data == profile, "layout probe requires a disposable profile");
         Directory.CreateDirectory(profile);
         try {
+            VerifyBranding();
             VerifyPalette("dark");
             VerifyPalette("light");
             VerifyAutoScaleContract();
+            VerifyMiniPlayerMath();
+            VerifyAvatarCacheAndMonogram();
+            VerifyCardsAndContextMenu();
 
             int layoutCases = 0;
             foreach (string theme in new[] { "light", "dark" }) {
@@ -239,7 +527,11 @@ static class ThemeTests {
                     layoutCases += 4;
                 }
             }
-            Console.WriteLine("PASS: " + layoutCases + " layout matrix cases (en/uk/ru x light/dark x 100%/125%/150%/font-only-125%): zero clipping, zero overlap, zero double-scaling");
+            foreach (string language in new[] { "en", "uk", "ru" }) {
+                VerifyLayout(language, "dark", 1.25f, 1.25f, 1280, 720);
+                layoutCases++;
+            }
+            Console.WriteLine("PASS: " + layoutCases + " layout matrix cases (en/uk/ru x light/dark x 100%/125%/150%/font-only-125% + 1280x720): zero clipping, zero overlap, zero horizontal sidebar scroll");
         } finally { Directory.Delete(profile, true); }
     }
 }

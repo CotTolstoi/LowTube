@@ -8,6 +8,9 @@ $argsList = @('/nologo','/warnaserror','/target:winexe','/platform:x64','/optimi
     '/reference:System.dll','/reference:System.Xml.dll','/reference:System.Core.dll','/reference:System.Drawing.dll',
     '/reference:System.Windows.Forms.dll','/reference:System.Security.dll',
     ('/win32manifest:' + (Join-Path $root 'app.manifest')),
+    ('/win32icon:' + (Join-Path $root 'icons\lowtube.ico')),
+    ('/resource:' + (Join-Path $root 'icons\lowtube.ico') + ',LowTube.lowtube.ico'),
+    ('/resource:' + (Join-Path $root 'icons\lowtube-mark.png') + ',LowTube.lowtube-mark.png'),
     ('/out:' + $output)) + $sources
 & $compiler $argsList
 if ($LASTEXITCODE -ne 0) { throw 'C# compilation failed. Copy the compiler error text for troubleshooting.' }

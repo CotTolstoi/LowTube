@@ -551,7 +551,20 @@ namespace LowTube {
             {"Resume",new[]{"Продовжити","Продолжить"}},
             {"Paused",new[]{"На паузі","На паузе"}},
             {"Playing audio",new[]{"Відтворюється аудіо","Воспроизводится аудио"}},
-            {"Waiting for player…",new[]{"Очікування плеєра…","Ожидание плеера…"}}
+            {"Waiting for player…",new[]{"Очікування плеєра…","Ожидание плеера…"}},
+            {"Console",new[]{"Консоль","Консоль"}},
+            {"Show or hide log console",new[]{"Показати або приховати консоль журналу","Показать или скрыть консоль журнала"}},
+            {"Audio is playing in the mini-player.",new[]{"Аудіо відтворюється у міні-плеєрі.","Аудио воспроизводится в мини-плеере."}},
+            {"Mute",new[]{"Вимкнути звук","Выключить звук"}},
+            {"Unmute",new[]{"Увімкнути звук","Включить звук"}},
+            {"Focus player window",new[]{"Показати вікно плеєра","Показать окно плеера"}},
+            {"Switch to video",new[]{"Перемкнути на відео","Переключить на видео"}},
+            {"Open channel",new[]{"Відкрити канал","Открыть канал"}},
+            {"YouTube",new[]{"YouTube","YouTube"}},
+            {"Local",new[]{"Локальне","Локальное"}},
+            {"Library",new[]{"Бібліотека","Библиотека"}},
+            {"App",new[]{"Застосунок","Приложение"}},
+            {"History",new[]{"Історія","История"}}
         };
         static readonly Dictionary<string,string> compactLabels=new Dictionary<string,string>{
             {"♫ Audio only","Audio"},{"Subscribe locally","Subscribe"},{"Add to queue","Queue+"},

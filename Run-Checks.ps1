@@ -43,35 +43,51 @@ if ($python) {
         $luaRan = $true
     }
 } else { Write-Host 'Python checks skipped: Python 3 not found.' }
-if (-not $luaRan) {
-    $bundledMpv = Join-Path $root 'tools\mpv\mpv.exe'
-    $luaTest = Join-Path $root 'tests\test_lowtube_lua.lua'
-    if ((Test-Path -LiteralPath $bundledMpv) -and (Test-Path -LiteralPath $luaTest)) {
-        $psi = New-Object Diagnostics.ProcessStartInfo
-        $psi.FileName = $bundledMpv
-        $psi.Arguments = '--no-config --vo=null --ao=null --no-terminal --idle=yes --load-scripts=no "--script=' + $luaTest + '"'
-        $psi.WorkingDirectory = $root
-        $psi.UseShellExecute = $false
-        $psi.CreateNoWindow = $true
-        $psi.RedirectStandardOutput = $true
-        $psi.RedirectStandardError = $true
-        $proc = [Diagnostics.Process]::Start($psi)
-        try {
-            $outTask = $proc.StandardOutput.ReadToEndAsync()
-            $errTask = $proc.StandardError.ReadToEndAsync()
-            if (-not $proc.WaitForExit(15000)) {
+$bundledMpv = Join-Path $root 'tools\mpv\mpv.exe'
+function Invoke-MpvLuaTest([string]$scriptPath, [string]$label) {
+    $tag = [Guid]::NewGuid().ToString('N')
+    $outFile = Join-Path ([IO.Path]::GetTempPath()) ("lowtube-lua-" + $tag + ".out")
+    $errFile = Join-Path ([IO.Path]::GetTempPath()) ("lowtube-lua-" + $tag + ".err")
+    $args = '--no-config --vo=null --ao=null --no-terminal --idle=yes --load-scripts=no "--script=' + $scriptPath + '"'
+    $proc = Start-Process -FilePath $bundledMpv -ArgumentList $args -WorkingDirectory $root -NoNewWindow -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+    try {
+        [void]$proc.Handle
+        if (-not $proc.WaitForExit(15000)) {
+            if (-not $proc.HasExited) {
                 & (Join-Path $env:WINDIR 'System32\taskkill.exe') /PID $proc.Id /T /F | Out-Null
-                throw 'Offline Lua test runner timed out after 15 seconds.'
             }
-            [void][Threading.Tasks.Task]::WaitAll(@($outTask,$errTask), 5000)
-            if ($outTask.Result) { Write-Host $outTask.Result.TrimEnd() }
-            if ($errTask.Result) { Write-Host $errTask.Result.TrimEnd() }
-            if ($proc.ExitCode -ne 0) { throw "Offline Lua regression checks failed (exit $($proc.ExitCode))." }
-        } finally {
+            throw "$label timed out after 15 seconds."
+        }
+        $proc.WaitForExit()
+        $outText = if (Test-Path -LiteralPath $outFile) { [IO.File]::ReadAllText($outFile).TrimEnd() } else { '' }
+        $errText = if (Test-Path -LiteralPath $errFile) { [IO.File]::ReadAllText($errFile).TrimEnd() } else { '' }
+        if ($outText) { Write-Host $outText }
+        if ($errText) { Write-Host $errText }
+        if ($proc.ExitCode -ne 0) { throw "$label failed (exit $($proc.ExitCode))." }
+    } finally {
+        if ($proc -ne $null) {
+            try {
+                if (-not $proc.HasExited) {
+                    & (Join-Path $env:WINDIR 'System32\taskkill.exe') /PID $proc.Id /T /F | Out-Null
+                }
+            } catch { }
             $proc.Dispose()
         }
+        Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue
+    }
+}
+if (-not $luaRan) {
+    $luaTest = Join-Path $root 'tests\test_lowtube_lua.lua'
+    if ((Test-Path -LiteralPath $bundledMpv) -and (Test-Path -LiteralPath $luaTest)) {
+        Invoke-MpvLuaTest $luaTest 'Offline Lua regression checks'
     } else {
         Write-Host 'Lua sampler check skipped: install optional requirements-dev.txt dependencies or bundled tools/mpv/mpv.exe.'
     }
+}
+$oscLuaTest = Join-Path $root 'tests\test_osc_lua.lua'
+if ((Test-Path -LiteralPath $bundledMpv) -and (Test-Path -LiteralPath $oscLuaTest)) {
+    Invoke-MpvLuaTest $oscLuaTest 'Offline OSC Lua regression checks'
+} else {
+    Write-Host 'OSC Lua check skipped: bundled tools/mpv/mpv.exe or tests/test_osc_lua.lua not found.'
 }
 Write-Host 'Checks completed. Windows playback/GPU performance and long benchmarks are separate manual validations.'
