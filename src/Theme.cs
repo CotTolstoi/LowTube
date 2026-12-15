@@ -8,7 +8,7 @@ using CheckBoxState = System.Windows.Forms.VisualStyles.CheckBoxState;
 namespace LowTube {
     public static class Theme {
         static bool dark;
-        static event Action Changed;
+        internal static event Action Changed;
         static readonly ConditionalWeakTable<Control,object> hooked=new ConditionalWeakTable<Control,object>();
         public static Color Window { get { return dark?Color.FromArgb(15,15,15):Color.White; } }
         public static Color Surface { get { return dark?Color.FromArgb(32,32,32):Color.White; } }
@@ -100,7 +100,6 @@ namespace LowTube {
             control.BackColor=control is TextBoxBase || control is ListControl || control is ListView?Surface:Window;control.ForeColor=Text;
             var button=control as Button;
             if(button!=null){button.UseVisualStyleBackColor=false;button.FlatStyle=FlatStyle.Flat;button.BackColor=EnabledButtonFill;button.FlatAppearance.BorderColor=EnabledButtonBorder;button.FlatAppearance.BorderSize=1;button.FlatAppearance.MouseOverBackColor=dark?Color.FromArgb(53,61,74):Color.FromArgb(225,234,246);}
-            if(Object.Equals(control.Tag,"brand")){control.BackColor=Color.FromArgb(230,20,30);control.ForeColor=Color.White;}
             var link=control as LinkLabel;if(link!=null){link.LinkColor=dark?Color.LightSkyBlue:Color.RoyalBlue;link.VisitedLinkColor=link.LinkColor;}
             object unused;
             if(!hooked.TryGetValue(control,out unused)) {

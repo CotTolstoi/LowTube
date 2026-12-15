@@ -1,10 +1,77 @@
 ﻿using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.ComponentModel;
+using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Windows.Forms;
 
 namespace LowTube {
+    internal static class BrandAssets {
+        static readonly ConditionalWeakTable<Form, object> attachedIcons = new ConditionalWeakTable<Form, object>();
+
+        internal static Icon CreateAppIcon() {
+            using (var stream = typeof(BrandAssets).Assembly.GetManifestResourceStream("LowTube.lowtube.ico")) {
+                if (stream == null) return null;
+                return new Icon(stream);
+            }
+        }
+
+        internal static void ApplyIcon(Form form) {
+            if (form == null || form.IsDisposed) return;
+            object existing;
+            if (attachedIcons.TryGetValue(form, out existing)) return;
+            attachedIcons.Add(form, new object());
+            var icon = CreateAppIcon();
+            if (icon == null) return;
+            form.Icon = icon;
+            form.Disposed += delegate { icon.Dispose(); };
+        }
+
+        internal static Bitmap CreateTintedMark(Color color, int size) {
+            if (size <= 0) return null;
+            using (var stream = typeof(BrandAssets).Assembly.GetManifestResourceStream("LowTube.lowtube-mark.png")) {
+                if (stream == null) return null;
+                using (var src = new Bitmap(stream)) {
+                    var dest = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+                    using (var g = Graphics.FromImage(dest)) {
+                        g.Clear(Color.Transparent);
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.SmoothingMode = SmoothingMode.HighQuality;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        g.DrawImage(src, new Rectangle(0, 0, size, size), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel);
+                    }
+                    var rect = new Rectangle(0, 0, size, size);
+                    var data = dest.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+                    try {
+                        byte[] buf = new byte[Math.Abs(data.Stride) * size];
+                        System.Runtime.InteropServices.Marshal.Copy(data.Scan0, buf, 0, buf.Length);
+                        for (int y = 0; y < size; y++) {
+                            int row = y * data.Stride;
+                            for (int x = 0; x < size; x++) {
+                                int i = row + x * 4;
+                                byte a = buf[i + 3];
+                                if (a == 0) {
+                                    buf[i] = 0; buf[i + 1] = 0; buf[i + 2] = 0;
+                                } else {
+                                    buf[i] = color.B;
+                                    buf[i + 1] = color.G;
+                                    buf[i + 2] = color.R;
+                                }
+                            }
+                        }
+                        System.Runtime.InteropServices.Marshal.Copy(buf, 0, data.Scan0, buf.Length);
+                    } finally {
+                        dest.UnlockBits(data);
+                    }
+                    return dest;
+                }
+            }
+        }
+    }
+
     internal sealed class UiPoster {
         readonly Control owner;
         readonly WindowsFormsSynchronizationContext context;
@@ -36,6 +103,7 @@ namespace LowTube {
 
     public static class Ui {
         public static void Attach(Form form) {
+            BrandAssets.ApplyIcon(form);
             Theme.Attach(form);
             Action update=delegate { if(!form.IsDisposed)Relocalize(form); };
             L.Changed+=update;

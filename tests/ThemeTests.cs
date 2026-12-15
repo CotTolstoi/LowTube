@@ -188,11 +188,14 @@ static class ThemeTests {
                 var decode = Field<FlowLayoutPanel>(form, "row2");
 
                 foreach (Control group in new Control[] {
-                    shell, top, main, main.GetControlFromPosition(0, 1), main.GetControlFromPosition(0, 2),
+                    shell, top, Field<TableLayoutPanel>(form, "brandHeader"), main, main.GetControlFromPosition(0, 1), main.GetControlFromPosition(0, 2),
                     decode, sidebar, nav, actions, Field<FlowLayoutPanel>(form, "playbackButtons"),
                     form.Controls.Find("PlaybackBar", true).Single()
                 }.Concat(nav.Controls.OfType<TableLayoutPanel>()))
                     VerifyGroup(group);
+
+                Require(brand.BackColor.ToArgb() == Theme.Window.ToArgb() && brand.ForeColor.ToArgb() == Theme.Text.ToArgb(),
+                    "brand label must use sidebar Window/Text colors instead of red fill");
 
                 Require(feedTitle.Bottom <= views.Top, "header overlaps views row: feedTitle.Bottom=" + feedTitle.Bottom + " views.Top=" + views.Top);
                 foreach (Label lbl in new[] { feedTitle, brand }) {
@@ -214,6 +217,72 @@ static class ThemeTests {
         }
     }
 
+    static void VerifyBranding() {
+        string repoRoot = Path.GetDirectoryName(typeof(MainForm).Assembly.Location);
+        string icoPath = Path.Combine(repoRoot, "icons", "lowtube.ico");
+        Require(File.Exists(icoPath), "icons/lowtube.ico must exist");
+        byte[] icoBytes = File.ReadAllBytes(icoPath);
+        Require(icoBytes.Length > 6 && BitConverter.ToUInt16(icoBytes, 0) == 0 && BitConverter.ToUInt16(icoBytes, 2) == 1,
+            "icons/lowtube.ico header invalid");
+        int count = BitConverter.ToUInt16(icoBytes, 4);
+        var sizes = new HashSet<int>();
+        for (int i = 0; i < count; i++) {
+            int entryOff = 6 + i * 16;
+            int w = icoBytes[entryOff] == 0 ? 256 : icoBytes[entryOff];
+            sizes.Add(w);
+            if (w == 256) {
+                int imgOff = (int)BitConverter.ToUInt32(icoBytes, entryOff + 12);
+                Require(icoBytes[imgOff] == 0x89 && icoBytes[imgOff + 1] == 0x50 && icoBytes[imgOff + 2] == 0x4E && icoBytes[imgOff + 3] == 0x47,
+                    "256x256 entry must use PNG payload");
+            }
+        }
+        foreach (int expected in new[] { 16, 24, 32, 48, 256 }) {
+            Require(sizes.Contains(expected), "icons/lowtube.ico missing size " + expected);
+            using (var sub = new Icon(icoPath, expected, expected)) {
+                Require(sub.Width > 0 && sub.Height > 0, "Icon failed to load for size " + expected);
+            }
+        }
+        using (var ico = new Icon(icoPath)) { Require(ico.Width > 0 && ico.Height > 0, "default lowtube.ico load"); }
+
+        var names = typeof(MainForm).Assembly.GetManifestResourceNames();
+        Require(names.Contains("LowTube.lowtube.ico") && names.Contains("LowTube.lowtube-mark.png"),
+            "LowTube.exe must embed LowTube.lowtube.ico and LowTube.lowtube-mark.png");
+        using (var assoc = Icon.ExtractAssociatedIcon(typeof(MainForm).Assembly.Location)) {
+            Require(assoc != null && assoc.Width > 0 && assoc.Height > 0, "LowTube.exe Win32 icon extraction");
+        }
+
+        var brandAssets = typeof(MainForm).Assembly.GetType("LowTube.BrandAssets");
+        var tintMethod = brandAssets.GetMethod("CreateTintedMark", BindingFlags.NonPublic | BindingFlags.Static);
+        Theme.Set("dark");
+        Color darkFg = Theme.Text;
+        Theme.Set("light");
+        Color lightFg = Theme.Text;
+        using (var darkBmp = (Bitmap)tintMethod.Invoke(null, new object[] { darkFg, 28 }))
+        using (var lightBmp = (Bitmap)tintMethod.Invoke(null, new object[] { lightFg, 28 })) {
+            Require(darkBmp != null && lightBmp != null && darkBmp.Width == 28 && lightBmp.Width == 28, "CreateTintedMark dimensions");
+            Require(darkBmp.GetPixel(0, 0).A == 0 && lightBmp.GetPixel(0, 0).A == 0, "CreateTintedMark preserves transparent corners");
+            Color darkCore = Color.Empty, lightCore = Color.Empty;
+            for (int y = 0; y < 28 && (darkCore.IsEmpty || lightCore.IsEmpty); y++) {
+                for (int x = 0; x < 28; x++) {
+                    Color dp = darkBmp.GetPixel(x, y);
+                    if (darkCore.IsEmpty && dp.A >= 250) darkCore = dp;
+                    Color lp = lightBmp.GetPixel(x, y);
+                    if (lightCore.IsEmpty && lp.A >= 250) lightCore = lp;
+                }
+            }
+            Require(!darkCore.IsEmpty && !lightCore.IsEmpty && darkCore.ToArgb() != lightCore.ToArgb(), "dark and light tinted marks must differ");
+            Require(Math.Abs(darkCore.R - darkFg.R) <= 2 && Math.Abs(lightCore.R - lightFg.R) <= 2,
+                "tinted mark RGB matches theme foreground (dark=" + darkCore + ", light=" + lightCore + ")");
+        }
+
+        using (var f = new Form()) {
+            Ui.Attach(f);
+            Ui.Attach(f);
+            Require(f.Icon != null && f.Icon.Handle != IntPtr.Zero, "Ui.Attach(form) twice remains idempotent with valid icon");
+        }
+        Console.WriteLine("PASS: ico directory (16,24,32,48,256), embedded resources, Win32 icon, theme tinting, idempotent Ui.Attach");
+    }
+
     [STAThread]
     static void Main() {
         Application.EnableVisualStyles();
@@ -224,6 +293,7 @@ static class ThemeTests {
         Require(Paths.Data == profile, "layout probe requires a disposable profile");
         Directory.CreateDirectory(profile);
         try {
+            VerifyBranding();
             VerifyPalette("dark");
             VerifyPalette("light");
             VerifyAutoScaleContract();

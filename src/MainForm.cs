@@ -21,8 +21,12 @@ namespace LowTube {
         CancellationTokenSource startupSessionRefresh;
         Task startupRefreshTask=Task.FromResult(false);
         bool sessionRefreshNeedsSync;
-        TableLayoutPanel shell,mainLayout,top;
+        TableLayoutPanel shell,mainLayout,top,brandHeader;
         Label brand;
+        PictureBox brandMark;
+        Bitmap brandMarkBitmap;
+        Color brandMarkColor;
+        int brandMarkSize;
         Panel sidebar;
         FlowLayoutPanel nav,views,pageNavigation,row1,row2,actions,playbackButtons;
         Button searchButton,accountButton;
@@ -63,7 +67,13 @@ namespace LowTube {
             shell=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Padding=new Padding(14,10,14,8)};
             shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,200));shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));Controls.Add(shell);
-            brand=new Label {Text="▶ LowTube",Tag="brand",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Font=new Font("Segoe UI",17F,FontStyle.Bold),Margin=new Padding(0,0,20,8)};shell.Controls.Add(brand,0,0);
+            brandHeader=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Margin=new Padding(0,0,12,4),Padding=Padding.Empty};
+            brandHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));brandHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            brandHeader.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            brandMark=new PictureBox{Size=new Size(26,26),SizeMode=PictureBoxSizeMode.Zoom,Margin=new Padding(2,2,7,2),Anchor=AnchorStyles.Left};
+            brand=new Label{Text="LowTube",Tag="data",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",14F,FontStyle.Bold),Margin=Padding.Empty};
+            brand.FontChanged+=delegate{UpdateBrandMark();};
+            brandHeader.Controls.Add(brandMark,0,0);brandHeader.Controls.Add(brand,1,0);shell.Controls.Add(brandHeader,0,0);
             var layout=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=9,Padding=new Padding(12,0,0,0) };
             mainLayout=layout;
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -206,6 +216,13 @@ namespace LowTube {
                 now.Text=player.Running?L.T(mediaAudio?"Audio only: {0}":"Video: {0}",mediaTitle):L.T("Player stopped");
             };
             L.Changed+=languageChanged;Disposed+=delegate{L.Changed-=languageChanged;};Ui.Attach(this);
+            Action themeChanged=delegate{if(!IsDisposed)UpdateBrandMark();};
+            Theme.Changed+=themeChanged;Disposed+=delegate{
+                Theme.Changed-=themeChanged;
+                if(brandMark!=null)brandMark.Image=null;
+                if(brandMarkBitmap!=null){brandMarkBitmap.Dispose();brandMarkBitmap=null;}
+            };
+            UpdateBrandMark();
             Action metricsChanged=delegate{if(!IsDisposed){UpdateMetricsForFont();PerformLayout();}};
             L.Changed+=metricsChanged;Disposed+=delegate{L.Changed-=metricsChanged;};
             AutoScaleDimensions=new SizeF(96F,96F);
@@ -262,12 +279,26 @@ namespace LowTube {
             if(maxWidth>0)target=Math.Min(maxWidth,target);
             if(combo.Width!=target)combo.Width=target;
         }
+        void UpdateBrandMark(){
+            if(brand==null || brandMark==null || IsDisposed)return;
+            int textHeight=TextRenderer.MeasureText(brand.Text,brand.Font).Height;
+            brand.MinimumSize=new Size(0,textHeight+6);
+            int px=Math.Max(22,Math.Min(40,textHeight+2));
+            if(brandMark.Size.Width!=px || brandMark.Size.Height!=px)brandMark.Size=new Size(px,px);
+            Color fg=Theme.Text;
+            if(brandMarkBitmap!=null && brandMarkSize==px && brandMarkColor.ToArgb()==fg.ToArgb())return;
+            var next=BrandAssets.CreateTintedMark(fg,px);
+            var old=brandMarkBitmap;
+            brandMarkBitmap=next;brandMarkSize=px;brandMarkColor=fg;
+            brandMark.Image=next;
+            if(old!=null)old.Dispose();
+        }
         void UpdateMetricsForFont(){
             if(shell==null)return;
             int lineHeight=TextRenderer.MeasureText("Agpq",Font).Height;
             int buttonHeight=Math.Max(26,lineHeight+8);
             int navHeight=Math.Max(26,lineHeight+8);
-            brand.MinimumSize=new Size(0,TextRenderer.MeasureText(brand.Text,brand.Font).Height+8);
+            UpdateBrandMark();
             feedTitle.MinimumSize=new Size(0,TextRenderer.MeasureText(String.IsNullOrEmpty(feedTitle.Text)?"Agpq":feedTitle.Text,feedTitle.Font).Height+4);
             searchButton.MinimumSize=new Size(0,buttonHeight);
             accountButton.MinimumSize=new Size(0,buttonHeight);
