@@ -412,6 +412,49 @@ public static class CoreTests {
             var attemptTwo=StartupTrace.StartAttempt("test",new Settings(),true);attemptTwo.Failure(new OperationCanceledException("SECRET"));
             string timingReport=StartupTrace.Report();Check(timingReport.Contains("attempt #1") && timingReport.Contains("attempt #2") && timingReport.Contains("CANCELLED") && !timingReport.Contains("SECRET"),"attempts are numbered separately and cancellation messages are not leaked");
             Check(timingReport.StartsWith("LowTube "+AppVersion.Current+" —"),"diagnostic header matches the patch version");
+            var winArgsDefault=Player.BuildArgs(new Settings(),media,false,"pipe");
+            Check(winArgsDefault.Contains("--autofit=85%") && winArgsDefault.Contains("--autofit-smaller=480x270") && winArgsDefault.Contains("--autofit-larger=95%x95%"),
+                "video args enforce safe initial autofit floor and vertical ceiling");
+            var winArgsCorrupt=Player.BuildArgs(new Settings{PlayerWindowWidth=160,PlayerWindowHeight=90},media,false,"pipe");
+            Check(winArgsCorrupt.Contains("--autofit=85%") && !winArgsCorrupt.Contains("--autofit=160x90"),
+                "corrupted tiny saved window bounds fall back to 85%");
+            var audioWinArgs=Player.BuildArgs(new Settings(),audio,true,"pipe");
+            Check(!audioWinArgs.Any(x=>x.StartsWith("--autofit-smaller=") || x.StartsWith("--autofit-larger=")),
+                "audio-only args omit video autofit floor/ceiling flags");
+
+            var healTiny=new Settings{PlayerWindowWidth=320,PlayerWindowHeight=180};
+            Check(Player.NormalizeSavedWindowSize(healTiny) && healTiny.PlayerWindowWidth==0 && healTiny.PlayerWindowHeight==0,
+                "self-healing clears tiny corrupted persisted bounds to zero");
+            var healNarrowShort=new Settings{PlayerWindowWidth=405,PlayerWindowHeight=720};
+            Check(Player.NormalizeSavedWindowSize(healNarrowShort) && healNarrowShort.PlayerWindowWidth==0 && healNarrowShort.PlayerWindowHeight==0,
+                "self-healing clears narrow vertical persisted bounds below minimum width");
+            var healZero=new Settings{PlayerWindowWidth=0,PlayerWindowHeight=120};
+            Check(Player.NormalizeSavedWindowSize(healZero) && healZero.PlayerWindowWidth==0 && healZero.PlayerWindowHeight==0,
+                "self-healing clears partial corrupted height to zero");
+            var validSaved=new Settings{PlayerWindowWidth=960,PlayerWindowHeight=540};
+            Check(!Player.NormalizeSavedWindowSize(validSaved) && validSaved.PlayerWindowWidth==960 && validSaved.PlayerWindowHeight==540,
+                "self-healing preserves valid user window bounds");
+
+            Check(Player.ResolveAutofit(160,90,new System.Drawing.Size(1366,728),16,39)=="85%",
+                "ResolveAutofit rejects tiny saved bounds on 1366x768");
+            Check(Player.ResolveAutofit(1600,900,new System.Drawing.Size(1366,728),16,39)=="1350x689",
+                "ResolveAutofit clamps large saved window to 1366x768 working area minus frame");
+            Check(Player.ResolveAutofit(960,540,new System.Drawing.Size(1920,1040),2000,2000)=="960x540",
+                "ResolveAutofit ignores bogus huge Win32 frame deltas");
+            Check(Player.ResolveAutofit(960,540,new System.Drawing.Size(1920,1040),16,39)=="960x540",
+                "ResolveAutofit keeps valid saved bounds on 1080p working area");
+
+            Check(!Player.ShouldCaptureWindowSize(new System.Drawing.Size(160,28),new System.Drawing.Size(960,540),960,540),
+                "CaptureWindowSize rejects tiny transient Win32 rects");
+            Check(!Player.ShouldCaptureWindowSize(new System.Drawing.Size(405,720),new System.Drawing.Size(960,540),960,540),
+                "CaptureWindowSize rejects narrow vertical Short rects below floor");
+            Check(!Player.ShouldCaptureWindowSize(new System.Drawing.Size(962,539),new System.Drawing.Size(960,540),960,540),
+                "CaptureWindowSize ignores <=2px rounding jitter");
+            Check(!Player.ShouldCaptureWindowSize(new System.Drawing.Size(960,540),System.Drawing.Size.Empty,0,0),
+                "CaptureWindowSize requires an initial valid baseline before saving");
+            Check(Player.ShouldCaptureWindowSize(new System.Drawing.Size(1100,618),new System.Drawing.Size(960,540),960,540),
+                "CaptureWindowSize persists genuine manual user resizes");
+
             if(arguments.Length==1) {
                 var selectors=new Dictionary<string,string>();var clean=new Settings();
                 selectors["play_h264"]=Rules.PlaybackFormat(clean,false);selectors["audio_only"]=Rules.PlaybackFormat(clean,true);

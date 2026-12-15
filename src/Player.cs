@@ -171,7 +171,7 @@ namespace LowTube {
                 a.Add("--script="+Path.Combine(Paths.Root,"player","lowtube.lua"));
                 a.Add("--script-opts=lowtube-safe_seek="+(s.SafeSeeking?"yes":"no")+",lowtube-language="+L.Language);
                 a.Add("--hr-seek="+(s.SafeSeeking?"yes":"default"));
-                a.AddRange(new[]{"--vo=gpu","--gpu-context="+(effectiveRenderer=="opengl"?"win":"d3d11"),"--autofit="+SavedAutofit(s),"--auto-window-resize=yes","--keepaspect-window=yes"});
+                a.AddRange(new[]{"--vo=gpu","--gpu-context="+(effectiveRenderer=="opengl"?"win":"d3d11"),"--autofit="+SavedAutofit(s),"--autofit-smaller="+MinWindowWidth+"x"+MinWindowHeight,"--autofit-larger=95%x95%","--auto-window-resize=yes","--keepaspect-window=yes"});
                 if(effectiveRenderer=="d3d11") a.Add("--d3d11-flip="+(s.D3D11Flip?"yes":"no"));
             }
             if(!audio && m.AudioUrl.Length>0) a.Add("--audio-file="+m.AudioUrl);
@@ -200,6 +200,7 @@ namespace LowTube {
             var args=BuildArgs(s,new Media{Title="LowTube",VideoUrl="unused"},false,@"\\.\pipe\"+pipe,volume:s.PlayerVolume);
             args.RemoveRange(args.Count-2,2);
             args.RemoveAll(x=>x.StartsWith("--autofit=",StringComparison.Ordinal));
+            NormalizeSavedWindowSize(s);
             appliedAutofit=WindowAutofit(s,IntPtr.Zero);
             args.Add("--autofit="+appliedAutofit);
             args.Add("--mute="+(s.PlayerMuted?"yes":"no"));
@@ -284,6 +285,7 @@ namespace LowTube {
                 if(generation!=stopGeneration)throw new OperationCanceledException();
                 if(trace!=null)trace.Event(Alive && activeRenderer==PlayerTuning.ProcessKey(s)?"mpv reuse requested":"mpv process preparation required");
                 CaptureWindowSize(s);
+                NormalizeSavedWindowSize(s);
                 await PrepareCore(s,onError);
                 if(!audio)await ApplyAutofit(s);
                 if(trace!=null){trace.Event("mpv IPC ready for this attempt; PID="+process.Id);trace.Event("buffer configuration: target="+Rules.CacheSeconds(s)+" s; initial="+Rules.StartCacheSeconds(s)+" s; cap="+Rules.CacheMiB(s)+" MiB per demuxer");}
@@ -514,7 +516,8 @@ namespace LowTube {
             return window!=IntPtr.Zero && GetClientRect(window,out rect)?new System.Drawing.Size(rect.Right,rect.Bottom):System.Drawing.Size.Empty;
         }
         void RememberClientSize(){
-            observedClientSize=ClientSize(NormalWindow());
+            var size=ClientSize(NormalWindow());
+            observedClientSize=HasUsableWindowSize(size.Width,size.Height)?size:System.Drawing.Size.Empty;
             windowSizeReady=true;
         }
         // Win32 mpv rounds the display size of anamorphic sources to integer pixels.
@@ -546,22 +549,49 @@ namespace LowTube {
             finally{if(session==owner)RememberClientSize();}
         }
         async void FitPreparedWindow(string owner){await FitVideoRounding(owner);}
+        public const int MinWindowWidth=480,MinWindowHeight=270;
+        public static bool HasUsableWindowSize(int width,int height){return width>=MinWindowWidth && height>=MinWindowHeight;}
+        public static bool NormalizeSavedWindowSize(Settings settings){
+            if(settings==null)return false;
+            if((settings.PlayerWindowWidth>0 || settings.PlayerWindowHeight>0) && !HasUsableWindowSize(settings.PlayerWindowWidth,settings.PlayerWindowHeight)){
+                settings.PlayerWindowWidth=0;settings.PlayerWindowHeight=0;return true;
+            }
+            return false;
+        }
+        public static string ResolveAutofit(int savedWidth,int savedHeight,System.Drawing.Size workingArea,int frameWidth,int frameHeight){
+            if(!HasUsableWindowSize(savedWidth,savedHeight))return "85%";
+            int safeFrameW=frameWidth>0 && frameWidth<workingArea.Width/2?frameWidth:0;
+            int safeFrameH=frameHeight>0 && frameHeight<workingArea.Height/2?frameHeight:0;
+            int maxW=Math.Max(1,workingArea.Width-safeFrameW);
+            int maxH=Math.Max(1,workingArea.Height-safeFrameH);
+            int minW=Math.Min(MinWindowWidth,maxW);
+            int minH=Math.Min(MinWindowHeight,maxH);
+            int width=Math.Max(minW,Math.Min(savedWidth,maxW));
+            int height=Math.Max(minH,Math.Min(savedHeight,maxH));
+            return width+"x"+height;
+        }
+        public static bool ShouldCaptureWindowSize(System.Drawing.Size current,System.Drawing.Size observed,int savedWidth,int savedHeight){
+            if(!HasUsableWindowSize(current.Width,current.Height) || observed.IsEmpty)return false;
+            if(Math.Abs(current.Width-observed.Width)<=2 && Math.Abs(current.Height-observed.Height)<=2)return false;
+            return current.Width!=savedWidth || current.Height!=savedHeight;
+        }
         static string SavedAutofit(Settings settings){
-            return settings.PlayerWindowWidth>0 && settings.PlayerWindowHeight>0?settings.PlayerWindowWidth+"x"+settings.PlayerWindowHeight:"85%";
+            return HasUsableWindowSize(settings.PlayerWindowWidth,settings.PlayerWindowHeight)?settings.PlayerWindowWidth+"x"+settings.PlayerWindowHeight:"85%";
         }
         public bool CaptureWindowSize(Settings settings){
             try{
                 if(!Running || !windowSizeReady || applyingAutofit)return false;
                 var size=ClientSize(NormalWindow());
-                if(size.IsEmpty || size==observedClientSize)return false;
-                bool hadBaseline=!observedClientSize.IsEmpty;
+                if(!HasUsableWindowSize(size.Width,size.Height))return false;
+                if(observedClientSize.IsEmpty){observedClientSize=size;return false;}
+                if(Math.Abs(size.Width-observedClientSize.Width)<=2 && Math.Abs(size.Height-observedClientSize.Height)<=2)return false;
                 observedClientSize=size;
-                if(!hadBaseline || (size.Width==settings.PlayerWindowWidth && size.Height==settings.PlayerWindowHeight))return false;
+                if(size.Width==settings.PlayerWindowWidth && size.Height==settings.PlayerWindowHeight)return false;
                 settings.PlayerWindowWidth=size.Width;settings.PlayerWindowHeight=size.Height;return true;
             }catch(InvalidOperationException){return false;}
         }
         static string WindowAutofit(Settings settings,IntPtr window){
-            if(settings.PlayerWindowWidth<=0 || settings.PlayerWindowHeight<=0)return "85%";
+            if(!HasUsableWindowSize(settings.PlayerWindowWidth,settings.PlayerWindowHeight))return "85%";
             var area=(window==IntPtr.Zero?System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position):System.Windows.Forms.Screen.FromHandle(window)).WorkingArea;
             var client=ClientSize(window);WindowRect outer;
             int frameWidth=0,frameHeight=0;
@@ -569,9 +599,7 @@ namespace LowTube {
                 frameWidth=Math.Max(0,outer.Right-outer.Left-client.Width);
                 frameHeight=Math.Max(0,outer.Bottom-outer.Top-client.Height);
             }
-            int width=Math.Max(1,Math.Min(settings.PlayerWindowWidth,area.Width-frameWidth));
-            int height=Math.Max(1,Math.Min(settings.PlayerWindowHeight,area.Height-frameHeight));
-            return width+"x"+height;
+            return ResolveAutofit(settings.PlayerWindowWidth,settings.PlayerWindowHeight,area.Size,frameWidth,frameHeight);
         }
         async Task ApplyAutofit(Settings settings){
             string value=WindowAutofit(settings,NormalWindow());
