@@ -205,16 +205,24 @@ static class ThemeTests {
                 Require(statusBar.Controls.OfType<Label>().Count() == 1, "statusBar must hold only a single status label (no duplicate Done)");
                 Require(brand.Left - brandMark.Right <= (int)Math.Ceiling(10 * controlScale), "brand header gap should remain tight");
 
-                // Compact 1-column sidebar checks
+                // Compact 4-group 1-column sidebar checks
                 Require(!nav.Controls.OfType<TableLayoutPanel>().Any(), "sidebar must use 1-column layout without 2-column pair tables");
                 var navButtons = nav.Controls.OfType<Button>().ToArray();
-                Require(navButtons.Length == 15 && nav.Controls.OfType<Panel>().Count(p => (p.Tag as string) == "divider") == 2,
-                    "sidebar must contain all 15 actions in 3 grouped sections separated by 2 dividers");
+                var navHeaders = nav.Controls.OfType<Label>().Where(l => (l.Tag as string) == "nav-header").ToArray();
+                Require(navButtons.Length == 15 && navHeaders.Length == 4 && nav.Controls.OfType<Panel>().Count(p => (p.Tag as string) == "divider") == 3,
+                    "sidebar must contain 15 actions in 4 sections (4 nav-header labels + 3 dividers)");
                 int expectedW = navButtons[0].Width;
                 Require(navButtons.All(b => b.Width == expectedW && ((b.Tag as string) == "nav" || (b.Tag as string) == "nav-active")),
                     "all 1-column sidebar items must have uniform width and nav tag");
                 Require(navButtons.Count(b => (b.Tag as string) == "nav-active") == 1,
                     "sidebar must highlight exactly one active feed destination");
+                Require(navHeaders.All(h => Object.ReferenceEquals(h.Font, navHeaders[0].Font) && h.ForeColor.ToArgb() == Theme.DisabledButtonText.ToArgb() && h.Width == expectedW),
+                    "all 4 nav-header labels must share one cached Font instance and Theme.DisabledButtonText color");
+                foreach (Label hdr in navHeaders) {
+                    var hsz = TextRenderer.MeasureText(hdr.Text, hdr.Font);
+                    Require(hsz.Width <= hdr.ClientSize.Width - hdr.Padding.Horizontal && hsz.Height <= hdr.ClientSize.Height - hdr.Padding.Vertical,
+                        "clipped nav-header label '" + hdr.Text + "': text=" + hsz + " client=" + hdr.ClientSize);
+                }
 
                 foreach (Control group in new Control[] {
                     shell, top, Field<TableLayoutPanel>(form, "brandHeader"), main, main.GetControlFromPosition(0, 1), main.GetControlFromPosition(0, 2),

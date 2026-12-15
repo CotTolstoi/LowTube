@@ -30,7 +30,8 @@ namespace LowTube {
         Panel sidebar;
         FlowLayoutPanel nav,views,pageNavigation,row1,row2;
         readonly Dictionary<Button,string> navTargets=new Dictionary<Button,string>();
-        int cachedNavWidth=174,cachedNavHeight=28;
+        Font navHeaderFont;
+        int cachedNavWidth=174,cachedNavHeight=28,cachedHeaderHeight=18;
         bool updatingSidebar;
         Button searchButton,accountButton;
         TextBox search,log;
@@ -67,7 +68,7 @@ namespace LowTube {
             Text=L.WindowTitle;
             Size=new Size(1200,820); StartPosition=FormStartPosition.CenterScreen;
             Font=new Font("Segoe UI",9F); BackColor=Color.FromArgb(245,247,250);
-            shell=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Padding=new Padding(14,10,14,8)};
+            shell=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Padding=new Padding(10,10,10,8)};
             shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,200));shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));Controls.Add(shell);
             brandHeader=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Margin=new Padding(0,0,12,4),Padding=Padding.Empty};
@@ -77,7 +78,7 @@ namespace LowTube {
             brand=new Label{Text="LowTube",Tag="data",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",14F,FontStyle.Bold),Margin=Padding.Empty};
             brand.FontChanged+=delegate{UpdateBrandMark();};
             brandHeader.Controls.Add(brandMark,0,0);brandHeader.Controls.Add(brand,1,0);shell.Controls.Add(brandHeader,0,0);
-            var layout=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=8,Padding=new Padding(12,0,0,0) };
+            var layout=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=8,Padding=new Padding(8,0,0,0) };
             mainLayout=layout;
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             for(int i=0;i<8;i++)layout.RowStyles.Add(i==4?new RowStyle(SizeType.Percent,100):new RowStyle(SizeType.AutoSize));
@@ -90,7 +91,7 @@ namespace LowTube {
             accountButton=Button(L.T("Account"),delegate { Account(); },true);accountButton.AutoSizeMode=AutoSizeMode.GrowAndShrink;
             top.Controls.Add(search,0,0); top.Controls.Add(searchButton,1,0); top.Controls.Add(accountButton,2,0);
             shell.Controls.Add(top,1,0);
-            sidebar=new Panel{Dock=DockStyle.Fill,Name="Sidebar",Padding=new Padding(0,0,8,0)};
+            sidebar=new Panel{Dock=DockStyle.Fill,Name="Sidebar",Padding=new Padding(0,0,4,0),Margin=Padding.Empty};
             nav=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Margin=Padding.Empty,Padding=Padding.Empty};
             nav.SizeChanged+=delegate{UpdateSidebarScrollOnly();};
             accountLabel=new Label{Dock=DockStyle.Bottom,Height=26,AutoSize=false,AutoEllipsis=true,Padding=new Padding(0,0,0,4),TextAlign=ContentAlignment.MiddleLeft};
@@ -222,6 +223,7 @@ namespace LowTube {
                 Theme.Changed-=themeChanged;
                 if(brandMark!=null)brandMark.Image=null;
                 if(brandMarkBitmap!=null){brandMarkBitmap.Dispose();brandMarkBitmap=null;}
+                if(navHeaderFont!=null){navHeaderFont.Dispose();navHeaderFont=null;}
             };
             UpdateBrandMark();
             Action metricsChanged=delegate{if(!IsDisposed){UpdateMetricsForFont();PerformLayout();}};
@@ -295,27 +297,40 @@ namespace LowTube {
             nav.SuspendLayout();
             nav.Controls.Clear();
             navTargets.Clear();
-            nav.Controls.Add(NavButton("Recommendations",async delegate{await Recommendations(0);},true,":guest-recommendations"));
-            nav.Controls.Add(NavButton("Subscriptions",async delegate{await Subscriptions();},true,":local-subscriptions"));
-            nav.Controls.Add(NavButton("YouTube subscriptions",async delegate{await SubscriptionView(true);},true,":youtube-subscriptions"));
-            nav.Controls.Add(NavButton("YouTube recommendations",async delegate{await Browse(":ytrec",L.T("YouTube recommendations"),true,0);},true,":ytrec"));
-            nav.Controls.Add(NavButton("Synchronize",async delegate{await Synchronize();},true,null));
+            UpdateNavHeaderFont();
+            nav.Controls.Add(NavHeader(L.T("YouTube")));
+            var ytRec=NavButton("Recommendations",async delegate{await Browse(":ytrec",L.T("YouTube recommendations"),true,0);},true,":ytrec");
+            SetCompactTip(ytRec,"YouTube recommendations");nav.Controls.Add(ytRec);
+            var ytSub=NavButton("Subscriptions",async delegate{await SubscriptionView(true);},true,":youtube-subscriptions");
+            SetCompactTip(ytSub,"YouTube subscriptions");nav.Controls.Add(ytSub);
+            var ytHist=NavButton("History",async delegate{await Browse(":ythistory",L.T("YouTube history"),true,0);},true,":ythistory");
+            SetCompactTip(ytHist,"YouTube history");nav.Controls.Add(ytHist);
+
             nav.Controls.Add(NavDivider());
-            nav.Controls.Add(NavButton("YouTube history",async delegate{await Browse(":ythistory",L.T("YouTube history"),true,0);},true,":ythistory"));
-            nav.Controls.Add(NavButton("Local history",delegate{HistoryView(0);},true,":local-history"));
-            nav.Controls.Add(NavButton("Local playlists",OpenLocalPlaylists,false,null));
-            var queueButton=NavButton("Watch queue",OpenQueue,false,null);
-            SetCompactTip(queueButton,"Watch queue");
-            nav.Controls.Add(queueButton);
-            var downloadsButton=NavButton("Downloads",OpenDownloads,false,null);
-            SetCompactTip(downloadsButton,"Downloads");
-            nav.Controls.Add(downloadsButton);
-            nav.Controls.Add(NavDivider());
+            nav.Controls.Add(NavHeader(L.T("Local")));
+            var localRec=NavButton("Recommendations",async delegate{await Recommendations(0);},true,":guest-recommendations");
+            SetCompactTip(localRec,"Recommendations");nav.Controls.Add(localRec);
+            var localSub=NavButton("Subscriptions",async delegate{await Subscriptions();},true,":local-subscriptions");
+            SetCompactTip(localSub,"Subscriptions");nav.Controls.Add(localSub);
             nav.Controls.Add(NavButton("Channels",async delegate{await ManageChannels();},true,null));
+            nav.Controls.Add(NavButton("Synchronize",async delegate{await Synchronize();},true,null));
+
+            nav.Controls.Add(NavDivider());
+            nav.Controls.Add(NavHeader(L.T("Library")));
+            var queueButton=NavButton("Watch queue",OpenQueue,false,null);
+            SetCompactTip(queueButton,"Watch queue");nav.Controls.Add(queueButton);
+            var playlistButton=NavButton("Playlists",OpenLocalPlaylists,false,null);
+            SetCompactTip(playlistButton,"Local playlists");nav.Controls.Add(playlistButton);
+            var localHist=NavButton("History",delegate{HistoryView(0);},true,":local-history");
+            SetCompactTip(localHist,"Local history");nav.Controls.Add(localHist);
+            var downloadsButton=NavButton("Downloads",OpenDownloads,false,null);
+            SetCompactTip(downloadsButton,"Downloads");nav.Controls.Add(downloadsButton);
             nav.Controls.Add(NavButton("Folder",OpenFolder,false,null));
+
+            nav.Controls.Add(NavDivider());
+            nav.Controls.Add(NavHeader(L.T("App")));
             var playbackStatus=NavButton("Playback status",OpenPlaybackStatus,false,null);
-            SetCompactTip(playbackStatus,"Playback status");
-            nav.Controls.Add(playbackStatus);
+            SetCompactTip(playbackStatus,"Playback status");nav.Controls.Add(playbackStatus);
             nav.Controls.Add(NavButton("Equalizer",OpenEqualizer,false,null));
             nav.Controls.Add(NavButton("Settings",Preferences,false,null));
             nav.ResumeLayout(false);
@@ -432,12 +447,14 @@ namespace LowTube {
                 int ch=Math.Max(96,lineHeight*6);
                 log.MinimumSize=new Size(0,ch);log.Height=ch;
             }
+            UpdateNavHeaderFont();
             int maxSingle=0;
             foreach(Control c in nav.Controls){
                 var single=c as Button;
                 if(single!=null)maxSingle=Math.Max(maxSingle,TextRenderer.MeasureText(single.Text,single.Font).Width+single.Padding.Horizontal+6);
+                else if(c is Label && (c.Tag as string)=="nav-header")maxSingle=Math.Max(maxSingle,TextRenderer.MeasureText(c.Text,c.Font).Width+c.Padding.Horizontal+6);
             }
-            cachedNavWidth=Math.Max(168,maxSingle);
+            cachedNavWidth=Math.Max(156,maxSingle);
             UpdateSidebarLayout(true);
             accountLabel.Height=Math.Max(26,TextRenderer.MeasureText("Agpq",accountLabel.Font).Height+8);
             SizeCombo(contentType,110,0);
@@ -445,6 +462,19 @@ namespace LowTube {
             SizeCombo(quality,78,0);
             SizeCombo(decoder,112,0);
             SizeCombo(renderer,82,0);
+        }
+        void UpdateNavHeaderFont(){
+            var next=new Font(Font.FontFamily,Math.Max(7.5f,Font.SizeInPoints*0.85f),FontStyle.Bold);
+            var old=navHeaderFont;
+            navHeaderFont=next;
+            cachedHeaderHeight=Math.Max(18,TextRenderer.MeasureText("Agpq",next).Height+4);
+            if(nav!=null){
+                foreach(Control c in nav.Controls){
+                    var lbl=c as Label;
+                    if(lbl!=null && (lbl.Tag as string)=="nav-header")lbl.Font=next;
+                }
+            }
+            if(old!=null && !Object.ReferenceEquals(old,next))old.Dispose();
         }
         void UpdateSidebarScrollOnly(){
             if(!updatingSidebar && shell!=null)UpdateSidebarLayout(false);
@@ -454,21 +484,28 @@ namespace LowTube {
             updatingSidebar=true;
             try{
                 int totalH=0;
-                foreach(Control c in nav.Controls)totalH+=(c is Panel?1:cachedNavHeight)+c.Margin.Vertical;
+                foreach(Control c in nav.Controls){
+                    int h=c is Panel?1:(c is Label?cachedHeaderHeight:cachedNavHeight);
+                    totalH+=h+c.Margin.Vertical;
+                }
                 int availH=nav.ClientSize.Height;
                 bool needScroll=availH>0 && totalH>availH;
                 if(nav.AutoScroll!=needScroll)nav.AutoScroll=needScroll;
                 nav.HorizontalScroll.Enabled=false;
                 nav.HorizontalScroll.Visible=false;
                 nav.HorizontalScroll.Maximum=0;
-                int scrollExtra=needScroll?SystemInformation.VerticalScrollBarWidth+2:0;
-                float targetColW=cachedNavWidth+scrollExtra+sidebar.Padding.Horizontal+6;
-                if(forceColumnResize || Math.Abs(shell.ColumnStyles[0].Width-targetColW)>0.5f)
+                int scrollExtra=needScroll || totalH>440?SystemInformation.VerticalScrollBarWidth+2:0;
+                float targetColW=cachedNavWidth+scrollExtra+sidebar.Padding.Horizontal+sidebar.Margin.Horizontal;
+                if(forceColumnResize || Math.Abs(shell.ColumnStyles[0].Width-targetColW)>0.5f){
                     shell.ColumnStyles[0].Width=targetColW;
-                int maxClientW=nav.ClientSize.Width>20?Math.Max(80,nav.ClientSize.Width-(needScroll && !nav.IsHandleCreated?SystemInformation.VerticalScrollBarWidth+2:2)):cachedNavWidth;
+                    shell.PerformLayout();
+                }
+                int reserveScroll=needScroll && !nav.IsHandleCreated?SystemInformation.VerticalScrollBarWidth+2:2;
+                int maxClientW=nav.ClientSize.Width>20?Math.Max(cachedNavWidth,nav.ClientSize.Width-reserveScroll):cachedNavWidth;
                 int itemW=Math.Min(cachedNavWidth,maxClientW);
                 foreach(Control c in nav.Controls){
                     if(c is Button)c.Size=new Size(itemW,cachedNavHeight);
+                    else if(c is Label)c.Size=new Size(itemW,cachedHeaderHeight);
                     else if(c is Panel)c.Size=new Size(Math.Max(40,itemW-12),1);
                 }
             }finally{updatingSidebar=false;}
@@ -477,9 +514,18 @@ namespace LowTube {
             var b=Button(L.T(text),action,busy);
             b.Tag="nav";b.AutoSize=false;b.AutoEllipsis=true;b.MinimumSize=Size.Empty;
             b.Size=new Size(168,26);b.Margin=new Padding(0,0,0,1);
-            b.TextAlign=ContentAlignment.MiddleLeft;b.Padding=new Padding(8,0,4,0);
+            b.TextAlign=ContentAlignment.MiddleLeft;b.Padding=new Padding(6,0,4,0);
             if(targetKey!=null)navTargets[b]=targetKey;
             return b;
+        }
+        Label NavHeader(string text){
+            var l=new Label{
+                Text=text,Tag="nav-header",AutoSize=false,AutoEllipsis=true,
+                TextAlign=ContentAlignment.BottomLeft,Padding=new Padding(6,0,4,1),
+                Margin=new Padding(0,3,0,1),Size=new Size(168,cachedHeaderHeight),TabStop=false
+            };
+            if(navHeaderFont!=null)l.Font=navHeaderFont;
+            return l;
         }
         static Panel NavDivider(){
             return new Panel{Height=1,Width=156,Margin=new Padding(6,4,6,4),Tag="divider"};
@@ -504,13 +550,13 @@ namespace LowTube {
             SaveSettings();
         }
         static FlowLayoutPanel Flow() { return new FlowLayoutPanel { Dock=DockStyle.Fill,WrapContents=true,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,AutoScroll=false,Margin=Padding.Empty }; }
-        static Label Label(string text) { return new Label { Text=text,AutoSize=true,Margin=new Padding(3,8,4,0) }; }
+        static Label Label(string text) { return new Label { Text=text,AutoSize=true,Margin=new Padding(2,8,3,0) }; }
         Button Button(string text,Action click,bool busy) {
             var b=new Button { Text=text,AutoSize=true,Height=29,MinimumSize=new Size(0,28),Margin=new Padding(0,2,7,2),Padding=new Padding(5,0,5,0) };
             b.Click+=delegate { try{click();}catch(Exception e){Error(e);} };if(busy)locked.Add(b);return b;
         }
         static ComboBox Combo(string[] items,string selected,int width) {
-            var c=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,Width=width,Margin=new Padding(0,4,6,0),FormattingEnabled=true };
+            var c=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,Width=width,Margin=new Padding(0,4,4,0),FormattingEnabled=true };
             c.Format+=delegate(object sender,ListControlConvertEventArgs e){string id=e.ListItem as string;if(id=="auto")e.Value=L.T("Automatic");else if(id=="no")e.Value=L.T("Software (no)");};
             c.Items.AddRange(items);c.SelectedItem=selected;if(c.SelectedIndex<0)c.SelectedIndex=0;return c;
         }

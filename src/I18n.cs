@@ -559,7 +559,12 @@ namespace LowTube {
             {"Unmute",new[]{"Увімкнути звук","Включить звук"}},
             {"Focus player window",new[]{"Показати вікно плеєра","Показать окно плеера"}},
             {"Switch to video",new[]{"Перемкнути на відео","Переключить на видео"}},
-            {"Open channel",new[]{"Відкрити канал","Открыть канал"}}
+            {"Open channel",new[]{"Відкрити канал","Открыть канал"}},
+            {"YouTube",new[]{"YouTube","YouTube"}},
+            {"Local",new[]{"Локальне","Локальное"}},
+            {"Library",new[]{"Бібліотека","Библиотека"}},
+            {"App",new[]{"Застосунок","Приложение"}},
+            {"History",new[]{"Історія","История"}}
         };
         static readonly Dictionary<string,string> compactLabels=new Dictionary<string,string>{
             {"♫ Audio only","Audio"},{"Subscribe locally","Subscribe"},{"Add to queue","Queue+"},

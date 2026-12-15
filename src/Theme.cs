@@ -137,6 +137,7 @@ namespace LowTube {
             var button=control as Button;
             if(button!=null)StyleButton(button);
             else if(control is Panel && (control.Tag as string)=="divider")control.BackColor=Divider;
+            else if(control is Label && (control.Tag as string)=="nav-header")control.ForeColor=DisabledButtonText;
             var link=control as LinkLabel;if(link!=null){link.LinkColor=dark?Color.LightSkyBlue:Color.RoyalBlue;link.VisitedLinkColor=link.LinkColor;}
             object unused;
             if(!hooked.TryGetValue(control,out unused)) {
