@@ -182,7 +182,6 @@ static class ThemeTests {
                 form.Size = new Size(formWidth, formHeight);
                 Field<ComboBox>(form, "channelFilter").Visible = true;
                 Field<Label>(form, "accountLabel").Text = L.T("Saved YouTube session");
-                Field<Label>(form, "now").Text = new string('W', 150);
                 form.PerformLayout();
                 Require(!form.IsHandleCreated, "layout probe must keep the form hidden");
 
@@ -193,6 +192,7 @@ static class ThemeTests {
                 var nav = Field<FlowLayoutPanel>(form, "nav");
                 var views = Field<FlowLayoutPanel>(form, "views");
                 var decode = Field<FlowLayoutPanel>(form, "row2");
+                var miniPlayer = Field<MiniPlayerBar>(form, "miniPlayer");
                 var statusBar = Field<TableLayoutPanel>(form, "statusBar");
                 var cancel = Field<Button>(form, "cancel");
                 var consoleToggle = Field<Button>(form, "consoleToggle");
@@ -200,6 +200,7 @@ static class ThemeTests {
                 var videoHost = Field<Panel>(form, "videoHost");
 
                 Require(!LocallyVisible(log) && log.Height == 0, "console must start collapsed at 0px");
+                Require(!LocallyVisible(miniPlayer) && miniPlayer.Height == 0 && main.RowStyles[5].Height == 0, "miniPlayer must start collapsed at 0px");
                 Require(!LocallyVisible(cancel) && LocallyVisible(consoleToggle), "cancel must hide when idle while console toggle remains visible");
                 Require(statusBar.Controls.OfType<Label>().Count() == 1, "statusBar must hold only a single status label (no duplicate Done)");
                 Require(brand.Left - brandMark.Right <= (int)Math.Ceiling(10 * controlScale), "brand header gap should remain tight");
@@ -217,8 +218,7 @@ static class ThemeTests {
 
                 foreach (Control group in new Control[] {
                     shell, top, Field<TableLayoutPanel>(form, "brandHeader"), main, main.GetControlFromPosition(0, 1), main.GetControlFromPosition(0, 2),
-                    decode, sidebar, Field<FlowLayoutPanel>(form, "playbackButtons"),
-                    form.Controls.Find("PlaybackBar", true).Single(), statusBar
+                    decode, sidebar, statusBar
                 })
                     VerifyGroup(group, false);
                 VerifyGroup(nav, true);
@@ -245,6 +245,31 @@ static class ThemeTests {
                 toggleMethod.Invoke(form, null);
                 Require(!LocallyVisible(log) && log.Height == 0 && videoHost.Height == collapsedVideoH,
                     "collapsing console must restore log to 0px and exact original videoHost height");
+
+                // Verify MiniPlayerBar active states (Audio-only & Video) and 0px idle collapse restore
+                var setMiniVisible = typeof(MainForm).GetMethod("SetMiniPlayerVisible", BindingFlags.Instance | BindingFlags.NonPublic);
+                var videoSwitchBtn = miniPlayer.Controls.Find("MiniPlayerVideo", false).Single();
+                var focusBtn = miniPlayer.Controls.Find("MiniPlayerFocus", false).Single();
+                var onTopCheck = miniPlayer.Controls.Find("MiniPlayerOnTop", false).Single();
+
+                setMiniVisible.Invoke(form, new object[] { true });
+                using (var dummyThumb = new Bitmap(64, 36)) {
+                    miniPlayer.SetTrack("dQw4w9WgXcQ", new string('W', 120), "Channel Name", true, false, new Bitmap(dummyThumb));
+                    Require(LocallyVisible(miniPlayer) && miniPlayer.Height >= 50 && main.RowStyles[5].Height > 0 && videoHost.Height < collapsedVideoH,
+                        "activating audio mini-player must expand row 5 cleanly");
+                    Require(LocallyVisible(videoSwitchBtn) && !LocallyVisible(focusBtn) && !LocallyVisible(onTopCheck),
+                        "audio mode must show Video switch button and hide Player/On top controls");
+                    VerifyGroup(miniPlayer, false);
+
+                    miniPlayer.SetTrack("dQw4w9WgXcQ", new string('W', 120), "Channel Name", false, false, new Bitmap(dummyThumb));
+                    Require(!LocallyVisible(videoSwitchBtn) && LocallyVisible(focusBtn) && LocallyVisible(onTopCheck),
+                        "video mode must show Player/On top controls and hide Video switch button");
+                    VerifyGroup(miniPlayer, false);
+                }
+
+                setMiniVisible.Invoke(form, new object[] { false });
+                Require(!LocallyVisible(miniPlayer) && miniPlayer.Height == 0 && main.RowStyles[5].Height == 0 && videoHost.Height == collapsedVideoH,
+                    "collapsing miniPlayer must restore row 5 to 0px and exact original videoHost height");
 
                 return navButtons[0].Height;
             } finally {
@@ -369,6 +394,24 @@ static class ThemeTests {
         Console.WriteLine("PASS: Card/List context menu preserves all video and playlist actions");
     }
 
+    static void VerifyMiniPlayerMath() {
+        Require(MiniPlayerBar.ClampSeekRatio(-0.5) == 0.0, "ClampSeekRatio clamps negative");
+        Require(MiniPlayerBar.ClampSeekRatio(1.5) == 1.0, "ClampSeekRatio clamps >1");
+        Require(MiniPlayerBar.ClampSeekRatio(Double.NaN) == 0.0, "ClampSeekRatio handles NaN");
+        Require(MiniPlayerBar.ClampSeekRatio(Double.PositiveInfinity) == 0.0, "ClampSeekRatio handles Infinity");
+        Require(Math.Abs(MiniPlayerBar.ClampSeekRatio(0.42) - 0.42) < 1e-9, "ClampSeekRatio preserves valid ratio");
+
+        Require(Math.Abs(MiniPlayerBar.SeekPositionFromRatio(0.5, 120.0) - 60.0) < 1e-9, "SeekPositionFromRatio normal");
+        Require(MiniPlayerBar.SeekPositionFromRatio(0.5, 0.0) == 0.0, "SeekPositionFromRatio live duration 0");
+        Require(MiniPlayerBar.SeekPositionFromRatio(0.5, -10.0) == 0.0, "SeekPositionFromRatio negative duration");
+        Require(MiniPlayerBar.SeekPositionFromRatio(0.5, Double.NaN) == 0.0, "SeekPositionFromRatio NaN duration");
+
+        Require(MiniPlayerBar.ClampVolume(-5) == 0, "ClampVolume clamps <0");
+        Require(MiniPlayerBar.ClampVolume(45) == 45, "ClampVolume preserves valid volume");
+        Require(MiniPlayerBar.ClampVolume(150) == 100, "ClampVolume clamps >100");
+        Console.WriteLine("PASS: MiniPlayerBar seek ratio, live-stream zero duration, and volume clamping math");
+    }
+
     [STAThread]
     static void Main() {
         Application.EnableVisualStyles();
@@ -383,6 +426,7 @@ static class ThemeTests {
             VerifyPalette("dark");
             VerifyPalette("light");
             VerifyAutoScaleContract();
+            VerifyMiniPlayerMath();
             VerifyCardsAndContextMenu();
 
             int layoutCases = 0;

@@ -30,6 +30,23 @@ namespace LowTube {
         public event Action<Video,QuickAction> QuickActionRequested;
         public Func<Video,double> WatchProgress;
         public Video Selected {get{return selected>=0 && selected<items.Count?items[selected]:null;}}
+        public Bitmap TryCloneThumbnail(string id,Size size){
+            if(disposed || String.IsNullOrEmpty(id) || size.Width<=0 || size.Height<=0)return null;
+            Image source;
+            if(!images.TryGetValue(id,out source) || source==null)return null;
+            var copy=new Bitmap(size.Width,size.Height);
+            try{
+                using(var g=Graphics.FromImage(copy)){
+                    g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+                    g.DrawImage(source,new Rectangle(0,0,size.Width,size.Height));
+                }
+                return copy;
+            }catch{
+                copy.Dispose();
+                throw;
+            }
+        }
         public VideoGrid(){DoubleBuffered=true;AutoScroll=true;TabStop=true;SetStyle(ControlStyles.Selectable,true);}
         public void SetVideos(IEnumerable<Video> source){
             CancelPageRequests();

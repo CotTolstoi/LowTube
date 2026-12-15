@@ -27,24 +27,32 @@ namespace LowTube {
         readonly System.Windows.Forms.Timer featureTimer=new System.Windows.Forms.Timer{Interval=1000};
         string ResumePath {get{return Path.Combine(Paths.Data,"resume.json");}}
         string QueuePath {get{return Path.Combine(Paths.Data,"watch-queue.json");}}
-        void InitializeWorkspace(FlowLayoutPanel controls){
+        void InitializeWorkspace(){
             playbackWrites=new PlaybackWrites(Error);
             checkpoints=new PlaybackCheckpoints(playbackWrites,ResumePath,WatchedPath);
             resumePoints=Json.Load(ResumePath,new List<ResumePoint>())??new List<ResumePoint>();
             watchQueue=QueueRules.Clean(Json.Load(QueuePath,new List<WatchEntry>()));
             downloads=new DownloadManager(Path.Combine(Paths.Data,"downloads.json"),()=>settings,Error);
-            controls.Controls.Add(CompactButton("Next in queue",async delegate{await AdvanceQueue(true);},false));
-            controls.Controls.Add(CompactButton("Start over",async delegate{try{if(player.Running){await player.Command("seek",0,"absolute");ResumeRules.Record(resumePoints,mediaUrl,mediaTitle,0,0,mediaLive);SaveResume();}}catch(Exception e){Error(e);}},false));
             var statusHelp=new ToolTip();status.MouseEnter+=delegate{statusHelp.SetToolTip(status,status.Text);};Disposed+=delegate{statusHelp.Dispose();};
             status.Click+=delegate{if(log.TextLength>0)ShowReport(L.T("Details"),status.Text+Environment.NewLine+log.Text);};
             InitializeLibraryFeatures();
             player.Progress+=OnPlaybackProgress;
             player.AudioControlsChanged+=(volume,mute)=>{
                 if(closing || IsDisposed)return;
-                if((!volume.HasValue || volume.Value==settings.PlayerVolume) && (!mute.HasValue || mute.Value==settings.PlayerMuted))return;
-                if(volume.HasValue)settings.PlayerVolume=volume.Value;
-                if(mute.HasValue)settings.PlayerMuted=mute.Value;
-                SchedulePlayerSettings();
+                ui.Post(delegate{
+                    if(closing || IsDisposed)return;
+                    if(miniPlayer!=null)miniPlayer.UpdateAudio(volume,mute);
+                    if((!volume.HasValue || volume.Value==settings.PlayerVolume) && (!mute.HasValue || mute.Value==settings.PlayerMuted))return;
+                    if(volume.HasValue)settings.PlayerVolume=volume.Value;
+                    if(mute.HasValue)settings.PlayerMuted=mute.Value;
+                    SchedulePlayerSettings();
+                });
+            };
+            player.PauseChanged+=paused=>{
+                if(closing || IsDisposed)return;
+                ui.Post(delegate{
+                    if(!closing && !IsDisposed && miniPlayer!=null && miniPlayerVisible)miniPlayer.SetPaused(paused);
+                });
             };
             playerSettingsTimer.Tick+=delegate{SaveSettings();};
             Disposed+=delegate{playerSettingsTimer.Dispose();};
@@ -57,7 +65,7 @@ namespace LowTube {
             player.PlaybackFailed+=(failedSession,message)=>{if(!closing && IsHandleCreated)BeginInvoke(new Action(delegate{if(failedSession==resumeSession)RequestRecovery("mpv error");}));};
             featureTimer.Tick+=async delegate{
                 if(closing)return;
-                if(settings.PlayerOnTop && settings.AboveFullscreen && player.Running){if(mediaAudio){if(audioWindow!=null)RaiseForm(audioWindow);}else player.RaiseTopmost();}
+                if(settings.PlayerOnTop && settings.AboveFullscreen && player.Running && !mediaAudio)player.RaiseTopmost();
                 if(player.CaptureWindowSize(settings)){
                     SchedulePlayerSettings();
                     try{await player.UpdateWindowAutofit(settings);}catch(IOException){}catch(InvalidOperationException){}catch(TimeoutException){}catch(OperationCanceledException){}
@@ -65,11 +73,28 @@ namespace LowTube {
                 RefreshDownloadRows();RefreshPlaybackStatus();CheckPreparedTransition();
             };featureTimer.Start();Disposed+=delegate{featureTimer.Dispose();};
         }
+        int pendingVolume=-1;
+        bool adjustingVolume;
+        async void QueueVolumeUpdate(int volume){
+            pendingVolume=volume;
+            settings.PlayerVolume=volume;
+            SchedulePlayerSettings();
+            if(adjustingVolume || !player.Running)return;
+            adjustingVolume=true;
+            try{
+                while(pendingVolume>=0 && player.Running && !closing){
+                    int send=pendingVolume;
+                    pendingVolume=-1;
+                    await player.Command("set_property","volume",send);
+                }
+            }catch(Exception){}
+            finally{adjustingVolume=false;pendingVolume=-1;}
+        }
         void Notify(string text){if(closing || status==null)return;status.Text=Rules.Redact(text);}
         void CancelPlaybackWork(){playRequest++;CancelSelectedPreload();CancelRecovery();queueCancelled=true;if(operation!=null && (playbackStarting || videoSettingsOpen || advancingQueue))operation.Cancel();}
         async void OnPlayerStopped(){
             if(closing || closePending)return;
-            CancelPlaybackWork();resumeSession="";CloseAudioWindow();now.Text=L.T("Player stopped");
+            CancelPlaybackWork();resumeSession="";statusVisibleSent=false;SetMiniPlayerVisible(false);
             FlushWatched();await FlushPlayerSettings();await InvalidatePrepared();
         }
         void SaveResume(){checkpoints.SaveResume(resumePoints);}
@@ -86,7 +111,9 @@ namespace LowTube {
             if(Json.Str(sample,"session")!=resumeSession || resumeSession.Length==0)return;
             latestPlayback=sample;lastPlaybackSampleUtc=DateTime.UtcNow;
             double position=Number(Json.Str(sample,"time-pos"),-1),duration=Number(Json.Str(sample,"duration"),0);
+            bool paused=Json.Str(sample,"pause")=="True";
             if(position>=0){RecordWatched(position,duration);ResumeRules.Record(resumePoints,mediaUrl,mediaTitle,position,duration,mediaLive);if((DateTime.UtcNow-lastResumeWrite).TotalSeconds>=5){SaveResume();lastResumeWrite=DateTime.UtcNow;}}
+            if(miniPlayer!=null && miniPlayerVisible)miniPlayer.UpdateProgress(position,duration,paused);
             ObserveContinuity(sample);
             RefreshPlaybackStatus();
         }
@@ -113,7 +140,7 @@ namespace LowTube {
             await startupRefreshTask;
             SaveResume();FlushWatched();await playbackWrites.Flush();
             try{await downloads.Shutdown();}catch(Exception){}
-            SaveQueue();CloseAudioWindow();player.Dispose();await playbackWrites.Flush();
+            SaveQueue();player.Dispose();await playbackWrites.Flush();
             Close();
         }
         void AddToQueue(){
@@ -143,11 +170,12 @@ namespace LowTube {
             if(!preloaded && RecoveryBudget.Premature(Number(Json.Str(latestPlayback,"time-pos"),-1),Number(Json.Str(latestPlayback,"duration"),0),mediaLive)) {RequestRecovery("early EOF");return;}
             RecordWatched(Number(Json.Str(latestPlayback,"duration"),0),Number(Json.Str(latestPlayback,"duration"),0),true);
 
-            ResumeRules.Record(resumePoints,mediaUrl,mediaTitle,0,0,false);SaveResume();resumeSession="";now.Text=L.T("Playback finished");
+            ResumeRules.Record(resumePoints,mediaUrl,mediaTitle,0,0,false);SaveResume();resumeSession="";
             if(preloaded){waitingPrepared=endedSession;preparedDeadline=DateTime.UtcNow.AddSeconds(8);return;}
-            if(!settings.AutoNext)return;
+            if(!settings.AutoNext){SetMiniPlayerVisible(false);return;}
             while(operation!=null && !closing && !closePending && player.Session==endedSession)await Task.Delay(150);
             if(!closing && !closePending && player.Session==endedSession)await AdvanceQueue(false);
+            if(!closing && !closePending && !player.Running)SetMiniPlayerVisible(false);
         }
         async Task AdvanceQueue(bool explicitRequest){
             if(advancingQueue || closing || closePending || operation!=null || initializing)return;
@@ -239,17 +267,19 @@ namespace LowTube {
                 if(row.SubItems[2].Text!=state)row.SubItems[2].Text=state;if(row.SubItems[3].Text!=text)row.SubItems[3].Text=text;
             }downloadList.EndUpdate();
         }
-        async void OpenPlaybackStatus(){
+        void OpenPlaybackStatus(){
             if(playbackWindow!=null){playbackWindow.Activate();return;}
             playbackWindow=FeatureWindow("Playback status",new Size(700,560));var f=playbackWindow;
             playbackText=new TextBox{Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Font=new Font("Consolas",10F)};f.Controls.Add(playbackText);
-            var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=42};f.Controls.Add(buttons);
+            var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Padding=new Padding(4)};f.Controls.Add(buttons);
             buttons.Controls.Add(Ui.Button("Copy",delegate{try{Clipboard.SetText(playbackText.Text);}catch(Exception e){Error(e);}}));
+            buttons.Controls.Add(Ui.Button("Start over",async delegate{await RestartPlayback();}));
+            buttons.Controls.Add(Ui.Button("Video settings",async delegate{await VideoSettings();}));
             buttons.Controls.Add(Ui.Button("Export diagnostics",ExportDiagnostics));
             buttons.Controls.Add(Ui.Button("Player diagnostics",async delegate{await Diagnose();}));
-            f.FormClosed+=async delegate{playbackWindow=null;playbackText=null;try{if(player.Alive)await player.Command("script-message","lowtube-status-visible","no");}catch(Exception){}};
+            f.FormClosed+=delegate{playbackWindow=null;playbackText=null;SyncStatusVisibility();};
             RefreshPlaybackStatus();f.Show(this);
-            try{if(player.Alive)await player.Command("script-message","lowtube-status-visible","yes");}catch(Exception e){Error(e);}
+            SyncStatusVisibility();
         }
         void RefreshPlaybackStatus(){
             if(playbackText==null)return;var p=latestPlayback;var b=new StringBuilder();
@@ -262,7 +292,5 @@ namespace LowTube {
             b.AppendLine();b.AppendLine(L.T("Unavailable metrics are shown as —. Values refresh once per second while this window is open."));
             string text=b.ToString();if(playbackText.Text!=text)playbackText.Text=text;
         }
-        [System.Runtime.InteropServices.DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int w,int h,uint flags);
-        static void RaiseForm(Form form){if(!form.IsDisposed && form.WindowState!=FormWindowState.Minimized)SetWindowPos(form.Handle,new IntPtr(-1),0,0,0,0,0x13);}
     }
 }

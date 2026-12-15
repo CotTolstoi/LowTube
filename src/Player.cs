@@ -215,7 +215,7 @@ namespace LowTube {
                 Drain(p.StandardOutput,progress);Drain(p.StandardError,progress);Listen(own,p,clock,progress);
                 if(await Task.WhenAny(ready.Task,Task.Delay(90000))!=ready.Task)throw new TimeoutException(L.T("mpv did not respond."));
                 await ready.Task;
-                await Task.WhenAll(Command("observe_property",1,"volume"),Command("observe_property",2,"mute"),Command("observe_property",3,"fullscreen"));
+                await Task.WhenAll(Command("observe_property",1,"volume"),Command("observe_property",2,"mute"),Command("observe_property",3,"fullscreen"),Command("observe_property",4,"pause"));
             }catch{group.Dispose();Shutdown();throw;}
         }
         static Dictionary<string,object> LoadOptions(Settings s,Media media,bool audio,double position,bool paused,double speed){
@@ -487,10 +487,17 @@ namespace LowTube {
             if(!opened && PlaybackFailed!=null)PlaybackFailed(ticket,"missing external audio");
         }
         public event Action<double?,bool?> AudioControlsChanged;
+        public event Action<bool> PauseChanged;
         void UpdateProperty(Dictionary<string,object> message){
             object value;message.TryGetValue("data",out value);
             switch(Json.Str(message,"name")){
                 case "fullscreen":fullscreen=Object.Equals(value,true);observedClientSize=System.Drawing.Size.Empty;break;
+                case "pause":
+                    if(value is bool){
+                        Action<bool> handler=PauseChanged;
+                        if(handler!=null)handler((bool)value);
+                    }
+                    break;
                 case "mute":if(value is bool && AudioControlsChanged!=null)AudioControlsChanged(null,(bool)value);break;
                 case "volume":
                     double volume;

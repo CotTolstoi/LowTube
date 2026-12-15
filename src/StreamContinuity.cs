@@ -151,16 +151,23 @@ namespace LowTube {
         void AdoptPrepared(string ticket){
             var item=prepared;if(item==null || item.Ticket!=ticket || closing || closePending || stoppingPlayer || player.Session!=ticket || !player.Running)return;
             FlushWatched();
-            waitingPrepared="";prepared=null;mediaTitle=item.Media.Title;mediaUrl=item.Entry.Video.Url;mediaAudio=item.Audio;mediaLive=item.Media.IsLive;
+            waitingPrepared="";prepared=null;mediaId=Json.Str(item.Info,"id");mediaChannel=Json.Str(item.Info,"channel",Json.Str(item.Info,"uploader"));mediaTitle=item.Media.Title;mediaUrl=item.Entry.Video.Url;mediaAudio=item.Audio;mediaLive=item.Media.IsLive;
             latestPlayback.Clear();resumeSession=ticket;preloadAttempt="";recoveryBudget.Reset();stalledSince=DateTime.MinValue;
-            watchQueue.Remove(item.Entry);SaveQueue();CloseAudioWindow();
-            now.Text=L.T(mediaAudio?"Audio only: {0}":"Video: {0}",mediaTitle);OpenCompactPlayer(item.Info);RememberVideo(item.Info,mediaUrl);
+            watchQueue.Remove(item.Entry);SaveQueue();
+            OpenCompactPlayer(item.Info);RememberVideo(item.Info,mediaUrl);
             EventNote("prepared stream started");SyncPlayerMenu();
         }
         void OpenCompactPlayer(Dictionary<string,object> info){
-            if(!mediaAudio)return;
-            var window=new AudioForm(player,Json.Str(info,"id"),mediaTitle,Json.Str(info,"channel",Json.Str(info,"uploader")),OnPlayerStopped,CapturePosition);
-            window.TopMost=settings.PlayerOnTop;audioWindow=window;window.FormClosed+=delegate{if(audioWindow==window)audioWindow=null;};window.Show();
+            string id=Json.Str(info,"id");
+            string channel=Json.Str(info,"channel",Json.Str(info,"uploader"));
+            mediaId=id;
+            mediaChannel=channel;
+            var thumb=cards==null?null:cards.TryCloneThumbnail(id,new System.Drawing.Size(64,36));
+            miniPlayer.SetOnTop(settings.PlayerOnTop);
+            miniPlayer.UpdateAudio(settings.PlayerVolume,settings.PlayerMuted);
+            miniPlayer.SetTrack(id,mediaTitle,channel,mediaAudio,mediaLive,thumb);
+            statusVisibleSent=false;
+            SetMiniPlayerVisible(true);
         }
         void RememberVideo(Dictionary<string,object> info,string url){var v=Video.From(info);v.Url=url;v.Date=DateTime.Now.ToString("dd.MM.yyyy HH:mm");history.RemoveAll(x=>x==null || x.Url==url);history.Insert(0,v);history=history.Take(500).ToList();SaveHistory();}
         void RequestRecovery(string reason){
@@ -201,7 +208,7 @@ namespace LowTube {
                         await player.Start(settings,media,audio,Append,live?0:position,paused,speed,StartupTrace.StartAttempt("stream recovery",settings,audio),own.Token);
                         if(own.IsCancellationRequested || generation!=continuityGeneration || owner!=resumeSession){player.Stop();own.Token.ThrowIfCancellationRequested();return;}
                         resumeSession=player.Session;mediaTitle=media.Title;mediaLive=media.IsLive;latestPlayback.Clear();preloadAttempt="";stalledSince=DateTime.MinValue;
-                        CloseAudioWindow();OpenCompactPlayer(info);if(playbackWindow!=null)await player.Command("script-message","lowtube-status-visible","yes");
+                        OpenCompactPlayer(info);
                         EventNote("recovery succeeded");Notify(L.T("Stream restored."));return;
                     }catch(OperationCanceledException){if(own.IsCancellationRequested)throw;EventNote("recovery request timed out");}
                     catch(Exception e){EventNote("recovery failed "+e.GetType().Name);}
