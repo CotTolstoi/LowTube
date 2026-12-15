@@ -4,6 +4,31 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
+## 1.0.0
+- Redesigned the `mpv` on-screen controller (`player/lowtube_osc.lua`) with a
+  minimalist flat-ASS YouTube-style bottom bar, thin expanding seekbar with
+  buffered range preview, crisp vector gear button, and click-anywhere-to-pause
+  (preserving OSC hitboxes, double-click fullscreen, and borderless dragging).
+- Prevented `mpv` from shrinking to a minimal window on video open or stream
+  switches (`480x270` floor via `--autofit-smaller`, jitter-resistant manual
+  resize capture, and self-healing of corrupted persisted window bounds).
+- Replaced the `AudioForm` popup and temporary playback strip with a unified
+  SoundCloud-style bottom `MiniPlayerBar` (`Play/Pause`, `-10s/+10s`, `Next`,
+  `Stop`, interactive seekbar, mute/volume slider, cached thumbnail/track info,
+  and contextual `Video` / `Player` / `Always on top` controls) driven by
+  zero-polling `lowtube-progress` and `pause` property observation.
+- Overhauled the main window layout: new `Lt` icon and theme-aware sidebar
+  brand mark, 4-group 1-column sidebar (`YouTube`, `Local`, `Library`, `App`)
+  with section headers and non-truncating tooltips, collapsible console (`0 px`
+  idle), single-label slim status bar with contextual `Cancel`, card hover
+  quick actions (`Audio`, `Queue+`, `Download`), and full card/list context
+  menu parity.
+- Added circular channel avatars on video cards (`VideoGrid`) using a bounded
+  `128`-entry LRU bitmap cache, deterministic monogram fallbacks, full-width
+  channel-page card titles without placeholder avatars, 2-line word-ellipsized
+  title clamping, and one-click channel navigation from avatar, channel name,
+  or context menu (`Open channel`).
+
 ## 0.12.7
 - Preserved bounded HLS alternate (`m3u8_native`, including unset-`acodec`
   `itag 234`) and `web_embedded` recovery after `worker; no-js` fallback,
