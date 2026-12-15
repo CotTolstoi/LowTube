@@ -551,7 +551,9 @@ namespace LowTube {
             {"Resume",new[]{"Продовжити","Продолжить"}},
             {"Paused",new[]{"На паузі","На паузе"}},
             {"Playing audio",new[]{"Відтворюється аудіо","Воспроизводится аудио"}},
-            {"Waiting for player…",new[]{"Очікування плеєра…","Ожидание плеера…"}}
+            {"Waiting for player…",new[]{"Очікування плеєра…","Ожидание плеера…"}},
+            {"Console",new[]{"Консоль","Консоль"}},
+            {"Show or hide log console",new[]{"Показати або приховати консоль журналу","Показать или скрыть консоль журнала"}}
         };
         static readonly Dictionary<string,string> compactLabels=new Dictionary<string,string>{
             {"♫ Audio only","Audio"},{"Subscribe locally","Subscribe"},{"Add to queue","Queue+"},

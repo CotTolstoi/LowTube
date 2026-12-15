@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -19,15 +20,20 @@ namespace LowTube {
         readonly SemaphoreSlim slots=new SemaphoreSlim(2);
         CancellationTokenSource pageRequests=new CancellationTokenSource();
         int selected=-1, columns=1, cellWidth=280, cellHeight=235;
-        bool disposed;
+        int hoverCard=-1, hoverAction=-1;
+        bool suppressDoubleClick, disposed;
+        readonly ToolTip actionTip=new ToolTip{InitialDelay=250,ReshowDelay=120,ShowAlways=false};
+        public enum QuickAction { Audio=0, Queue=1, Download=2 }
         public event Action Activated;
         public event Action SelectionChanged;
         public event Action<Video,Point> ContextRequested;
+        public event Action<Video,QuickAction> QuickActionRequested;
         public Func<Video,double> WatchProgress;
         public Video Selected {get{return selected>=0 && selected<items.Count?items[selected]:null;}}
         public VideoGrid(){DoubleBuffered=true;AutoScroll=true;TabStop=true;SetStyle(ControlStyles.Selectable,true);}
         public void SetVideos(IEnumerable<Video> source){
             CancelPageRequests();
+            ClearHoverState(false);
             items=source.Where(v=>v!=null).ToList();selected=-1;failed.Clear();
             AutoScrollPosition=Point.Empty;Arrange();
         }
@@ -52,8 +58,98 @@ namespace LowTube {
             AutoScrollMinSize=new Size(0,((items.Count+columns-1)/columns)*cellHeight+12);Invalidate();
         }
         protected override void OnResize(EventArgs e){base.OnResize(e);Arrange();}
-        protected override void OnScroll(ScrollEventArgs e){base.OnScroll(e);Invalidate();}
+        protected override void OnScroll(ScrollEventArgs e){base.OnScroll(e);ClearHoverState(false);Invalidate();}
         Rectangle Card(int i){return new Rectangle(8+(i%columns)*cellWidth,8+(i/columns)*cellHeight+AutoScrollPosition.Y,cellWidth-16,cellHeight-12);}
+        static bool IsPlaylist(Video video){return video!=null && (video.Kind=="playlist" || ContentFeeds.IsPlaylist(video.Url));}
+        public Rectangle DurationBadgeBounds(int i){
+            if(i<0 || i>=items.Count)return Rectangle.Empty;
+            Rectangle card=Card(i);var picture=new Rectangle(card.X,card.Y,card.Width,card.Width*9/16);
+            var video=items[i];
+            string badgeText=video.Kind=="playlist"?L.T("Playlist"):video.LiveStatus=="is_live"?L.T("LIVE"):video.Kind=="shorts"?L.T("Shorts"):video.Duration;
+            if(String.IsNullOrWhiteSpace(badgeText) || badgeText=="—")return Rectangle.Empty;
+            var size=TextRenderer.MeasureText(badgeText,Font);
+            return new Rectangle(picture.Right-size.Width-9,picture.Bottom-size.Height-7,size.Width+4,size.Height+2);
+        }
+        public Rectangle[] QuickActionBounds(int i){
+            var result=new[]{Rectangle.Empty,Rectangle.Empty,Rectangle.Empty};
+            if(i<0 || i>=items.Count)return result;
+            Rectangle card=Card(i);var picture=new Rectangle(card.X,card.Y,card.Width,card.Width*9/16);
+            int btnH=Math.Max(22,Font.Height+7),btnW=Math.Max(24,btnH+2),gap=4,margin=6;
+            bool allowDownload=!IsPlaylist(items[i]);
+            int count=allowDownload?3:2;
+            if(picture.Width<count*(btnW+gap)+margin || picture.Height<btnH+margin*2)return result;
+            int right=picture.Right-margin,y=picture.Top+margin;
+            if(allowDownload){
+                result[(int)QuickAction.Download]=new Rectangle(right-btnW,y,btnW,btnH);
+                right-=btnW+gap;
+            }
+            result[(int)QuickAction.Queue]=new Rectangle(right-btnW,y,btnW,btnH);
+            right-=btnW+gap;
+            result[(int)QuickAction.Audio]=new Rectangle(right-btnW,y,btnW,btnH);
+            return result;
+        }
+        public int HitTestQuickAction(Point location,out int cardIndex){
+            cardIndex=-1;
+            for(int i=0;i<items.Count;i++){
+                if(!Card(i).Contains(location))continue;
+                cardIndex=i;
+                var rects=QuickActionBounds(i);
+                for(int a=0;a<rects.Length;a++)if(!rects[a].IsEmpty && rects[a].Contains(location))return a;
+                return -1;
+            }
+            return -1;
+        }
+        static string QuickActionTip(QuickAction action){
+            if(action==QuickAction.Audio)return L.T("Audio only");
+            if(action==QuickAction.Queue)return L.T("Add to queue");
+            return L.T("Download");
+        }
+        void ClearHoverState(bool invalidatePrevious){
+            int oldCard=hoverCard;
+            hoverCard=-1;hoverAction=-1;
+            Cursor=Cursors.Default;
+            if(!disposed)actionTip.SetToolTip(this,"");
+            if(invalidatePrevious && oldCard>=0 && oldCard<items.Count)Invalidate(Card(oldCard));
+        }
+        static void DrawQuickActionIcon(Graphics g,Rectangle rect,QuickAction action,Pen pen,Brush brush){
+            float s=Math.Min(rect.Width,rect.Height)*0.56f;
+            float x=rect.X+(rect.Width-s)/2f,y=rect.Y+(rect.Height-s)/2f;
+            float cx=rect.X+rect.Width/2f,cy=rect.Y+rect.Height/2f;
+            if(action==QuickAction.Audio){
+                g.DrawArc(pen,x+s*0.1f,y+s*0.1f,s*0.8f,s*0.8f,180f,180f);
+                float cupW=Math.Max(2.2f,s*0.22f),cupH=s*0.42f;
+                g.FillRectangle(brush,x+s*0.04f,cy-s*0.02f,cupW,cupH);
+                g.FillRectangle(brush,x+s*0.96f-cupW,cy-s*0.02f,cupW,cupH);
+            }else if(action==QuickAction.Queue){
+                g.DrawLine(pen,x+s*0.14f,cy,x+s*0.86f,cy);
+                g.DrawLine(pen,cx,y+s*0.14f,cx,y+s*0.86f);
+            }else{
+                g.DrawLine(pen,cx,y+s*0.08f,cx,y+s*0.68f);
+                g.DrawLine(pen,cx-s*0.24f,y+s*0.44f,cx,y+s*0.68f);
+                g.DrawLine(pen,cx+s*0.24f,y+s*0.44f,cx,y+s*0.68f);
+                g.DrawLine(pen,x+s*0.14f,y+s*0.88f,x+s*0.86f,y+s*0.88f);
+            }
+        }
+        void PaintQuickActions(Graphics g,int cardIndex){
+            var rects=QuickActionBounds(cardIndex);
+            var previous=g.SmoothingMode;
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            try{
+                float stroke=Math.Max(1.6f,Math.Min(2.4f,Font.Height/9f));
+                using(var pillFill=new SolidBrush(Color.FromArgb(196,18,18,18)))
+                using(var pillHover=new SolidBrush(Color.FromArgb(236,52,52,52)))
+                using(var pillBorder=new Pen(Color.FromArgb(110,255,255,255),1f))
+                using(var hoverBorder=new Pen(Color.FromArgb(215,255,255,255),1f))
+                using(var iconPen=new Pen(Color.White,stroke){StartCap=LineCap.Round,EndCap=LineCap.Round})
+                for(int a=0;a<rects.Length;a++){
+                    Rectangle r=rects[a];if(r.IsEmpty)continue;
+                    bool hot=a==hoverAction;
+                    g.FillRectangle(hot?pillHover:pillFill,r);
+                    g.DrawRectangle(hot?hoverBorder:pillBorder,r.X,r.Y,r.Width-1,r.Height-1);
+                    DrawQuickActionIcon(g,r,(QuickAction)a,iconPen,Brushes.White);
+                }
+            }finally{g.SmoothingMode=previous;}
+        }
         protected override void OnPaint(PaintEventArgs e){
             base.OnPaint(e);
             using(var background=new SolidBrush(Theme.Window))e.Graphics.FillRectangle(background,e.ClipRectangle);
@@ -84,6 +180,7 @@ namespace LowTube {
                 TextRenderer.DrawText(e.Graphics,video.Title,Font,title,Theme.Text,TextFormatFlags.WordBreak|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
                 var meta=new Rectangle(card.X,picture.Bottom+46,card.Width,30);
                 TextRenderer.DrawText(e.Graphics,video.Channel+(String.IsNullOrEmpty(video.Date)?"":" · "+video.Date),Font,meta,Color.Gray,TextFormatFlags.WordBreak|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+                if(i==hoverCard)PaintQuickActions(e.Graphics,i);
                 if(i==selected)using(var pen=new Pen(Color.FromArgb(220,30,40),2)){var outline=card;outline.Inflate(3,3);e.Graphics.DrawRectangle(pen,outline);}
             }
         }
@@ -126,12 +223,40 @@ namespace LowTube {
                 data.Position=0;using(var original=Image.FromStream(data)){if(original.Width>1920 || original.Height>1080)return null;return new Bitmap(original,new Size(320,180));}
             }
         }
+        protected override void OnMouseMove(MouseEventArgs e){
+            base.OnMouseMove(e);
+            int nextCard,nextAction=HitTestQuickAction(e.Location,out nextCard);
+            if(nextCard==hoverCard && nextAction==hoverAction)return;
+            int oldCard=hoverCard;
+            hoverCard=nextCard;hoverAction=nextAction;
+            Cursor=hoverAction>=0?Cursors.Hand:Cursors.Default;
+            actionTip.SetToolTip(this,hoverAction>=0?QuickActionTip((QuickAction)hoverAction):"");
+            if(oldCard>=0 && oldCard<items.Count && oldCard!=hoverCard)Invalidate(Card(oldCard));
+            if(hoverCard>=0 && hoverCard<items.Count)Invalidate(Card(hoverCard));
+        }
+        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);ClearHoverState(true);}
         protected override void OnMouseDown(MouseEventArgs e){
-            Focus();int hit=-1;for(int i=0;i<items.Count;i++)if(Card(i).Contains(e.Location)){hit=i;break;}ChangeSelection(hit);Invalidate();base.OnMouseDown(e);
+            Focus();
+            int hitCard=-1;
+            int action=e.Button==MouseButtons.Left?HitTestQuickAction(e.Location,out hitCard):-1;
+            if(action>=0){
+                suppressDoubleClick=true;
+                ChangeSelection(hitCard);Invalidate();
+                if(QuickActionRequested!=null)QuickActionRequested(items[hitCard],(QuickAction)action);
+                return;
+            }
+            suppressDoubleClick=false;
+            int hit=-1;for(int i=0;i<items.Count;i++)if(Card(i).Contains(e.Location)){hit=i;break;}
+            ChangeSelection(hit);Invalidate();base.OnMouseDown(e);
         }
         protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);if(e.Button==MouseButtons.Right && Selected!=null && ContextRequested!=null)ContextRequested(Selected,e.Location);}
 
-        protected override void OnMouseDoubleClick(MouseEventArgs e){base.OnMouseDoubleClick(e);if(e.Button==MouseButtons.Left && Selected!=null && Activated!=null)Activated();}
+        protected override void OnMouseDoubleClick(MouseEventArgs e){
+            base.OnMouseDoubleClick(e);
+            int dummy;
+            if(suppressDoubleClick || HitTestQuickAction(e.Location,out dummy)>=0){suppressDoubleClick=false;return;}
+            if(e.Button==MouseButtons.Left && Selected!=null && Activated!=null)Activated();
+        }
         protected override bool IsInputKey(Keys key){return key==Keys.Left || key==Keys.Right || key==Keys.Up || key==Keys.Down || key==Keys.Enter || base.IsInputKey(key);}
         protected override void OnKeyDown(KeyEventArgs e){
             base.OnKeyDown(e);if(items.Count==0)return;
@@ -144,6 +269,7 @@ namespace LowTube {
         protected override void Dispose(bool disposing){
             if(disposing && !disposed){
                 disposed=true;pageRequests.Cancel();pageRequests.Dispose();
+                actionTip.Dispose();
                 foreach(var img in images.Values)img.Dispose();
                 images.Clear();order.Clear();
             }

@@ -123,15 +123,22 @@ static class ThemeTests {
     static readonly MethodInfo GetState = typeof(Control).GetMethod("GetState", BindingFlags.Instance | BindingFlags.NonPublic);
     static bool LocallyVisible(Control control) { return (bool)GetState.Invoke(control, new object[] { 2 }); }
 
-    static void VerifyGroup(Control group) {
+    static void VerifyGroup(Control group, bool allowVerticalScroll = false) {
         var scrollable = group as ScrollableControl;
-        Require((scrollable == null || !scrollable.AutoScroll) && (GetWindowLong(group.Handle, -16) & 0x00300000) == 0,
-                "extra scrollbar in " + group.Name);
+        int style = GetWindowLong(group.Handle, -16);
+        Require((style & 0x00100000) == 0, "horizontal scrollbar in " + group.Name);
+        if (!allowVerticalScroll) {
+            Require((scrollable == null || !scrollable.AutoScroll) && (style & 0x00300000) == 0,
+                    "extra scrollbar in " + group.Name);
+        }
         var children = group.Controls.Cast<Control>().Where(LocallyVisible).ToArray();
         Require(children.Length > 0, "no layout children in " + group.Name);
         foreach (Control child in children) {
             string label = child.Name + "[" + child.GetType().Name + "] '" + child.Text + "' " + child.Bounds + " in " + group.Name + " " + group.ClientRectangle;
-            Require(child.Width > 0 && child.Height > 0 && group.ClientRectangle.Contains(child.Bounds), "clipped " + label);
+            bool inBounds = allowVerticalScroll
+                ? (child.Left >= group.ClientRectangle.Left && child.Right <= group.ClientRectangle.Right)
+                : group.ClientRectangle.Contains(child.Bounds);
+            Require(child.Width > 0 && child.Height > 0 && inBounds, "clipped " + label);
             Require(!children.Any(other => other != child && child.Bounds.IntersectsWith(other.Bounds)), "overlap: " + label);
             if (child is Button) {
                 var size = TextRenderer.MeasureText(child.Text, child.Font);
@@ -156,6 +163,7 @@ static class ThemeTests {
         using (var form = new MainForm()) {
             form.AutoScaleMode = AutoScaleMode.None;
             var brand = Field<Label>(form, "brand");
+            var brandMark = Field<PictureBox>(form, "brandMark");
             var feedTitle = Field<Label>(form, "feedTitle");
             var search = Field<TextBox>(form, "search");
             var customFonts = new List<Font>();
@@ -180,19 +188,40 @@ static class ThemeTests {
 
                 var shell = Field<TableLayoutPanel>(form, "shell");
                 var top = Field<TableLayoutPanel>(form, "top");
-                var actions = Field<FlowLayoutPanel>(form, "actions");
                 var main = Field<TableLayoutPanel>(form, "mainLayout");
                 var sidebar = Field<Panel>(form, "sidebar");
                 var nav = Field<FlowLayoutPanel>(form, "nav");
                 var views = Field<FlowLayoutPanel>(form, "views");
                 var decode = Field<FlowLayoutPanel>(form, "row2");
+                var statusBar = Field<TableLayoutPanel>(form, "statusBar");
+                var cancel = Field<Button>(form, "cancel");
+                var consoleToggle = Field<Button>(form, "consoleToggle");
+                var log = Field<TextBox>(form, "log");
+                var videoHost = Field<Panel>(form, "videoHost");
+
+                Require(!LocallyVisible(log) && log.Height == 0, "console must start collapsed at 0px");
+                Require(!LocallyVisible(cancel) && LocallyVisible(consoleToggle), "cancel must hide when idle while console toggle remains visible");
+                Require(statusBar.Controls.OfType<Label>().Count() == 1, "statusBar must hold only a single status label (no duplicate Done)");
+                Require(brand.Left - brandMark.Right <= (int)Math.Ceiling(10 * controlScale), "brand header gap should remain tight");
+
+                // Compact 1-column sidebar checks
+                Require(!nav.Controls.OfType<TableLayoutPanel>().Any(), "sidebar must use 1-column layout without 2-column pair tables");
+                var navButtons = nav.Controls.OfType<Button>().ToArray();
+                Require(navButtons.Length == 15 && nav.Controls.OfType<Panel>().Count(p => (p.Tag as string) == "divider") == 2,
+                    "sidebar must contain all 15 actions in 3 grouped sections separated by 2 dividers");
+                int expectedW = navButtons[0].Width;
+                Require(navButtons.All(b => b.Width == expectedW && ((b.Tag as string) == "nav" || (b.Tag as string) == "nav-active")),
+                    "all 1-column sidebar items must have uniform width and nav tag");
+                Require(navButtons.Count(b => (b.Tag as string) == "nav-active") == 1,
+                    "sidebar must highlight exactly one active feed destination");
 
                 foreach (Control group in new Control[] {
                     shell, top, Field<TableLayoutPanel>(form, "brandHeader"), main, main.GetControlFromPosition(0, 1), main.GetControlFromPosition(0, 2),
-                    decode, sidebar, nav, actions, Field<FlowLayoutPanel>(form, "playbackButtons"),
-                    form.Controls.Find("PlaybackBar", true).Single()
-                }.Concat(nav.Controls.OfType<TableLayoutPanel>()))
-                    VerifyGroup(group);
+                    decode, sidebar, Field<FlowLayoutPanel>(form, "playbackButtons"),
+                    form.Controls.Find("PlaybackBar", true).Single(), statusBar
+                })
+                    VerifyGroup(group, false);
+                VerifyGroup(nav, true);
 
                 Require(brand.BackColor.ToArgb() == Theme.Window.ToArgb() && brand.ForeColor.ToArgb() == Theme.Text.ToArgb(),
                     "brand label must use sidebar Window/Text colors instead of red fill");
@@ -205,12 +234,19 @@ static class ThemeTests {
 
                 Require(decode.Controls.Cast<Control>().Max(c => c.Top) < decode.Controls.Cast<Control>().Min(c => c.Bottom),
                         "decoder/renderer row wrapped (" + language + ", " + controlScale + "/" + fontScale + ")");
-                Require(Field<Panel>(form, "videoHost").Height >= 20, "collapsed video viewport");
-                var log = Field<TextBox>(form, "log");
-                Require((GetWindowLong(log.Handle, -16) & 0x00300000) == 0 && log.ScrollBars == ScrollBars.None,
-                        "extra log scrollbar");
+                Require(videoHost.Height >= 20, "collapsed video viewport");
 
-                return nav.Controls.OfType<Button>().First().Height;
+                // Verify console toggle expand -> collapse restores exact videoHost height
+                int collapsedVideoH = videoHost.Height;
+                var toggleMethod = typeof(MainForm).GetMethod("ToggleConsole", BindingFlags.Instance | BindingFlags.NonPublic);
+                toggleMethod.Invoke(form, null);
+                Require(LocallyVisible(log) && log.Height >= 90 && videoHost.Height < collapsedVideoH,
+                    "expanding console must show log (>=90px) and reduce videoHost height cleanly");
+                toggleMethod.Invoke(form, null);
+                Require(!LocallyVisible(log) && log.Height == 0 && videoHost.Height == collapsedVideoH,
+                    "collapsing console must restore log to 0px and exact original videoHost height");
+
+                return navButtons[0].Height;
             } finally {
                 foreach (var f in customFonts) f.Dispose();
             }
@@ -283,6 +319,56 @@ static class ThemeTests {
         Console.WriteLine("PASS: ico directory (16,24,32,48,256), embedded resources, Win32 icon, theme tinting, idempotent Ui.Attach");
     }
 
+    static void VerifyCardsAndContextMenu() {
+        L.Set("en");
+        var normalVideo = new Video { Id = "dQw4w9WgXcQ", Title = "Normal Test Video", Channel = "Test Channel", Duration = "04:15", Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ" };
+        var playlistVideo = new Video { Id = "PL1234567890", Title = "Playlist Entry", Channel = "Playlist Channel", Kind = "playlist", Url = "https://www.youtube.com/playlist?list=PL1234567890" };
+
+        foreach (float fontPt in new[] { 9f, 13.5f }) {
+            using (var font = new Font("Segoe UI", fontPt))
+            using (var grid = new VideoGrid { Size = new Size(920, 620), Font = font }) {
+                Require(grid.Controls.Count == 0, "VideoGrid must create zero child WinForms controls");
+                grid.SetVideos(new[] { normalVideo, playlistVideo });
+
+                var quick = grid.QuickActionBounds(0);
+                var badge = grid.DurationBadgeBounds(0);
+                Require(!badge.IsEmpty, "duration badge bounds must exist on normal video card");
+                for (int a = 0; a < 3; a++) {
+                    Require(!quick[a].IsEmpty, "quick action " + a + " bounds must exist at " + fontPt + "pt");
+                    Require(!quick[a].IntersectsWith(badge), "quick action " + a + " must not overlap duration badge");
+                    for (int b = a + 1; b < 3; b++) {
+                        Require(!quick[a].IntersectsWith(quick[b]), "quick actions must not overlap each other");
+                    }
+                    int hitCard;
+                    var center = new Point(quick[a].X + quick[a].Width / 2, quick[a].Y + quick[a].Height / 2);
+                    Require(grid.HitTestQuickAction(center, out hitCard) == a && hitCard == 0,
+                        "HitTestQuickAction must resolve action " + a + " on card 0 at " + fontPt + "pt");
+                }
+
+                var plQuick = grid.QuickActionBounds(1);
+                Require(!plQuick[(int)VideoGrid.QuickAction.Audio].IsEmpty && !plQuick[(int)VideoGrid.QuickAction.Queue].IsEmpty && plQuick[(int)VideoGrid.QuickAction.Download].IsEmpty,
+                    "playlist card shows Audio & Queue quick actions and omits single-file Download");
+            }
+        }
+        Console.WriteLine("PASS: VideoGrid zero-child-control hover actions, non-overlap with badge, and 100%/150% DPI hit-testing");
+
+        using (var form = new MainForm()) {
+            var buildMenu = typeof(MainForm).GetMethod("BuildVideoContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
+            using (var menu = (ContextMenuStrip)buildMenu.Invoke(form, new object[] { normalVideo })) {
+                var labels = menu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text).ToList();
+                foreach (string expected in new[] { "Play video", "Audio only", "Copy video URL", "Open in browser", "Add to queue", "Download", "Subscribe locally", "Add to local playlist", "Clear watched progress" }) {
+                    Require(labels.Contains(L.T(expected)), "video context menu missing item: " + expected);
+                }
+            }
+            using (var plMenu = (ContextMenuStrip)buildMenu.Invoke(form, new object[] { playlistVideo })) {
+                var labels = plMenu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text).ToList();
+                Require(labels.Contains(L.T("Browse playlist")) && labels.Contains(L.T("Add to queue")) && !labels.Contains(L.T("Download")),
+                    "playlist context menu exposes Browse playlist + Add to queue and omits single-file Download");
+            }
+        }
+        Console.WriteLine("PASS: Card/List context menu preserves all video and playlist actions");
+    }
+
     [STAThread]
     static void Main() {
         Application.EnableVisualStyles();
@@ -297,6 +383,7 @@ static class ThemeTests {
             VerifyPalette("dark");
             VerifyPalette("light");
             VerifyAutoScaleContract();
+            VerifyCardsAndContextMenu();
 
             int layoutCases = 0;
             foreach (string theme in new[] { "light", "dark" }) {
@@ -309,7 +396,11 @@ static class ThemeTests {
                     layoutCases += 4;
                 }
             }
-            Console.WriteLine("PASS: " + layoutCases + " layout matrix cases (en/uk/ru x light/dark x 100%/125%/150%/font-only-125%): zero clipping, zero overlap, zero double-scaling");
+            foreach (string language in new[] { "en", "uk", "ru" }) {
+                VerifyLayout(language, "dark", 1.25f, 1.25f, 1280, 720);
+                layoutCases++;
+            }
+            Console.WriteLine("PASS: " + layoutCases + " layout matrix cases (en/uk/ru x light/dark x 100%/125%/150%/font-only-125% + 1280x720): zero clipping, zero overlap, zero horizontal sidebar scroll");
         } finally { Directory.Delete(profile, true); }
     }
 }

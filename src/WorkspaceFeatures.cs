@@ -14,7 +14,6 @@ namespace LowTube {
         Form queueWindow,downloadsWindow,playbackWindow;
         ListView queueList,downloadList;
         TextBox playbackText;
-        Label notice;
         string resumeSession="";bool mediaLive,advancingQueue,queueCancelled,closePending,stoppingPlayer;
         PlaybackWrites playbackWrites;
         PlaybackCheckpoints checkpoints;
@@ -28,29 +27,17 @@ namespace LowTube {
         readonly System.Windows.Forms.Timer featureTimer=new System.Windows.Forms.Timer{Interval=1000};
         string ResumePath {get{return Path.Combine(Paths.Data,"resume.json");}}
         string QueuePath {get{return Path.Combine(Paths.Data,"watch-queue.json");}}
-        void InitializeWorkspace(FlowLayoutPanel nav,FlowLayoutPanel actions,FlowLayoutPanel controls,TableLayoutPanel layout){
+        void InitializeWorkspace(FlowLayoutPanel controls){
             playbackWrites=new PlaybackWrites(Error);
             checkpoints=new PlaybackCheckpoints(playbackWrites,ResumePath,WatchedPath);
             resumePoints=Json.Load(ResumePath,new List<ResumePoint>())??new List<ResumePoint>();
             watchQueue=QueueRules.Clean(Json.Load(QueuePath,new List<WatchEntry>()));
             downloads=new DownloadManager(Path.Combine(Paths.Data,"downloads.json"),()=>settings,Error);
-            var queueButton=NavButton("Queue",OpenQueue);SetCompactTip(queueButton,"Watch queue");
-            var downloadsButton=NavButton("Files",OpenDownloads);SetCompactTip(downloadsButton,"Downloads");
-            var playbackStatus=NavButton("Playback info",OpenPlaybackStatus);SetCompactTip(playbackStatus,"Playback status");
-            foreach(var button in new[]{queueButton,downloadsButton,playbackStatus})locked.Remove(button);
-            AddNavPair(nav,queueButton,downloadsButton);nav.Controls.Add(playbackStatus);
-            actions.Controls.Add(CompactButton("Add to queue",AddToQueue,false));
-            actions.Controls.Add(CompactButton("Browse playlist",async delegate{try{var v=SelectedVideo();string url=v==null?search.Text:v.Url;if(ContentFeeds.IsPlaylist(url)){changingFilters=true;contentType.SelectedIndex=0;changingFilters=false;await Browse(Rules.YouTubeUrl(url),v==null?L.T("Playlist"):v.Title,currentAccount,0);}}catch(Exception e){Error(e);}},true));
             controls.Controls.Add(CompactButton("Next in queue",async delegate{await AdvanceQueue(true);},false));
             controls.Controls.Add(CompactButton("Start over",async delegate{try{if(player.Running){await player.Command("seek",0,"absolute");ResumeRules.Record(resumePoints,mediaUrl,mediaTitle,0,0,mediaLive);SaveResume();}}catch(Exception e){Error(e);}},false));
-            // A persistent non-modal notice is separate from feed status, which changes during browsing.
-            layout.Controls.Remove(status);var bottom=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty,MinimumSize=new Size(0,25)};
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            status.AutoEllipsis=true;bottom.Controls.Add(status,0,0);
-            notice=new Label{Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleRight,Cursor=Cursors.Hand,Tag="data"};bottom.Controls.Add(notice,1,0);layout.Controls.Add(bottom,0,8);
-            var noticeHelp=new ToolTip();notice.MouseEnter+=delegate{noticeHelp.SetToolTip(notice,notice.Text);};Disposed+=delegate{noticeHelp.Dispose();};
-            notice.Click+=delegate{if(notice.Text.Length>0)ShowReport(L.T("Details"),notice.Text+Environment.NewLine+log.Text);};
-            InitializeLibraryFeatures(nav);
+            var statusHelp=new ToolTip();status.MouseEnter+=delegate{statusHelp.SetToolTip(status,status.Text);};Disposed+=delegate{statusHelp.Dispose();};
+            status.Click+=delegate{if(log.TextLength>0)ShowReport(L.T("Details"),status.Text+Environment.NewLine+log.Text);};
+            InitializeLibraryFeatures();
             player.Progress+=OnPlaybackProgress;
             player.AudioControlsChanged+=(volume,mute)=>{
                 if(closing || IsDisposed)return;
@@ -78,7 +65,7 @@ namespace LowTube {
                 RefreshDownloadRows();RefreshPlaybackStatus();CheckPreparedTransition();
             };featureTimer.Start();Disposed+=delegate{featureTimer.Dispose();};
         }
-        void Notify(string text){if(closing || notice==null)return;notice.Text=Rules.Redact(text);}
+        void Notify(string text){if(closing || status==null)return;status.Text=Rules.Redact(text);}
         void CancelPlaybackWork(){playRequest++;CancelSelectedPreload();CancelRecovery();queueCancelled=true;if(operation!=null && (playbackStarting || videoSettingsOpen || advancingQueue))operation.Cancel();}
         async void OnPlayerStopped(){
             if(closing || closePending)return;

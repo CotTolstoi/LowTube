@@ -15,7 +15,7 @@ namespace LowTube {
         ListView localPlaylistItems;
         string WatchedPath {get{return Path.Combine(Paths.Data,"watched.json");}}
         string LocalPlaylistsPath {get{return Path.Combine(Paths.Data,"local-playlists.json");}}
-        void InitializeLibraryFeatures(FlowLayoutPanel nav){
+        void InitializeLibraryFeatures(){
             foreach(var p in Json.Load(WatchedPath,new List<WatchedVideo>())??new List<WatchedVideo>())if(p!=null && p.Key.Length==11)watched[p.Key]=p;
             if(watched.Count==0){
                 foreach(var p in resumePoints.Where(x=>x!=null))WatchedRules.Record(watched,"https://youtu.be/"+p.Key,p.Position,p.Duration,false);
@@ -24,8 +24,14 @@ namespace LowTube {
             localPlaylists=LocalPlaylistRules.Clean(Json.Load(LocalPlaylistsPath,new List<LocalPlaylist>()));
             cards.WatchProgress=v=>{WatchedVideo progress;return watched.TryGetValue(ResumeRules.Key(v.Url),out progress)?WatchedRules.Fraction(progress):0;};
             cards.ContextRequested+=(v,point)=>ShowVideoContext(v,cards,point);
+            cards.QuickActionRequested+=async delegate(Video v,VideoGrid.QuickAction action){
+                try{
+                    if(action==VideoGrid.QuickAction.Audio)await Play(true,v);
+                    else if(action==VideoGrid.QuickAction.Queue)EnqueueVideos(new[]{v});
+                    else if(action==VideoGrid.QuickAction.Download)await Download(v);
+                }catch(Exception e){Error(e);}
+            };
             videos.MouseUp+=(sender,e)=>{if(e.Button!=MouseButtons.Right)return;var hit=videos.GetItemAt(e.X,e.Y);if(hit==null)return;videos.SelectedItems.Clear();hit.Selected=true;ShowVideoContext(hit.Tag as Video,videos,e.Location);};
-            var button=NavButton("Local playlists",OpenLocalPlaylists);locked.Remove(button);nav.Controls.Add(button);
         }
         void RecordWatched(double pos,double duration,bool complete=false){
             var change=WatchedRules.Update(watched,mediaUrl,pos,duration,mediaLive,complete);
@@ -40,18 +46,27 @@ namespace LowTube {
             resumePoints.RemoveAll(x=>x.Key==key);
             SaveResume();FlushWatched();cards.Invalidate();
         }
-        void ShowVideoContext(Video video,Control owner,Point point){
-            if(video==null)return;var menu=new ContextMenuStrip();
+        internal ContextMenuStrip BuildVideoContextMenu(Video video){
+            if(video==null)return null;
+            var menu=new ContextMenuStrip();
             Action<string,Action> item=(name,action)=>{var entry=menu.Items.Add(L.T(name));entry.Click+=delegate{try{action();}catch(Exception e){Error(e);}};};
             item("Play video",async delegate{await Play(false,video);});item("Audio only",async delegate{await Play(true,video);});
             item("Copy video URL",delegate{Clipboard.SetText(Rules.YouTubeUrl(video.Url));Notify(L.T("Video URL copied."));});
             item("Open in browser",delegate{Process.Start(new ProcessStartInfo(Rules.YouTubeUrl(video.Url)){UseShellExecute=true});});
             menu.Items.Add(new ToolStripSeparator());
             item("Add to queue",delegate{EnqueueVideos(new[]{video});});
-            if(video.Kind!="playlist" && !ContentFeeds.IsPlaylist(video.Url)){
-                item("Download",async delegate{await Download(video);});item("Add to local playlist",delegate{ChooseLocalPlaylist(video);});
+            if(video.Kind=="playlist" || ContentFeeds.IsPlaylist(video.Url)){
+                item("Browse playlist",async delegate{changingFilters=true;contentType.SelectedIndex=0;changingFilters=false;await Browse(Rules.YouTubeUrl(video.Url),video.Title,currentAccount,0);});
+            }else{
+                item("Download",async delegate{await Download(video);});
+                item("Subscribe locally",async delegate{await Subscribe(video);});
+                item("Add to local playlist",delegate{ChooseLocalPlaylist(video);});
                 item("Clear watched progress",delegate{ClearWatched(video);});
             }
+            return menu;
+        }
+        void ShowVideoContext(Video video,Control owner,Point point){
+            var menu=BuildVideoContextMenu(video);if(menu==null)return;
             menu.Closed+=delegate{BeginInvoke(new Action(menu.Dispose));};menu.Show(owner,point);
         }
         void EnqueueVideos(IEnumerable<Video> source){
