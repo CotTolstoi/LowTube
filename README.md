@@ -1,4 +1,3 @@
-<!-- Refresh the five PNGs in docs/screenshots/ in place before tagging/pushing v1.0.0 if updated captures are needed. -->
 <p align="center">
   <img src="docs/screenshots/banner.png" alt="LowTube — Native Windows x64 YouTube Client" width="100%">
 </p>
@@ -22,12 +21,12 @@
 ## Interface Overview
 
 <p align="center">
-  <img src="docs/screenshots/main-dark.png" alt="LowTube Dark Theme — Cards View" width="100%">
+  <img src="docs/screenshots/main-dark.jpg" alt="LowTube Dark Theme — Cards View" width="100%">
 </p>
 
 | Light Theme (List View) | Native `mpv` Playback + Custom OSC | Hardware & Performance Controls |
 |---|---|---|
-| ![LowTube Light Theme List View](docs/screenshots/main-light.png) | ![LowTube mpv Playback Window](docs/screenshots/player-mpv.png) | ![LowTube Video & Hardware Settings](docs/screenshots/settings-hardware.png) |
+| ![LowTube Light Theme List View](docs/screenshots/main-light.jpg) | ![LowTube mpv Playback Window](docs/screenshots/player-mpv.jpg) | ![LowTube Video & Hardware Settings](docs/screenshots/settings-hardware.png) |
 | High-contrast Light theme (`>= 4.5:1` WCAG button/text contrast), grouped 4-section sidebar (`YouTube`, `Local`, `Library`, `App`), and dense table or card browsing. | Reused `mpv` window over JSON named-pipe IPC with custom flat-ASS YouTube-style OSC (`player/lowtube_osc.lua`), click-to-pause, and `480x270` window-shrink protection. | Per-session resolution cap (`144p`–`2160p`), `H.264 only`, `<=30 FPS` policy, hardware decoder (`dxva2` / `d3d11va` / `nvdec`), renderer (`d3d11` / `opengl`), and buffer tuning. |
 
 ---
