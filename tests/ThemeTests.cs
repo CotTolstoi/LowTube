@@ -387,10 +387,15 @@ static class ThemeTests {
                 var quick = grid.QuickActionBounds(0);
                 var badge = grid.DurationBadgeBounds(0);
                 var avatarRect = grid.AvatarBounds(0);
+                var titleRect = grid.TitleBounds(0);
                 var chRect = grid.ChannelNameBounds(0);
                 Require(!badge.IsEmpty, "duration badge bounds must exist on normal video card");
+                Require(!titleRect.IsEmpty && titleRect.Height >= font.Height * 2 && titleRect.Height < font.Height * 3,
+                    "title bounds must fit 2 full lines cleanly (<3 lines) at " + fontPt + "pt");
                 Require(!avatarRect.IsEmpty && !chRect.IsEmpty && !avatarRect.IntersectsWith(chRect),
                     "channel avatar and name bounds must exist and not overlap at " + fontPt + "pt");
+                Require(!titleRect.IntersectsWith(avatarRect) && !titleRect.IntersectsWith(chRect),
+                    "title bounds must not overlap channel avatar or channel name at " + fontPt + "pt");
                 Require(avatarRect.Top > badge.Bottom && chRect.Top > badge.Bottom && !avatarRect.IntersectsWith(badge) && !chRect.IntersectsWith(badge),
                     "channel avatar/name must sit cleanly below thumbnail & duration badge at " + fontPt + "pt");
 
@@ -414,9 +419,13 @@ static class ThemeTests {
                 Require(grid.HitTestChannel(avCenter, out chanCard) && chanCard == 0, "HitTestChannel hits avatar at " + fontPt + "pt");
                 Require(grid.HitTestChannel(chCenter, out chanCard) && chanCard == 0, "HitTestChannel hits channel name at " + fontPt + "pt");
 
-                var noChAvatar = grid.AvatarBounds(2);
-                var noChCenter = new Point(noChAvatar.X + noChAvatar.Width / 2, noChAvatar.Y + noChAvatar.Height / 2);
-                Require(!grid.HitTestChannel(noChCenter, out chanCard), "HitTestChannel returns false when video has no channel target");
+                var noChTitle = grid.TitleBounds(2);
+                Require(grid.AvatarBounds(2).IsEmpty && grid.ChannelNameBounds(2).IsEmpty,
+                    "channel-page cards without channel metadata omit avatar and channel name bounds at " + fontPt + "pt");
+                Require(!noChTitle.IsEmpty && noChTitle.Width > titleRect.Width,
+                    "channel-page card title expands to full card width when avatar is hidden at " + fontPt + "pt");
+                Require(!grid.HitTestChannel(new Point(noChTitle.X + 8, noChTitle.Y + 8), out chanCard),
+                    "HitTestChannel returns false when video has no channel target");
 
                 int activatedCount = 0;
                 Video requestedChannelVideo = null;
