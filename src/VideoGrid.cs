@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -10,6 +11,164 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 namespace LowTube {
+    public sealed class ChannelAvatarCache : IDisposable {
+        sealed class Entry {
+            public string Key;
+            public Bitmap Bitmap;
+        }
+        static readonly Color[] Palette = {
+            Color.FromArgb(198, 40, 40),
+            Color.FromArgb(173, 20, 87),
+            Color.FromArgb(106, 27, 154),
+            Color.FromArgb(69, 39, 160),
+            Color.FromArgb(40, 53, 147),
+            Color.FromArgb(21, 101, 192),
+            Color.FromArgb(0, 105, 92),
+            Color.FromArgb(46, 125, 50),
+            Color.FromArgb(191, 54, 12),
+            Color.FromArgb(78, 52, 46)
+        };
+        readonly int capacity;
+        readonly Dictionary<string, LinkedListNode<Entry>> map = new Dictionary<string, LinkedListNode<Entry>>(StringComparer.Ordinal);
+        readonly LinkedList<Entry> order = new LinkedList<Entry>();
+        bool disposed;
+
+        public ChannelAvatarCache(int capacity = 128) {
+            this.capacity = Math.Max(1, capacity);
+        }
+
+        public int Count { get { return map.Count; } }
+
+        public Bitmap Get(string key) {
+            if (disposed || String.IsNullOrEmpty(key)) return null;
+            LinkedListNode<Entry> node;
+            if (!map.TryGetValue(key, out node)) return null;
+            order.Remove(node);
+            order.AddLast(node);
+            return node.Value.Bitmap;
+        }
+
+        public void Put(string key, Bitmap bitmap) {
+            if (disposed) {
+                if (bitmap != null) bitmap.Dispose();
+                return;
+            }
+            if (String.IsNullOrEmpty(key) || bitmap == null) {
+                if (bitmap != null) bitmap.Dispose();
+                return;
+            }
+            LinkedListNode<Entry> existing;
+            if (map.TryGetValue(key, out existing)) {
+                order.Remove(existing);
+                if (!Object.ReferenceEquals(existing.Value.Bitmap, bitmap) && existing.Value.Bitmap != null)
+                    existing.Value.Bitmap.Dispose();
+                existing.Value.Bitmap = bitmap;
+                order.AddLast(existing);
+                return;
+            }
+            while (map.Count >= capacity && order.First != null) {
+                var oldest = order.First;
+                order.RemoveFirst();
+                map.Remove(oldest.Value.Key);
+                if (oldest.Value.Bitmap != null) oldest.Value.Bitmap.Dispose();
+            }
+            var node = new LinkedListNode<Entry>(new Entry { Key = key, Bitmap = bitmap });
+            map.Add(key, node);
+            order.AddLast(node);
+        }
+
+        public void Clear() {
+            foreach (var entry in order) {
+                if (entry.Bitmap != null) entry.Bitmap.Dispose();
+            }
+            order.Clear();
+            map.Clear();
+        }
+
+        public void Dispose() {
+            if (disposed) return;
+            disposed = true;
+            Clear();
+        }
+
+        public static Color MonogramColor(string channelName) {
+            string name = (channelName ?? "").Trim();
+            uint hash = 2166136261u;
+            for (int i = 0; i < name.Length; i++) {
+                hash ^= Char.ToUpperInvariant(name[i]);
+                hash *= 16777619u;
+            }
+            return Palette[(int)(hash % (uint)Palette.Length)];
+        }
+
+        public static string MonogramInitial(string channelName) {
+            string name = (channelName ?? "").Trim();
+            for (int i = 0; i < name.Length; i++) {
+                char c = name[i];
+                if (Char.IsLetterOrDigit(c)) return Char.ToUpperInvariant(c).ToString();
+            }
+            return "?";
+        }
+
+        public static Bitmap CreateCircularBitmap(Image source, int size) {
+            if (source == null || size <= 0) return null;
+            var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+            try {
+                using (var g = Graphics.FromImage(bmp)) {
+                    g.Clear(Color.Transparent);
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    int crop = Math.Max(1, Math.Min(source.Width, source.Height));
+                    int sx = Math.Max(0, (source.Width - crop) / 2);
+                    int sy = Math.Max(0, (source.Height - crop) / 2);
+                    using (var path = new GraphicsPath()) {
+                        path.AddEllipse(0f, 0f, size - 1f, size - 1f);
+                        g.SetClip(path);
+                        g.DrawImage(source, new Rectangle(0, 0, size, size), sx, sy, crop, crop, GraphicsUnit.Pixel);
+                    }
+                }
+                return bmp;
+            } catch {
+                bmp.Dispose();
+                throw;
+            }
+        }
+
+        public static void DrawMonogram(Graphics g, Rectangle bounds, string channelName, Font baseFont) {
+            if (g == null || bounds.Width <= 0 || bounds.Height <= 0) return;
+            var prevMode = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            try {
+                using (var brush = new SolidBrush(MonogramColor(channelName)))
+                    g.FillEllipse(brush, bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1);
+                string initial = MonogramInitial(channelName);
+                float px = Math.Max(9f, bounds.Height * 0.45f);
+                FontFamily family = baseFont != null ? baseFont.FontFamily : SystemFonts.DefaultFont.FontFamily;
+                using (var letterFont = new Font(family, px, FontStyle.Bold, GraphicsUnit.Pixel))
+                    TextRenderer.DrawText(g, initial, letterFont, bounds, Color.White,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+            } finally {
+                g.SmoothingMode = prevMode;
+            }
+        }
+
+        public static Bitmap CreateMonogramBitmap(string channelName, int size) {
+            if (size <= 0) return null;
+            var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+            try {
+                using (var g = Graphics.FromImage(bmp)) {
+                    g.Clear(Color.Transparent);
+                    DrawMonogram(g, new Rectangle(0, 0, size, size), channelName, null);
+                }
+                return bmp;
+            } catch {
+                bmp.Dispose();
+                throw;
+            }
+        }
+    }
+
     // One painted surface instead of hundreds of child controls. Only visible thumbnails load.
     public sealed class VideoGrid : ScrollableControl {
         List<Video> items=new List<Video>();
@@ -18,16 +177,21 @@ namespace LowTube {
         HashSet<string> pending=new HashSet<string>();
         readonly HashSet<string> failed=new HashSet<string>();
         readonly SemaphoreSlim slots=new SemaphoreSlim(2);
+        readonly ChannelAvatarCache avatarCache=new ChannelAvatarCache(128);
+        HashSet<string> avatarPending=new HashSet<string>();
+        readonly HashSet<string> avatarFailed=new HashSet<string>();
+        readonly SemaphoreSlim avatarSlots=new SemaphoreSlim(4);
         CancellationTokenSource pageRequests=new CancellationTokenSource();
-        int selected=-1, columns=1, cellWidth=280, cellHeight=235;
+        int selected=-1, columns=1, cellWidth=280, cellHeight=235, cachedAvatarSize;
         int hoverCard=-1, hoverAction=-1;
-        bool suppressDoubleClick, disposed;
+        bool hoverChannel, suppressDoubleClick, disposed;
         readonly ToolTip actionTip=new ToolTip{InitialDelay=250,ReshowDelay=120,ShowAlways=false};
         public enum QuickAction { Audio=0, Queue=1, Download=2 }
         public event Action Activated;
         public event Action SelectionChanged;
         public event Action<Video,Point> ContextRequested;
         public event Action<Video,QuickAction> QuickActionRequested;
+        public event Action<Video> ChannelRequested;
         public Func<Video,double> WatchProgress;
         public Video Selected {get{return selected>=0 && selected<items.Count?items[selected]:null;}}
         public Bitmap TryCloneThumbnail(string id,Size size){
@@ -51,13 +215,14 @@ namespace LowTube {
         public void SetVideos(IEnumerable<Video> source){
             CancelPageRequests();
             ClearHoverState(false);
-            items=source.Where(v=>v!=null).ToList();selected=-1;failed.Clear();
+            items=source.Where(v=>v!=null).ToList();selected=-1;failed.Clear();avatarFailed.Clear();
             AutoScrollPosition=Point.Empty;Arrange();
         }
         void CancelPageRequests(){
             pageRequests.Cancel();pageRequests.Dispose();
             pageRequests=new CancellationTokenSource();
             pending=new HashSet<string>();
+            avatarPending=new HashSet<string>();
         }
         protected override void OnVisibleChanged(EventArgs e){
             base.OnVisibleChanged(e);
@@ -69,15 +234,65 @@ namespace LowTube {
             selected=index;
             if(SelectionChanged!=null)SelectionChanged();
         }
+        int AvatarSize(){return Math.Max(28,Math.Min(42,Font.Height*2));}
+        void CardFooterMetrics(out int avatarSize,out int titleH,out int chH,out int dateH){
+            int lineH=Math.Max(13,Font.Height);
+            avatarSize=AvatarSize();
+            titleH=Math.Max(34,lineH*2+6);
+            chH=Math.Max(15,lineH+2);
+            dateH=Math.Max(14,lineH+2);
+        }
         void Arrange(){
+            int avatarSize,titleH,chH,dateH;
+            CardFooterMetrics(out avatarSize,out titleH,out chH,out dateH);
             int width=Math.Max(230,ClientSize.Width-SystemInformation.VerticalScrollBarWidth-12);
-            columns=Math.Max(1,width/260);cellWidth=width/columns;cellHeight=(cellWidth-20)*9/16+91;
+            columns=Math.Max(1,width/260);cellWidth=width/columns;
+            int footerH=Math.Max(92,6+titleH+2+chH+dateH+18);
+            cellHeight=(cellWidth-20)*9/16+footerH;
             AutoScrollMinSize=new Size(0,((items.Count+columns-1)/columns)*cellHeight+12);Invalidate();
+        }
+        protected override void OnFontChanged(EventArgs e){
+            base.OnFontChanged(e);
+            int nextSize=AvatarSize();
+            if(nextSize!=cachedAvatarSize){cachedAvatarSize=nextSize;avatarCache.Clear();}
+            Arrange();
         }
         protected override void OnResize(EventArgs e){base.OnResize(e);Arrange();}
         protected override void OnScroll(ScrollEventArgs e){base.OnScroll(e);ClearHoverState(false);Invalidate();}
         Rectangle Card(int i){return new Rectangle(8+(i%columns)*cellWidth,8+(i/columns)*cellHeight+AutoScrollPosition.Y,cellWidth-16,cellHeight-12);}
         static bool IsPlaylist(Video video){return video!=null && (video.Kind=="playlist" || ContentFeeds.IsPlaylist(video.Url));}
+        public Rectangle AvatarBounds(int i){
+            if(i<0 || i>=items.Count)return Rectangle.Empty;
+            Rectangle card=Card(i);var picture=new Rectangle(card.X,card.Y,card.Width,card.Width*9/16);
+            int avatarSize=AvatarSize();
+            return new Rectangle(card.X,picture.Bottom+8,avatarSize,avatarSize);
+        }
+        public Rectangle ChannelNameBounds(int i){
+            if(i<0 || i>=items.Count)return Rectangle.Empty;
+            var video=items[i];
+            string chText=video==null?"":(video.Channel??"").Trim();
+            if(chText.Length==0)return Rectangle.Empty;
+            Rectangle card=Card(i);var picture=new Rectangle(card.X,card.Y,card.Width,card.Width*9/16);
+            int avatarSize,titleH,chH,dateH;
+            CardFooterMetrics(out avatarSize,out titleH,out chH,out dateH);
+            int textX=card.X+avatarSize+8,textW=Math.Max(20,card.Width-avatarSize-8);
+            int channelY=picture.Bottom+6+titleH+2;
+            var sz=TextRenderer.MeasureText(chText,Font,new Size(textW,chH),TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPadding);
+            int w=Math.Max(8,Math.Min(textW,sz.Width+2));
+            return new Rectangle(textX,channelY,w,chH);
+        }
+        public bool HitTestChannel(Point location,out int cardIndex){
+            cardIndex=-1;
+            for(int i=0;i<items.Count;i++){
+                if(!Card(i).Contains(location))continue;
+                if(MainForm.ChannelTargetFor(items[i]).Length==0)return false;
+                if(AvatarBounds(i).Contains(location)){cardIndex=i;return true;}
+                var chRect=ChannelNameBounds(i);
+                if(!chRect.IsEmpty && chRect.Contains(location)){cardIndex=i;return true;}
+                return false;
+            }
+            return false;
+        }
         public Rectangle DurationBadgeBounds(int i){
             if(i<0 || i>=items.Count)return Rectangle.Empty;
             Rectangle card=Card(i);var picture=new Rectangle(card.X,card.Y,card.Width,card.Width*9/16);
@@ -123,7 +338,7 @@ namespace LowTube {
         }
         void ClearHoverState(bool invalidatePrevious){
             int oldCard=hoverCard;
-            hoverCard=-1;hoverAction=-1;
+            hoverCard=-1;hoverAction=-1;hoverChannel=false;
             Cursor=Cursors.Default;
             if(!disposed)actionTip.SetToolTip(this,"");
             if(invalidatePrevious && oldCard>=0 && oldCard<items.Count)Invalidate(Card(oldCard));
@@ -193,10 +408,40 @@ namespace LowTube {
                 }
                 double progress=WatchProgress==null?0:WatchProgress(video);
                 if(progress>0){var bar=new Rectangle(picture.X,picture.Bottom-4,picture.Width,4);e.Graphics.FillRectangle(Brushes.DimGray,bar);bar.Width=(int)Math.Round(bar.Width*Math.Min(1,progress));e.Graphics.FillRectangle(Brushes.Red,bar);}
-                var title=new Rectangle(card.X,picture.Bottom+7,card.Width,37);
+                int avatarSize,titleH,chH,dateH;
+                CardFooterMetrics(out avatarSize,out titleH,out chH,out dateH);
+                var avatarRect=new Rectangle(card.X,picture.Bottom+8,avatarSize,avatarSize);
+                bool hasChannelTarget=MainForm.ChannelTargetFor(video).Length>0;
+                bool hotChannel=i==hoverCard && hoverChannel && hasChannelTarget;
+                Bitmap avatar=String.IsNullOrEmpty(video.ChannelAvatarUrl)?null:avatarCache.Get(video.ChannelAvatarUrl);
+                if(avatar!=null)e.Graphics.DrawImage(avatar,avatarRect);
+                else{
+                    ChannelAvatarCache.DrawMonogram(e.Graphics,avatarRect,video.Channel,Font);
+                    if(!String.IsNullOrEmpty(video.ChannelAvatarUrl))QueueAvatar(video.ChannelAvatarUrl,avatarSize);
+                }
+                if(hotChannel){
+                    var prevSmooth=e.Graphics.SmoothingMode;e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+                    try{using(var ring=new Pen(Theme.Text,1.5f))e.Graphics.DrawEllipse(ring,avatarRect.X,avatarRect.Y,avatarRect.Width-1,avatarRect.Height-1);}
+                    finally{e.Graphics.SmoothingMode=prevSmooth;}
+                }
+                int textX=card.X+avatarSize+8,textW=Math.Max(20,card.Width-avatarSize-8);
+                var title=new Rectangle(textX,picture.Bottom+6,textW,titleH);
                 TextRenderer.DrawText(e.Graphics,video.Title,Font,title,Theme.Text,TextFormatFlags.WordBreak|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
-                var meta=new Rectangle(card.X,picture.Bottom+46,card.Width,30);
-                TextRenderer.DrawText(e.Graphics,video.Channel+(String.IsNullOrEmpty(video.Date)?"":" · "+video.Date),Font,meta,Color.Gray,TextFormatFlags.WordBreak|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+                int channelY=title.Bottom+2;
+                var chRect=new Rectangle(textX,channelY,textW,chH);
+                string chName=(video.Channel??"").Trim();
+                if(chName.Length>0){
+                    if(hotChannel){
+                        using(var underFont=new Font(Font,FontStyle.Underline))
+                            TextRenderer.DrawText(e.Graphics,chName,underFont,chRect,Theme.Text,TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
+                    }else{
+                        TextRenderer.DrawText(e.Graphics,chName,Font,chRect,Theme.DisabledButtonText,TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
+                    }
+                }
+                if(!String.IsNullOrEmpty(video.Date)){
+                    var dateRect=new Rectangle(textX,channelY+chH,textW,dateH);
+                    TextRenderer.DrawText(e.Graphics,video.Date,Font,dateRect,Theme.DisabledButtonText,TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
+                }
                 if(i==hoverCard)PaintQuickActions(e.Graphics,i);
                 if(i==selected)using(var pen=new Pen(Color.FromArgb(220,30,40),2)){var outline=card;outline.Inflate(3,3);e.Graphics.DrawRectangle(pen,outline);}
             }
@@ -240,14 +485,54 @@ namespace LowTube {
                 data.Position=0;using(var original=Image.FromStream(data)){if(original.Width>1920 || original.Height>1080)return null;return new Bitmap(original,new Size(320,180));}
             }
         }
+        async void QueueAvatar(string url,int size){
+            if(disposed || String.IsNullOrEmpty(url) || avatarFailed.Contains(url) || avatarCache.Get(url)!=null)return;
+            Uri uri;
+            if(!Uri.TryCreate(url,UriKind.Absolute,out uri) || !uri.Scheme.Equals("https",StringComparison.OrdinalIgnoreCase) || !String.IsNullOrEmpty(uri.UserInfo))return;
+            if(!avatarPending.Add(url))return;
+            var requests=avatarPending;var ct=pageRequests.Token;Bitmap avatar=null;
+            try{
+                await avatarSlots.WaitAsync(ct);
+                try{
+                    ct.ThrowIfCancellationRequested();
+                    int first,end;CardRange(ClientRectangle,out first,out end);
+                    if(!items.Skip(first).Take(end-first).Any(v=>v.ChannelAvatarUrl==url))return;
+                    avatar=await Task.Run(()=>FetchAvatar(url,size,ct),ct);
+                }finally{avatarSlots.Release();}
+                if(disposed || ct.IsCancellationRequested || size!=AvatarSize()){
+                    if(avatar!=null){avatar.Dispose();avatar=null;}
+                    return;
+                }
+                if(avatar==null){avatarFailed.Add(url);return;}
+                avatarCache.Put(url,avatar);avatar=null;
+                int start,stop;CardRange(ClientRectangle,out start,out stop);
+                for(int i=start;i<stop;i++)if(items[i].ChannelAvatarUrl==url)Invalidate(Card(i));
+            }catch(Exception){
+                if(!disposed && !ct.IsCancellationRequested)avatarFailed.Add(url);
+            }finally{
+                requests.Remove(url);
+                if(avatar!=null)avatar.Dispose();
+            }
+        }
+        static Bitmap FetchAvatar(string url,int size,CancellationToken ct){
+            var req=(HttpWebRequest)WebRequest.Create(url);req.Timeout=8000;req.ReadWriteTimeout=8000;req.AllowAutoRedirect=false;
+            using(ct.Register(req.Abort))using(var response=(HttpWebResponse)req.GetResponse())using(var input=response.GetResponseStream())using(var data=new MemoryStream()){
+                byte[] b=new byte[8192];int n;while((n=input.Read(b,0,b.Length))>0){ct.ThrowIfCancellationRequested();if(data.Length+n>256*1024)return null;data.Write(b,0,n);}
+                data.Position=0;using(var original=Image.FromStream(data)){if(original.Width>1024 || original.Height>1024)return null;return ChannelAvatarCache.CreateCircularBitmap(original,size);}
+            }
+        }
         protected override void OnMouseMove(MouseEventArgs e){
             base.OnMouseMove(e);
             int nextCard,nextAction=HitTestQuickAction(e.Location,out nextCard);
-            if(nextCard==hoverCard && nextAction==hoverAction)return;
+            int chanCard=-1;
+            bool nextChannel=nextAction<0 && HitTestChannel(e.Location,out chanCard);
+            if(nextChannel)nextCard=chanCard;
+            if(nextCard==hoverCard && nextAction==hoverAction && nextChannel==hoverChannel)return;
             int oldCard=hoverCard;
-            hoverCard=nextCard;hoverAction=nextAction;
-            Cursor=hoverAction>=0?Cursors.Hand:Cursors.Default;
-            actionTip.SetToolTip(this,hoverAction>=0?QuickActionTip((QuickAction)hoverAction):"");
+            hoverCard=nextCard;hoverAction=nextAction;hoverChannel=nextChannel;
+            Cursor=(hoverAction>=0 || hoverChannel)?Cursors.Hand:Cursors.Default;
+            string tip=hoverAction>=0?QuickActionTip((QuickAction)hoverAction):(hoverChannel?L.T("Open channel"):"");
+            actionTip.SetToolTip(this,tip);
             if(oldCard>=0 && oldCard<items.Count && oldCard!=hoverCard)Invalidate(Card(oldCard));
             if(hoverCard>=0 && hoverCard<items.Count)Invalidate(Card(hoverCard));
         }
@@ -262,6 +547,13 @@ namespace LowTube {
                 if(QuickActionRequested!=null)QuickActionRequested(items[hitCard],(QuickAction)action);
                 return;
             }
+            int chanCard=-1;
+            if(e.Button==MouseButtons.Left && HitTestChannel(e.Location,out chanCard)){
+                suppressDoubleClick=true;
+                ChangeSelection(chanCard);Invalidate();
+                if(ChannelRequested!=null)ChannelRequested(items[chanCard]);
+                return;
+            }
             suppressDoubleClick=false;
             int hit=-1;for(int i=0;i<items.Count;i++)if(Card(i).Contains(e.Location)){hit=i;break;}
             ChangeSelection(hit);Invalidate();base.OnMouseDown(e);
@@ -271,7 +563,7 @@ namespace LowTube {
         protected override void OnMouseDoubleClick(MouseEventArgs e){
             base.OnMouseDoubleClick(e);
             int dummy;
-            if(suppressDoubleClick || HitTestQuickAction(e.Location,out dummy)>=0){suppressDoubleClick=false;return;}
+            if(suppressDoubleClick || HitTestQuickAction(e.Location,out dummy)>=0 || HitTestChannel(e.Location,out dummy)){suppressDoubleClick=false;return;}
             if(e.Button==MouseButtons.Left && Selected!=null && Activated!=null)Activated();
         }
         protected override bool IsInputKey(Keys key){return key==Keys.Left || key==Keys.Right || key==Keys.Up || key==Keys.Down || key==Keys.Enter || base.IsInputKey(key);}
@@ -287,6 +579,7 @@ namespace LowTube {
             if(disposing && !disposed){
                 disposed=true;pageRequests.Cancel();pageRequests.Dispose();
                 actionTip.Dispose();
+                avatarCache.Dispose();avatarSlots.Dispose();slots.Dispose();
                 foreach(var img in images.Values)img.Dispose();
                 images.Clear();order.Clear();
             }

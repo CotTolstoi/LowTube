@@ -554,6 +554,18 @@ namespace LowTube {
         async Task Search() {
             try{await Browse(ContentFeeds.SearchTarget(search.Text,ContentKind),L.T("Search results"),false,0);}catch(Exception e){Error(e);}
         }
+        public static string ChannelTargetFor(Video video){
+            if(video==null)return "";
+            if(LocalFeeds.ValidChannelId(video.ChannelId))return ContentFeeds.ChannelTarget(video.ChannelId,"all");
+            return InnerTubeJson.NormalizeChannelUrl(video.ChannelUrl);
+        }
+        async Task OpenChannel(Video video){
+            string target=ChannelTargetFor(video);
+            if(target.Length==0)return;
+            string label=String.IsNullOrWhiteSpace(video.Channel)?L.T("Channel"):video.Channel.Trim();
+            changingFilters=true;contentType.SelectedIndex=0;changingFilters=false;
+            await Browse(target,label,false,0);
+        }
         async Task Browse(string target,string label,bool account,int nextPage) {
             if(target==":ytrec"){await RecommendationView(true,nextPage);return;}
             await Work(L.T("Loading list…"),async delegate(CancellationToken ct) {

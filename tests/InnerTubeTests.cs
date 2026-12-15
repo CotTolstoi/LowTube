@@ -164,6 +164,45 @@ public static class InnerTubeTests {
         rows=await client.Browse("ytsearch100:hello",0,2,false,CancellationToken.None,null);Check(rows.Count==2,"cancellation releases the catalogue operation gate");
         InnerTubeClient.ConfigureHttpDefaults();
         Check(!System.Net.ServicePointManager.Expect100Continue && !System.Net.ServicePointManager.UseNagleAlgorithm && System.Net.ServicePointManager.DefaultConnectionLimit>=8,"HTTP defaults disable Expect100Continue/Nagle and lift 2-connection cap");
+
+        var avatarVideo=Video();
+        var vr=InnerTubeJson.Map(InnerTubeJson.At(avatarVideo,"videoRenderer"));
+        vr["ownerText"]=Obj("runs",new[]{Obj("text","Channel","navigationEndpoint",Obj("browseEndpoint",Obj("browseId",Channel,"canonicalBaseUrl","/@fixtureChannel")))});
+        vr["channelThumbnailSupportedRenderers"]=Obj("channelThumbnailWithLinkRenderer",Obj("thumbnail",Obj("thumbnails",new[]{
+            Obj("url","http://yt3.ggpht.com/insecure.jpg","width",68,"height",68),
+            Obj("url","https://yt3.ggpht.com/banner.jpg","width",800,"height",200),
+            Obj("url","https://yt3.ggpht.com/small36.jpg","width",36,"height",36),
+            Obj("url","https://yt3.ggpht.com/crisp68.jpg","width",68,"height",68),
+            Obj("url","https://yt3.ggpht.com/large176.jpg","width",176,"height",176)
+        })));
+        page=InnerTubeJson.Parse(Json.Object(Search(avatarVideo)));
+        Check(page.Items[0].ChannelAvatarUrl=="https://yt3.ggpht.com/crisp68.jpg" && page.Items[0].ChannelUrl=="https://www.youtube.com/@fixtureChannel","videoRenderer selects smallest crisp >=48px square HTTPS avatar and normalizes canonicalBaseUrl");
+
+        var decoratedAvatar=Obj("decoratedAvatarViewModel",Obj(
+            "avatar",Obj("avatarViewModel",Obj("image",Obj("sources",new[]{
+                Obj("url","//yt3.ggpht.com/proto68.jpg","width",68,"height",68),
+                Obj("url","https://yt3.ggpht.com/proto176.jpg","width",176,"height",176)
+            }))),
+            "rendererContext",Obj("commandContext",Obj("onTap",Obj("innertubeCommand",Obj("browseEndpoint",Obj("browseId",Channel,"canonicalBaseUrl","/@modern")))))));
+        var lockupMd=Obj("lockupMetadataViewModel",Obj(
+            "title",Obj("content","Modern title"),
+            "image",decoratedAvatar,
+            "metadata",Obj("contentMetadataViewModel",Obj("metadataRows",new[]{Obj("metadataParts",new[]{Obj("text",Obj("content","Modern channel"))})}))));
+        var lockupAvatar=Obj("lockupViewModel",Obj(
+            "contentId",Id,
+            "contentType","LOCKUP_CONTENT_TYPE_VIDEO",
+            "metadata",lockupMd,
+            "contentImage",Obj("thumbnailViewModel",Obj("overlays",new[]{Obj("thumbnailBadgeViewModel",Obj("text","05:00"))}))));
+        page=InnerTubeJson.Parse(Json.Object(Initial(lockupAvatar)));
+        Check(page.Items[0].ChannelAvatarUrl=="https://yt3.ggpht.com/proto68.jpg" && page.Items[0].ChannelId==Channel && page.Items[0].ChannelUrl=="https://www.youtube.com/@modern","lockupViewModel extracts decoratedAvatarViewModel avatar and browseEndpoint");
+
+        var noDimAvatar=InnerTubeJson.PickAvatarUrl(new[]{Obj("url","https://yt3.ggpht.com/nodim.jpg")});
+        Check(noDimAvatar=="https://yt3.ggpht.com/nodim.jpg","PickAvatarUrl accepts HTTPS URL when width/height are omitted");
+        Check(InnerTubeJson.PickAvatarUrl(null)=="","missing avatar returns empty string gracefully");
+
+        Check(MainForm.ChannelTargetFor(new LowTube.Video{ChannelId=Channel,ChannelUrl="/@ignored"})=="https://www.youtube.com/channel/"+Channel+"/videos","ChannelTargetFor prefers valid UC channel ID");
+        Check(MainForm.ChannelTargetFor(new LowTube.Video{ChannelUrl="/@HandleName"})=="https://www.youtube.com/@HandleName","ChannelTargetFor normalizes relative /@handle URL");
+        Check(MainForm.ChannelTargetFor(new LowTube.Video{ChannelUrl="https://evil.example/@handle"})=="" && MainForm.ChannelTargetFor(new LowTube.Video{ChannelUrl="http://www.youtube.com/@handle"})=="","ChannelTargetFor rejects non-YouTube and non-HTTPS channel URLs");
     }
     static async Task Public(){
         // Explicit opt-in. Public YouTube only; never load user settings or sessions.

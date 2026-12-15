@@ -196,7 +196,7 @@ namespace LowTube {
             return root;
         }
         void RequireAccount(){if(!loggedIn)throw new InnerTubeException(InnerTubeFailure.Session,L.T("YouTube did not accept the session. Import a fresh signed-in session in Account."));}
-        static Video CopyVideo(Video v){return new Video{Id=v.Id,Title=v.Title,Channel=v.Channel,ChannelId=v.ChannelId,Published=v.Published,Kind=v.Kind,LiveStatus=v.LiveStatus,Url=v.Url,Duration=v.Duration,Date=v.Date};}
+        static Video CopyVideo(Video v){return new Video{Id=v.Id,Title=v.Title,Channel=v.Channel,ChannelId=v.ChannelId,ChannelUrl=v.ChannelUrl,ChannelAvatarUrl=v.ChannelAvatarUrl,Published=v.Published,Kind=v.Kind,LiveStatus=v.LiveStatus,Url=v.Url,Duration=v.Duration,Date=v.Date};}
         public async Task<List<Video>> Browse(string target,int page,int size,bool account,CancellationToken ct,Action<string> progress,bool fresh=false){
             return (await BrowsePage(target,page,size,account,ct,progress,fresh)).Items;
         }

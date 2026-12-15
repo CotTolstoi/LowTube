@@ -31,6 +31,7 @@ namespace LowTube {
                     else if(action==VideoGrid.QuickAction.Download)await Download(v);
                 }catch(Exception e){Error(e);}
             };
+            cards.ChannelRequested+=async delegate(Video v){try{await OpenChannel(v);}catch(Exception e){Error(e);}};
             videos.MouseUp+=(sender,e)=>{if(e.Button!=MouseButtons.Right)return;var hit=videos.GetItemAt(e.X,e.Y);if(hit==null)return;videos.SelectedItems.Clear();hit.Selected=true;ShowVideoContext(hit.Tag as Video,videos,e.Location);};
         }
         void RecordWatched(double pos,double duration,bool complete=false){
@@ -55,6 +56,7 @@ namespace LowTube {
             item("Open in browser",delegate{Process.Start(new ProcessStartInfo(Rules.YouTubeUrl(video.Url)){UseShellExecute=true});});
             menu.Items.Add(new ToolStripSeparator());
             item("Add to queue",delegate{EnqueueVideos(new[]{video});});
+            if(ChannelTargetFor(video).Length>0)item("Open channel",async delegate{await OpenChannel(video);});
             if(video.Kind=="playlist" || ContentFeeds.IsPlaylist(video.Url)){
                 item("Browse playlist",async delegate{changingFilters=true;contentType.SelectedIndex=0;changingFilters=false;await Browse(Rules.YouTubeUrl(video.Url),video.Title,currentAccount,0);});
             }else{

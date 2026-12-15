@@ -344,23 +344,61 @@ static class ThemeTests {
         Console.WriteLine("PASS: ico directory (16,24,32,48,256), embedded resources, Win32 icon, theme tinting, idempotent Ui.Attach");
     }
 
+    static void VerifyAvatarCacheAndMonogram() {
+        Bitmap b1 = new Bitmap(16, 16);
+        Bitmap b2 = new Bitmap(16, 16);
+        Bitmap b3 = new Bitmap(16, 16);
+        using (var cache = new ChannelAvatarCache(2)) {
+            cache.Put("u1", b1);
+            cache.Put("u2", b2);
+            Require(Object.ReferenceEquals(cache.Get("u1"), b1), "MRU Get returns b1 and promotes u1");
+            cache.Put("u3", b3);
+            Require(cache.Count == 2 && cache.Get("u2") == null && Object.ReferenceEquals(cache.Get("u1"), b1),
+                "LRU eviction must evict least-recently-used u2 while keeping promoted u1");
+            bool disposedEvicted = false;
+            try { int unused = b2.Width; } catch (ArgumentException) { disposedEvicted = true; }
+            Require(disposedEvicted, "LRU eviction must dispose evicted Bitmap deterministically");
+        }
+        bool disposedOnDispose = false;
+        try { int unused = b1.Width; } catch (ArgumentException) { disposedOnDispose = true; }
+        Require(disposedOnDispose, "ChannelAvatarCache.Dispose must dispose retained Bitmaps");
+
+        using (var m1 = ChannelAvatarCache.CreateMonogramBitmap("Alpha Channel", 32))
+        using (var m2 = ChannelAvatarCache.CreateMonogramBitmap("Alpha Channel", 32)) {
+            Require(m1 != null && m1.Width == 32 && m1.Height == 32, "monogram dimensions");
+            Require(m1.GetPixel(0, 0).A == 0, "monogram corners remain transparent");
+            Require(m1.GetPixel(16, 16).ToArgb() == m2.GetPixel(16, 16).ToArgb(), "monogram fill color is deterministic");
+        }
+        Console.WriteLine("PASS: ChannelAvatarCache bounded LRU eviction + Dispose + deterministic monogram fallback");
+    }
+
     static void VerifyCardsAndContextMenu() {
         L.Set("en");
-        var normalVideo = new Video { Id = "dQw4w9WgXcQ", Title = "Normal Test Video", Channel = "Test Channel", Duration = "04:15", Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ" };
-        var playlistVideo = new Video { Id = "PL1234567890", Title = "Playlist Entry", Channel = "Playlist Channel", Kind = "playlist", Url = "https://www.youtube.com/playlist?list=PL1234567890" };
+        var normalVideo = new Video { Id = "dQw4w9WgXcQ", Title = "Normal Test Video", Channel = "Test Channel", ChannelId = "UCabcdefghijklmnopqrstuv", Duration = "04:15", Date = "2 days ago", Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ" };
+        var noChannelVideo = new Video { Id = "aaaaaaaaaaa", Title = "No Channel Video", Channel = "", Duration = "01:00", Url = "https://www.youtube.com/watch?v=aaaaaaaaaaa" };
+        var playlistVideo = new Video { Id = "PL1234567890", Title = "Playlist Entry", Channel = "Playlist Channel", ChannelUrl = "/@playlistCreator", Kind = "playlist", Url = "https://www.youtube.com/playlist?list=PL1234567890" };
 
         foreach (float fontPt in new[] { 9f, 13.5f }) {
             using (var font = new Font("Segoe UI", fontPt))
             using (var grid = new VideoGrid { Size = new Size(920, 620), Font = font }) {
                 Require(grid.Controls.Count == 0, "VideoGrid must create zero child WinForms controls");
-                grid.SetVideos(new[] { normalVideo, playlistVideo });
+                grid.SetVideos(new[] { normalVideo, playlistVideo, noChannelVideo });
 
                 var quick = grid.QuickActionBounds(0);
                 var badge = grid.DurationBadgeBounds(0);
+                var avatarRect = grid.AvatarBounds(0);
+                var chRect = grid.ChannelNameBounds(0);
                 Require(!badge.IsEmpty, "duration badge bounds must exist on normal video card");
+                Require(!avatarRect.IsEmpty && !chRect.IsEmpty && !avatarRect.IntersectsWith(chRect),
+                    "channel avatar and name bounds must exist and not overlap at " + fontPt + "pt");
+                Require(avatarRect.Top > badge.Bottom && chRect.Top > badge.Bottom && !avatarRect.IntersectsWith(badge) && !chRect.IntersectsWith(badge),
+                    "channel avatar/name must sit cleanly below thumbnail & duration badge at " + fontPt + "pt");
+
                 for (int a = 0; a < 3; a++) {
                     Require(!quick[a].IsEmpty, "quick action " + a + " bounds must exist at " + fontPt + "pt");
                     Require(!quick[a].IntersectsWith(badge), "quick action " + a + " must not overlap duration badge");
+                    Require(!quick[a].IntersectsWith(avatarRect) && !quick[a].IntersectsWith(chRect),
+                        "quick action " + a + " must not overlap channel avatar/name");
                     for (int b = a + 1; b < 3; b++) {
                         Require(!quick[a].IntersectsWith(quick[b]), "quick actions must not overlap each other");
                     }
@@ -370,28 +408,59 @@ static class ThemeTests {
                         "HitTestQuickAction must resolve action " + a + " on card 0 at " + fontPt + "pt");
                 }
 
+                int chanCard;
+                var avCenter = new Point(avatarRect.X + avatarRect.Width / 2, avatarRect.Y + avatarRect.Height / 2);
+                var chCenter = new Point(chRect.X + chRect.Width / 2, chRect.Y + chRect.Height / 2);
+                Require(grid.HitTestChannel(avCenter, out chanCard) && chanCard == 0, "HitTestChannel hits avatar at " + fontPt + "pt");
+                Require(grid.HitTestChannel(chCenter, out chanCard) && chanCard == 0, "HitTestChannel hits channel name at " + fontPt + "pt");
+
+                var noChAvatar = grid.AvatarBounds(2);
+                var noChCenter = new Point(noChAvatar.X + noChAvatar.Width / 2, noChAvatar.Y + noChAvatar.Height / 2);
+                Require(!grid.HitTestChannel(noChCenter, out chanCard), "HitTestChannel returns false when video has no channel target");
+
+                int activatedCount = 0;
+                Video requestedChannelVideo = null;
+                grid.Activated += delegate { activatedCount++; };
+                grid.ChannelRequested += v => { requestedChannelVideo = v; };
+                var onDown = typeof(VideoGrid).GetMethod("OnMouseDown", BindingFlags.Instance | BindingFlags.NonPublic);
+                var onDbl = typeof(VideoGrid).GetMethod("OnMouseDoubleClick", BindingFlags.Instance | BindingFlags.NonPublic);
+                onDown.Invoke(grid, new object[] { new MouseEventArgs(MouseButtons.Left, 1, avCenter.X, avCenter.Y, 0) });
+                onDbl.Invoke(grid, new object[] { new MouseEventArgs(MouseButtons.Left, 2, avCenter.X, avCenter.Y, 0) });
+                Require(requestedChannelVideo == normalVideo && activatedCount == 0,
+                    "clicking channel avatar fires ChannelRequested without firing Activated");
+
+                requestedChannelVideo = null;
+                onDown.Invoke(grid, new object[] { new MouseEventArgs(MouseButtons.Left, 1, chCenter.X, chCenter.Y, 0) });
+                onDbl.Invoke(grid, new object[] { new MouseEventArgs(MouseButtons.Left, 2, chCenter.X, chCenter.Y, 0) });
+                Require(requestedChannelVideo == normalVideo && activatedCount == 0,
+                    "clicking channel name fires ChannelRequested without firing Activated");
+
                 var plQuick = grid.QuickActionBounds(1);
                 Require(!plQuick[(int)VideoGrid.QuickAction.Audio].IsEmpty && !plQuick[(int)VideoGrid.QuickAction.Queue].IsEmpty && plQuick[(int)VideoGrid.QuickAction.Download].IsEmpty,
                     "playlist card shows Audio & Queue quick actions and omits single-file Download");
             }
         }
-        Console.WriteLine("PASS: VideoGrid zero-child-control hover actions, non-overlap with badge, and 100%/150% DPI hit-testing");
+        Console.WriteLine("PASS: VideoGrid zero-child-control circular avatar/channel layout, hit-testing, and 100%/150% DPI isolation");
 
         using (var form = new MainForm()) {
             var buildMenu = typeof(MainForm).GetMethod("BuildVideoContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
             using (var menu = (ContextMenuStrip)buildMenu.Invoke(form, new object[] { normalVideo })) {
                 var labels = menu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text).ToList();
-                foreach (string expected in new[] { "Play video", "Audio only", "Copy video URL", "Open in browser", "Add to queue", "Download", "Subscribe locally", "Add to local playlist", "Clear watched progress" }) {
+                foreach (string expected in new[] { "Play video", "Audio only", "Copy video URL", "Open in browser", "Add to queue", "Open channel", "Download", "Subscribe locally", "Add to local playlist", "Clear watched progress" }) {
                     Require(labels.Contains(L.T(expected)), "video context menu missing item: " + expected);
                 }
             }
             using (var plMenu = (ContextMenuStrip)buildMenu.Invoke(form, new object[] { playlistVideo })) {
                 var labels = plMenu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text).ToList();
-                Require(labels.Contains(L.T("Browse playlist")) && labels.Contains(L.T("Add to queue")) && !labels.Contains(L.T("Download")),
-                    "playlist context menu exposes Browse playlist + Add to queue and omits single-file Download");
+                Require(labels.Contains(L.T("Browse playlist")) && labels.Contains(L.T("Add to queue")) && labels.Contains(L.T("Open channel")) && !labels.Contains(L.T("Download")),
+                    "playlist context menu exposes Browse playlist + Add to queue + Open channel and omits single-file Download");
+            }
+            using (var noChMenu = (ContextMenuStrip)buildMenu.Invoke(form, new object[] { noChannelVideo })) {
+                var labels = noChMenu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text).ToList();
+                Require(!labels.Contains(L.T("Open channel")), "context menu omits Open channel when channel target is missing");
             }
         }
-        Console.WriteLine("PASS: Card/List context menu preserves all video and playlist actions");
+        Console.WriteLine("PASS: Card/List context menu preserves all video, playlist, and Open channel actions");
     }
 
     static void VerifyMiniPlayerMath() {
@@ -427,6 +496,7 @@ static class ThemeTests {
             VerifyPalette("light");
             VerifyAutoScaleContract();
             VerifyMiniPlayerMath();
+            VerifyAvatarCacheAndMonogram();
             VerifyCardsAndContextMenu();
 
             int layoutCases = 0;

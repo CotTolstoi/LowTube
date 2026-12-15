@@ -87,6 +87,8 @@ namespace LowTube {
         public string Title = "";
         public string Channel = "";
         public string ChannelId = "";
+        public string ChannelUrl = "";
+        public string ChannelAvatarUrl = "";
         public string Published = "";
         public string Kind = "video";
         public string LiveStatus = "";
@@ -105,7 +107,7 @@ namespace LowTube {
             string duration = Double.TryParse(Json.Str(d, "duration"), System.Globalization.NumberStyles.Any,
                 System.Globalization.CultureInfo.InvariantCulture, out seconds) && seconds > 0
                 ? TimeSpan.FromSeconds(seconds).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss") : "—";
-            var video=new Video { Kind=kind,LiveStatus=Json.Str(d,"live_status"), Id=id, Title=Json.Str(d,"title"), Channel=Json.Str(d,"channel",Json.Str(d,"uploader")), ChannelId=Json.Str(d,"channel_id"), Url=url, Duration=duration };
+            var video=new Video { Kind=kind,LiveStatus=Json.Str(d,"live_status"), Id=id, Title=Json.Str(d,"title"), Channel=Json.Str(d,"channel",Json.Str(d,"uploader")), ChannelId=Json.Str(d,"channel_id"), ChannelUrl=Json.Str(d,"channel_url",Json.Str(d,"uploader_url")), Url=url, Duration=duration };
             FeedCache.SetDate(video,d);return video;
         }
     }
