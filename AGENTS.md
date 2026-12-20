@@ -1,46 +1,43 @@
 # LowTube — instructions for coding agents
 
-Read `docs/README_CODEX_UK.md`, `handoff/PROJECT_STATE.md` and `handoff/ARCHITECTURE.md` before changes.
-The `lowtube-main` branch is the stable C# 5 / .NET Framework 4.8 Windows Forms application (`0.12.3`), not WPF, Electron or a new app.
-Active Android development lives on a separate branch (`android-main` / `codex/android-shorts-continuation`); do not mix Windows and Android work in one branch without an explicit request.
+Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DECISIONS.md](docs/DECISIONS.md), and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) before making changes. See [docs/GIT_WORKFLOW_UK.md](docs/GIT_WORKFLOW_UK.md) for multi-branch rules.
 
-## User requirements
+The `lowtube-main` branch is the stable C# 5 / .NET Framework 4.8 Windows Forms application (`v1.0.0`), not WPF, Electron, or a `.NET 8` app. Active Android work lives on a separate branch (`android-main` / `codex/android-shorts-continuation`); do not mix Windows and Android work in one branch without an explicit request.
 
-- Communicate in Ukrainian. Preserve all existing features; never remove a feature silently.
-- Discuss substantial functional/architectural changes before implementing them. The hybrid decoding experiment is already authorized; fixes and diagnostics within that experiment may proceed.
-- Keep the stable application and the experimental hybrid pipeline separately launchable.
-- Target Windows 10 x64 and very old x86_64 CPUs without AVX/AVX2 requirements. Do not fetch x86_64-v3 builds.
-- Main weak test laptop: ASUS X71SL, Core 2 Duo T9600, GeForce 9300M GS, 4 GB DDR2.
-- Experimental `New-UI-WPF` and `experiment/new-ui-0124` remain parked on their own branches unless explicitly requested; active Windows 7 32-bit / old Linux targets are backlog, while Android is developed on its separate branch.
-- English is default UI; preserve English/Ukrainian/Russian catalogs and theme settings.
-- User normally wants only changed files for patches.
-- Saved browser session import is local. Never commit, upload or print real cookies, OAuth tokens, browser profiles or user data.
+## User & Product Rules
 
-## Git workflow
+- Default to communicating with the user in Ukrainian unless the user explicitly asks for another language.
+- Preserve all existing features; never remove a feature silently. Discuss substantial functional or architectural changes before implementing them.
+- Target Windows 10/11 x64 and legacy x86_64 CPUs without AVX/AVX2 requirements (never fetch `x86_64-v3` builds). Primary weak test machine: ASUS X71SL, Intel Core 2 Duo T9600, GeForce 9300M GS, 4 GB DDR2.
+- Keep experimental `New-UI-WPF` / `experiment/new-ui-0124` parked on their own branches unless explicitly requested.
+- Keep English as default UI and preserve full EN/UK/RU localization parity plus Light/Dark theme contrast.
+- Saved browser session import is local only. Never commit, upload, or print real cookies, OAuth tokens, browser profiles, or user data.
 
-- Follow `docs/GIT_WORKFLOW_UK.md`. Start by checking `git status --short --branch`; preserve any existing local changes.
-- In this branch, `lowtube-main` tracks `origin/lowtube-main` on `CotTolstoi/LowTube`. Use one task branch from `lowtube-main` per Windows code or documentation task; merge completed task branches only after review and relevant validation.
-- Never merge or pull unrelated histories (`origin/main`, `origin/0.12.3`, or `origin/android`) into `lowtube-main`.
-- Stage explicit reviewed paths, not the whole workspace by default. Never add user settings, cookies, saved sessions, OAuth credentials, browser profiles, downloads, local diagnostics, build outputs, setup caches or release archives.
-- Do not push changes (`git push`) or modify remote branches without an explicit user request.
-- Use small commits with `<type>: <short description>` messages. Report the commit and validation result when finishing a task.
+## Build & Verification Commands
 
-## Implementation boundaries
+- Compile all four first-party executables together:
+  `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-All.ps1`
+- Full offline verification (`>= 895` `PASS`, `0 FAIL`, `0 Skipped` locally with `tools\mpv\mpv.exe`):
+  `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Run-Checks.ps1`
+- EN/UK/RU localization audit:
+  `python .\tests\validate_localization.py`
+- Keep source code **C# 5 compatible** with zero new runtime dependencies.
+- Separate compilation, offline checks, Windows runtime checks, and real GPU validation in reports. Never claim performance gains without measurements (assess media-time advance vs wall time and A/V sync, not dropped frames alone).
 
-- Build via Build.ps1 / Build-All.ps1. Keep C# 5 compatibility (no modern syntax or new runtime dependencies without discussion).
-- Maintain mpv reuse, IPC, resume position, queue, equalizer, downloads, playlists and existing settings.
-- Preserve ProcessJob child-process ownership, cancellation, timeouts and bounded buffers.
-- Never treat requested hardware decoding as verified actual decoding. Hardware failures must remain visible in diagnostics.
-- Do not claim performance gains without measurements. Dropped frames alone do not establish smooth playback; assess media-time advance vs wall time and A/V sync.
-- Diagnostics must not terminate playback when process/resource counters are unavailable.
-- Do not add continuous yt-dlp polling or unbounded background requests.
+## Hard Performance & GDI Invariants
 
-## Validation
+- Zero Electron, WebView, or Chromium overhead.
+- `VideoGrid.Controls.Count == 0` (owner-drawn cards, hover quick actions, and circular avatars).
+- Bounded `128`-entry LRU `ChannelAvatarCache` with deterministic monogram fallbacks.
+- Zero extra IPC polling timers (use `mpv` `observe_property` and `script-message`) and no continuous `yt-dlp` polling or unbounded background requests.
+- Preserve `480x270` window-shrink floor (`Player.MinWindowWidth` / `MinWindowHeight`), reusable idle `mpv` lifecycle, file-local `audio-files` options, and `ProcessJob` ownership with cancellation, timeouts, and bounded buffers.
+- Never treat requested `hwdec` as verified actual decoding; keep hardware failures visible in diagnostics and never terminate playback when counters are unavailable.
+- Keep `player/lowtube_osc.lua` GPLv2+ attribution intact (excluded from MIT).
 
-- Build all four first-party executables together to avoid runtime method-signature mismatches.
-- Run relevant tests; separate compilation, offline checks, Windows runtime checks and real GPU validation in your report.
-- Local .NET 8 harness tests do not validate Windows Forms, D3D11VA, audio or old GPU drivers.
-- The scripts RUN_*TESTS.cmd are historical; Run-Checks.ps1 builds tests against the current app assembly.
-- test_mpv_reuse.py uses Unix IPC and cannot be presented as a Windows hardware test.
-- Never run long benchmarks or modify the user's installed tools/settings without explaining the intended action.
-- Keep historical checksum files for context; handoff/TRANSFER_SHA256.json identifies this snapshot.
+## Git & Scope Hygiene
+
+- Start by checking `git status --short --branch` and preserve existing local changes.
+- Work on one task branch created from `lowtube-main` per task. Never merge or pull unrelated histories (`origin/main`, `origin/0.12.3`, `origin/android`).
+- Stage explicit reviewed paths only (never `git add -A` or `git add .`). Never commit user data, cookies, saved sessions, logs, `tools/`, `_local_artifacts/`, compiled `.exe`/`.pdb`, or release archives.
+- Use small `<type>: <short description>` commits. Never force-push, push, tag, or modify remote branches without an explicit user request.
+- Historical checksum files under `handoff/` (e.g. `TRANSFER_SHA256.json`) are kept for context; `RUN_*TESTS.cmd` scripts are historical.
