@@ -3,7 +3,7 @@ Requires Python + lupa. No network, media or user files are accessed.
 """
 from pathlib import Path
 from lupa import LuaRuntime
-source=(Path(__file__).resolve().parents[1]/'player/lowtube.lua').read_text()
+source=(Path(__file__).resolve().parents[1]/'player/lowtube.lua').read_text(encoding='utf-8')
 
 def fixture(paused=False,video=True,enabled=True):
  lua=LuaRuntime(unpack_returned_tuples=True)

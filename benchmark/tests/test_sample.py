@@ -12,7 +12,7 @@ function mp.commandv(...) command={...} end
 package.preload['mp']=function() return mp end
 package.preload['mp.utils']=function() return {format_json=function(d) sample=d;return '{}' end} end
 ''')
-lua.execute((Path(__file__).resolve().parents[1]/'sample.lua').read_text())
+lua.execute((Path(__file__).resolve().parents[1]/'sample.lua').read_text(encoding='utf-8'))
 g=lua.globals();g.tick();assert not g.sample['loaded'] and not g.sample['ready']
 g.events['file-loaded']();g.events['playback-restart']();g.tick();assert g.sample['loaded'] and g.sample['ready'] and g.sample['restarts']==1
 assert g.sample['hwdec-current']=='dxva2' and g.sample['time-pos']==12
