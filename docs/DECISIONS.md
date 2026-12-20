@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Concise log of key decisions shipped in LowTube `v1.1.0`.
+Concise log of key decisions shipped in LowTube `v1.2.0`.
 
 ## ADR-001: C# 5 / .NET Framework 4.8 WinForms (no Electron, WPF, or .NET 8 runtime)
 - **Decision:** Keep the desktop client as a single self-contained C# 5 / .NET Framework 4.8 x64 WinForms executable compiled with `csc.exe` (no `.sln`/`.csproj`, no NuGet packages, no `System.Web.Extensions`).
@@ -25,7 +25,7 @@ Concise log of key decisions shipped in LowTube `v1.1.0`.
 - **Why:** Per-card WinForms child controls trigger heavy GDI handle churn, layout stalls, and flicker on large feeds and low-end CPUs. Enforcing `VideoGrid.Controls.Count == 0` keeps handle count constant regardless of feed size.
 - **Consequences:** Hit-testing and keyboard/context-menu parity must stay synchronized with painted rectangles (`tests/ThemeTests.cs` verifies bounds and zero child controls).
 
-## ADR-005: `1059+` offline verification gate via `Run-Checks.ps1`
+## ADR-005: `1279+` offline verification gate via `Run-Checks.ps1`
 - **Decision:** Gate changes with `Run-Checks.ps1` compiling all 4 first-party executables and running the compiled C# test suites, PowerShell AST/lock/version checks, `tests/validate_localization.py` (EN/UK/RU parity), and Lua regression tests (`lupa` or bundled `tools/mpv/mpv.exe`) with zero network access or real user data.
 - **Why:** Catches regressions, High-DPI layout clamps, missing localization keys, and IPC/player-state bugs quickly before manual Windows GPU validation.
 - **Consequences:** Local runs with `tools/mpv/mpv.exe` enforce `0 Skipped`. Offline tests do not replace real D3D11VA/DXVA2/audio playback checks on target hardware.
@@ -44,3 +44,18 @@ Concise log of key decisions shipped in LowTube `v1.1.0`.
 - **Decision:** Write video chapters (from `yt-dlp` metadata or Stage 0 description timestamps) as session-isolated file-local `FFMETADATA1` `chapters-file` inputs (`src/Chapters.cs`) cleaned up on session end, and handle `MiniPlayerBar` shortcuts (`Space`, `M`, `N`, `J`, `L`, `Alt+Left`/`Alt+Right`, focus-safe `Left`/`Right`) without polling timers.
 - **Why:** Preserves reusable `mpv` session isolation (same pattern as file-local `audio-files`) and keeps CPU overhead flat during idle playback.
 - **Consequences:** Chapters never leak across videos; keyboard shortcuts respect focused text controls and require zero extra timers.
+
+## ADR-009: Lazy persistent warm Node.js JSC provider
+- **Decision:** Run a lazy persistent warm Node.js JavaScript challenge provider inside `yt-dlp-worker.py` with `--experimental-permission`, `--max-old-space-size=256`, a bounded in-memory `preprocessed_player` LRU cache, `300 s` idle self-exit, and a circuit breaker falling back transparently to stock `NodeJCP`.
+- **Why:** Avoids repeated Node.js cold-start and player-script preprocessing latency during JS-challenge fallbacks while keeping memory bounded and execution sandboxed.
+- **Consequences:** Zero Node.js memory cost during Stage 0 / `no-JS` hits; failures degrade gracefully to stock `NodeJCP`.
+
+## ADR-010: Persistent idle `mpv` maintainer (`Player.Maintain`)
+- **Decision:** Maintain a reusable idle `mpv` process via `Player.Maintain` with exponential backoff and restart cap, in-flight pre-warm reuse in `Start`, and idle `ProcessKey` recycling without extra timers or window flash.
+- **Why:** Eliminates cold `mpv` launch overhead on first play and after unexpected exits while preventing runaway restart loops on broken drivers or missing tools.
+- **Consequences:** `Start` joins an active pre-warm seamlessly; idle processes recycle only when `ProcessKey` changes.
+
+## ADR-011: File-local `sub-files` & multi-audio track selection
+- **Decision:** Extract and sanitize subtitle (CC) and audio-language metadata from Stage 0 and `yt-dlp` in `src/TrackSelection.cs` (defaulting to `SubtitleLanguage = "off"` and `AudioLanguage = "auto"`), isolate subtitles via file-local `sub-files` in `player/lowtube.lua`, switch tracks live via `lowtube-subtitle` (`sub-remove` + `sub-add select`), and expose paginated controls in the gear menu (`lowtube-menu-state`).
+- **Why:** Delivers subtitle and multi-audio switching without video rebuffering, cross-video leaks, extra IPC polling timers, or URL/ASS injection risks.
+- **Consequences:** Audio language changes reload reusing `mpv` with preserved position, pause, and volume; subtitle URLs never enter `StartupTrace` or menu state payloads.

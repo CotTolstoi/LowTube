@@ -4,6 +4,19 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
+## 1.2.0
+- Added a lazy persistent warm Node.js JSC provider inside `yt-dlp-worker.py`
+  (`--experimental-permission`, `--max-old-space-size=256`, bounded in-memory
+  `preprocessed_player` LRU cache, 300 s idle self-exit, circuit breaker, and
+  transparent fallback to stock `NodeJCP`).
+- Added a persistent idle `mpv` maintainer (`Player.Maintain`) with
+  exponential backoff and restart cap, in-flight pre-warm reuse in `Start`,
+  and idle `ProcessKey` recycle without extra timers or window flash.
+- Added subtitles (CC) and multi-audio track selection (`src/TrackSelection.cs`,
+  Stage 0 + `yt-dlp`, file-local `sub-files` isolation, live
+  `lowtube-subtitle` switching, and windowed gear-menu pagination in
+  `player/lowtube.lua`).
+
 ## 1.1.0
 - Added a thin C# `no-JS` Stage 0 fast-path (`src/Stage0Extractor.cs`) using
   `VISIONOS` with in-memory anonymous `visitorData`, a circuit breaker, and

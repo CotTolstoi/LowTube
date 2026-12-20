@@ -1,4 +1,4 @@
-# LowTube Architecture (`v1.1.0`)
+# LowTube Architecture (`v1.2.0`)
 
 LowTube is a native Windows x64 YouTube desktop client written in C# 5 / .NET Framework 4.8 Windows Forms (`LowTube.exe`). It ships with zero Electron, WebView, or Chromium runtime overhead and targets Windows 10/11 x64 including legacy x86_64 CPUs without AVX/AVX2 (primary test machine: ASUS X71SL, Intel Core 2 Duo T9600, GeForce 9300M GS, 4 GB DDR2).
 
@@ -33,8 +33,8 @@ This document replaces the legacy `handoff/ARCHITECTURE.md` snapshot.
 +--------------------------------+  +-------------------------------+
 | yt-dlp-worker.py               |  | mpv.exe (baseline x86_64)     |
 | embedded CPython + yt-dlp      |  | player/lowtube.lua (MIT)      |
-| (no-js fast path -> Node.js 22 |  | player/lowtube_osc.lua (GPLv2)|
-| fallback; guest-first -> saved)|  | vo=gpu (d3d11 / opengl)       |
+| (no-js fast path -> warm       |  | player/lowtube_osc.lua (GPLv2)|
+|  Node.js JSC; guest -> saved)  |  | idle maintainer + vo=gpu      |
 +--------------------------------+  +-------------------------------+
 ```
 
@@ -47,12 +47,12 @@ Companion executables built in the same pass via `Build-All.ps1` (all reference 
 
 | Layer | Files | Responsibility |
 |---|---|---|
-| Core & JSON | `src/Core.cs`, `src/JsonCodec.cs`, `src/AppVersion.cs`, `src/ResourceProfiles.cs` | Settings/models, `Eco`/`Balanced`/`Performance`/`Custom` resource profiles, bounded JSON codec (no `System.Web.Extensions`), format picking, `ProcessJob` runner, single version source (`1.1.0`). |
+| Core & JSON | `src/Core.cs`, `src/JsonCodec.cs`, `src/AppVersion.cs`, `src/ResourceProfiles.cs` | Settings/models, `Eco`/`Balanced`/`Performance`/`Custom` resource profiles, bounded JSON codec (no `System.Web.Extensions`), format picking, `ProcessJob` runner, single version source (`1.2.0`). |
 | UI & Localization | `src/MainForm.cs`, `src/VideoGrid.cs`, `src/MiniPlayerBar.cs`, `src/Ui.cs`, `src/Theme.cs`, `src/I18n.cs` | Single-window browsing, owner-drawn card/list grid with hover pills, unified bottom audio/video bar, Light/Dark themes, EN/UK/RU catalogs. |
 | InnerTube Catalog | `src/InnerTube.cs`, `src/InnerTubeJson.cs`, `src/InnerTubeFailures.cs`, `src/Paging.cs` | Direct HTTP catalog, continuation paging, 5000-entry sliding windows, shared 429/503 cooldown (HTTP only; no polling timers). |
 | Local State & Auth | `src/SavedSession.cs`, `src/BrowserDiscovery.cs`, `src/PlaybackLibrary.cs`, `src/LibraryFeatures.cs`, `src/WorkspaceFeatures.cs` | DPAPI-encrypted local browser session import, resume positions, watch queue, local playlists, subscriptions, history in `%LOCALAPPDATA%\LowTube`. |
-| Extraction & Continuity | `src/Stage0Extractor.cs`, `src/ExtractorRuntime.cs`, `src/FormatCache.cs`, `src/StreamOpenRecovery.cs`, `src/StreamContinuity.cs`, `src/ContinuityModels.cs`, `yt-dlp-worker.py` | Thin C# `no-JS` Stage 0 fast path (`VISIONOS` + circuit breaker), persistent warm `yt-dlp` worker fallback, bounded fresh-link retry on initial stream-open failure, mid-playback recovery budget. |
-| Player & IPC | `src/Player.cs`, `src/PlayerIpc.cs`, `src/PlayerTuning.cs`, `src/Chapters.cs`, `src/PlaybackWrites.cs`, `player/lowtube.lua`, `player/lowtube_osc.lua` | Reusable idle `mpv` process, named-pipe JSON IPC, file-local `lavf://`, `audio-files`, and `chapters-file` (`FFMETADATA1`) options, session-aware Stop/Close, custom flat-ASS OSC. |
+| Extraction & Continuity | `src/Stage0Extractor.cs`, `src/ExtractorRuntime.cs`, `src/FormatCache.cs`, `src/StreamOpenRecovery.cs`, `src/StreamContinuity.cs`, `src/ContinuityModels.cs`, `yt-dlp-worker.py` | Thin C# `no-JS` Stage 0 fast path (`VISIONOS` + circuit breaker), persistent warm `yt-dlp` worker with lazy warm Node.js JSC provider fallback, bounded fresh-link retry on initial stream-open failure, mid-playback recovery budget. |
+| Player & IPC | `src/Player.cs`, `src/PlayerIpc.cs`, `src/PlayerTuning.cs`, `src/Chapters.cs`, `src/TrackSelection.cs`, `src/PlaybackWrites.cs`, `player/lowtube.lua`, `player/lowtube_osc.lua` | Persistent idle `mpv` maintainer, named-pipe JSON IPC, file-local `lavf://`, `audio-files`, `sub-files`, and `chapters-file` (`FFMETADATA1`) options, live `lowtube-subtitle` switching, session-aware Stop/Close, custom flat-ASS OSC. |
 | Diagnostics | `src/StartupTrace.cs`, `src/PlaybackTrace.cs` | Sanitized local logs (`startup.txt`, `playback-debug*.txt`) without URLs/cookies/tokens. |
 
 ## Hard Engineering Invariants
@@ -62,6 +62,6 @@ Companion executables built in the same pass via `Build-All.ps1` (all reference 
 - **Bounded avatar cache:** `ChannelAvatarCache` holds at most `128` circular `Bitmap` entries using LRU eviction with deterministic FNV-1a monogram fallbacks.
 - **No extra IPC polling timers:** `Player.cs` observes `volume`, `mute`, `fullscreen`, and `pause` via `mpv` `observe_property` plus Lua `script-message` callbacks (`lowtube-stop`, `lowtube-next-request`, etc.). Do not add polling loops or continuous `yt-dlp` polling.
 - **Window-shrink floor:** `Player.MinWindowWidth = 480` and `Player.MinWindowHeight = 270` (`HasUsableWindowSize`, `NormalizeSavedWindowSize`, `ResolveAutofit`) prevent `mpv` from collapsing to an unusable size on open or restore.
-- **Reusable `mpv` and session isolation:** Closing the player window invokes `lowtube-stop` and keeps the idle `mpv` process alive. External audio uses file-local `audio-files` in `loadfile`, never a global runtime option.
+- **Reusable `mpv` and session isolation:** Closing the player window invokes `lowtube-stop` and keeps the idle `mpv` process alive. External audio and subtitles use file-local `audio-files` and `sub-files` in `loadfile`/`on_load`, never global runtime options.
 - **Child-process ownership:** All spawned `mpv`, `yt-dlp`, and FFmpeg processes attach to `ProcessJob` with bounded buffers, timeouts, and cancellation.
 - **Low-end hardware target:** Baseline x86_64 binaries only (no AVX/AVX2 / `x86_64-v3`). Never treat a requested `hwdec` mode as verified actual hardware decoding; read `hwdec-current`.
