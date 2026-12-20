@@ -1,6 +1,6 @@
 # LowTube — instructions for coding agents
 
-Single source of truth for AI coding agents working on Windows **LowTube** (`v1.0.0+`). Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DECISIONS.md](docs/DECISIONS.md), and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) before changes. Multi-branch rules live in [docs/GIT_WORKFLOW_UK.md](docs/GIT_WORKFLOW_UK.md).
+Single source of truth for AI coding agents working on Windows **LowTube** (`v1.1.0+`). Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DECISIONS.md](docs/DECISIONS.md), and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) before changes. Multi-branch rules live in [docs/GIT_WORKFLOW_UK.md](docs/GIT_WORKFLOW_UK.md).
 
 `lowtube-main` is the stable **C# 5 / .NET Framework 4.8 Windows Forms** x64 app (not WPF, Electron, or `.NET 8`). Android lives on `android-main`; do not mix Windows and Android work on one branch. Parked experiments (`New-UI-WPF`, `experiment/new-ui-0124`) stay untouched unless explicitly requested.
 
@@ -16,7 +16,7 @@ Single source of truth for AI coding agents working on Windows **LowTube** (`v1.
 
 - Build all four first-party executables together:
   `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-All.ps1`
-- Full offline verification (`>= 895` `^PASS\b`, `0 FAIL`, `0 Skipped` locally with `tools\mpv\mpv.exe`):
+- Full offline verification (`>= 1059` `^PASS\b`, `0 FAIL`, `0 Skipped` locally with `tools\mpv\mpv.exe`):
   `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Run-Checks.ps1`
 - EN/UK/RU localization audit:
   `python .\tests\validate_localization.py`

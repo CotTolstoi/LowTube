@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Concise log of key decisions shipped in LowTube `v1.0.0`.
+Concise log of key decisions shipped in LowTube `v1.1.0`.
 
 ## ADR-001: C# 5 / .NET Framework 4.8 WinForms (no Electron, WPF, or .NET 8 runtime)
 - **Decision:** Keep the desktop client as a single self-contained C# 5 / .NET Framework 4.8 x64 WinForms executable compiled with `csc.exe` (no `.sln`/`.csproj`, no NuGet packages, no `System.Web.Extensions`).
@@ -18,14 +18,29 @@ Concise log of key decisions shipped in LowTube `v1.0.0`.
 ## ADR-003: Unified `MiniPlayerBar` replacing `AudioForm` in `MainForm`
 - **Decision:** Replace the separate floating audio-only window workflow with a single docked bottom `MiniPlayerBar` inside `MainForm` that controls both headless audio-only playback (`--vid=no`) and active video sessions (`Play/Pause`, `-10 s`, `+10 s`, `Next`, `Stop`, interactive seekbar, mute/volume slider, contextual `Video` / `Player` / `Always on top`).
 - **Why:** Fewer top-level WinForms windows, consistent Light/Dark theme integration, and one predictable control surface for queue playback.
-- **Consequences:** `src/AudioForm.cs` is no longer instantiated by `MainForm.cs` (it still exists in `src/` and compiles via `Build.ps1`'s glob to avoid unrequested source deletions).
+- **Consequences:** `src/AudioForm.cs` was removed in `v1.1.0` after confirming zero remaining code or test references.
 
 ## ADR-004: Owner-drawn `VideoGrid` hover actions and 128-entry LRU avatar cache
 - **Decision:** Render all video cards, top-right hover quick actions (`Audio`, `Queue+`, `Download`), and circular channel avatars directly inside `VideoGrid.OnPaint` using a bounded `128`-entry LRU `ChannelAvatarCache` (FNV-1a monogram fallback on miss or failure).
 - **Why:** Per-card WinForms child controls trigger heavy GDI handle churn, layout stalls, and flicker on large feeds and low-end CPUs. Enforcing `VideoGrid.Controls.Count == 0` keeps handle count constant regardless of feed size.
 - **Consequences:** Hit-testing and keyboard/context-menu parity must stay synchronized with painted rectangles (`tests/ThemeTests.cs` verifies bounds and zero child controls).
 
-## ADR-005: `895+` offline verification gate via `Run-Checks.ps1`
-- **Decision:** Gate changes with `Run-Checks.ps1` compiling all 4 first-party executables and running 17 C# test suites, PowerShell AST/lock/version checks, `tests/validate_localization.py` (EN/UK/RU parity), and Lua regression tests (`lupa` or bundled `tools/mpv/mpv.exe`) with zero network access or real user data.
+## ADR-005: `1059+` offline verification gate via `Run-Checks.ps1`
+- **Decision:** Gate changes with `Run-Checks.ps1` compiling all 4 first-party executables and running the compiled C# test suites, PowerShell AST/lock/version checks, `tests/validate_localization.py` (EN/UK/RU parity), and Lua regression tests (`lupa` or bundled `tools/mpv/mpv.exe`) with zero network access or real user data.
 - **Why:** Catches regressions, High-DPI layout clamps, missing localization keys, and IPC/player-state bugs quickly before manual Windows GPU validation.
 - **Consequences:** Local runs with `tools/mpv/mpv.exe` enforce `0 Skipped`. Offline tests do not replace real D3D11VA/DXVA2/audio playback checks on target hardware.
+
+## ADR-006: Stage 0 C# `no-JS` fast-path with circuit breaker
+- **Decision:** Try a thin C# `no-JS` extractor (`src/Stage0Extractor.cs`) using `VISIONOS` with in-memory anonymous `visitorData` before waking `yt-dlp-worker.py`, guarded by a circuit breaker that falls back transparently on failure or unsupported streams.
+- **Why:** Avoids Python/JS startup latency for standard public videos while keeping full `yt-dlp` compatibility for everything else.
+- **Consequences:** Never persists anonymous `visitorData` to disk; fallback to `yt-dlp-worker.py` stays intact and transparent.
+
+## ADR-007: Coordinated resource profiles (`Eco`, `Balanced`, `Performance`, `Custom`)
+- **Decision:** Group feed cadence, preload, decode threads, and buffer settings behind `src/ResourceProfiles.cs` with `Balanced` matching `v1.0.0` defaults and automatic `Custom` detection for existing `settings.json` files.
+- **Why:** Lets users tune memory and CPU usage for legacy or constrained hardware in one step without breaking backward compatibility.
+- **Consequences:** Existing user configurations remain untouched and resolve cleanly to the matching preset or `Custom`.
+
+## ADR-008: File-local video chapters and `MiniPlayerBar` keyboard shortcuts
+- **Decision:** Write video chapters (from `yt-dlp` metadata or Stage 0 description timestamps) as session-isolated file-local `FFMETADATA1` `chapters-file` inputs (`src/Chapters.cs`) cleaned up on session end, and handle `MiniPlayerBar` shortcuts (`Space`, `M`, `N`, `J`, `L`, `Alt+Left`/`Alt+Right`, focus-safe `Left`/`Right`) without polling timers.
+- **Why:** Preserves reusable `mpv` session isolation (same pattern as file-local `audio-files`) and keeps CPU overhead flat during idle playback.
+- **Consequences:** Chapters never leak across videos; keyboard shortcuts respect focused text controls and require zero extra timers.
