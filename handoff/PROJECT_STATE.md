@@ -1,3 +1,5 @@
+> **LEGACY (`0.12.3`):** Historical snapshot kept for context only. For current `v1.0.0+` rules and architecture, see [AGENTS.md](../AGENTS.md) and [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
+
 # State and next work — 2026-11-22
 
 ## Workspace cleanup and documentation baseline — 0.12.3

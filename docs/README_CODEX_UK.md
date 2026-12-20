@@ -30,7 +30,7 @@
 
 1. Розпакуйте архів в окрему папку, наприклад `C:\Projects\LowTube`.
 2. Відкрийте цю папку як робочий проєкт у Codex.
-3. Передайте текст із [handoff/START_PROMPT_UK.txt](../handoff/START_PROMPT_UK.txt) як перше завдання.
+3. Орієнтуйтеся на актуальні інструкції у [AGENTS.md](../AGENTS.md) (історичний промпт `handoff/START_PROMPT_UK.txt` видалено; збережено в історії Git).
 4. Код і результати попередньої роботи описані в [AGENTS.md](../AGENTS.md) та [handoff/](../handoff/).
 
 ## Що включено
