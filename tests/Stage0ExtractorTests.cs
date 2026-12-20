@@ -194,17 +194,51 @@ public static class Stage0ExtractorTests {
         }
     }
 
+    sealed class ToolStubs : IDisposable {
+        readonly List<string> createdFiles = new List<string>();
+        readonly List<string> createdDirs = new List<string>();
+        public ToolStubs() {
+            if (Paths.FindTool("ffmpeg") == null) EnsureStub(Path.Combine(Paths.Root, "tools", "ffmpeg", "ffmpeg.exe"));
+            if (!File.Exists(JavaScriptRuntime.Executable)) EnsureStub(JavaScriptRuntime.Executable);
+        }
+        void EnsureStub(string path) {
+            if (File.Exists(path)) return;
+            var missingDirs = new List<string>();
+            string dir = Path.GetDirectoryName(path);
+            while (!String.IsNullOrEmpty(dir) && !Directory.Exists(dir)) {
+                missingDirs.Add(dir);
+                dir = Path.GetDirectoryName(dir);
+            }
+            for (int i = missingDirs.Count - 1; i >= 0; i--) {
+                Directory.CreateDirectory(missingDirs[i]);
+                createdDirs.Add(missingDirs[i]);
+            }
+            File.WriteAllBytes(path, new byte[0]);
+            createdFiles.Add(path);
+        }
+        public void Dispose() {
+            for (int i = createdFiles.Count - 1; i >= 0; i--) {
+                try { if (File.Exists(createdFiles[i])) File.Delete(createdFiles[i]); } catch { }
+            }
+            for (int i = createdDirs.Count - 1; i >= 0; i--) {
+                try { if (Directory.Exists(createdDirs[i]) && Directory.GetFileSystemEntries(createdDirs[i]).Length == 0) Directory.Delete(createdDirs[i]); } catch { }
+            }
+        }
+    }
+
     public static int Main() {
-        try {
-            Run().GetAwaiter().GetResult();
-            Console.WriteLine("TOTAL: " + count + " stage0 checks passed");
-            return 0;
-        } catch (Exception e) {
-            Console.Error.WriteLine(e);
-            return 1;
-        } finally {
-            Stage0ClockField.SetValue(null, (Func<DateTime>)(() => DateTime.UtcNow));
-            Backend.ClearMetadataCache();
+        using (new ToolStubs()) {
+            try {
+                Run().GetAwaiter().GetResult();
+                Console.WriteLine("TOTAL: " + count + " stage0 checks passed");
+                return 0;
+            } catch (Exception e) {
+                Console.Error.WriteLine(e);
+                return 1;
+            } finally {
+                Stage0ClockField.SetValue(null, (Func<DateTime>)(() => DateTime.UtcNow));
+                Backend.ClearMetadataCache();
+            }
         }
     }
 
