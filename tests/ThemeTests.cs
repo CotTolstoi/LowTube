@@ -144,6 +144,31 @@ static class ThemeTests {
         Console.WriteLine("PASS: AutoScaleDimensions & Dpi mode contract on MainForm + 4 secondary Forms");
     }
 
+    static void VerifyVideoSettingsProfileLayout() {
+        foreach (string theme in new[] { "light", "dark" }) {
+            foreach (string lang in new[] { "en", "uk", "ru" }) {
+                Theme.Set(theme);
+                L.Set(lang);
+                using (var form = new VideoSettingsForm(new Settings(), 1.0)) {
+                    Require(!form.IsHandleCreated, "VideoSettingsForm must remain hidden (" + lang + "/" + theme + ")");
+                    Require(form.AutoScaleMode == AutoScaleMode.Dpi, "VideoSettingsForm AutoScaleMode must be Dpi");
+                    var flow = form.Controls.OfType<FlowLayoutPanel>().First();
+                    int maxContentWidth = 610;
+                    foreach (Control c in flow.Controls) {
+                        Require(c.Width <= maxContentWidth + 16, "VideoSettingsForm control exceeds panel width: " + c.GetType().Name + " width=" + c.Width + " (" + lang + "/" + theme + ")");
+                    }
+                    Require(flow.Controls.OfType<ComboBox>().Any(c => c.Items.Count == 4), "VideoSettingsForm missing 4-item Resource profile ComboBox");
+                    Require(flow.Controls.OfType<ComboBox>().Any(c => c.Items.Count == 3 && c.Width == 350), "VideoSettingsForm missing FeedPreset ComboBox");
+                    Require(flow.Controls.OfType<CheckBox>().Any(c => c.Text == L.T("Prepare selected and upcoming videos")), "VideoSettingsForm missing PreloadNext CheckBox");
+                    Require(flow.Controls.OfType<BufferEditor>().Any(), "VideoSettingsForm missing BufferEditor");
+                }
+            }
+        }
+        Theme.Set("light");
+        L.Set("en");
+        Console.WriteLine("PASS: VideoSettingsForm Resource profile layout fits cleanly across EN/UK/RU x light/dark");
+    }
+
     static T Field<T>(MainForm form, string name) {
         return (T)typeof(MainForm).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(form);
     }
@@ -562,6 +587,7 @@ static class ThemeTests {
             VerifyPalette("dark");
             VerifyPalette("light");
             VerifyAutoScaleContract();
+            VerifyVideoSettingsProfileLayout();
             VerifyMiniPlayerMath();
             VerifyAvatarCacheAndMonogram();
             VerifyCardsAndContextMenu();

@@ -564,7 +564,13 @@ namespace LowTube {
             {"Local",new[]{"Локальне","Локальное"}},
             {"Library",new[]{"Бібліотека","Библиотека"}},
             {"App",new[]{"Застосунок","Приложение"}},
-            {"History",new[]{"Історія","История"}}
+            {"History",new[]{"Історія","История"}},
+            {"Resource profile",new[]{"Профіль ресурсів","Профиль ресурсов"}},
+            {"Eco",new[]{"Еко","Эко"}},
+            {"Balanced",new[]{"Збалансований","Сбалансированный"}},
+            {"Performance",new[]{"Продуктивність","Производительность"}},
+            {"Eco: fewer background updates, no preload, 30s/32 MiB buffer. Balanced: v1.0.0 defaults. Performance: auto decode threads, frequent feeds, 120s/128 MiB buffer.",new[]{"Еко: рідші фонові оновлення, без попереднього завантаження, буфер 30 с/32 МіБ. Збалансований: типові значення v1.0.0. Продуктивність: автопотоки декодування, частіші фіди, буфер 120 с/128 МіБ.","Эко: реже фоновые обновления, без предзагрузки, буфер 30 с/32 МиБ. Сбалансированный: значения по умолчанию v1.0.0. Производительность: автопотоки декодирования, чаще ленты, буфер 120 с/128 МиБ."}},
+            {"Changing any tuning, feed, preload, or buffer control manually switches the profile to Custom.",new[]{"Ручна зміна будь-якого параметра тюнінгу, фідів, попереднього завантаження або буфера перемикає профіль на «Власний».","Ручное изменение любого параметра тюнинга, лент, предзагрузки или буфера переключает профиль на «Свой»."}}
         };
         static readonly Dictionary<string,string> compactLabels=new Dictionary<string,string>{
             {"♫ Audio only","Audio"},{"Subscribe locally","Subscribe"},{"Add to queue","Queue+"},
