@@ -34,6 +34,8 @@ if ($python) {
     }
     & $python.Source (Join-Path $root 'tests\validate_localization.py')
     if ($LASTEXITCODE -ne 0) { throw 'Localization audit failed.' }
+    & $python.Source (Join-Path $root 'tests\test_worker_warm_node.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Warm Node JSC checks failed.' }
     & $python.Source -c "import importlib.util,sys;sys.exit(0 if importlib.util.find_spec('lupa') else 1)"
     if ($LASTEXITCODE -eq 0) {
         & $python.Source (Join-Path $root 'tests\test_seek_guard.py')
