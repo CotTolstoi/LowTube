@@ -985,6 +985,12 @@ namespace LowTube {
                 BeginInvoke(new Action(async delegate{try{if(currentTarget.Length>0)await ChangePage(0);else ShowVideos(history.Take(PageSize),L.T("Local playback history"));}catch(Exception e){Error(e);}}));
             }
         }
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
+            bool modalOpen = !Enabled || feedModal || videoSettingsOpen || (Form.ActiveForm != null && Form.ActiveForm != this);
+            var shortcut = MiniPlayerBar.ShortcutFor(keyData, miniPlayer != null && miniPlayerVisible && player.Alive, ActiveControl, modalOpen);
+            if (shortcut != PlayerShortcut.None && miniPlayer.ExecuteShortcut(shortcut)) return true;
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
     }
     public sealed class AccountForm : Form {
         public static void ApplySavedSession(Settings s,string browser,string profile) {

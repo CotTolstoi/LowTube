@@ -75,6 +75,7 @@ namespace LowTube {
         public string VideoUrl="", AudioUrl="", Title="", TlsCaFile="";
         public bool IsLive, MissingCdnCa;
         public Dictionary<string,object> Headers=new Dictionary<string,object>();
+        public List<ChapterEntry> Chapters=new List<ChapterEntry>();
         static string StreamUrl(string url) {
             Uri u;
             if(!Uri.TryCreate(url,UriKind.Absolute,out u) || (u.Scheme!="https" && u.Scheme!="http") || !String.IsNullOrEmpty(u.UserInfo))
@@ -112,6 +113,9 @@ namespace LowTube {
             }
             if(m.VideoUrl.Length==0) throw new InvalidDataException(audio?L.T("A separate audio stream is unavailable."):L.T("No video stream matches these settings. Check available formats or disable H.264 only. "));
             if(m.VideoUrl.StartsWith("lavf://",StringComparison.Ordinal) || m.AudioUrl.StartsWith("lavf://",StringComparison.Ordinal))m.TlsCaFile=ca;
+            object rawChapters;
+            if(!audio && root.TryGetValue("chapters",out rawChapters))
+                m.Chapters=LowTube.Chapters.FromYtDlp(rawChapters,LowTube.Chapters.ReadDuration(root));
             return m;
         }
     }
@@ -132,6 +136,7 @@ namespace LowTube {
         public event Action NextRequested;
         public event Action Stopped;
         string nextOwner,nextTicket;
+        string activeChaptersFile,nextChaptersFile;
         TaskCompletionSource<bool> staged,cancelledNext;
         string cancellingTicket,manualNextTicket;
         TaskCompletionSource<bool> manualNext;
@@ -195,6 +200,7 @@ namespace LowTube {
             if(disposed)throw new ObjectDisposedException("Player");
             if(Alive && activeRenderer==PlayerTuning.ProcessKey(s)){if(ready!=null)await ready.Task;return;}
             Shutdown();
+            Chapters.CleanupDirectory(Chapters.TempDirectory());
             if(!File.Exists(Path.Combine(Paths.Root,"player","lowtube.lua")) || !File.Exists(Path.Combine(Paths.Root,"player","lowtube_osc.lua")))throw new FileNotFoundException(L.T("Missing player script. Extract the complete LowTube archive."));
             pipe="lowtube-"+Guid.NewGuid().ToString("N");string own=pipe;
             var args=BuildArgs(s,new Media{Title="LowTube",VideoUrl="unused"},false,@"\\.\pipe\"+pipe,volume:s.PlayerVolume);
@@ -238,10 +244,18 @@ namespace LowTube {
                 options["demuxer-max-bytes"]=Math.Min(16,Rules.CacheMiB(s))+"MiB";
                 options["demuxer-max-back-bytes"]="0";
                 nextNeedsAudio=!audio && media.AudioUrl.Length>0;
-                nextOwner=owner;nextTicket=ticket;staged=new TaskCompletionSource<bool>();
-                await Command("script-message","lowtube-stage",Json.Serializer().Serialize(new{session=ticket,owner=owner,url=media.VideoUrl,audio=media.AudioUrl,options=options,cache_mib=Rules.CacheMiB(s),back_mib=Rules.BackCacheMiB(s)}));
-                if(await Task.WhenAny(staged.Task,Task.Delay(5000))!=staged.Task)throw new TimeoutException("Prefetch acknowledgement timed out.");
-                await staged.Task;
+                string prevNextChapters=nextChaptersFile;nextChaptersFile=null;Chapters.CleanupFile(prevNextChapters);
+                string stagedChapters=audio?"":Chapters.WriteTempFile(Chapters.TempDirectory(),ticket,media.Chapters);
+                nextOwner=owner;nextTicket=ticket;nextChaptersFile=stagedChapters;staged=new TaskCompletionSource<bool>();
+                try{
+                    await Command("script-message","lowtube-stage",Json.Serializer().Serialize(new{session=ticket,owner=owner,url=media.VideoUrl,audio=media.AudioUrl,chapters_file=stagedChapters,options=options,cache_mib=Rules.CacheMiB(s),back_mib=Rules.BackCacheMiB(s)}));
+                    if(await Task.WhenAny(staged.Task,Task.Delay(5000))!=staged.Task)throw new TimeoutException("Prefetch acknowledgement timed out.");
+                    await staged.Task;
+                }catch{
+                    if(nextChaptersFile==stagedChapters)nextChaptersFile=null;
+                    Chapters.CleanupFile(stagedChapters);
+                    throw;
+                }
             }finally{gate.Release();}
         }
         internal async Task<bool> PlayPreparedNext(string owner,string ticket){
@@ -276,7 +290,7 @@ namespace LowTube {
                     if(await Task.WhenAny(cancelledNext.Task,Task.Delay(5000))!=cancelledNext.Task)throw new TimeoutException("Prefetch cancellation timed out.");
                     await cancelledNext.Task;
                 }
-                if(nextTicket==ticket){nextOwner=null;nextTicket=null;}
+                if(nextTicket==ticket){nextOwner=null;nextTicket=null;string staleChapters=nextChaptersFile;nextChaptersFile=null;Chapters.CleanupFile(staleChapters);}
             }finally{cancellingTicket=null;gate.Release();}
         }
         public async Task Start(Settings s,Media media,bool audio,Action<string> onError,double position=0,bool paused=false,double speed=1,StartupTrace.Attempt trace=null,CancellationToken ct=default(CancellationToken)){
@@ -292,6 +306,7 @@ namespace LowTube {
                 ct.ThrowIfCancellationRequested();
                 if(generation!=stopGeneration)throw new OperationCanceledException();
                 nextOwner=null;nextTicket=null;if(staged!=null)staged.TrySetCanceled();
+                string staleNextChapters=nextChaptersFile;nextChaptersFile=null;Chapters.CleanupFile(staleNextChapters);
                 var opts=LoadOptions(s,media,audio,position,paused,speed);
                 playbackLog.Begin(s,audio);
                 playbackLog.Event("performance: "+PlayerTuning.Signature(s));
@@ -301,8 +316,12 @@ namespace LowTube {
                     else if(media.TlsCaFile.Length!=0)trace.Event("mpv CDN transport=lavf; CA verified path");
                     trace.Event("mpv stream load requested; position="+position.ToString("0.###",CultureInfo.InvariantCulture)+"; paused="+paused);
                 }
-                windowSizeReady=false;preparedOpening=false;replacingSession=session;loadPaused=paused;loaded=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);playing=true;session=Guid.NewGuid().ToString("N");activeEntry=null;awaitingEntry=true;opening=true;
-                string payload=Json.Serializer().Serialize(new{session=session,url=media.VideoUrl,audio=media.AudioUrl,options=opts,language=s.Language,safe_seek=s.SafeSeeking,debug=PlaybackTrace.Enabled});
+                string nextSession=Guid.NewGuid().ToString("N");
+                string oldChapters=activeChaptersFile;
+                string newChapters=audio?"":Chapters.WriteTempFile(Chapters.TempDirectory(),nextSession,media.Chapters);
+                activeChaptersFile=newChapters;
+                windowSizeReady=false;preparedOpening=false;replacingSession=session;loadPaused=paused;loaded=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);playing=true;session=nextSession;activeEntry=null;awaitingEntry=true;opening=true;
+                string payload=Json.Serializer().Serialize(new{session=session,url=media.VideoUrl,audio=media.AudioUrl,chapters_file=newChapters,options=opts,language=s.Language,safe_seek=s.SafeSeeking,debug=PlaybackTrace.Enabled});
                 await Command("script-message","lowtube-load",payload);
                 using(var waiting=CancellationTokenSource.CreateLinkedTokenSource(ct)){
                     if(await Task.WhenAny(loaded.Task,Task.Delay(60000,waiting.Token))!=loaded.Task){
@@ -312,6 +331,7 @@ namespace LowTube {
                     waiting.Cancel();
                     await loaded.Task;
                 }
+                Chapters.CleanupFile(oldChapters);
                 ct.ThrowIfCancellationRequested();
                 if(!audio && media.AudioUrl.Length>0)await VerifyAudioTrack(trace,ct);
                 if(!audio){await FitVideoRounding(session);await SyncMenu(s,false);await FocusWhenReady(generation);}
@@ -393,6 +413,7 @@ namespace LowTube {
                                 if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-play-next-declined") &&
                                     Object.Equals(args[1],manualNextTicket) && session!=manualNextTicket)FinishManualNext(false);
                                 if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-next-start") && Convert.ToString(args[1])==nextTicket){
+                                    string oldActiveChapters=activeChaptersFile;activeChaptersFile=nextChaptersFile;nextChaptersFile=null;Chapters.CleanupFile(oldActiveChapters);
                                     session=nextTicket;nextOwner=null;nextTicket=null;playing=true;loaded=null;activeTrace=null;loadObserved=false;playbackObserved=false;
                                     preparedNeedsAudio=nextNeedsAudio;preparedAudioVerified=false;preparedOpening=true;
                                 }
@@ -646,7 +667,13 @@ namespace LowTube {
             if(session==null && replacingSession==null)return;
             CancelPlayback();if(Stopped!=null)Stopped();
         }
-        async Task StopCore(){try{if(Alive)await Command("script-message","lowtube-stop");}catch(Exception){}}
+        void ClearChaptersFiles(){
+            string active,next;
+            lock(lifecycle){active=activeChaptersFile;next=nextChaptersFile;activeChaptersFile=null;nextChaptersFile=null;}
+            Chapters.CleanupFile(active);
+            Chapters.CleanupFile(next);
+        }
+        async Task StopCore(){try{if(Alive)await Command("script-message","lowtube-stop");}catch(Exception){}finally{ClearChaptersFiles();}}
         public async void Stop(){
             CancelPlayback();int generation=stopGeneration;
             await gate.WaitAsync();try{if(generation==stopGeneration && session==null)await StopCore();}finally{gate.Release();}
@@ -657,6 +684,7 @@ namespace LowTube {
             if(job!=null) { job.Dispose(); job=null; }
             if(process!=null) { try { if(!process.HasExited) process.Kill(); } catch(InvalidOperationException){} process.Dispose(); process=null; }
         }
+            ClearChaptersFiles();
         }
         public void Dispose() { disposed=true;Shutdown(); }
     }

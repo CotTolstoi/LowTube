@@ -308,6 +308,22 @@ local function run_all()
 
     print('TOTAL: ' .. n .. ' Lua checks passed including fMP4 backward-seek reload guard')
 
+    -- chapters-file isolation and cleanup on load / stage / reload / next entry without chapters
+    fixture()
+    props['path'] = 'stream-ch-1'
+    payload = { session = 'ch-1', debug = false, safe_seek = true, language = 'en', audio = '', chapters_file = 'C:/tmp/chapters-a.ffmeta', url = 'stream-ch-1', options = { start = '0' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    check(props['file-local-options/chapters-file'] == 'C:/tmp/chapters-a.ffmeta', 'load hook attaches chapters-file per file')
+    local no_ch_next = { session = 'ch-2', owner = 'ch-1', url = 'stream-ch-2', audio = '', chapters_file = '', options = { start = '0' }, cache_mib = 16, back_mib = 0 }
+    payload = no_ch_next; messages['lowtube-stage']('{}')
+    check(props['file-local-options/chapters-file'] == 'C:/tmp/chapters-a.ffmeta', 'staging next video without chapters does not clear current chapters')
+    props['path'] = 'stream-ch-2'; hooks['on_load'](); events['file-loaded']()
+    check(props['file-local-options/chapters-file'] == '', 'next video without chapters clears file-local chapters-file')
+    props['path'] = 'stream-ch-3'
+    payload = { session = 'ch-3', debug = false, safe_seek = true, language = 'en', audio = '', chapters_file = '', url = 'stream-ch-3', options = { start = '0' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    check(props['file-local-options/chapters-file'] == '', 'replacement load without chapters clears file-local chapters-file')
+
     -- benchmark/sample.lua checks (ported from benchmark/tests/test_sample.py)
     install_mocks({ paused = false, video = true, enabled = true })
     props['time-pos'] = 12; props['hwdec-current'] = 'dxva2'; props['path'] = 'secret URL'; props['cookies'] = 'secret'
