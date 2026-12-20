@@ -73,9 +73,12 @@ namespace LowTube {
     }
     public class Media {
         public string VideoUrl="", AudioUrl="", Title="", TlsCaFile="";
+        public string SubtitleUrl="", SubtitleLanguage="", SubtitleLabel="";
         public bool IsLive, MissingCdnCa;
         public Dictionary<string,object> Headers=new Dictionary<string,object>();
         public List<ChapterEntry> Chapters=new List<ChapterEntry>();
+        public List<SubtitleTrack> SubtitleTracks=new List<SubtitleTrack>();
+        public List<AudioTrackOption> AudioTracks=new List<AudioTrackOption>();
         static string StreamUrl(string url) {
             Uri u;
             if(!Uri.TryCreate(url,UriKind.Absolute,out u) || (u.Scheme!="https" && u.Scheme!="http") || !String.IsNullOrEmpty(u.UserInfo))
@@ -90,6 +93,9 @@ namespace LowTube {
             return url;
         }
         public static Media From(Dictionary<string,object> root,bool audio) {
+            return From(root,audio,null);
+        }
+        public static Media From(Dictionary<string,object> root,bool audio,Settings settings) {
             var m=new Media { Title=Json.Str(root,"title","LowTube"),IsLive=Json.Str(root,"live_status")=="is_live" || Json.Str(root,"is_live").Equals("True",StringComparison.OrdinalIgnoreCase) };
             string ca=ExtractorRuntime.CaFile();bool certAvailable=ca.Length!=0;
             var headers=new Dictionary<string,object>(StringComparer.OrdinalIgnoreCase);
@@ -112,7 +118,20 @@ namespace LowTube {
                 }
             }
             if(m.VideoUrl.Length==0) throw new InvalidDataException(audio?L.T("A separate audio stream is unavailable."):L.T("No video stream matches these settings. Check available formats or disable H.264 only. "));
-            if(m.VideoUrl.StartsWith("lavf://",StringComparison.Ordinal) || m.AudioUrl.StartsWith("lavf://",StringComparison.Ordinal))m.TlsCaFile=ca;
+            List<SubtitleTrack> subTracks;
+            List<AudioTrackOption> audioTracks;
+            TrackSelection.FromRoot(root,out subTracks,out audioTracks);
+            m.SubtitleTracks=subTracks;
+            m.AudioTracks=audioTracks;
+            if(!audio && settings!=null){
+                var pickedSub=TrackSelection.SelectSubtitle(subTracks,settings.SubtitleLanguage);
+                if(pickedSub!=null){
+                    m.SubtitleUrl=pickedSub.Url;
+                    m.SubtitleLanguage=pickedSub.Language;
+                    m.SubtitleLabel=pickedSub.Label;
+                }
+            }
+            if(m.VideoUrl.StartsWith("lavf://",StringComparison.Ordinal) || m.AudioUrl.StartsWith("lavf://",StringComparison.Ordinal) || m.SubtitleUrl.Length>0)m.TlsCaFile=ca;
             object rawChapters;
             if(!audio && root.TryGetValue("chapters",out rawChapters))
                 m.Chapters=LowTube.Chapters.FromYtDlp(rawChapters,LowTube.Chapters.ReadDuration(root));
@@ -184,6 +203,7 @@ namespace LowTube {
                 a.Add("--ontop="+(s.PlayerOnTop?"yes":"no"));
                 a.Add("--border="+(s.PlayerBorderless?"no":"yes"));
                 a.Add("--osc=no");
+                a.Add("--sub-auto=no");
                 a.Add("--script="+Path.Combine(Paths.Root,"player","lowtube_osc.lua"));
                 a.Add("--script="+Path.Combine(Paths.Root,"player","lowtube.lua"));
                 a.Add("--script-opts=lowtube-safe_seek="+(s.SafeSeeking?"yes":"no")+",lowtube-language="+L.Language);
@@ -418,9 +438,13 @@ namespace LowTube {
                 nextNeedsAudio=!audio && media.AudioUrl.Length>0;
                 string prevNextChapters=nextChaptersFile;nextChaptersFile=null;Chapters.CleanupFile(prevNextChapters);
                 string stagedChapters=audio?"":Chapters.WriteTempFile(Chapters.TempDirectory(),ticket,media.Chapters);
+                string stagedSubtitle=audio?"":TrackSelection.ResolveSubtitleUrl(media,s);
+                var stagedSubTrack=audio?null:TrackSelection.SelectSubtitle(media.SubtitleTracks,s.SubtitleLanguage);
+                string stagedSubLabel=stagedSubTrack!=null?stagedSubTrack.Label:"";
+                string stagedSubLang=stagedSubTrack!=null?stagedSubTrack.Language:"";
                 nextOwner=owner;nextTicket=ticket;nextChaptersFile=stagedChapters;staged=new TaskCompletionSource<bool>();
                 try{
-                    await Command("script-message","lowtube-stage",Json.Serializer().Serialize(new{session=ticket,owner=owner,url=media.VideoUrl,audio=media.AudioUrl,chapters_file=stagedChapters,options=options,cache_mib=Rules.CacheMiB(s),back_mib=Rules.BackCacheMiB(s)}));
+                    await Command("script-message","lowtube-stage",Json.Serializer().Serialize(new{session=ticket,owner=owner,url=media.VideoUrl,audio=media.AudioUrl,subtitle=stagedSubtitle,subtitle_label=stagedSubLabel,subtitle_lang=stagedSubLang,chapters_file=stagedChapters,options=options,cache_mib=Rules.CacheMiB(s),back_mib=Rules.BackCacheMiB(s)}));
                     if(await Task.WhenAny(staged.Task,Task.Delay(5000))!=staged.Task)throw new TimeoutException("Prefetch acknowledgement timed out.");
                     await staged.Task;
                 }catch{
@@ -487,9 +511,14 @@ namespace LowTube {
                 playbackLog.Begin(s,audio);
                 playbackLog.Event("performance: "+PlayerTuning.Signature(s));
                 activeTrace=trace;diagnosticLines=0;mediaClock=Stopwatch.StartNew();loadObserved=false;playbackObserved=false;
+                string newSubtitle=audio?"":TrackSelection.ResolveSubtitleUrl(media,s);
+                var activeSubTrack=audio?null:TrackSelection.SelectSubtitle(media.SubtitleTracks,s.SubtitleLanguage);
+                string activeSubLabel=activeSubTrack!=null?activeSubTrack.Label:"";
+                string activeSubLang=activeSubTrack!=null?activeSubTrack.Language:"";
                 if(trace!=null){
                     if(media.MissingCdnCa)trace.Event("mpv CDN transport=https; reason=ca_missing");
                     else if(media.TlsCaFile.Length!=0)trace.Event("mpv CDN transport=lavf; CA verified path");
+                    trace.Event("mpv subtitle="+(newSubtitle.Length>0?"attached (lang="+TrackSelection.SafeLangTag(activeSubLang)+")":"off"));
                     trace.Event("mpv stream load requested; position="+position.ToString("0.###",CultureInfo.InvariantCulture)+"; paused="+paused);
                 }
                 string nextSession=Guid.NewGuid().ToString("N");
@@ -497,7 +526,7 @@ namespace LowTube {
                 string newChapters=audio?"":Chapters.WriteTempFile(Chapters.TempDirectory(),nextSession,media.Chapters);
                 activeChaptersFile=newChapters;
                 windowSizeReady=false;preparedOpening=false;replacingSession=session;loadPaused=paused;loaded=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);playing=true;session=nextSession;activeEntry=null;awaitingEntry=true;opening=true;
-                string payload=Json.Serializer().Serialize(new{session=session,url=media.VideoUrl,audio=media.AudioUrl,chapters_file=newChapters,options=opts,language=s.Language,safe_seek=s.SafeSeeking,debug=PlaybackTrace.Enabled});
+                string payload=Json.Serializer().Serialize(new{session=session,url=media.VideoUrl,audio=media.AudioUrl,subtitle=newSubtitle,subtitle_label=activeSubLabel,subtitle_lang=activeSubLang,chapters_file=newChapters,options=opts,language=s.Language,safe_seek=s.SafeSeeking,debug=PlaybackTrace.Enabled});
                 await Command("script-message","lowtube-load",payload);
                 using(var waiting=CancellationTokenSource.CreateLinkedTokenSource(ct)){
                     if(await Task.WhenAny(loaded.Task,Task.Delay(60000,waiting.Token))!=loaded.Task){
@@ -510,7 +539,7 @@ namespace LowTube {
                 Chapters.CleanupFile(oldChapters);
                 ct.ThrowIfCancellationRequested();
                 if(!audio && media.AudioUrl.Length>0)await VerifyAudioTrack(trace,ct);
-                if(!audio){await FitVideoRounding(session);await SyncMenu(s,false);await FocusWhenReady(generation);}
+                if(!audio){await FitVideoRounding(session);await SyncMenu(s,false,media.SubtitleTracks,media.AudioTracks,activeSubLang.Length>0?activeSubLang:TrackSelection.Off);await FocusWhenReady(generation);}
                 if(generation!=stopGeneration)throw new OperationCanceledException();
             }catch(Exception e){failure=e;}
             if(failure!=null){
@@ -645,7 +674,40 @@ namespace LowTube {
             if(connection==null || !Alive)throw new InvalidOperationException(L.T("Player is not running."));
             return await connection.Send(command).ConfigureAwait(false);
         }
-        public Task SyncMenu(Settings s,bool busy){return Command("script-message","lowtube-menu-state",Json.Serializer().Serialize(new{height=s.Height,h264=s.H264,fps=s.Fps30,language=s.Language,busy=busy}));}
+        public Task SetSubtitle(string ownerSession,SubtitleTrack track){
+            string safeUrl=track!=null?TrackSelection.ValidateSubtitleUrl(track.Url,false,false):"";
+            string safeLabel=track!=null && safeUrl.Length>0?TrackSelection.SanitizeLabel(track.Label,track.Language):"";
+            string safeLang=track!=null && safeUrl.Length>0?TrackSelection.NormalizeLanguageTag(track.Language):"";
+            string payload=Json.Serializer().Serialize(new{
+                session=ownerSession??"",
+                subtitle=safeUrl,
+                label=safeLabel,
+                lang=safeLang
+            });
+            return Command("script-message","lowtube-subtitle",payload);
+        }
+        public Task SyncMenu(Settings s,bool busy){
+            return SyncMenu(s,busy,null,null,TrackSelection.Off);
+        }
+        public Task SyncMenu(Settings s,bool busy,IEnumerable<SubtitleTrack> subtitleTracks,IEnumerable<AudioTrackOption> audioTracks,string activeSubtitleLang=TrackSelection.Off){
+            string subSetting=TrackSelection.NormalizeSubtitleLanguage(s.SubtitleLanguage);
+            string subActive=TrackSelection.NormalizeSubtitleLanguage(activeSubtitleLang);
+            string audioLang=TrackSelection.NormalizeAudioLanguage(s.AudioLanguage);
+            object[] menuSubs=TrackSelection.ToMenuSubtitleList(subtitleTracks,subActive,s.Language);
+            object[] menuAudio=TrackSelection.ToMenuAudioList(audioTracks);
+            return Command("script-message","lowtube-menu-state",Json.Serializer().Serialize(new{
+                height=s.Height,
+                h264=s.H264,
+                fps=s.Fps30,
+                language=s.Language,
+                busy=busy,
+                sub=subSetting,
+                sub_active=subActive,
+                sub_tracks=menuSubs,
+                audio_lang=audioLang,
+                audio_tracks=menuAudio
+            }));
+        }
         Task VerifyAudioTrack(StartupTrace.Attempt trace,CancellationToken ct){
             return VerifyAudioTrackWithRetry(()=>Command("get_property","track-list"),trace,ct);
         }

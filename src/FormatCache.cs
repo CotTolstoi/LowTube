@@ -76,9 +76,10 @@ namespace LowTube {
             string protocol=Json.Str(format,"protocol");
             return protocol=="http" || protocol=="https";
         }
-        static Dictionary<string,object> PreferredAudio(IEnumerable<Dictionary<string,object>> formats){
+        static Dictionary<string,object> PreferredAudio(IEnumerable<Dictionary<string,object>> formats,string audioLanguage){
             var separate=formats.Where(f=>!Video(f) && Audio(f)).ToList();
-            return separate.FirstOrDefault(f=>Json.Str(f,"ext")=="m4a")??separate.FirstOrDefault();
+            var candidates=TrackSelection.MatchAudioCandidates(separate,audioLanguage);
+            return candidates.FirstOrDefault(f=>Json.Str(f,"ext")=="m4a")??candidates.FirstOrDefault();
         }
         internal static bool UsesHls(Dictionary<string,object> info){
             return Json.Items(info,"requested_formats").Any(IsHls);
@@ -102,9 +103,10 @@ namespace LowTube {
         internal static Dictionary<string,object> Select(Dictionary<string,object> root,Settings settings,bool audio,bool preferHls,bool? onlyHls,bool preferCompleteHls=false){
             var all=Json.Items(root,"formats").Where(Usable).Reverse().ToList();
             if(all.Count==0 && Usable(root))all.Add(root);
-            var directAudio=PreferredAudio(all.Where(IsDirect));
-            var hlsAudio=PreferredAudio(all.Where(IsHls));
-            var audioOutsideGroups=PreferredAudio(all);
+            string audioLang=settings!=null?settings.AudioLanguage:TrackSelection.Auto;
+            var directAudio=PreferredAudio(all.Where(IsDirect),audioLang);
+            var hlsAudio=PreferredAudio(all.Where(IsHls),audioLang);
+            var audioOutsideGroups=PreferredAudio(all,audioLang);
             if(onlyHls.HasValue)all.RemoveAll(f=>onlyHls.Value?!IsHls(f):!IsDirect(f));
             var sound=onlyHls.HasValue?(onlyHls.Value?hlsAudio:directAudio):audioOutsideGroups;
             var result=new Dictionary<string,object>(root);result.Remove("requested_downloads");

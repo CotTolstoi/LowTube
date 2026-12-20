@@ -34,6 +34,8 @@ namespace LowTube {
         public int Height = 720;
         public bool H264 = true;
         public bool Fps30 = true;
+        public string SubtitleLanguage = TrackSelection.Off;
+        public string AudioLanguage = TrackSelection.Auto;
         public bool DownloadFps30 = false;
         public int DownloadLimitKiB = 0;
         public bool AutoRecover = true, PreloadNext = true;
@@ -620,7 +622,31 @@ namespace LowTube {
         public Task<Dictionary<string,object>> Resolve(string url,bool audio,CancellationToken ct,Action<string> progress,bool formatsOnly,bool fresh) {
             return Resolve(url,audio,ct,progress,formatsOnly,fresh,false,false);
         }
-        string PlaybackSelection(bool audio){return audio+"|"+settings.Height+"|"+settings.H264+"|"+settings.Fps30;}
+        string PlaybackSelection(bool audio){return audio+"|"+settings.Height+"|"+settings.H264+"|"+settings.Fps30+"|"+TrackSelection.NormalizeAudioLanguage(settings.AudioLanguage);}
+        internal bool GetCachedMediaTracks(string url,out List<SubtitleTrack> subtitles,out List<AudioTrackOption> audioTracks){
+            subtitles=new List<SubtitleTrack>();
+            audioTracks=new List<AudioTrackOption>();
+            if(String.IsNullOrWhiteSpace(url))return false;
+            string clean;
+            try{clean=Rules.YouTubeUrl(url);}catch(ArgumentException){return false;}
+            string baseKey=CacheKey(clean);
+            string clients=ClientCacheSuffix(GuestNodeClients);
+            var keys=new List<string>{
+                baseKey+Stage0Suffix,
+                baseKey+GuestFastSuffix,
+                baseKey+clients,
+                baseKey,
+                baseKey+"\nembedded"
+            };
+            if(settings.Auth=="saved")keys.Add(MediaCacheKey(clean,true));
+            foreach(string key in keys){
+                var root=metadata.Get(key);
+                if(root==null)continue;
+                TrackSelection.FromRoot(root,out subtitles,out audioTracks);
+                return true;
+            }
+            return false;
+        }
         Dictionary<string,object> VerifiedEmbedded(string url,bool audio){
             return metadata.GetVerifiedPlayback(CacheKey(url)+"\nembedded",PlaybackSelection(audio));
         }

@@ -109,6 +109,18 @@ local function attach_audio(data)
  mp.set_property_native('file-local-options/audio-files',audio and audio~='' and {audio} or {})
  local chapters=data.chapters_file
  mp.set_property_native('file-local-options/chapters-file',chapters and chapters~='' and chapters or '')
+ local subtitle=data.subtitle
+ if subtitle and subtitle~='' then
+  mp.set_property_native('file-local-options/sub-files',{subtitle})
+  mp.set_property_native('file-local-options/sub-auto','no')
+  mp.set_property_native('file-local-options/sid','auto')
+  mp.set_property_native('file-local-options/sub-visibility',true)
+ else
+  mp.set_property_native('file-local-options/sub-files',{})
+  mp.set_property_native('file-local-options/sub-auto','no')
+  mp.set_property_native('file-local-options/sid','no')
+  mp.set_property_native('file-local-options/sub-visibility',false)
+ end
 end
 local function cancel_next(ticket)
  if pending_next and (not ticket or pending_next.session==ticket) then
@@ -141,7 +153,7 @@ reload_at = function(target)
  reload_opts['speed'] = tostring(speed)
  min_parsed_pos = target
  seek_reload_active = true
- pending_load = {url = active_media.url, audio = active_media.audio, chapters_file = active_media.chapters_file}
+ pending_load = {url = active_media.url, audio = active_media.audio, chapters_file = active_media.chapters_file, subtitle = active_media.subtitle}
  mp.commandv('script-message', 'lowtube-seek-reload', progress_session)
  local result, err = mp.command_native({name='loadfile', url=active_media.url, flags='replace', options=reload_opts})
  if result == nil and err then pending_load = nil; seek_reload_active = false end
@@ -185,7 +197,7 @@ mp.add_hook('on_load',50,function()
  local media_opts=copy_options(data.options)
  if data.cache_mib then media_opts['demuxer-max-bytes']=tostring(data.cache_mib)..'MiB' end
  if data.back_mib then media_opts['demuxer-max-back-bytes']=tostring(data.back_mib)..'MiB' end
- active_media={url=data.url,audio=data.audio,chapters_file=data.chapters_file,options=media_opts}
+ active_media={url=data.url,audio=data.audio,chapters_file=data.chapters_file,subtitle=data.subtitle,options=media_opts}
  min_parsed_pos=tonumber(media_opts['start']) or 0
  seek_reload_active=false;seek_reload_pending=nil
  if transition_controls then
@@ -270,22 +282,93 @@ mp.register_script_message('lowtube-load', function(payload)
  opts.language = data.language
  text = labels[opts.language] or labels.en
  pending_load=data
- active_media={url=data.url,audio=data.audio,chapters_file=data.chapters_file,options=copy_options(data.options)}
+ active_media={url=data.url,audio=data.audio,chapters_file=data.chapters_file,subtitle=data.subtitle,options=copy_options(data.options)}
  min_parsed_pos=tonumber(data.options and data.options.start) or 0
  seek_reload_active=false;seek_reload_pending=nil
  local result, err = mp.command_native({name='loadfile', url=data.url, flags='replace', options=data.options})
  if result == nil and err then pending_load=nil;active_media=nil;min_parsed_pos=0;seek_reload_active=false;seek_reload_pending=nil;mp.commandv('script-message', 'lowtube-load-error', progress_session) end
 end)
+mp.register_script_message('lowtube-subtitle',function(payload)
+ local data=require('mp.utils').parse_json(payload)
+ if not data or not active_media or not progress_active or data.session~=progress_session then return end
+ local sub=data.subtitle or ''
+ active_media.subtitle=sub
+ mp.set_property_native('file-local-options/sub-files',sub~='' and {sub} or {})
+ mp.set_property_native('file-local-options/sub-auto','no')
+ local tracks=mp.get_property_native('track-list') or {}
+ for _,tr in ipairs(tracks) do
+  if tr.type=='sub' and tr.external and tr.id then
+   mp.commandv('sub-remove',tr.id)
+  end
+ end
+ if sub~='' then
+  local label=data.label or ''
+  local lang=data.lang or ''
+  if label~='' and lang~='' then
+   mp.commandv('sub-add',sub,'select',label,lang)
+  elseif label~='' then
+   mp.commandv('sub-add',sub,'select',label)
+  else
+   mp.commandv('sub-add',sub,'select')
+  end
+  mp.set_property_native('file-local-options/sid','auto')
+  mp.set_property_native('file-local-options/sub-visibility',true)
+ else
+  mp.set_property_native('file-local-options/sid','no')
+  mp.set_property_native('file-local-options/sub-visibility',false)
+ end
+end)
 
 -- Small settings menu. No timers or drawing while closed.
-local menu_state = {height=720,h264=true,fps=true,language='en',busy=false}
-local menu_open, menu_page, menu_index, menu_timer = false, 'main', 1, nil
+local menu_state = {height=720,h264=true,fps=true,language='en',busy=false,sub='off',sub_active='off',sub_tracks={},audio_lang='auto',audio_tracks={}}
+local menu_open, menu_page, menu_index, menu_timer, menu_list_page = false, 'main', 1, nil, 1
 local menu_overlay, menu_rows, menu_rect
 local words = {
- en={'Resolution (maximum)','H.264 only','Up to 30 FPS','Playback speed','Always on top','Borderless window','Advanced settings','Back','On','Off','Applying…'},
- uk={'Роздільна здатність (максимум)','Лише H.264','До 30 кадрів/с','Швидкість відтворення','Поверх інших вікон','Вікно без рамки','Розширені налаштування','Назад','Увімк.','Вимк.','Застосування…'},
- ru={'Разрешение (максимум)','Только H.264','До 30 кадров/с','Скорость воспроизведения','Поверх других окон','Окно без рамки','Расширенные настройки','Назад','Вкл.','Выкл.','Применение…'}
+ en={'Resolution (maximum)','H.264 only','Up to 30 FPS','Playback speed','Always on top','Borderless window','Advanced settings','Back','On','Off','Applying…','Subtitles','Audio language','Auto','auto','Previous…','More…'},
+ uk={'Роздільна здатність (максимум)','Лише H.264','До 30 кадрів/с','Швидкість відтворення','Поверх інших вікон','Вікно без рамки','Розширені налаштування','Назад','Увімк.','Вимк.','Застосування…','Субтитри','Мова аудіо','Авто','авто','Попередні…','Ще…'},
+ ru={'Разрешение (максимум)','Только H.264','До 30 кадров/с','Скорость воспроизведения','Поверх других окон','Окно без рамки','Расширенные настройки','Назад','Вкл.','Выкл.','Применение…','Субтитры','Язык аудио','Авто','авто','Предыдущие…','Ещё…'}
 }
+local function esc_ass(s)
+ return (tostring(s or ''):gsub('[\\{}\r\n]',' '))
+end
+local function sub_caption(track,t)
+ local label=tostring((track and track.label) or (track and track.lang) or '')
+ if track and track.auto then return label..' ('..t[15]..')' end
+ return label
+end
+local function find_sub_label(tracks,lang,t)
+ if not lang or lang=='' or lang=='off' then return t[10] end
+ if tracks then
+  for _,tr in ipairs(tracks) do
+   if tr.lang==lang then return sub_caption(tr,t) end
+  end
+ end
+ return tostring(lang)
+end
+local function find_audio_label(tracks,lang,t)
+ if not lang or lang=='' or lang=='auto' then return t[14] end
+ if tracks then
+  for _,tr in ipairs(tracks) do
+   if tr.lang==lang then return tostring(tr.label or tr.lang) end
+  end
+ end
+ return tostring(lang)
+end
+local function paginate_rows(all_items,t)
+ local page_size=12
+ local total=#all_items
+ local max_page=math.max(1,math.ceil(total/page_size))
+ if menu_list_page<1 then menu_list_page=1 end
+ if menu_list_page>max_page then menu_list_page=max_page end
+ local start_idx=(menu_list_page-1)*page_size+1
+ local end_idx=math.min(total,start_idx+page_size-1)
+ local result={}
+ for i=start_idx,end_idx do result[#result+1]=all_items[i] end
+ if menu_list_page>1 then result[#result+1]={label='‹ '..t[16],list_page_delta=-1} end
+ if end_idx<total then result[#result+1]={label=t[17]..' ›',list_page_delta=1} end
+ result[#result+1]={label='‹ '..t[8],page='main'}
+ return result
+end
 local function rows()
  local t=words[menu_state.language] or words.en
  if menu_page=='height' or menu_page=='speed' then
@@ -296,15 +379,42 @@ local function rows()
   result[#result+1]={label='‹ '..t[8],page='main'}
   return result
  end
+ if menu_page=='subtitle' then
+  local current=menu_state.sub_active or menu_state.sub or 'off'
+  local all_items={{label=t[10],value=(current=='off' or current=='') and '✓' or '',key='subtitle',argument='off'}}
+  local tracks=menu_state.sub_tracks or {}
+  for _,tr in ipairs(tracks) do
+   if tr.lang and tr.lang~='' then
+    all_items[#all_items+1]={label=sub_caption(tr,t),value=current==tr.lang and '✓' or '',key='subtitle',argument=tr.lang}
+   end
+  end
+  return paginate_rows(all_items,t)
+ end
+ if menu_page=='audio' then
+  local current=menu_state.audio_lang or 'auto'
+  local all_items={{label=t[14],value=(current=='auto' or current=='') and '✓' or '',key='audio_lang',argument='auto'}}
+  local tracks=menu_state.audio_tracks or {}
+  for _,tr in ipairs(tracks) do
+   if tr.lang and tr.lang~='' then
+    all_items[#all_items+1]={label=tostring(tr.label or tr.lang),value=current==tr.lang and '✓' or '',key='audio_lang',argument=tr.lang}
+   end
+  end
+  return paginate_rows(all_items,t)
+ end
  local function boolean(n,key,value) return {label=t[n],value=value and t[9] or t[10],key=key,argument=tostring(not value)} end
- return {
+ local main={
   {label=t[1],value=tostring(menu_state.height)..'p  ›',page='height'},
   boolean(2,'h264',menu_state.h264),boolean(3,'fps',menu_state.fps),
   {label=t[4],value=tostring(mp.get_property_number('speed',1))..'x  ›',page='speed'},
-  boolean(5,'ontop',mp.get_property_native('ontop')==true),
-  boolean(6,'borderless',mp.get_property_native('border')==false),
-  {label=t[7],advanced=true}
+  {label=t[12],value=find_sub_label(menu_state.sub_tracks,menu_state.sub_active or menu_state.sub or 'off',t)..'  ›',page='subtitle'}
  }
+ if menu_state.audio_tracks and #menu_state.audio_tracks>1 then
+  main[#main+1]={label=t[13],value=find_audio_label(menu_state.audio_tracks,menu_state.audio_lang or 'auto',t)..'  ›',page='audio'}
+ end
+ main[#main+1]=boolean(5,'ontop',mp.get_property_native('ontop')==true)
+ main[#main+1]=boolean(6,'borderless',mp.get_property_native('border')==false)
+ main[#main+1]={label=t[7],advanced=true}
+ return main
 end
 local function draw_menu()
  if not menu_open then return end
@@ -319,7 +429,7 @@ local function draw_menu()
   a:draw_start();a:rect_cw(bx,by,bx+bw,by+bh);a:draw_stop()
  end
  local function label(px,py,text,align)
-  a:new_event();a:append(string.format('{\\an%d\\pos(%f,%f)\\fnSegoe UI\\fs18\\bord0\\shad0\\1c&HFFFFFF&}',align,px,py));a:append(text)
+  a:new_event();a:append(string.format('{\\an%d\\pos(%f,%f)\\fnSegoe UI\\fs18\\bord0\\shad0\\1c&HFFFFFF&}',align,px,py));a:append(esc_ass(text))
  end
  box(x,y,mw,#menu_rows*38,'202020')
  for i,row in ipairs(menu_rows) do
@@ -342,7 +452,8 @@ end
 local function activate_menu(index)
  if menu_state.busy then return end
  local row=menu_rows and menu_rows[index];if not row then return end
- if row.page then menu_page=row.page;menu_index=1;draw_menu()
+ if row.page then menu_page=row.page;menu_list_page=1;menu_index=1;draw_menu()
+ elseif row.list_page_delta then menu_list_page=menu_list_page+row.list_page_delta;menu_index=1;draw_menu()
  elseif row.advanced then close_menu();settings()
  elseif row.key then
   menu_state.busy=true;draw_menu()
@@ -357,7 +468,7 @@ local function mouse_row()
 end
 mp.register_script_message('lowtube-menu-toggle',function()
  if menu_open then close_menu();return end
- menu_open=true;menu_page='main';menu_index=1
+ menu_open=true;menu_page='main';menu_list_page=1;menu_index=1
  mp.commandv('script-message-to','lowtube_osc','osc-visibility','never')
  mp.add_forced_key_binding('MBTN_LEFT','lowtube-menu-click',function() local i=mouse_row();if i then activate_menu(i) else close_menu() end end)
  mp.add_forced_key_binding('MBTN_LEFT_DBL','lowtube-menu-double',function() end)
@@ -372,7 +483,14 @@ mp.register_script_message('lowtube-menu-toggle',function()
 end)
 mp.register_script_message('lowtube-menu-state',function(payload)
  local value=require('mp.utils').parse_json(payload)
- if value then menu_state=value;draw_menu() end
+ if value then
+  if value.sub==nil then value.sub='off' end
+  if value.sub_active==nil then value.sub_active='off' end
+  if value.sub_tracks==nil then value.sub_tracks={} end
+  if value.audio_lang==nil then value.audio_lang='auto' end
+  if value.audio_tracks==nil then value.audio_tracks={} end
+  menu_state=value;draw_menu()
+ end
 end)
 mp.register_event('end-file',close_menu)
 mp.register_event('shutdown',close_menu)
