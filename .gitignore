@@ -24,6 +24,7 @@ Test.*.exe
 .vs/
 # User data and credentials must stay outside source control
 settings.json
+!.vscode/settings.json
 history.json
 resume.json
 watch-queue.json

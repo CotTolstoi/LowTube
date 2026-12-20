@@ -1,0 +1,29 @@
+{
+  "files.encoding": "utf8",
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+  "files.watcherExclude": {
+    "**/tools/**": true,
+    "**/_local_artifacts/**": true,
+    "**/download-cache/**": true,
+    "**/.checks-temp/**": true,
+    "**/.git/objects/**": true
+  },
+  "search.exclude": {
+    "**/tools/**": true,
+    "**/_local_artifacts/**": true,
+    "**/download-cache/**": true,
+    "**/.checks-temp/**": true,
+    "**/handoff/reports/**": true
+  },
+  "[bat]": {
+    "files.eol": "\r\n"
+  },
+  "[powershell]": {
+    "files.eol": "\r\n"
+  },
+  "[markdown]": {
+    "files.trimTrailingWhitespace": false
+  }
+}
