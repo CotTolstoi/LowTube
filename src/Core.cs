@@ -326,18 +326,104 @@ namespace LowTube {
         static readonly FormatCache metadata=new FormatCache();
         static int guestFastOpenFailures;
         const int GuestFastBackoffThreshold=2;
+        static readonly object stage0Gate=new object();
+        static int stage0Failures;
+        static int stage0Trips;
+        static DateTime stage0CooldownUntil=DateTime.MinValue;
+        static bool stage0ProbeInFlight;
+        static DateTime stage0ProbeUntil=DateTime.MinValue;
+        const int Stage0FailureThreshold=2;
+        const int Stage0ProbeLeaseSeconds=30;
+        static readonly TimeSpan Stage0BaseCooldown=TimeSpan.FromMinutes(2);
+        static readonly TimeSpan Stage0MaxCooldown=TimeSpan.FromMinutes(10);
+        internal static Func<DateTime> Stage0Clock=delegate{return DateTime.UtcNow;};
         Dictionary<string,object> embeddedRoot,embeddedSelection;
         bool usedGuestNodeFallback,escalatedToSaved;
         const string GuestFastSuffix="\nguest-nojs";
         const string GuestFastMarker="_lowtube_guest_nojs";
+        const string Stage0Suffix="\nstage0-nojs";
+        const string Stage0Marker="_lowtube_stage0_nojs";
         internal const string SavedFallbackMarker="_lowtube_saved_fallback";
         internal Func<bool> HasSavedSessionOverride;
         internal Func<string> SavedSessionStampOverride;
         internal Func<string,bool,bool,List<string>,GuestExtractor.Use,CancellationToken,Task<RunResult>> RawExtractorOverride;
+        internal Func<string,CancellationToken,Task<Stage0Result>> Stage0Override;
         internal bool CanRefreshPlayback {get{return !usedGuestNodeFallback && !escalatedToSaved;}}
-        public static void ClearMetadataCache(){metadata.Clear();InnerTubeClient.ClearCache();Interlocked.Exchange(ref guestFastOpenFailures,0);}
+        public static void ClearMetadataCache(){
+            metadata.Clear();
+            InnerTubeClient.ClearCache();
+            Interlocked.Exchange(ref guestFastOpenFailures,0);
+            ResetStage0Breaker();
+            Stage0Extractor.ClearVisitorData();
+        }
         internal static bool IsGuestFast(Dictionary<string,object> info){return info!=null && info.ContainsKey(GuestFastMarker);}
+        internal static bool IsStage0(Dictionary<string,object> info){return info!=null && info.ContainsKey(Stage0Marker);}
+        internal static void ResetStage0Breaker(){
+            lock(stage0Gate){
+                stage0Failures=0;
+                stage0Trips=0;
+                stage0CooldownUntil=DateTime.MinValue;
+                stage0ProbeInFlight=false;
+                stage0ProbeUntil=DateTime.MinValue;
+            }
+        }
+        static bool TryAcquireStage0Slot(out bool isProbe){
+            lock(stage0Gate){
+                DateTime now=Stage0Clock();
+                if(stage0Failures<Stage0FailureThreshold){
+                    isProbe=false;
+                    return true;
+                }
+                if(now<stage0CooldownUntil){
+                    isProbe=false;
+                    return false;
+                }
+                if(stage0ProbeInFlight){
+                    if(now<stage0ProbeUntil){
+                        isProbe=false;
+                        return false;
+                    }
+                    stage0ProbeInFlight=false;
+                    stage0ProbeUntil=DateTime.MinValue;
+                }
+                stage0ProbeInFlight=true;
+                stage0ProbeUntil=now.AddSeconds(Stage0ProbeLeaseSeconds);
+                isProbe=true;
+                return true;
+            }
+        }
+        static void ReleaseStage0Probe(){
+            lock(stage0Gate){
+                stage0ProbeInFlight=false;
+                stage0ProbeUntil=DateTime.MinValue;
+            }
+        }
+        static void RecordStage0Failure(){
+            lock(stage0Gate){
+                DateTime now=Stage0Clock();
+                stage0ProbeInFlight=false;
+                stage0ProbeUntil=DateTime.MinValue;
+                stage0Failures++;
+                if(stage0Failures>=Stage0FailureThreshold){
+                    int shift=Math.Min(stage0Trips,4);
+                    double minutes=Stage0BaseCooldown.TotalMinutes*(1<<shift);
+                    if(minutes>Stage0MaxCooldown.TotalMinutes)minutes=Stage0MaxCooldown.TotalMinutes;
+                    stage0CooldownUntil=now.AddMinutes(minutes);
+                    if(stage0Trips<10)stage0Trips++;
+                }
+            }
+        }
+        internal static bool IsStage0BreakerOpen(){
+            lock(stage0Gate){
+                return stage0Failures>=Stage0FailureThreshold && Stage0Clock()<stage0CooldownUntil;
+            }
+        }
         internal static void RecordStreamOpenResult(Dictionary<string,object> info,bool succeeded){
+            if(IsStage0(info)){
+                if(succeeded)ResetStage0Breaker();
+                else RecordStage0Failure();
+                return;
+            }
             if(!IsGuestFast(info))return;
             if(succeeded)Interlocked.Exchange(ref guestFastOpenFailures,0);
             else Interlocked.Increment(ref guestFastOpenFailures);
@@ -435,6 +521,7 @@ namespace LowTube {
             metadata.Remove(key+ClientCacheSuffix(GuestNodeClients));
             metadata.Remove(key+"\nembedded");
             metadata.Remove(key+GuestFastSuffix);
+            metadata.Remove(key+Stage0Suffix);
             if(settings.Auth=="saved")metadata.Remove(MediaCacheKey(clean,true));
         }
         public Backend(Settings s,StartupTrace.Attempt attempt=null):this(s,attempt,null){}
@@ -543,6 +630,78 @@ namespace LowTube {
                 ResumeRules.Key(url).Length>0 && !new Uri(url).AbsolutePath.StartsWith("/live/",StringComparison.OrdinalIgnoreCase) &&
                 metadata.Get(CacheKey(url)+ClientCacheSuffix(GuestNodeClients))==null;
         }
+        async Task<Dictionary<string,object>> TryResolveStage0(string url,bool audio,bool canFallbackSaved,CancellationToken ct){
+            string baseKey=CacheKey(url);
+            if(metadata.Get(baseKey+GuestFastSuffix)!=null)return null;
+            string stage0Key=baseKey+Stage0Suffix;
+            var cached=metadata.Get(stage0Key);
+            if(cached!=null){
+                try{
+                    if(!FormatPicker.IsLive(cached)){
+                        var cachedSelected=FormatPicker.Select(cached,settings,audio,false,false);
+                        if(FormatPicker.GuestFastSatisfiesTarget(cached,Json.Items(cachedSelected,"requested_formats").FirstOrDefault(),settings)){
+                            cachedSelected[GuestFastMarker]=true;
+                            cachedSelected[Stage0Marker]=true;
+                            if(trace!=null)trace.Event("stage0: cache hit; elapsed=0 ms");
+                            return ReportSelected(cachedSelected);
+                        }
+                    }
+                }catch(FormatSelectionException){}
+                return null;
+            }
+            bool isProbe;
+            if(!TryAcquireStage0Slot(out isProbe)){
+                if(trace!=null)trace.Event("stage0: skipped (reason="+(IsStage0BreakerOpen()?"circuit_open":"probe_in_flight")+")");
+                return null;
+            }
+            var clock=Stopwatch.StartNew();
+            bool returnedStage0=false;
+            bool breakerFailureRecorded=false;
+            try{
+                if(trace!=null)trace.Event("stage0: started (client="+Stage0Extractor.ClientName+", timeout="+Stage0Extractor.TimeoutMs+"ms)");
+                var result=Stage0Override!=null
+                    ?await Stage0Override(url,ct)
+                    :await Stage0Extractor.ExtractAsync(url,ct);
+                ct.ThrowIfCancellationRequested();
+                if(result==null)result=Stage0Result.Skip();
+                if(!result.Ok){
+                    if(result.Failure==Stage0Failure.AccountOnly && canFallbackSaved){
+                        if(trace!=null)trace.Event("stage0: fallback reason="+Stage0Result.TraceLabel(result.Failure)+"; elapsed="+clock.ElapsedMilliseconds+" ms");
+                        string reason=String.IsNullOrWhiteSpace(result.AuthReason)?"YouTube requires account authentication for this video.":result.AuthReason;
+                        throw new AuthGateException(reason,true);
+                    }
+                    if(Stage0Result.TripsCircuitBreaker(result.Failure)){
+                        RecordStage0Failure();
+                        breakerFailureRecorded=true;
+                    }
+                    if(trace!=null)trace.Event("stage0: fallback reason="+Stage0Result.TraceLabel(result.Failure)+"; elapsed="+clock.ElapsedMilliseconds+" ms");
+                    return null;
+                }
+                if(FormatPicker.IsLive(result.Root)){
+                    if(trace!=null)trace.Event("stage0: fallback reason="+Stage0Result.TraceLabel(Stage0Failure.Live)+"; elapsed="+clock.ElapsedMilliseconds+" ms");
+                    return null;
+                }
+                Dictionary<string,object> selected;
+                try{
+                    selected=FormatPicker.Select(result.Root,settings,audio,false,false);
+                }catch(FormatSelectionException){
+                    if(trace!=null)trace.Event("stage0: fallback reason="+Stage0Result.TraceLabel(Stage0Failure.FormatMismatch)+"; elapsed="+clock.ElapsedMilliseconds+" ms");
+                    return null;
+                }
+                if(!FormatPicker.GuestFastSatisfiesTarget(result.Root,Json.Items(selected,"requested_formats").FirstOrDefault(),settings)){
+                    if(trace!=null)trace.Event("stage0: fallback reason="+Stage0Result.TraceLabel(Stage0Failure.TargetNotMet)+"; elapsed="+clock.ElapsedMilliseconds+" ms");
+                    return null;
+                }
+                metadata.Put(stage0Key,result.Root,result.Bytes);
+                selected[GuestFastMarker]=true;
+                selected[Stage0Marker]=true;
+                returnedStage0=true;
+                if(trace!=null)trace.Event("stage0: hit; elapsed="+clock.ElapsedMilliseconds+" ms");
+                return ReportSelected(selected);
+            }finally{
+                if(isProbe && !returnedStage0 && !breakerFailureRecorded)ReleaseStage0Probe();
+            }
+        }
         internal async Task<Dictionary<string,object>> ResolvePlayback(string url,bool audio,CancellationToken ct,Action<string> progress,bool fresh=false,bool allowGuestFast=true,bool knownLive=false) {
             ct.ThrowIfCancellationRequested();
             url=Rules.YouTubeUrl(url);
@@ -562,6 +721,9 @@ namespace LowTube {
             try{
                 if(knownLive && trace!=null)trace.Event("known live stream; skipping no-JS fast path");
                 if(!fresh && allowGuestFast && !knownLive && CanTryGuestFast(url,audio)){
+                    var stage0Selected=await TryResolveStage0(url,audio,canFallbackSaved,ct);
+                    if(stage0Selected!=null)return stage0Selected;
+                    ct.ThrowIfCancellationRequested();
                     return await ResolveGuestStages(async delegate{
                         ExtractedFormats fast;
                         try{
