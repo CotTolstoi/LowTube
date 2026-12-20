@@ -1,0 +1,86 @@
+name: Bug report
+description: Report a crash, rendering/decoding problem, or YouTube playback issue in LowTube.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy warning:** **NEVER** attach `cookies.txt`, saved browser session files, browser profiles, OAuth tokens, or unredacted URLs containing private data. Only share sanitized diagnostics (such as `%LOCALAPPDATA%\LowTube\startup.txt`).
+
+  - type: input
+    id: version
+    attributes:
+      label: LowTube version
+      placeholder: "e.g. 1.0.0 (Standard ZIP or Full Offline ZIP)"
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "e.g. Windows 10 Pro x64 22H2 / Windows 11 24H2"
+    validations:
+      required: true
+
+  - type: input
+    id: hardware
+    attributes:
+      label: CPU / GPU / RAM
+      placeholder: "e.g. Intel Core 2 Duo T9600, GeForce 9300M GS, 4 GB RAM"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: decoder
+    attributes:
+      label: Decoder setting (`hwdec`)
+      options:
+        - auto
+        - auto-copy
+        - dxva2
+        - dxva2-copy
+        - d3d11va
+        - d3d11va-copy
+        - nvdec
+        - nvdec-copy
+        - no (software)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: renderer
+    attributes:
+      label: Renderer setting (`gpu-context`)
+      options:
+        - d3d11
+        - opengl
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Include the exact actions, resolution/FPS cap, and whether a guest or local session was used (do not paste cookies).
+      placeholder: |
+        1. Open LowTube
+        2. Play ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs actual behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sanitized diagnostics (optional)
+      description: Paste relevant lines from `%LOCALAPPDATA%\LowTube\startup.txt` or `setup-diagnostics.txt`. Double-check that no cookies, tokens, or personal paths remain.
+      render: text

@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest an enhancement that fits LowTube's lightweight native Windows scope.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: Describe what workflow is missing or painful today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the expected UX or behavior concisely.
+    validations:
+      required: true
+
+  - type: textarea
+    id: low_end_impact
+    attributes:
+      label: Low-end hardware & dependency impact
+      description: Note whether this affects RAM, CPU, GDI handles, background requests, or adds any external dependency.
+      placeholder: "e.g. No extra timers, no new binaries, works on Core 2 Duo / 4 GB RAM."

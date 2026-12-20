@@ -1,0 +1,49 @@
+name: Windows CI
+
+on:
+  push:
+    branches:
+      - lowtube-main
+  pull_request:
+    branches:
+      - lowtube-main
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Lua test dependency (wheel only)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --only-binary=:all: lupa
+
+      - name: Log runner display geometry
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          $primary = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize
+          $maxTrack = [System.Windows.Forms.SystemInformation]::MaxWindowTrackSize
+          Write-Host "PrimaryMonitorSize: $($primary.Width)x$($primary.Height)"
+          Write-Host "MaxWindowTrackSize: $($maxTrack.Width)x$($maxTrack.Height)"
+
+      # Run-Checks.ps1 already invokes Build-All.ps1, PowerShell AST/lock/version checks,
+      # all 17 C# test suites, validate_localization.py, and lupa-based Lua checks
+      # (test_seek_guard.py, benchmark/tests/test_sample.py).
+      # tests/test_osc_lua.lua skips on clean runners without bundled tools/mpv/mpv.exe;
+      # local verification with tools/mpv/mpv.exe keeps the 0 Skipped contract.
+      - name: Run offline verification suite
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\Run-Checks.ps1
