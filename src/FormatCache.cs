@@ -108,6 +108,12 @@ namespace LowTube {
             if(onlyHls.HasValue)all.RemoveAll(f=>onlyHls.Value?!IsHls(f):!IsDirect(f));
             var sound=onlyHls.HasValue?(onlyHls.Value?hlsAudio:directAudio):audioOutsideGroups;
             var result=new Dictionary<string,object>(root);result.Remove("requested_downloads");
+            object rawChapters;
+            if(root.TryGetValue("chapters",out rawChapters)){
+                var sanitizedChapters=Chapters.FromYtDlp(rawChapters,Chapters.ReadDuration(root));
+                if(sanitizedChapters.Count>0)result["chapters"]=Chapters.ToJsonList(sanitizedChapters);
+                else result.Remove("chapters");
+            }
             if(audio){if(sound==null)sound=all.Where(Audio).OrderBy(f=>Number(f,"tbr",Double.MaxValue)).ThenBy(f=>Number(f,"height",Double.MaxValue)).FirstOrDefault();if(sound==null)throw new FormatSelectionException("A separate audio stream is unavailable.",true);result["requested_formats"]=new object[]{sound};return result;}
             Rules.Filter(settings.Height,settings.Fps30); // validates cap
             var videos=all.Where(f=>Video(f) && Number(f,"height",0)>0).ToList();

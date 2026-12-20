@@ -107,6 +107,8 @@ local pending_load, pending_next, restore_cache, transition_controls
 local function attach_audio(data)
  local audio=data.audio
  mp.set_property_native('file-local-options/audio-files',audio and audio~='' and {audio} or {})
+ local chapters=data.chapters_file
+ mp.set_property_native('file-local-options/chapters-file',chapters and chapters~='' and chapters or '')
 end
 local function cancel_next(ticket)
  if pending_next and (not ticket or pending_next.session==ticket) then
@@ -139,7 +141,7 @@ reload_at = function(target)
  reload_opts['speed'] = tostring(speed)
  min_parsed_pos = target
  seek_reload_active = true
- pending_load = {url = active_media.url, audio = active_media.audio}
+ pending_load = {url = active_media.url, audio = active_media.audio, chapters_file = active_media.chapters_file}
  mp.commandv('script-message', 'lowtube-seek-reload', progress_session)
  local result, err = mp.command_native({name='loadfile', url=active_media.url, flags='replace', options=reload_opts})
  if result == nil and err then pending_load = nil; seek_reload_active = false end
@@ -183,7 +185,7 @@ mp.add_hook('on_load',50,function()
  local media_opts=copy_options(data.options)
  if data.cache_mib then media_opts['demuxer-max-bytes']=tostring(data.cache_mib)..'MiB' end
  if data.back_mib then media_opts['demuxer-max-back-bytes']=tostring(data.back_mib)..'MiB' end
- active_media={url=data.url,audio=data.audio,options=media_opts}
+ active_media={url=data.url,audio=data.audio,chapters_file=data.chapters_file,options=media_opts}
  min_parsed_pos=tonumber(media_opts['start']) or 0
  seek_reload_active=false;seek_reload_pending=nil
  if transition_controls then
@@ -268,7 +270,7 @@ mp.register_script_message('lowtube-load', function(payload)
  opts.language = data.language
  text = labels[opts.language] or labels.en
  pending_load=data
- active_media={url=data.url,audio=data.audio,options=copy_options(data.options)}
+ active_media={url=data.url,audio=data.audio,chapters_file=data.chapters_file,options=copy_options(data.options)}
  min_parsed_pos=tonumber(data.options and data.options.start) or 0
  seek_reload_active=false;seek_reload_pending=nil
  local result, err = mp.command_native({name='loadfile', url=data.url, flags='replace', options=data.options})

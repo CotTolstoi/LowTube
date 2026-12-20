@@ -4,6 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace LowTube {
+    public enum PlayerShortcut { None, PlayPause, Mute, Next, SeekBack10, SeekForward10 }
     public sealed class MiniPlayerBar : Panel {
         enum IconKind { Play, Pause, Next, Stop, Volume, Muted }
 
@@ -20,7 +21,7 @@ namespace LowTube {
                 FlatStyle = FlatStyle.Flat;
                 Padding = Padding.Empty;
                 Margin = Padding.Empty;
-                TabStop = true;
+                TabStop = false;
             }
             protected override void OnPaint(PaintEventArgs e) {
                 base.OnPaint(e);
@@ -378,8 +379,8 @@ namespace LowTube {
             SetStyle(ControlStyles.ResizeRedraw, true);
 
             playPauseButton = new IconButton(IconKind.Pause, "MiniPlayerPlayPause");
-            back10Button = new Button { Name = "MiniPlayerBack10", Text = L.T("−10 s"), FlatStyle = FlatStyle.Flat, Padding = Padding.Empty, Margin = Padding.Empty };
-            forward10Button = new Button { Name = "MiniPlayerForward10", Text = L.T("+10 s"), FlatStyle = FlatStyle.Flat, Padding = Padding.Empty, Margin = Padding.Empty };
+            back10Button = new Button { Name = "MiniPlayerBack10", Text = L.T("−10 s"), FlatStyle = FlatStyle.Flat, Padding = Padding.Empty, Margin = Padding.Empty, TabStop = false };
+            forward10Button = new Button { Name = "MiniPlayerForward10", Text = L.T("+10 s"), FlatStyle = FlatStyle.Flat, Padding = Padding.Empty, Margin = Padding.Empty, TabStop = false };
             nextButton = new IconButton(IconKind.Next, "MiniPlayerNext");
             stopButton = new IconButton(IconKind.Stop, "MiniPlayerStop");
 
@@ -457,6 +458,65 @@ namespace LowTube {
         public static int ClampVolume(int volume) {
             if (volume < 0) return 0;
             return volume > 100 ? 100 : volume;
+        }
+
+        public static PlayerShortcut ShortcutFor(Keys keyData, bool barActive, Control focused, bool modalOpen) {
+            if (!barActive || modalOpen) return PlayerShortcut.None;
+
+            bool inTextOrInput = false;
+            bool inInteractiveControl = false;
+            bool inVideoGrid = false;
+            for (Control c = focused; c != null; c = c.Parent) {
+                if (c is TextBoxBase || c is ComboBox || c is NumericUpDown) inTextOrInput = true;
+                else if (c is TrackBar || c is ListBox || c is CheckBox || c is ButtonBase) inInteractiveControl = true;
+                else if (c is VideoGrid) inVideoGrid = true;
+            }
+
+            Keys modifiers = keyData & Keys.Modifiers;
+            Keys key = keyData & Keys.KeyCode;
+
+            if (modifiers == Keys.Alt) {
+                if (inTextOrInput) return PlayerShortcut.None;
+                if (key == Keys.Left) return PlayerShortcut.SeekBack10;
+                if (key == Keys.Right) return PlayerShortcut.SeekForward10;
+                return PlayerShortcut.None;
+            }
+
+            if (modifiers != Keys.None) return PlayerShortcut.None;
+            if (inTextOrInput || inInteractiveControl) return PlayerShortcut.None;
+
+            switch (key) {
+                case Keys.Space: return PlayerShortcut.PlayPause;
+                case Keys.M: return PlayerShortcut.Mute;
+                case Keys.N: return PlayerShortcut.Next;
+                case Keys.J: return PlayerShortcut.SeekBack10;
+                case Keys.L: return PlayerShortcut.SeekForward10;
+                case Keys.Left: return inVideoGrid ? PlayerShortcut.None : PlayerShortcut.SeekBack10;
+                case Keys.Right: return inVideoGrid ? PlayerShortcut.None : PlayerShortcut.SeekForward10;
+                default: return PlayerShortcut.None;
+            }
+        }
+
+        public bool ExecuteShortcut(PlayerShortcut shortcut) {
+            switch (shortcut) {
+                case PlayerShortcut.PlayPause:
+                    if (PlayPauseRequested != null) PlayPauseRequested();
+                    return true;
+                case PlayerShortcut.Mute:
+                    if (MuteToggled != null) MuteToggled();
+                    return true;
+                case PlayerShortcut.Next:
+                    if (NextRequested != null) NextRequested();
+                    return true;
+                case PlayerShortcut.SeekBack10:
+                    if (SeekDeltaRequested != null) SeekDeltaRequested(-10);
+                    return true;
+                case PlayerShortcut.SeekForward10:
+                    if (SeekDeltaRequested != null) SeekDeltaRequested(10);
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         public int PreferredHeight(Font font) {

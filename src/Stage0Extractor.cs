@@ -452,8 +452,11 @@ namespace LowTube {
 
             long lengthSeconds;
             string rawLength=Json.Str(details,"lengthSeconds");
-            if(Int64.TryParse(rawLength,NumberStyles.Integer,CultureInfo.InvariantCulture,out lengthSeconds) && lengthSeconds>=0)
+            if(Int64.TryParse(rawLength,NumberStyles.Integer,CultureInfo.InvariantCulture,out lengthSeconds) && lengthSeconds>=0){
                 result["duration"]=lengthSeconds;
+                var parsedChapters=Chapters.FromDescription(Json.Str(details,"shortDescription"),lengthSeconds);
+                if(parsedChapters.Count>0)result["chapters"]=Chapters.ToJsonList(parsedChapters);
+            }
 
             string hlsManifest=Json.Str(streaming,"hlsManifestUrl");
             Uri hlsUri;
