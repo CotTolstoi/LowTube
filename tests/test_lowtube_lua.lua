@@ -324,6 +324,72 @@ local function run_all()
     messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
     check(props['file-local-options/chapters-file'] == '', 'replacement load without chapters clears file-local chapters-file')
 
+    -- Subtitles file-local isolation, live switching, reload preservation, and gear menu
+    fixture()
+    props['path'] = 'stream-sub-1'
+    payload = { session = 'sub-1', debug = false, safe_seek = true, language = 'en', audio = '', subtitle = 'https://www.youtube.com/api/timedtext?v=1&lang=en&fmt=vtt', url = 'stream-sub-1', options = { start = '0' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    check(props['file-local-options/sub-files'][1] == 'https://www.youtube.com/api/timedtext?v=1&lang=en&fmt=vtt' and props['file-local-options/sub-auto'] == 'no' and props['file-local-options/sid'] == 'auto' and props['file-local-options/sub-visibility'] == true, 'load hook attaches file-local subtitle and disables sub-auto')
+
+    local sub_next_none = { session = 'sub-2', owner = 'sub-1', url = 'stream-sub-2', audio = '', subtitle = '', options = { start = '0' }, cache_mib = 16, back_mib = 0 }
+    payload = sub_next_none; messages['lowtube-stage']('{}')
+    check(props['file-local-options/sub-files'][1] == 'https://www.youtube.com/api/timedtext?v=1&lang=en&fmt=vtt', 'staging next video without subtitles does not clear current subtitles')
+    props['path'] = 'stream-sub-2'; hooks['on_load'](); events['file-loaded']()
+    check(#props['file-local-options/sub-files'] == 0 and props['file-local-options/sid'] == 'no' and props['file-local-options/sub-visibility'] == false, 'next video without subtitles clears file-local sub-files and disables sid')
+
+    props['path'] = 'stream-sub-3'
+    payload = { session = 'sub-3', debug = false, safe_seek = true, language = 'en', audio = '', subtitle = 'https://www.youtube.com/api/timedtext?v=3&lang=uk&fmt=vtt', url = 'stream-sub-3', options = { start = '0' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    props['track-list'] = { { id = 1, type = 'video', external = false }, { id = 2, type = 'sub', external = true }, { id = 3, type = 'sub', external = false } }
+    -- Stale session ignored
+    local before_sub_cmds = #commands
+    payload = { session = 'wrong', subtitle = 'https://www.youtube.com/api/timedtext?v=3&lang=en&fmt=vtt', label = 'English', lang = 'en' }
+    messages['lowtube-subtitle']('{}')
+    check(#commands == before_sub_cmds, 'lowtube-subtitle ignores mismatched session')
+    -- Valid live switch removes only external sub track and adds new track
+    payload = { session = 'sub-3', subtitle = 'https://www.youtube.com/api/timedtext?v=3&lang=de&fmt=vtt', label = 'German', lang = 'de' }
+    messages['lowtube-subtitle']('{}')
+    local saw_remove, saw_add = false, false
+    for i = before_sub_cmds + 1, #commands do
+        if commands[i][1] == 'sub-remove' and commands[i][2] == 2 then saw_remove = true end
+        if commands[i][1] == 'sub-add' and commands[i][2] == 'https://www.youtube.com/api/timedtext?v=3&lang=de&fmt=vtt' and commands[i][3] == 'select' then saw_add = true end
+    end
+    check(saw_remove and saw_add and props['file-local-options/sub-files'][1] == 'https://www.youtube.com/api/timedtext?v=3&lang=de&fmt=vtt' and props['file-local-options/sub-visibility'] == true, 'lowtube-subtitle swaps external sub track live without reloading video')
+    -- Turning off clears sub-files and hides subtitles
+    payload = { session = 'sub-3', subtitle = '', label = '', lang = '' }
+    messages['lowtube-subtitle']('{}')
+    check(#props['file-local-options/sub-files'] == 0 and props['file-local-options/sid'] == 'no' and props['file-local-options/sub-visibility'] == false, 'lowtube-subtitle with empty url turns subtitles off cleanly')
+
+    -- Gear menu: Subtitles always visible, Audio hidden when <=1 track, shown when >1, pagination, ASS escaping, UK/RU
+    fixture()
+    local many_subs = {}
+    for i = 1, 15 do many_subs[i] = { lang = 'l' .. i, label = 'Lang {' .. i .. '}\\x', auto = (i % 2 == 0) } end
+    payload = { height = 720, h264 = true, fps = true, language = 'en', busy = false, sub = 'off', sub_active = 'off', sub_tracks = many_subs, audio_lang = 'auto', audio_tracks = { { lang = 'en', label = 'English', def = true } } }
+    messages['lowtube-menu-state']('{}')
+    messages['lowtube-menu-toggle']()
+    check(overlay_text:find('Subtitles', 1, true) ~= nil and overlay_text:find('Audio language', 1, true) == nil, 'gear menu shows Subtitles and hides Audio language with <=1 audio track')
+    -- Navigate to Subtitles (row 5: Resolution, H264, FPS, Speed, Subtitles)
+    for _ = 1, 4 do bindings['DOWN']() end
+    bindings['ENTER']()
+    check(overlay_text:find('More…', 1, true) ~= nil and overlay_text:find('{1}', 1, true) == nil, 'subtitle submenu paginates >12 items and escapes ASS braces')
+    -- Advance to page 2 (12 items + More… + Back = 14 rows; More… is row 13)
+    for _ = 1, 12 do bindings['DOWN']() end
+    bindings['ENTER']()
+    check(overlay_text:find('Previous…', 1, true) ~= nil and overlay_text:find('Lang  15', 1, true) ~= nil, 'subtitle submenu page 2 shows Previous… and remaining tracks')
+    bindings['ESC']()
+
+    -- With >1 audio tracks, Audio language appears and emits lowtube-quick audio_lang
+    payload = { height = 720, h264 = true, fps = true, language = 'uk', busy = false, sub = 'off', sub_active = 'off', sub_tracks = {}, audio_lang = 'auto', audio_tracks = { { lang = 'en', label = 'English', def = true }, { lang = 'uk', label = 'Ukrainian', def = false } } }
+    messages['lowtube-menu-state']('{}')
+    messages['lowtube-menu-toggle']()
+    check(overlay_text:find('Субтитри', 1, true) ~= nil and overlay_text:find('Мова аудіо', 1, true) ~= nil, 'UK gear menu localizes Subtitles and Audio language when >1 audio track')
+    for _ = 1, 5 do bindings['DOWN']() end
+    bindings['ENTER']()
+    for _ = 1, 2 do bindings['DOWN']() end
+    bindings['ENTER']()
+    check(commands[#commands][2] == 'lowtube-quick' and commands[#commands][3] == 'audio_lang' and commands[#commands][4] == 'uk', 'audio language menu choice emits lowtube-quick audio_lang')
+    bindings['ESC']()
+
     -- benchmark/sample.lua checks (ported from benchmark/tests/test_sample.py)
     install_mocks({ paused = false, video = true, enabled = true })
     props['time-pos'] = 12; props['hwdec-current'] = 'dxva2'; props['path'] = 'secret URL'; props['cookies'] = 'secret'

@@ -425,9 +425,10 @@ namespace LowTube {
                 return Stage0Result.Fail(sawCipher?Stage0Failure.CipherOnly:Stage0Failure.NoDirectFormats);
 
             // FormatPicker.Select reverses the formats list before calling PreferredAudio,
-            // so sort audio ascending by bitrate to put the highest-bitrate track last (picked first).
+            // so sort audio ascending by bitrate (and language preference) to put the highest-bitrate default track last (picked first).
             var orderedAudio=audioFormats
                 .OrderBy(f=>Rules.Number(f,"tbr"))
+                .ThenBy(f=>(int)Rules.Number(f,"language_preference"))
                 .ThenBy(f=>ParseItagOrder(Json.Str(f,"format_id")))
                 .ToList();
 
@@ -463,6 +464,11 @@ namespace LowTube {
             if(hlsManifest.Length>0 && Uri.TryCreate(hlsManifest,UriKind.Absolute,out hlsUri) &&
                 hlsUri.Scheme.Equals("https",StringComparison.OrdinalIgnoreCase) && String.IsNullOrEmpty(hlsUri.UserInfo))
                 result["hls_manifest_url"]=hlsManifest;
+
+            Dictionary<string,object> manualSubs,autoSubs;
+            ExtractCaptionTracks(root,out manualSubs,out autoSubs);
+            if(manualSubs.Count>0)result["subtitles"]=manualSubs;
+            if(autoSubs.Count>0)result["automatic_captions"]=autoSubs;
 
             return Stage0Result.Success(result,byteCount);
         }
@@ -523,6 +529,24 @@ namespace LowTube {
             if(Int64.TryParse(Json.Str(raw,"contentLength"),NumberStyles.Integer,CultureInfo.InvariantCulture,out filesize) && filesize>0)
                 mapped["filesize"]=filesize;
 
+            if(!isVideo){
+                var audioTrack=InnerTubeJson.Map(InnerTubeJson.At(raw,"audioTrack"));
+                if(audioTrack.Count>0){
+                    string trackId=Json.Str(audioTrack,"id");
+                    if(trackId.Length>0){
+                        mapped["audio_track_id"]=trackId;
+                        int dot=trackId.IndexOf('.');
+                        string rawLang=dot>0?trackId.Substring(0,dot):trackId;
+                        string normLang=TrackSelection.NormalizeLanguageTag(rawLang);
+                        if(normLang.Length>0)mapped["language"]=normLang;
+                    }
+                    string displayName=Json.Str(audioTrack,"displayName");
+                    if(displayName.Length>0)mapped["audio_track_name"]=TrackSelection.SanitizeLabel(displayName,Json.Str(mapped,"language"));
+                    bool isDefault=IsTrue(audioTrack,"audioIsDefault") || displayName.IndexOf("original",StringComparison.OrdinalIgnoreCase)>=0;
+                    mapped["language_preference"]=isDefault?10:0;
+                }
+            }
+
             return mapped;
         }
 
@@ -578,6 +602,51 @@ namespace LowTube {
         static long ParseItagOrder(string formatId){
             long value;
             return Int64.TryParse(formatId,NumberStyles.Integer,CultureInfo.InvariantCulture,out value)?value:0;
+        }
+
+        static void ExtractCaptionTracks(Dictionary<string,object> root,out Dictionary<string,object> manualSubs,out Dictionary<string,object> autoSubs){
+            manualSubs=new Dictionary<string,object>(StringComparer.Ordinal);
+            autoSubs=new Dictionary<string,object>(StringComparer.Ordinal);
+            var captionTracks=InnerTubeJson.At(root,"captions","playerCaptionsTracklistRenderer","captionTracks") as object[];
+            if(captionTracks==null)return;
+            int total=0;
+            foreach(object item in captionTracks){
+                if(total>=TrackSelection.MaxSubtitleTracks)break;
+                var track=item as Dictionary<string,object>;
+                if(track==null)continue;
+                string lang=TrackSelection.NormalizeLanguageTag(Json.Str(track,"languageCode"));
+                if(lang.Length==0)continue;
+                string safeUrl=TrackSelection.ValidateSubtitleUrl(Json.Str(track,"baseUrl"),true,true);
+                if(safeUrl.Length==0)continue;
+                string name=ReadCaptionText(track,"name");
+                string label=TrackSelection.SanitizeLabel(name,lang);
+                bool isAuto=Json.Str(track,"kind").Equals("asr",StringComparison.OrdinalIgnoreCase);
+                var target=isAuto?autoSubs:manualSubs;
+                if(target.ContainsKey(lang))continue;
+                target[lang]=new object[]{
+                    new Dictionary<string,object>{
+                        {"ext","vtt"},
+                        {"url",safeUrl},
+                        {"name",label}
+                    }
+                };
+                total++;
+            }
+        }
+
+        static string ReadCaptionText(Dictionary<string,object> map,string key){
+            var obj=InnerTubeJson.Map(InnerTubeJson.At(map,key));
+            if(obj.Count==0)return "";
+            string simple=Json.Str(obj,"simpleText");
+            if(simple.Length>0)return simple;
+            var runs=obj.ContainsKey("runs")?obj["runs"] as object[]:null;
+            if(runs==null)return "";
+            var sb=new StringBuilder();
+            foreach(object run in runs){
+                var part=run as Dictionary<string,object>;
+                if(part!=null)sb.Append(Json.Str(part,"text"));
+            }
+            return sb.ToString();
         }
 
         static string SanitizeAuthReason(string raw){

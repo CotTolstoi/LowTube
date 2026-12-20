@@ -1,8 +1,15 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 namespace LowTube {
     public sealed class VideoSettingsForm : Form {
+        sealed class TrackChoice {
+            public readonly string Code;
+            public readonly string Text;
+            public TrackChoice(string code,string text){Code=code;Text=text;}
+            public override string ToString(){return Text;}
+        }
         public Settings Selection { get;private set; }
         public double Speed { get;private set; }
         public bool SetQuickSelection(Settings source,double speed,string key,string value){
@@ -14,10 +21,14 @@ namespace LowTube {
              case "ontop":if(value!="true" && value!="false")return false;Selection.PlayerOnTop=value=="true";break;
              case "borderless":if(value!="true" && value!="false")return false;Selection.PlayerBorderless=value=="true";break;
              case "speed":if(!Double.TryParse(value,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out rate) || Double.IsNaN(rate) || rate<0.25 || rate>2)return false;Speed=rate;break;
+             case "subtitle":if(!TrackSelection.IsValidSubtitleSetting(value))return false;Selection.SubtitleLanguage=TrackSelection.NormalizeSubtitleLanguage(value);break;
+             case "audio_lang":if(!TrackSelection.IsValidAudioSetting(value))return false;Selection.AudioLanguage=TrackSelection.NormalizeAudioLanguage(value);break;
              default:return false;
             }return true;
         }
-        public VideoSettingsForm(Settings source,double speed,string actualDecoder="?"){
+        public VideoSettingsForm(Settings source,double speed,string actualDecoder="?")
+            :this(source,speed,actualDecoder,null,null){}
+        public VideoSettingsForm(Settings source,double speed,string actualDecoder,IEnumerable<SubtitleTrack> subtitleTracks,IEnumerable<AudioTrackOption> audioTracks){
             SuspendLayout();
             Text=L.T("Video settings");Size=new Size(680,650);MinimumSize=new Size(620,480);Font=new Font("Segoe UI",9F);
             StartPosition=FormStartPosition.CenterScreen;MaximizeBox=false;TopMost=true;
@@ -26,6 +37,36 @@ namespace LowTube {
             flow.Controls.Add(Ui.Label("Max. height, px:",610));var quality=Ui.Combo(new[]{"144","240","360","480","720","1080","1440","2160"},source.Height.ToString(),150);flow.Controls.Add(quality);
             var h264=new CheckBox{Text=L.T("H.264 only"),Checked=source.H264,AutoSize=true};flow.Controls.Add(h264);
             var fps=new CheckBox{Text=L.T("Playback: up to 30 FPS"),Checked=source.Fps30,AutoSize=true};flow.Controls.Add(fps);
+            flow.Controls.Add(Ui.Label("Subtitles:",610));
+            var subCombo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=280,Margin=new Padding(0,4,8,4),Tag="data"};
+            string currentSub=TrackSelection.NormalizeSubtitleLanguage(source.SubtitleLanguage);
+            subCombo.Items.Add(new TrackChoice(TrackSelection.Off,L.T("Off")));
+            bool hasSelectedSub=currentSub==TrackSelection.Off;
+            foreach(var track in TrackSelection.SortSubtitlesForMenu(subtitleTracks,currentSub,source.Language)){
+                string caption=track.Label+(track.IsAuto?" ("+L.T("auto")+")":"");
+                subCombo.Items.Add(new TrackChoice(track.Language,caption));
+                if(track.Language==currentSub)hasSelectedSub=true;
+            }
+            if(!hasSelectedSub)subCombo.Items.Add(new TrackChoice(currentSub,currentSub));
+            for(int i=0;i<subCombo.Items.Count;i++){if(((TrackChoice)subCombo.Items[i]).Code==currentSub){subCombo.SelectedIndex=i;break;}}
+            if(subCombo.SelectedIndex<0)subCombo.SelectedIndex=0;
+            flow.Controls.Add(subCombo);
+            flow.Controls.Add(Ui.Label("Audio language:",610));
+            var audioCombo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=280,Margin=new Padding(0,4,8,4),Tag="data"};
+            string currentAudio=TrackSelection.NormalizeAudioLanguage(source.AudioLanguage);
+            audioCombo.Items.Add(new TrackChoice(TrackSelection.Auto,L.T("Auto")));
+            bool hasSelectedAudio=currentAudio==TrackSelection.Auto;
+            if(audioTracks!=null){
+                foreach(var opt in audioTracks){
+                    if(opt==null || TrackSelection.NormalizeLanguageTag(opt.Language).Length==0)continue;
+                    audioCombo.Items.Add(new TrackChoice(opt.Language,opt.Label));
+                    if(opt.Language==currentAudio)hasSelectedAudio=true;
+                }
+            }
+            if(!hasSelectedAudio)audioCombo.Items.Add(new TrackChoice(currentAudio,currentAudio));
+            for(int i=0;i<audioCombo.Items.Count;i++){if(((TrackChoice)audioCombo.Items[i]).Code==currentAudio){audioCombo.SelectedIndex=i;break;}}
+            if(audioCombo.SelectedIndex<0)audioCombo.SelectedIndex=0;
+            flow.Controls.Add(audioCombo);
             flow.Controls.Add(new Label{Text=L.T("Active decoder: {0}",actualDecoder),AutoSize=true,Tag="data"});
             flow.Controls.Add(Ui.Label("Decoder:",610));var decoder=Ui.Combo(Rules.Decoders,source.Decoder,230);flow.Controls.Add(decoder);
             flow.Controls.Add(Ui.Label("Renderer:",610));var renderer=Ui.Combo(Rules.Renderers,source.Renderer,230);flow.Controls.Add(renderer);
@@ -130,6 +171,8 @@ namespace LowTube {
             var apply=Ui.Button("Apply",delegate{
                 Selection=Json.Serializer().Deserialize<Settings>(Json.Serializer().Serialize(source));
                 Selection.Height=Int32.Parse((string)quality.SelectedItem);Selection.H264=h264.Checked;Selection.Fps30=fps.Checked;
+                Selection.SubtitleLanguage=subCombo.SelectedItem is TrackChoice?((TrackChoice)subCombo.SelectedItem).Code:TrackSelection.Off;
+                Selection.AudioLanguage=audioCombo.SelectedItem is TrackChoice?((TrackChoice)audioCombo.SelectedItem).Code:TrackSelection.Auto;
                 Selection.Decoder=(string)decoder.SelectedItem;Selection.Renderer=(string)renderer.SelectedItem;Selection.SafeSeeking=safe.Checked;Selection.PlayerOnTop=pin.Checked;Selection.PlayerBorderless=borderless.Checked;Selection.AboveFullscreen=fullscreenTop.Checked;
                 writeGoverned(Selection);ResourceProfiles.Normalize(Selection);Speed=(double)rate.Value;DialogResult=DialogResult.OK;Close();
             });footer.Controls.Add(apply);AcceptButton=apply;
