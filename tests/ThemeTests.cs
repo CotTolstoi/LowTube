@@ -12,6 +12,36 @@ using LowTube;
 
 static class ThemeTests {
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    sealed class MinMaxUnlock : NativeWindow, IDisposable {
+        const int WM_GETMINMAXINFO = 0x0024;
+        const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
+        readonly int minMaxW, minMaxH;
+        [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] struct MINMAXINFO { public POINT ptReserved, ptMaxSize, ptMaxPosition, ptMinTrackSize, ptMaxTrackSize; }
+
+        public MinMaxUnlock(Form form, int width, int height) {
+            minMaxW = width;
+            minMaxH = height;
+            AssignHandle(form.Handle);
+            SetWindowPos(form.Handle, IntPtr.Zero, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+
+        protected override void WndProc(ref Message m) {
+            base.WndProc(ref m);
+            if (m.Msg == WM_GETMINMAXINFO) {
+                var info = (MINMAXINFO)Marshal.PtrToStructure(m.LParam, typeof(MINMAXINFO));
+                if (info.ptMaxTrackSize.X < minMaxW) info.ptMaxTrackSize.X = minMaxW;
+                if (info.ptMaxTrackSize.Y < minMaxH) info.ptMaxTrackSize.Y = minMaxH;
+                Marshal.StructureToPtr(info, m.LParam, true);
+            }
+        }
+
+        public void Dispose() {
+            if (Handle != IntPtr.Zero) ReleaseHandle();
+        }
+    }
 
     static void Require(bool condition, string label) {
         if (!condition) throw new Exception(label);
@@ -185,6 +215,22 @@ static class ThemeTests {
                 form.PerformLayout();
                 Require(!form.IsHandleCreated, "layout probe must keep the form hidden");
 
+                MinMaxUnlock unlock = null;
+                if (form.Width < formWidth || form.Height < formHeight) {
+                    int clampedW = form.Width, clampedH = form.Height;
+                    unlock = new MinMaxUnlock(form, formWidth, formHeight);
+                    form.PerformLayout();
+                    Console.WriteLine("INFO: virtual monitor clamped " + formWidth + "x" + formHeight +
+                        " to " + clampedW + "x" + clampedH + " (MaxWindowTrackSize=" +
+                        SystemInformation.MaxWindowTrackSize.Width + "x" + SystemInformation.MaxWindowTrackSize.Height +
+                        "); unlocked to " + form.Width + "x" + form.Height);
+                    Require(!form.Visible, "layout probe must keep the form hidden after unlock");
+                    Require(form.Width == formWidth && form.Height == formHeight,
+                        "failed to unlock form size from " + clampedW + "x" + clampedH + " to " + formWidth + "x" + formHeight +
+                        " (actual=" + form.Width + "x" + form.Height + ")");
+                }
+                using (unlock) {
+
                 var shell = Field<TableLayoutPanel>(form, "shell");
                 var top = Field<TableLayoutPanel>(form, "top");
                 var main = Field<TableLayoutPanel>(form, "mainLayout");
@@ -240,8 +286,11 @@ static class ThemeTests {
                     Require(sz.Height <= lbl.ClientSize.Height, "vertical label clip on " + lbl.Text + ": text=" + sz.Height + " client=" + lbl.ClientSize.Height);
                 }
 
+                int row2Needed = decode.Controls.Cast<Control>().Sum(c => c.Width + c.Margin.Horizontal);
                 Require(decode.Controls.Cast<Control>().Max(c => c.Top) < decode.Controls.Cast<Control>().Min(c => c.Bottom),
-                        "decoder/renderer row wrapped (" + language + ", " + controlScale + "/" + fontScale + ")");
+                        "decoder/renderer row wrapped (" + language + ", " + controlScale + "/" + fontScale +
+                        ", form=" + form.Width + "/" + formWidth + ", row2Client=" + decode.ClientSize.Width +
+                        ", row2Needed=" + row2Needed + ")");
                 Require(videoHost.Height >= 20, "collapsed video viewport");
 
                 // Verify console toggle expand -> collapse restores exact videoHost height
@@ -280,6 +329,7 @@ static class ThemeTests {
                     "collapsing miniPlayer must restore row 5 to 0px and exact original videoHost height");
 
                 return navButtons[0].Height;
+                }
             } finally {
                 foreach (var f in customFonts) f.Dispose();
             }

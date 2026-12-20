@@ -96,6 +96,7 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\script
 
 ## Documentation, Third-Party Credits & License
 
-- [Release History (`Change_log.txt`)](Change_log.txt) · [Ukrainian Guide (`docs/README_UK.txt`)](docs/README_UK.txt) · [Hardware Modes (`docs/HARDWARE_MODES.md`)](docs/HARDWARE_MODES.md) · [Third-Party Notices (`SOURCES.md`)](SOURCES.md)
+- [Architecture (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md) · [Decisions (`docs/DECISIONS.md`)](docs/DECISIONS.md) · [Development (`docs/DEVELOPMENT.md`)](docs/DEVELOPMENT.md) · [Troubleshooting (`docs/TROUBLESHOOTING.md`)](docs/TROUBLESHOOTING.md)
+- [Release History (`Change_log.txt`)](Change_log.txt) · [Ukrainian Guide (`docs/README_UK.txt`)](docs/README_UK.txt) · [Hardware Modes (`docs/HARDWARE_MODES.md`)](docs/HARDWARE_MODES.md) · [Third-Party Notices (`THIRD_PARTY_NOTICES.md`)](THIRD_PARTY_NOTICES.md) · [Sources (`SOURCES.md`)](SOURCES.md)
 - Powered by [`mpv`](https://mpv.io/), [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), [`FFmpeg`](https://ffmpeg.org/), [`Node.js`](https://nodejs.org/), and the LunarG Vulkan loader — each retained under its respective upstream license.
 - **License:** Distributed under the [MIT License](LICENSE.txt).
