@@ -179,11 +179,13 @@ namespace LowTube {
             UpdateAccountLabel(); HistoryView(0);
             foreach(var control in locked)control.Enabled=false;
             extractorWarmup.Tick+=delegate{
-                if(!initializing && !closing && !closePending && operation==null && !recovering && !preparingNext &&
-                    startupSessionRefresh==null && (!settings.AuthMedia || settings.Auth=="none"))
+                if(initializing || closing || closePending || operation!=null || recovering || preparingNext ||
+                    videoSettingsOpen || stoppingPlayer || playbackStarting)return;
+                if(ExtractorRuntime.Embedded && startupSessionRefresh==null && (!settings.AuthMedia || settings.Auth=="none"))
                     GuestExtractor.Shared.Maintain(FeedSettings());
+                player.Maintain(PlayerMaintenanceSettings(),Append);
             };
-            bool painted=false;Paint+=async delegate{if(painted)return;painted=true;StartupTrace.Mark("first window paint");if(ExtractorRuntime.Embedded)extractorWarmup.Start();await StartupTrace.Save();};
+            bool painted=false;Paint+=async delegate{if(painted)return;painted=true;StartupTrace.Mark("first window paint");extractorWarmup.Start();await StartupTrace.Save();};
             Shown+=async delegate {
                 StartupTrace.Mark("window shown");await Task.Yield();StartupTrace.Mark("UI message loop ready");
                 status.Text=L.T("Loading local history…");
@@ -564,6 +566,14 @@ namespace LowTube {
         void ReadPlaybackControls() {
             settings.Height=Int32.Parse((string)quality.SelectedItem);settings.H264=avc.Checked;settings.Fps30=fps.Checked;
             settings.Decoder=(string)decoder.SelectedItem;settings.Renderer=(string)renderer.SelectedItem;
+        }
+        Settings PlayerMaintenanceSettings() {
+            var copy=FeedSettings();
+            if(!initializing && decoder!=null && renderer!=null && decoder.SelectedItem!=null && renderer.SelectedItem!=null){
+                copy.Decoder=(string)decoder.SelectedItem;
+                copy.Renderer=(string)renderer.SelectedItem;
+            }
+            return copy;
         }
         void SaveSettings() {
             ReadPlaybackControls();

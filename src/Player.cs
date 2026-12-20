@@ -142,8 +142,20 @@ namespace LowTube {
         TaskCompletionSource<bool> manualNext;
         public bool HasPrepared(string owner){return nextOwner==owner && nextTicket!=null;}
         readonly SemaphoreSlim gate=new SemaphoreSlim(1,1);
+        const int PrewarmRestartLimit=3;
+        static readonly TimeSpan PrewarmFailureWindow=TimeSpan.FromMinutes(5);
+        readonly Queue<DateTime> prewarmFailures=new Queue<DateTime>();
+        DateTime prewarmRetryAt;
+        Task warmTask;
+        string warmKey;
+        CancellationTokenSource warmCancel;
+        internal Func<Settings,Action<string>,CancellationToken,Task> prewarmPrepare;
+        internal Func<bool> prewarmCanPrepare;
+        internal Func<bool> prewarmIsAlive;
+        internal Func<DateTime> prewarmClock;
         string session,activeRenderer,replacingSession,activeEntry;
-        bool playing,disposed;
+        bool playing;
+        volatile bool disposed;
         int stopGeneration;
         StartupTrace.Attempt activeTrace;
         Stopwatch mediaClock;
@@ -157,7 +169,7 @@ namespace LowTube {
         public string Session { get { return session; } }
         public bool Running {get{return playing && Alive;}}
 
-        public bool Alive { get { try { return process!=null && !process.HasExited; } catch(InvalidOperationException) { return false; } } }
+        public bool Alive { get { try { var p=process; return p!=null && !p.HasExited; } catch(InvalidOperationException) { return false; } } }
         public static List<string> BuildArgs(Settings s,Media m,bool audio,string pipe,double position=0,bool paused=false,double volume=100,double speed=1) {
             if(!Rules.Decoders.Contains(s.Decoder) || !Rules.Renderers.Contains(s.Renderer)) throw new ArgumentException(L.T("Unsupported decoder or renderer."));
             string effectiveRenderer=Rules.CompatibleRenderer(s.Decoder,s.Renderer);
@@ -193,11 +205,147 @@ namespace LowTube {
             a.Add("--speed="+Math.Max(0.25,Math.Min(2,speed)).ToString("0.###",CultureInfo.InvariantCulture));
             a.Add("--"); a.Add(m.VideoUrl); return a;
         }
-        public async Task Prepare(Settings s,Action<string> progress){
-            await gate.WaitAsync();try{await PrepareCore(s,progress);}finally{gate.Release();}
+        bool IsPrewarmAlive(){
+            var check=prewarmIsAlive;
+            return check!=null?check():Alive;
         }
-        async Task PrepareCore(Settings s,Action<string> progress){
+        DateTime PrewarmNow(){
+            var clock=prewarmClock;
+            return clock!=null?clock():DateTime.UtcNow;
+        }
+        static bool DefaultCanPrepare(){
+            return Paths.FindTool("mpv")!=null &&
+                File.Exists(Path.Combine(Paths.Root,"player","lowtube.lua")) &&
+                File.Exists(Path.Combine(Paths.Root,"player","lowtube_osc.lua"));
+        }
+        bool CanPrewarm(){
+            var check=prewarmCanPrepare;
+            return check!=null?check():DefaultCanPrepare();
+        }
+        void RecordPrewarmFailure(string reason){
+            int count;
+            lock(lifecycle){
+                if(disposed)return;
+                DateTime now=PrewarmNow();
+                while(prewarmFailures.Count>0 && now-prewarmFailures.Peek()>=PrewarmFailureWindow)
+                    prewarmFailures.Dequeue();
+                prewarmFailures.Enqueue(now);
+                count=prewarmFailures.Count;
+                prewarmRetryAt=count>=PrewarmRestartLimit
+                    ?prewarmFailures.Peek().Add(PrewarmFailureWindow)
+                    :now.AddSeconds(1<<count);
+            }
+            StartupTrace.Mark("mpv pre-warm "+reason+(count>=PrewarmRestartLimit?"; restart cap reached":"; restart backoff"));
+        }
+        void CancelWarmup(){
+            CancellationTokenSource cts;
+            lock(lifecycle)cts=warmCancel;
+            if(cts!=null){try{cts.Cancel();}catch(ObjectDisposedException){}}
+        }
+        void CancelMismatchedWarmup(string requestedKey){
+            CancellationTokenSource cts=null;
+            lock(lifecycle){
+                if(warmTask!=null && !warmTask.IsCompleted && warmKey!=requestedKey)
+                    cts=warmCancel;
+            }
+            if(cts!=null){try{cts.Cancel();}catch(ObjectDisposedException){}}
+        }
+        Task RunPrepare(Settings s,Action<string> progress,CancellationToken ct){
+            var custom=prewarmPrepare;
+            return custom!=null?custom(s,progress,ct):PrepareCore(s,progress,ct);
+        }
+        internal bool Maintain(Settings s,Action<string> progress){
+            if(s==null || disposed || !CanPrewarm())return false;
+            string requestedKey=PlayerTuning.ProcessKey(s);
+            CancellationTokenSource stale=null;
+            bool busy=false;
+            lock(lifecycle){
+                if(disposed || playing || session!=null || replacingSession!=null || nextTicket!=null)return false;
+                if(warmTask!=null && !warmTask.IsCompleted){
+                    busy=true;
+                    if(warmKey!=requestedKey)stale=warmCancel;
+                }
+            }
+            if(stale!=null){try{stale.Cancel();}catch(ObjectDisposedException){}}
+            if(busy)return false;
+            if(!gate.Wait(0))return false;
+            bool started=false;
+            bool recycle=false;
+            CancellationTokenSource cts=null;
+            try{
+                DateTime now=PrewarmNow();
+                lock(lifecycle){
+                    if(disposed || playing || session!=null || replacingSession!=null || nextTicket!=null)return false;
+                    if(warmTask!=null && !warmTask.IsCompleted)return false;
+                    if(IsPrewarmAlive()){
+                        if(activeRenderer==requestedKey)return false;
+                        if(now<prewarmRetryAt)return false;
+                        recycle=true;
+                    }else{
+                        if(now<prewarmRetryAt)return false;
+                    }
+                }
+                if(recycle){
+                    StartupTrace.Mark("mpv idle recycle: renderer key changed");
+                    Shutdown();
+                }
+                lock(lifecycle){
+                    if(disposed || playing || session!=null || replacingSession!=null || nextTicket!=null)return false;
+                    cts=new CancellationTokenSource();
+                    warmKey=requestedKey;
+                    warmCancel=cts;
+                    Action<string> safeProgress=progress??delegate{};
+                    var ownCts=cts;
+                    warmTask=Task.Run(()=>RunPrewarm(s,requestedKey,safeProgress,ownCts));
+                    started=true;
+                }
+                return true;
+            }finally{
+                if(!started){
+                    if(cts!=null)cts.Dispose();
+                    gate.Release();
+                }
+            }
+        }
+        async Task RunPrewarm(Settings s,string requestedKey,Action<string> progress,CancellationTokenSource cts){
+            try{
+                if(disposed || cts.IsCancellationRequested)return;
+                StartupTrace.Mark("mpv pre-warm started");
+                await RunPrepare(s,progress,cts.Token).ConfigureAwait(false);
+                if(!disposed && !cts.IsCancellationRequested)
+                    StartupTrace.Mark("mpv pre-warm ready");
+            }catch(OperationCanceledException){
+                // Intentional cancellation (dispose or ProcessKey change) does not consume restart budget.
+            }catch(Exception){
+                if(!disposed && !cts.IsCancellationRequested)
+                    RecordPrewarmFailure("initialization failed or timed out");
+            }finally{
+                lock(lifecycle){
+                    if(warmCancel==cts){
+                        warmTask=null;
+                        warmKey=null;
+                        warmCancel=null;
+                    }
+                }
+                cts.Dispose();
+                gate.Release();
+            }
+        }
+        public async Task Prepare(Settings s,Action<string> progress){
+            Action<string> safeProgress=progress??delegate{};
+            await gate.WaitAsync();
+            try{
+                try{await RunPrepare(s,safeProgress,CancellationToken.None);}
+                catch(OperationCanceledException){throw;}
+                catch(Exception){
+                    if(!disposed)RecordPrewarmFailure("initialization failed or timed out");
+                    throw;
+                }
+            }finally{gate.Release();}
+        }
+        async Task PrepareCore(Settings s,Action<string> progress,CancellationToken ct=default(CancellationToken)){
             if(disposed)throw new ObjectDisposedException("Player");
+            ct.ThrowIfCancellationRequested();
             if(Alive && activeRenderer==PlayerTuning.ProcessKey(s)){if(ready!=null)await ready.Task;return;}
             Shutdown();
             Chapters.CleanupDirectory(Chapters.TempDirectory());
@@ -215,14 +363,38 @@ namespace LowTube {
             ready=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var info=new ProcessStartInfo(Paths.Tool("mpv"),Rules.Arguments(args)){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true,StandardErrorEncoding=Encoding.UTF8,StandardOutputEncoding=Encoding.UTF8,WorkingDirectory=Paths.Root};
             var p=new Process{StartInfo=info};var group=new ProcessJob();var clock=Stopwatch.StartNew();
+            bool attached=false;
             try{
-                await Task.Run(delegate{p.Start();group.Attach(p);lock(lifecycle){if(disposed || pipe!=own){group.Dispose();p.Dispose();throw new OperationCanceledException();}process=p;job=group;}});
+                ct.ThrowIfCancellationRequested();
+                await Task.Run(delegate{
+                    ct.ThrowIfCancellationRequested();
+                    p.Start();
+                    group.Attach(p);
+                    lock(lifecycle){
+                        if(disposed || pipe!=own || ct.IsCancellationRequested){
+                            group.Dispose();
+                            try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}
+                            p.Dispose();
+                            throw new OperationCanceledException();
+                        }
+                        process=p;job=group;attached=true;
+                    }
+                });
                 activeRenderer=PlayerTuning.ProcessKey(s);
                 Drain(p.StandardOutput,progress);Drain(p.StandardError,progress);Listen(own,p,clock,progress);
-                if(await Task.WhenAny(ready.Task,Task.Delay(90000))!=ready.Task)throw new TimeoutException(L.T("mpv did not respond."));
+                if(await Task.WhenAny(ready.Task,Task.Delay(90000,ct))!=ready.Task){
+                    ct.ThrowIfCancellationRequested();
+                    throw new TimeoutException(L.T("mpv did not respond."));
+                }
+                ct.ThrowIfCancellationRequested();
                 await ready.Task;
+                ct.ThrowIfCancellationRequested();
                 await Task.WhenAll(Command("observe_property",1,"volume"),Command("observe_property",2,"mute"),Command("observe_property",3,"fullscreen"),Command("observe_property",4,"pause"));
-            }catch{group.Dispose();Shutdown();throw;}
+            }catch{
+                if(!attached){group.Dispose();p.Dispose();}
+                else{group.Dispose();Shutdown();}
+                throw;
+            }
         }
         static Dictionary<string,object> LoadOptions(Settings s,Media media,bool audio,double position,bool paused,double speed){
             var opts=new Dictionary<string,object>();
@@ -295,12 +467,16 @@ namespace LowTube {
         }
         public async Task Start(Settings s,Media media,bool audio,Action<string> onError,double position=0,bool paused=false,double speed=1,StartupTrace.Attempt trace=null,CancellationToken ct=default(CancellationToken)){
             int generation=stopGeneration;bool opening=false;
+            string requestedKey=PlayerTuning.ProcessKey(s);
+            bool reusingInflight=false;
+            lock(lifecycle){reusingInflight=warmTask!=null && !warmTask.IsCompleted && warmKey==requestedKey;}
+            CancelMismatchedWarmup(requestedKey);
             await gate.WaitAsync(ct);try{Exception failure=null;try{
                 if(generation!=stopGeneration)throw new OperationCanceledException();
-                if(trace!=null)trace.Event(Alive && activeRenderer==PlayerTuning.ProcessKey(s)?"mpv reuse requested":"mpv process preparation required");
+                if(trace!=null)trace.Event(reusingInflight?"mpv reuse requested (in-flight pre-warm)":(Alive && activeRenderer==requestedKey?"mpv reuse requested":"mpv process preparation required"));
                 CaptureWindowSize(s);
                 NormalizeSavedWindowSize(s);
-                await PrepareCore(s,onError);
+                await RunPrepare(s,onError??delegate{},ct);
                 if(!audio)await ApplyAutofit(s);
                 if(trace!=null){trace.Event("mpv IPC ready for this attempt; PID="+process.Id);trace.Event("buffer configuration: target="+Rules.CacheSeconds(s)+" s; initial="+Rules.StartCacheSeconds(s)+" s; cap="+Rules.CacheMiB(s)+" MiB per demuxer");}
                 ct.ThrowIfCancellationRequested();
@@ -447,7 +623,9 @@ namespace LowTube {
                 if(normalExit)NativeStopped();
                 var failure=new IOException(L.T("mpv did not respond."));bool failed=playing;string failedSession=session;
                 if(ready!=null)ready.TrySetException(failure);if(loaded!=null)loaded.TrySetException(failure);
-                Shutdown();if(failed && PlaybackFailed!=null)PlaybackFailed(failedSession,failure.Message);
+                Shutdown();
+                if(!disposed)RecordPrewarmFailure("unexpected exit");
+                if(failed && PlaybackFailed!=null)PlaybackFailed(failedSession,failure.Message);
             }
         }
         async void Drain(StreamReader reader,Action<string> onError) {
@@ -686,6 +864,6 @@ namespace LowTube {
         }
             ClearChaptersFiles();
         }
-        public void Dispose() { disposed=true;Shutdown(); }
+        public void Dispose() { disposed=true;CancelWarmup();Shutdown(); }
     }
 }
