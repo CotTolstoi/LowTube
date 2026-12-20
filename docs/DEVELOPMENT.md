@@ -20,7 +20,7 @@ Keep source code **C# 5 compatible** (no string interpolation, `?.`, `nameof`, e
 
 ## Offline Verification
 
-Run the full offline test suite (`895+` `PASS` checks locally when `tools\mpv\mpv.exe` is installed):
+Run the full offline test suite (`1059+` `PASS` checks locally when `tools\mpv\mpv.exe` is installed):
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Run-Checks.ps1
@@ -52,7 +52,7 @@ All UI strings live in `src\I18n.cs` (English default, Ukrainian, Russian). When
 python .\tests\validate_localization.py
 ```
 
-Current baseline: `556` complete EN/UK/RU entries, `426` referenced keys, zero hardcoded Cyrillic captions in `src\`.
+Current baseline: `562` complete EN/UK/RU entries, `422` referenced keys, zero hardcoded Cyrillic captions in `src\`.
 
 ## Release Packaging
 

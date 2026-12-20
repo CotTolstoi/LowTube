@@ -2,14 +2,14 @@
   <img src="docs/screenshots/banner.png" alt="LowTube — Native Windows x64 YouTube Client" width="100%">
 </p>
 
-<h1 align="center">LowTube 1.0.0</h1>
+<h1 align="center">LowTube 1.1.0</h1>
 
 <p align="center">
   A lightweight native Windows x64 YouTube desktop client built in C# 5 and .NET Framework 4.8 WinForms with <code>mpv</code>, InnerTube, and <code>yt-dlp</code> — engineered for low-end and legacy hardware with zero Electron or Chromium overhead.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.0-DC1E28?style=flat-square" alt="Version: 1.0.0">
+  <img src="https://img.shields.io/badge/version-1.1.0-DC1E28?style=flat-square" alt="Version: 1.1.0">
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4?style=flat-square" alt="Platform: Windows x64">
   <img src="https://img.shields.io/badge/stack-C%23%205%20%2F%20.NET%204.8-512BD4?style=flat-square" alt="Stack: C# 5 / .NET 4.8">
   <img src="https://img.shields.io/badge/player-mpv%20%2B%20Lua%20IPC-2D882D?style=flat-square" alt="Player: mpv + Lua IPC">
@@ -31,12 +31,14 @@
 
 ---
 
-## Key Capabilities (`v1.0.0`)
+## Key Capabilities (`v1.1.0`)
 
 - **Native WinForms desktop app (zero browser engine):** Single self-contained C# 5 / .NET Framework 4.8 executable (`LowTube.exe`) targeting Windows 10/11 x64 and legacy x86_64 CPUs without AVX/AVX2 requirements (tested on an Asus X71SL with Intel Core 2 Duo T9600 and 4 GB RAM).
-- **Direct InnerTube catalog + resilient extraction:** Fast guest recommendations, search, local/YouTube subscriptions, channels, playlists, and history via HTTP InnerTube, paired with a persistent warm Python/`yt-dlp` worker (`worker; no-js` fast path with Node.js fallback and optional `guest-first -> saved` session escalation).
+- **Direct InnerTube catalog + resilient extraction:** Fast guest recommendations, search, local/YouTube subscriptions, channels, playlists, and history via HTTP InnerTube, paired with a thin C# `no-JS` Stage 0 fast path (`VISIONOS` + circuit breaker) and transparent fallback to the persistent warm Python/`yt-dlp` worker (`worker; no-js` with Node.js fallback and optional `guest-first -> saved` session escalation).
 - **Owner-drawn cards & channel browsing:** Circular channel avatars backed by a bounded `128`-entry LRU bitmap cache with deterministic monogram fallbacks, zero per-card WinForms child controls, hover quick actions (`Audio`, `Queue+`, `Download`), right-click menu parity, and one-click channel opening from avatar or channel name.
 - **Unified SoundCloud-style bottom mini-player:** Single bottom bar inside the main window (`Play/Pause`, `−10 s`, `+10 s`, `Next`, `Stop`, interactive seekbar, mute/volume slider, track info, contextual `Video` / `Player` / `Always on top`) handling both headless audio-only playback (`--vid=no`) and video remote control.
+- **Resource profiles (`Eco` / `Balanced` / `Performance` / `Custom`):** Coordinated presets for feed cadence, preload, decode threads, and buffers with backward-compatible `settings.json` detection.
+- **Video chapters & mini-player shortcuts:** File-local `chapters-file` (`FFMETADATA1` from `yt-dlp` and Stage 0 description timestamps) with session isolation and cleanup, plus `MiniPlayerBar` shortcuts (`Space`, `M`, `N`, `J`, `L`, `Alt+Left`/`Alt+Right`, focus-safe `Left`/`Right`) with zero polling timers.
 - **Tuned reusable `mpv` & Lua pipeline:** Named-pipe JSON IPC, bounded demuxer buffering, HLS/embedded stream recovery, external audio verification, fragmented-MP4 backward-seek reload guard (`player/lowtube.lua`), and clean Light/Dark High-DPI scaling across EN / UK / RU localizations.
 
 ---
@@ -47,8 +49,8 @@ Requires **Windows 10/11 x64** and **.NET Framework 4.8**.
 
 | Package | Setup | Best For |
 |---|---|---|
-| **Standard ZIP** (`LowTube-1.0.0-win-x64.zip`) | Extract and run `SETUP.cmd` once (downloads and SHA-256-verifies `mpv`, `yt-dlp` + embedded Python, `FFmpeg`, `Node.js 22`, and LunarG Vulkan runtime into `tools/`) | Minimal download when internet access to upstream release hosts is available |
-| **Full Offline ZIP** (`LowTube-1.0.0-win-x64-full.zip`) | Extract anywhere and run `LowTube.exe` or `START.cmd` directly (zero downloads needed) | Portable USB / offline installs or constrained networks |
+| **Standard ZIP** (`LowTube-1.1.0-win-x64.zip`) | Extract and run `SETUP.cmd` once (downloads and SHA-256-verifies `mpv`, `yt-dlp` + embedded Python, `FFmpeg`, `Node.js 22`, and LunarG Vulkan runtime into `tools/`) | Minimal download when internet access to upstream release hosts is available |
+| **Full Offline ZIP** (`LowTube-1.1.0-win-x64-full.zip`) | Extract anywhere and run `LowTube.exe` or `START.cmd` directly (zero downloads needed) | Portable USB / offline installs or constrained networks |
 
 ### Optional Browser Session & Hardware Notes
 

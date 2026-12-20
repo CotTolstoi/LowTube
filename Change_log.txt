@@ -4,6 +4,20 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
+## 1.1.0
+- Added a thin C# `no-JS` Stage 0 fast-path (`src/Stage0Extractor.cs`) using
+  `VISIONOS` with in-memory anonymous `visitorData`, a circuit breaker, and
+  transparent fallback to `yt-dlp-worker.py`.
+- Added resource profiles (`src/ResourceProfiles.cs`: `Eco`, `Balanced`,
+  `Performance`, `Custom`) coordinating feed cadence, preload, decode threads,
+  and buffers with backward-compatible `settings.json` detection.
+- Added video chapters via file-local `chapters-file` (`src/Chapters.cs`,
+  `FFMETADATA1` from `yt-dlp` and Stage 0 description timestamps) with session
+  isolation and cleanup.
+- Added `MiniPlayerBar` keyboard shortcuts (`Space`, `M`, `N`, `J`, `L`,
+  `Alt+Left`/`Alt+Right`, focus-safe `Left`/`Right`) with zero polling timers.
+- Removed unused legacy `src/AudioForm.cs`.
+
 ## 1.0.0
 - Redesigned the `mpv` on-screen controller (`player/lowtube_osc.lua`) with a
   minimalist flat-ASS YouTube-style bottom bar, thin expanding seekbar with
