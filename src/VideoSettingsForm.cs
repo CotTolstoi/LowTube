@@ -39,6 +39,19 @@ namespace LowTube {
             var borderless=new CheckBox{Text=L.T("Borderless window"),Checked=source.PlayerBorderless,AutoSize=true};flow.Controls.Add(borderless);
             var safe=new CheckBox{Text=L.T("Pause audio while seeking (wait for video)"),Checked=source.SafeSeeking,AutoSize=true};flow.Controls.Add(safe);
             flow.Controls.Add(Ui.Label("Performance tuning",610));
+            flow.Controls.Add(Ui.Label("Resource profile",610));
+            string[] profileLabels=new string[ResourceProfiles.Names.Length];
+            for(int i=0;i<ResourceProfiles.Names.Length;i++)profileLabels[i]=L.T(ResourceProfiles.LabelKey(ResourceProfiles.Names[i]));
+            string initialProfile=ResourceProfiles.Detect(source);
+            var profile=Ui.Combo(profileLabels,L.T(ResourceProfiles.LabelKey(initialProfile)),230);profile.Tag="data";flow.Controls.Add(profile);
+            flow.Controls.Add(Ui.Label("Eco: fewer background updates, no preload, 30s/32 MiB buffer. Balanced: v1.0.0 defaults. Performance: auto decode threads, frequent feeds, 120s/128 MiB buffer.",610));
+            flow.Controls.Add(Ui.Label("Changing any tuning, feed, preload, or buffer control manually switches the profile to Custom.",610));
+            flow.Controls.Add(Ui.Label("Background feed updates",610));
+            string[] feedLabels=new string[FeedPreset.Names.Length];
+            for(int i=0;i<FeedPreset.Names.Length;i++)feedLabels[i]=L.T(FeedPreset.Names[i]);
+            int initialFeed=Math.Max(0,Math.Min(2,source.FeedPreset));
+            var feedPreset=Ui.Combo(feedLabels,feedLabels[initialFeed],350);feedPreset.Tag="data";flow.Controls.Add(feedPreset);
+            var preload=new CheckBox{Text=L.T("Prepare selected and upcoming videos"),Checked=source.PreloadNext,AutoSize=true};flow.Controls.Add(preload);
             var tips=new ToolTip{AutoPopDelay=15000};Disposed+=delegate{tips.Dispose();};
             Func<string,string,bool,CheckBox> flag=delegate(string label,string help,bool value){var c=new CheckBox{Text=L.T(label),Checked=value,AutoSize=true};tips.SetToolTip(c,L.T(help));flow.Controls.Add(c);return c;};
             var flip=flag("D3D11 flip presentation","May help newer GPUs; older drivers can be slower. Changing this restarts mpv.",source.D3D11Flip);
@@ -54,19 +67,71 @@ namespace LowTube {
             var deband=flag("Debanding","Reduces color banding but adds GPU work.",source.VideoDeband);
             var deinterlace=flag("Deinterlacing","For interlaced sources. Usually unnecessary for YouTube and increases processing.",source.VideoDeinterlace);
             var pitch=flag("Keep audio pitch when changing speed","Disabling may reduce audio processing, but pitch follows playback speed.",source.AudioPitchCorrection);
-            flow.Controls.Add(Ui.Button("Reset performance tuning",delegate{flip.Checked=false;zero.Checked=false;threads.Value=2;scale.SelectedItem="bilinear";drop.SelectedItem="vo";sync.SelectedItem="audio";interpolation.Checked=deband.Checked=deinterlace.Checked=false;pitch.Checked=true;}));
+            var buffer=new BufferEditor(source);
+            bool syncing=false;
+            Action<Settings> writeGoverned=delegate(Settings target){
+                target.FeedPreset=Math.Max(0,Math.Min(2,feedPreset.SelectedIndex));
+                target.PreloadNext=preload.Checked;
+                target.D3D11Flip=flip.Checked;target.D3D11ZeroCopy=zero.Checked;target.DecodeThreads=(int)threads.Value;
+                target.VideoScale=(string)scale.SelectedItem;target.FrameDrop=(string)drop.SelectedItem;target.VideoSync=(string)sync.SelectedItem;
+                target.VideoInterpolation=interpolation.Checked;target.VideoDeband=deband.Checked;target.VideoDeinterlace=deinterlace.Checked;target.AudioPitchCorrection=pitch.Checked;
+                buffer.Write(target);
+            };
+            Action syncProfileFromControls=delegate{
+                if(syncing)return;
+                var probe=buffer.Snapshot();
+                writeGoverned(probe);
+                string detected=ResourceProfiles.Detect(probe);
+                int idx=Array.IndexOf(ResourceProfiles.Names,detected);
+                syncing=true;
+                try{if(idx>=0 && profile.SelectedIndex!=idx)profile.SelectedIndex=idx;}
+                finally{syncing=false;}
+            };
+            profile.SelectedIndexChanged+=delegate{
+                if(syncing || profile.SelectedIndex<0 || profile.SelectedIndex>=ResourceProfiles.Names.Length)return;
+                string selected=ResourceProfiles.Names[profile.SelectedIndex];
+                if(selected==ResourceProfiles.Custom)return;
+                var draft=new Settings();
+                ResourceProfiles.Apply(draft,selected);
+                syncing=true;
+                try{
+                    feedPreset.SelectedIndex=Math.Max(0,Math.Min(2,draft.FeedPreset));
+                    preload.Checked=draft.PreloadNext;
+                    flip.Checked=draft.D3D11Flip;
+                    zero.Checked=draft.D3D11ZeroCopy;
+                    threads.Value=draft.DecodeThreads;
+                    scale.SelectedItem=draft.VideoScale;
+                    drop.SelectedItem=draft.FrameDrop;
+                    sync.SelectedItem=draft.VideoSync;
+                    interpolation.Checked=draft.VideoInterpolation;
+                    deband.Checked=draft.VideoDeband;
+                    deinterlace.Checked=draft.VideoDeinterlace;
+                    pitch.Checked=draft.AudioPitchCorrection;
+                    buffer.Read(draft);
+                }finally{syncing=false;}
+            };
+            EventHandler governedChanged=delegate{syncProfileFromControls();};
+            feedPreset.SelectedIndexChanged+=governedChanged;preload.CheckedChanged+=governedChanged;
+            flip.CheckedChanged+=governedChanged;zero.CheckedChanged+=governedChanged;threads.ValueChanged+=governedChanged;
+            scale.SelectedIndexChanged+=governedChanged;drop.SelectedIndexChanged+=governedChanged;sync.SelectedIndexChanged+=governedChanged;
+            interpolation.CheckedChanged+=governedChanged;deband.CheckedChanged+=governedChanged;deinterlace.CheckedChanged+=governedChanged;pitch.CheckedChanged+=governedChanged;
+            buffer.Changed+=governedChanged;
+            flow.Controls.Add(Ui.Button("Reset performance tuning",delegate{
+                syncing=true;
+                try{
+                    flip.Checked=false;zero.Checked=false;threads.Value=2;scale.SelectedItem="bilinear";drop.SelectedItem="vo";sync.SelectedItem="audio";interpolation.Checked=deband.Checked=deinterlace.Checked=false;pitch.Checked=true;
+                }finally{syncing=false;}
+                syncProfileFromControls();
+            }));
             flow.Controls.Add(Ui.Label("Hover over options for details. Changes take effect after Apply; performance depends on hardware and drivers.",610));
-            var buffer=new BufferEditor(source);flow.Controls.Add(buffer);
+            flow.Controls.Add(buffer);
             flow.Controls.Add(Ui.Label("Video and separate audio each have a buffer. The memory cap can limit the requested seconds. A larger buffer does not increase the startup threshold.",610));
             var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=45,Padding=new Padding(16,0,0,0)};Controls.Add(footer);
             var apply=Ui.Button("Apply",delegate{
                 Selection=Json.Serializer().Deserialize<Settings>(Json.Serializer().Serialize(source));
                 Selection.Height=Int32.Parse((string)quality.SelectedItem);Selection.H264=h264.Checked;Selection.Fps30=fps.Checked;
                 Selection.Decoder=(string)decoder.SelectedItem;Selection.Renderer=(string)renderer.SelectedItem;Selection.SafeSeeking=safe.Checked;Selection.PlayerOnTop=pin.Checked;Selection.PlayerBorderless=borderless.Checked;Selection.AboveFullscreen=fullscreenTop.Checked;
-                Selection.D3D11Flip=flip.Checked;Selection.D3D11ZeroCopy=zero.Checked;Selection.DecodeThreads=(int)threads.Value;
-                Selection.VideoScale=(string)scale.SelectedItem;Selection.FrameDrop=(string)drop.SelectedItem;Selection.VideoSync=(string)sync.SelectedItem;
-                Selection.VideoInterpolation=interpolation.Checked;Selection.VideoDeband=deband.Checked;Selection.VideoDeinterlace=deinterlace.Checked;Selection.AudioPitchCorrection=pitch.Checked;
-                buffer.Write(Selection);Speed=(double)rate.Value;DialogResult=DialogResult.OK;Close();
+                writeGoverned(Selection);ResourceProfiles.Normalize(Selection);Speed=(double)rate.Value;DialogResult=DialogResult.OK;Close();
             });footer.Controls.Add(apply);AcceptButton=apply;
             var cancel=Ui.Button("Cancel",delegate{Close();});footer.Controls.Add(cancel);CancelButton=cancel;Ui.Attach(this);
             AutoScaleDimensions=new SizeF(96F,96F);AutoScaleMode=AutoScaleMode.Dpi;

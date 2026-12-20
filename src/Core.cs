@@ -25,6 +25,7 @@ namespace LowTube {
     public class Settings {
         public string Language = "en";
         public string Theme = "light";
+        public string ResourceProfile = ResourceProfiles.Balanced; // derived on load via ResourceProfiles.Normalize for backward compatibility
         public int FeedPreset = 1;
         public int PageSize = 25;
         public EqualizerSettings Equalizer=new EqualizerSettings();
