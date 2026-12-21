@@ -577,7 +577,13 @@ namespace LowTube {
             {"Audio language:",new[]{"Мова аудіо:","Язык аудио:"}},
             {"Off",new[]{"Вимк.","Выкл."}},
             {"Auto",new[]{"Авто","Авто"}},
-            {"auto",new[]{"авто","авто"}}
+            {"auto",new[]{"авто","авто"}},
+            {"Skip sponsor segments (SponsorBlock)",new[]{"Пропускати спонсорські сегменти (SponsorBlock)","Пропускать спонсорские сегменты (SponsorBlock)"}},
+            {"Sponsor",new[]{"Спонсор","Спонсор"}},
+            {"Self-promotion",new[]{"Самореклама","Самореклама"}},
+            {"Interaction reminder",new[]{"Заклик до взаємодії","Призыв к взаимодействию"}},
+            {"Intro / Intermission",new[]{"Інтро / пауза","Интро / пауза"}},
+            {"Outro / Endcards",new[]{"Аутро / заставки","Аутро / концовка"}}
         };
         static readonly Dictionary<string,string> compactLabels=new Dictionary<string,string>{
             {"♫ Audio only","Audio"},{"Subscribe locally","Subscribe"},{"Add to queue","Queue+"},

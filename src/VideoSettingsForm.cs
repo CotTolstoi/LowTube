@@ -79,6 +79,24 @@ namespace LowTube {
             flow.Controls.Add(Ui.Label("Requires Always on top. Exclusive fullscreen games and secure desktops cannot be covered reliably.",610));
             var borderless=new CheckBox{Text=L.T("Borderless window"),Checked=source.PlayerBorderless,AutoSize=true};flow.Controls.Add(borderless);
             var safe=new CheckBox{Text=L.T("Pause audio while seeking (wait for video)"),Checked=source.SafeSeeking,AutoSize=true};flow.Controls.Add(safe);
+            var sponsorBlock=new CheckBox{Name="SponsorBlockEnabled",Text=L.T("Skip sponsor segments (SponsorBlock)"),Checked=source.SponsorBlock,AutoSize=true};flow.Controls.Add(sponsorBlock);
+            var sponsorPanel=new FlowLayoutPanel{FlowDirection=FlowDirection.LeftToRight,WrapContents=true,AutoSize=true,MaximumSize=new Size(610,0),Margin=new Padding(18,0,0,4)};
+            var initialSponsorSet=new HashSet<string>(SponsorBlock.ParseCategories(source.SponsorBlockCategories),StringComparer.Ordinal);
+            var sponsorCatItems=new[]{
+                new{Code="sponsor",Label="Sponsor"},
+                new{Code="selfpromo",Label="Self-promotion"},
+                new{Code="interaction",Label="Interaction reminder"},
+                new{Code="intro",Label="Intro / Intermission"},
+                new{Code="outro",Label="Outro / Endcards"}
+            };
+            var sponsorCatBoxes=new List<CheckBox>(sponsorCatItems.Length);
+            foreach(var item in sponsorCatItems){
+                var cb=new CheckBox{Name="SponsorBlockCat_"+item.Code,Tag=item.Code,Text=L.T(item.Label),Checked=initialSponsorSet.Contains(item.Code),Enabled=sponsorBlock.Checked,AutoSize=true,Margin=new Padding(0,0,10,2)};
+                sponsorCatBoxes.Add(cb);
+                sponsorPanel.Controls.Add(cb);
+            }
+            sponsorBlock.CheckedChanged+=delegate{foreach(var cb in sponsorCatBoxes)cb.Enabled=sponsorBlock.Checked;};
+            flow.Controls.Add(sponsorPanel);
             flow.Controls.Add(Ui.Label("Performance tuning",610));
             flow.Controls.Add(Ui.Label("Resource profile",610));
             string[] profileLabels=new string[ResourceProfiles.Names.Length];
@@ -174,6 +192,10 @@ namespace LowTube {
                 Selection.SubtitleLanguage=subCombo.SelectedItem is TrackChoice?((TrackChoice)subCombo.SelectedItem).Code:TrackSelection.Off;
                 Selection.AudioLanguage=audioCombo.SelectedItem is TrackChoice?((TrackChoice)audioCombo.SelectedItem).Code:TrackSelection.Auto;
                 Selection.Decoder=(string)decoder.SelectedItem;Selection.Renderer=(string)renderer.SelectedItem;Selection.SafeSeeking=safe.Checked;Selection.PlayerOnTop=pin.Checked;Selection.PlayerBorderless=borderless.Checked;Selection.AboveFullscreen=fullscreenTop.Checked;
+                var selectedCats=new List<string>();
+                foreach(var cb in sponsorCatBoxes)if(cb.Checked)selectedCats.Add((string)cb.Tag);
+                Selection.SponsorBlock=sponsorBlock.Checked;
+                Selection.SponsorBlockCategories=SponsorBlock.NormalizeCategories(String.Join(",",selectedCats.ToArray()));
                 writeGoverned(Selection);ResourceProfiles.Normalize(Selection);Speed=(double)rate.Value;DialogResult=DialogResult.OK;Close();
             });footer.Controls.Add(apply);AcceptButton=apply;
             var cancel=Ui.Button("Cancel",delegate{Close();});footer.Controls.Add(cancel);CancelButton=cancel;Ui.Attach(this);

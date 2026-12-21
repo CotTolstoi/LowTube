@@ -686,6 +686,11 @@ namespace LowTube {
             });
             return Command("script-message","lowtube-subtitle",payload);
         }
+        public Task ApplySponsorSegments(string ownerSession,IEnumerable<SponsorSegment> segments){
+            if(String.IsNullOrEmpty(ownerSession) || session!=ownerSession || !Running)
+                return Task.FromResult<object>(null);
+            return Command("script-message","lowtube-sponsorblock",SponsorBlock.SerializeForPlayer(segments));
+        }
         public Task SyncMenu(Settings s,bool busy){
             return SyncMenu(s,busy,null,null,TrackSelection.Off);
         }
