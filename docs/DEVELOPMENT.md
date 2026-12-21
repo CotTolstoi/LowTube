@@ -20,7 +20,7 @@ Keep source code **C# 5 compatible** (no string interpolation, `?.`, `nameof`, e
 
 ## Offline Verification
 
-Run the full offline test suite (`1279+` `PASS` checks locally when `tools\mpv\mpv.exe` is installed):
+Run the full offline test suite (`1413` `PASS` checks locally when `tools\mpv\mpv.exe` is installed):
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Run-Checks.ps1
@@ -31,8 +31,8 @@ What `Run-Checks.ps1` executes:
 2. PowerShell AST checks for `Setup.ps1` and `scripts\Build-Release.ps1`.
 3. `tests\Test-SetupLock.ps1` (offline sandbox lock & rollback check).
 4. `Build-All.ps1` (all 4 executables).
-5. 17 compiled C# test suites (`CoreTests`, `AppVersionTests`, `StartupFatalTests`, `StandaloneTests`, `ThemeTests`, `FeatureTests`, `GoogleTests`, `ContinuityTests`, `CheckpointTests`, `WorkerTransportTests`, `InnerTubeTests`, `InnerTubeReliabilityTests`, `VisiblePagingTests`, `SessionRefreshTests`, `StreamOpenTests`, `PlaybackSelectionTests`, `BenchPlanTests`).
-6. `tests\validate_localization.py` (if Python 3 is on `PATH`).
+5. 24 compiled C# test suites (`CoreTests`, `AppVersionTests`, `StartupFatalTests`, `StandaloneTests`, `ThemeTests`, `FeatureTests`, `GoogleTests`, `ContinuityTests`, `CheckpointTests`, `WorkerTransportTests`, `InnerTubeTests`, `InnerTubeReliabilityTests`, `VisiblePagingTests`, `SessionRefreshTests`, `StreamOpenTests`, `PlaybackSelectionTests`, `Stage0ExtractorTests`, `ResourceProfileTests`, `ChaptersAndShortcutsTests`, `PlayerPrewarmTests`, `TrackSelectionTests`, `FastInnerTubeTests`, `SponsorBlockTests`, `BenchPlanTests`).
+6. `tests\validate_localization.py` and `tests\test_worker_warm_node.py` (if Python 3 is on `PATH`).
 7. Lua regression checks:
    - If Python package `lupa` is installed (`pip install --only-binary=:all: lupa`): runs `tests\test_seek_guard.py` and `benchmark\tests\test_sample.py`.
    - Otherwise, if `tools\mpv\mpv.exe` exists: runs `tests\test_lowtube_lua.lua`.
@@ -52,7 +52,7 @@ All UI strings live in `src\I18n.cs` (English default, Ukrainian, Russian). When
 python .\tests\validate_localization.py
 ```
 
-Current baseline: `569` complete EN/UK/RU entries, `427` referenced keys, zero hardcoded Cyrillic captions in `src\`.
+Current baseline: `575` complete EN/UK/RU entries, `428` referenced keys, zero hardcoded Cyrillic captions in `src\`.
 
 ## Release Packaging
 

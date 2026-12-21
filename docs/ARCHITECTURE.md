@@ -1,4 +1,4 @@
-# LowTube Architecture (`v1.2.0`)
+# LowTube Architecture (`v1.3.0`)
 
 LowTube is a native Windows x64 YouTube desktop client written in C# 5 / .NET Framework 4.8 Windows Forms (`LowTube.exe`). It ships with zero Electron, WebView, or Chromium runtime overhead and targets Windows 10/11 x64 including legacy x86_64 CPUs without AVX/AVX2 (primary test machine: ASUS X71SL, Intel Core 2 Duo T9600, GeForce 9300M GS, 4 GB DDR2).
 
@@ -14,18 +14,19 @@ This document replaces the legacy `handoff/ARCHITECTURE.md` snapshot.
 |                   MiniPlayerBar, Ui, Theme, I18n (EN/UK/RU),      |
 |                   VideoSettingsForm, EqualizerForm, DownloadForm  |
 |                                                                   |
-|  Catalog & Auth   InnerTube, InnerTubeJson, InnerTubeFailures,    |
-|                   FeedCache, BackgroundFeeds, LocalFeeds,         |
-|                   ContentFeeds, Paging, SavedSession,             |
-|                   BrowserDiscovery                                |
+|  Catalog & Auth   InnerTube (key-skipping + progressive),         |
+|                   InnerTubeJson, InnerTubeFailures, FeedCache,    |
+|                   BackgroundFeeds, LocalFeeds, ContentFeeds,      |
+|                   Paging, SavedSession, BrowserDiscovery          |
 |                                                                   |
 |  Extraction       Core (Backend/FormatPicker), Stage0Extractor,   |
 |                   FormatCache, ExtractorRuntime,                  |
 |                   StreamContinuity, StreamOpenRecovery            |
 |                                                                   |
 |  Player Control   Player, PlayerIpc, PlayerTuning, Chapters,      |
-|                   ResourceProfiles, PlaybackWrites,               |
-|                   PlaybackLibrary, PlaybackTrace, ProcessJob      |
+|                   SponsorBlock (opt-in IPC), ResourceProfiles,    |
+|                   PlaybackWrites, PlaybackLibrary, PlaybackTrace, |
+|                   ProcessJob                                      |
 +------------------------+-----------------------+------------------+
                          |                       |
    newline-delimited     |                       |  Windows named-pipe
@@ -47,12 +48,12 @@ Companion executables built in the same pass via `Build-All.ps1` (all reference 
 
 | Layer | Files | Responsibility |
 |---|---|---|
-| Core & JSON | `src/Core.cs`, `src/JsonCodec.cs`, `src/AppVersion.cs`, `src/ResourceProfiles.cs` | Settings/models, `Eco`/`Balanced`/`Performance`/`Custom` resource profiles, bounded JSON codec (no `System.Web.Extensions`), format picking, `ProcessJob` runner, single version source (`1.2.0`). |
-| UI & Localization | `src/MainForm.cs`, `src/VideoGrid.cs`, `src/MiniPlayerBar.cs`, `src/Ui.cs`, `src/Theme.cs`, `src/I18n.cs` | Single-window browsing, owner-drawn card/list grid with hover pills, unified bottom audio/video bar, Light/Dark themes, EN/UK/RU catalogs. |
-| InnerTube Catalog | `src/InnerTube.cs`, `src/InnerTubeJson.cs`, `src/InnerTubeFailures.cs`, `src/Paging.cs` | Direct HTTP catalog, continuation paging, 5000-entry sliding windows, shared 429/503 cooldown (HTTP only; no polling timers). |
+| Core & JSON | `src/Core.cs`, `src/JsonCodec.cs`, `src/AppVersion.cs`, `src/ResourceProfiles.cs` | Settings/models, `Eco`/`Balanced`/`Performance`/`Custom` resource profiles, bounded JSON codec with zero-`StringBuilder` fast-path and `DeserializeSkipping<T>` (no `System.Web.Extensions`), format picking, `ProcessJob` runner, single version source (`1.3.0`). |
+| UI & Localization | `src/MainForm.cs`, `src/VideoGrid.cs`, `src/MiniPlayerBar.cs`, `src/Ui.cs`, `src/Theme.cs`, `src/I18n.cs` | Single-window browsing, owner-drawn card/list grid with hover pills and profile-aware thumbnail concurrency (`2`/`4`), unified bottom audio/video bar, Light/Dark themes, EN/UK/RU catalogs. |
+| InnerTube Catalog | `src/InnerTube.cs`, `src/InnerTubeJson.cs`, `src/InnerTubeFailures.cs`, `src/Paging.cs` | Direct HTTP catalog with key-skipping `ListSkipKeys` parsing, zero-serialization live-badge checks, `60`-min config TTL, authenticated warmup, progressive first-batch list delivery (`onPartial`), continuation paging, 5000-entry sliding windows, shared 429/503 cooldown (HTTP only; no polling timers). |
 | Local State & Auth | `src/SavedSession.cs`, `src/BrowserDiscovery.cs`, `src/PlaybackLibrary.cs`, `src/LibraryFeatures.cs`, `src/WorkspaceFeatures.cs` | DPAPI-encrypted local browser session import, resume positions, watch queue, local playlists, subscriptions, history in `%LOCALAPPDATA%\LowTube`. |
 | Extraction & Continuity | `src/Stage0Extractor.cs`, `src/ExtractorRuntime.cs`, `src/FormatCache.cs`, `src/StreamOpenRecovery.cs`, `src/StreamContinuity.cs`, `src/ContinuityModels.cs`, `yt-dlp-worker.py` | Thin C# `no-JS` Stage 0 fast path (`VISIONOS` + circuit breaker), persistent warm `yt-dlp` worker with lazy warm Node.js JSC provider fallback, bounded fresh-link retry on initial stream-open failure, mid-playback recovery budget. |
-| Player & IPC | `src/Player.cs`, `src/PlayerIpc.cs`, `src/PlayerTuning.cs`, `src/Chapters.cs`, `src/TrackSelection.cs`, `src/PlaybackWrites.cs`, `player/lowtube.lua`, `player/lowtube_osc.lua` | Persistent idle `mpv` maintainer, named-pipe JSON IPC, file-local `lavf://`, `audio-files`, `sub-files`, and `chapters-file` (`FFMETADATA1`) options, live `lowtube-subtitle` switching, session-aware Stop/Close, custom flat-ASS OSC. |
+| Player & IPC | `src/Player.cs`, `src/PlayerIpc.cs`, `src/PlayerTuning.cs`, `src/Chapters.cs`, `src/TrackSelection.cs`, `src/SponsorBlock.cs`, `src/PlaybackWrites.cs`, `player/lowtube.lua`, `player/lowtube_osc.lua` | Persistent idle `mpv` maintainer, named-pipe JSON IPC, file-local `lavf://`, `audio-files`, `sub-files`, and `chapters-file` (`FFMETADATA1`) options, live `lowtube-subtitle` switching, optional non-blocking k-anonymity SponsorBlock (`lowtube-sponsorblock` IPC + event-driven Lua skip), session-aware Stop/Close, custom flat-ASS OSC. |
 | Diagnostics | `src/StartupTrace.cs`, `src/PlaybackTrace.cs` | Sanitized local logs (`startup.txt`, `playback-debug*.txt`) without URLs/cookies/tokens. |
 
 ## Hard Engineering Invariants
@@ -60,7 +61,7 @@ Companion executables built in the same pass via `Build-All.ps1` (all reference 
 - **Zero browser engine:** No Electron, WebView2, or Chromium dependencies. Compile directly with .NET Framework 4.8 `csc.exe` (C# 5 only).
 - **Zero child controls in `VideoGrid`:** `VideoGrid.Controls.Count == 0` (enforced by `tests/ThemeTests.cs`). Cards, hover quick actions (`Audio`, `Queue+`, `Download`), and circular channel avatars are owner-drawn in `OnPaint`.
 - **Bounded avatar cache:** `ChannelAvatarCache` holds at most `128` circular `Bitmap` entries using LRU eviction with deterministic FNV-1a monogram fallbacks.
-- **No extra IPC polling timers:** `Player.cs` observes `volume`, `mute`, `fullscreen`, and `pause` via `mpv` `observe_property` plus Lua `script-message` callbacks (`lowtube-stop`, `lowtube-next-request`, etc.). Do not add polling loops or continuous `yt-dlp` polling.
+- **No extra IPC polling timers:** `Player.cs` observes `volume`, `mute`, `fullscreen`, and `pause` via `mpv` `observe_property` plus Lua `script-message` callbacks (`lowtube-stop`, `lowtube-next-request`, `lowtube-sponsorblock`, etc.); SponsorBlock skipping observes `time-pos` directly in `player/lowtube.lua`. Do not add polling loops or continuous `yt-dlp` polling.
 - **Window-shrink floor:** `Player.MinWindowWidth = 480` and `Player.MinWindowHeight = 270` (`HasUsableWindowSize`, `NormalizeSavedWindowSize`, `ResolveAutofit`) prevent `mpv` from collapsing to an unusable size on open or restore.
 - **Reusable `mpv` and session isolation:** Closing the player window invokes `lowtube-stop` and keeps the idle `mpv` process alive. External audio and subtitles use file-local `audio-files` and `sub-files` in `loadfile`/`on_load`, never global runtime options.
 - **Child-process ownership:** All spawned `mpv`, `yt-dlp`, and FFmpeg processes attach to `ProcessJob` with bounded buffers, timeouts, and cancellation.

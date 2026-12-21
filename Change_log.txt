@@ -4,6 +4,38 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
+## 1.3.0
+- Stage 1 — Fast InnerTube pipeline:
+  - Added a zero-`StringBuilder` fast-path for unescaped strings,
+    `DeserializeSkipping<T>`, and key-skipping JSON parsing in
+    `src/JsonCodec.cs` (`ListSkipKeys` in `src/InnerTube.cs`, plus
+    `String.CompareOrdinal` literal matching).
+  - Replaced serialized live-badge checks in `src/InnerTubeJson.cs` with a
+    zero-serialization `HasLiveBadge` walk and a static legacy renderer set.
+  - Added authenticated warmup (`CancelCatalogueWarmup`) and extended
+    InnerTube config TTL (`ConfigTtl`) to `60` minutes.
+  - Enabled progressive first-batch rendering (`onPartial` /
+    `EmitPartialIfReady`) for Search, Recommendations, and YouTube History
+    with `feedViewVersion` stale-callback guarding.
+  - Replaced fixed thumbnail concurrency with profile-aware dynamic slots in
+    `src/VideoGrid.cs` (`2` for `Eco` / `FeedPreset <= 0`, `4` for
+    `Balanced` / `Performance`).
+- Stage 2 — Optional SponsorBlock integration:
+  - Added opt-in SponsorBlock support (`src/SponsorBlock.cs`, disabled by
+    default) using the privacy-preserving SHA-256 4-char hex k-anonymity API
+    (`https://sponsor.ajay.app/api/skipSegments/`).
+  - Added 5 configurable categories (`sponsor`, `selfpromo`, `interaction`,
+    `intro`, `outro`) with EN/UK/RU labels in `src/VideoSettingsForm.cs` and
+    `src/I18n.cs`.
+  - Added non-blocking async fetching (`2500 ms` timeout, `512 KiB` / `64`
+    segment caps) with a `128`-entry, `30`-minute in-memory LRU cache and
+    circuit breaker (`3` failures -> `5`-minute cooldown), skipped for live
+    and audio-only playback.
+  - Added event-driven one-shot skipping in `player/lowtube.lua` via the
+    `lowtube-sponsorblock` script message and `observe_property('time-pos')`
+    with `safe_seeking` guard (deferred OSD), localized skip notices, and
+    fMP4 backward-seek reload segment preservation.
+
 ## 1.2.0
 - Added a lazy persistent warm Node.js JSC provider inside `yt-dlp-worker.py`
   (`--experimental-permission`, `--max-old-space-size=256`, bounded in-memory
