@@ -15,6 +15,7 @@ namespace LowTube {
     }
     public static class InnerTubeJson {
         static readonly HashSet<string> containers=new HashSet<string>{"richGridRenderer","sectionListRenderer","itemSectionRenderer","gridRenderer","playlistVideoListRenderer","playlistPanelRenderer","richGridContinuation","sectionListContinuation","itemSectionContinuation","gridContinuation","playlistVideoListContinuation","messageRenderer","backgroundPromoRenderer"};
+        static readonly HashSet<string> legacyVideoRenderers=new HashSet<string>(StringComparer.Ordinal){"videoRenderer","gridVideoRenderer","playlistVideoRenderer","playlistPanelVideoRenderer","reelItemRenderer"};
         public static Dictionary<string,object> Map(object value){return value as Dictionary<string,object>??new Dictionary<string,object>();}
         public static object At(object value,params string[] path){foreach(string key in path){var map=value as Dictionary<string,object>;object next;if(map==null || !map.TryGetValue(key,out next))return null;value=next;}return value;}
         public static string StringAt(object value,params string[] path){return Convert.ToString(At(value,path),CultureInfo.InvariantCulture)??"";}
@@ -83,7 +84,7 @@ namespace LowTube {
                     page.Recognized=true;
                     string id=Json.Str(r,"channelId");if(LocalFeeds.ValidChannelId(id))page.Channels.Add(new LocalChannel{Id=id,Title=Text(At(r,"title"))});continue;
                 }
-                if(new[]{"videoRenderer","gridVideoRenderer","playlistVideoRenderer","playlistPanelVideoRenderer","reelItemRenderer"}.Contains(key)){
+                if(legacyVideoRenderers.Contains(key)){
                     page.Recognized=true;
                     Video video=LegacyVideo(r,key);if(video!=null || key=="playlistVideoRenderer")page.Items.Add(video);continue;
                 }
@@ -165,6 +166,27 @@ namespace LowTube {
             foreach(object c in candidates){string picked=PickAvatarUrl(c);if(picked.Length>0)return picked;}
             return "";
         }
+        static bool HasLiveBadge(object value,int depth){
+            if(value==null || depth>25)return false;
+            var s=value as string;
+            if(s!=null)return s.IndexOf("BADGE_STYLE_TYPE_LIVE_NOW",StringComparison.Ordinal)>=0;
+            var array=value as object[];
+            if(array!=null){
+                for(int i=0;i<array.Length;i++)if(HasLiveBadge(array[i],depth+1))return true;
+                return false;
+            }
+            var map=value as Dictionary<string,object>;
+            if(map!=null){
+                foreach(var pair in map){
+                    if(pair.Key=="style"){
+                        var style=pair.Value as string;
+                        if(style=="LIVE")return true;
+                    }
+                    if(HasLiveBadge(pair.Value,depth+1))return true;
+                }
+            }
+            return false;
+        }
         static Video LegacyVideo(Dictionary<string,object> r,string renderer){
             string id=Json.Str(r,"videoId");if(!ValidVideo(id) || Json.Str(r,"isPlayable").Equals("false",StringComparison.OrdinalIgnoreCase))return null;
             var v=new Video{Id=id,Title=Text(At(r,"title")),Url="https://www.youtube.com/watch?v="+id,Duration=Text(At(r,"lengthText"))};
@@ -182,9 +204,8 @@ namespace LowTube {
             v.ChannelAvatarUrl=FirstAvatarUrl(At(chThumb,"thumbnail","thumbnails"),At(r,"channelThumbnail","thumbnails"),At(r,"avatar","decoratedAvatarViewModel","avatar","avatarViewModel","image","sources"));
             v.Date=Text(At(r,"publishedTimeText"));
             if(renderer=="reelItemRenderer" || StringAt(r,"navigationEndpoint","commandMetadata","webCommandMetadata","url").StartsWith("/shorts/",StringComparison.Ordinal))v.Kind="shorts";
-            string flags=Json.Serializer().Serialize(new object[]{At(r,"badges"),At(r,"thumbnailOverlays")});
             if(At(r,"upcomingEventData")!=null)v.LiveStatus="is_upcoming";
-            else if(flags.Contains("BADGE_STYLE_TYPE_LIVE_NOW") || flags.Contains("\"style\":\"LIVE\""))v.LiveStatus="is_live";
+            else if(HasLiveBadge(At(r,"badges"),0) || HasLiveBadge(At(r,"thumbnailOverlays"),0))v.LiveStatus="is_live";
             else if(v.Date.IndexOf("streamed",StringComparison.OrdinalIgnoreCase)>=0)v.LiveStatus="was_live";
             if(v.LiveStatus.Length>0)v.Kind="live";
             if(v.Duration.Length==0){long seconds;if(Int64.TryParse(Json.Str(r,"lengthSeconds"),out seconds) && seconds>0 && seconds<864000)v.Duration=TimeSpan.FromSeconds(seconds).ToString(seconds>=3600?@"h\:mm\:ss":@"m\:ss");else v.Duration="—";}

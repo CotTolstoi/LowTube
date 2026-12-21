@@ -176,7 +176,9 @@ namespace LowTube {
         readonly LinkedList<string> order=new LinkedList<string>();
         HashSet<string> pending=new HashSet<string>();
         readonly HashSet<string> failed=new HashSet<string>();
-        readonly SemaphoreSlim slots=new SemaphoreSlim(2);
+        readonly object thumbnailSlotGate=new object();
+        readonly Queue<TaskCompletionSource<bool>> thumbnailWaiters=new Queue<TaskCompletionSource<bool>>();
+        int maxThumbnailSlots=4, activeThumbnailSlots;
         readonly ChannelAvatarCache avatarCache=new ChannelAvatarCache(128);
         HashSet<string> avatarPending=new HashSet<string>();
         readonly HashSet<string> avatarFailed=new HashSet<string>();
@@ -193,6 +195,63 @@ namespace LowTube {
         public event Action<Video,QuickAction> QuickActionRequested;
         public event Action<Video> ChannelRequested;
         public Func<Video,double> WatchProgress;
+        public static int ThumbnailConcurrencyFor(Settings s){
+            if(s==null)return 4;
+            string profile=(s.ResourceProfile??"").Trim().ToLowerInvariant();
+            if(profile==ResourceProfiles.Eco)return 2;
+            if(profile==ResourceProfiles.Balanced || profile==ResourceProfiles.Performance)return 4;
+            return s.FeedPreset<=0?2:4;
+        }
+        public int ThumbnailConcurrency {
+            get{lock(thumbnailSlotGate)return maxThumbnailSlots;}
+            set{
+                int clamped=Math.Max(1,Math.Min(8,value));
+                if(clamped>2)InnerTubeClient.ConfigureHttpDefaults();
+                lock(thumbnailSlotGate)maxThumbnailSlots=clamped;
+                PumpThumbnailWaiters();
+            }
+        }
+        Task AcquireThumbnailSlot(CancellationToken ct){
+            if(ct.IsCancellationRequested){
+                var cancelled=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                cancelled.TrySetCanceled();
+                return cancelled.Task;
+            }
+            TaskCompletionSource<bool> waiter=null;
+            bool isDisposed=false;
+            lock(thumbnailSlotGate){
+                if(disposed)isDisposed=true;
+                else if(activeThumbnailSlots<maxThumbnailSlots){activeThumbnailSlots++;return Task.FromResult(true);}
+                else{waiter=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);thumbnailWaiters.Enqueue(waiter);}
+            }
+            if(isDisposed){
+                var cancelled=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                cancelled.TrySetCanceled();
+                return cancelled.Task;
+            }
+            var registration=ct.Register(delegate{waiter.TrySetCanceled();});
+            return AwaitThumbnailWaiter(waiter,registration);
+        }
+        static async Task AwaitThumbnailWaiter(TaskCompletionSource<bool> waiter,CancellationTokenRegistration registration){
+            using(registration)await waiter.Task.ConfigureAwait(false);
+        }
+        void ReleaseThumbnailSlot(){
+            lock(thumbnailSlotGate){if(activeThumbnailSlots>0)activeThumbnailSlots--;}
+            PumpThumbnailWaiters();
+        }
+        void PumpThumbnailWaiters(){
+            while(true){
+                TaskCompletionSource<bool> next;
+                lock(thumbnailSlotGate){
+                    if(disposed || activeThumbnailSlots>=maxThumbnailSlots || thumbnailWaiters.Count==0)return;
+                    next=thumbnailWaiters.Dequeue();
+                    activeThumbnailSlots++;
+                }
+                if(!next.TrySetResult(true)){
+                    lock(thumbnailSlotGate){if(activeThumbnailSlots>0)activeThumbnailSlots--;}
+                }
+            }
+        }
         public Video Selected {get{return selected>=0 && selected<items.Count?items[selected]:null;}}
         public Bitmap TryCloneThumbnail(string id,Size size){
             if(disposed || String.IsNullOrEmpty(id) || size.Width<=0 || size.Height<=0)return null;
@@ -473,13 +532,13 @@ namespace LowTube {
             if(disposed || !Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{11}$") || failed.Contains(id) || !pending.Add(id))return;
             var requests=pending;var ct=pageRequests.Token;Image image=null;
             try{
-                await slots.WaitAsync(ct);
+                await AcquireThumbnailSlot(ct);
                 try{
                     ct.ThrowIfCancellationRequested();
                     int first,end;CardRange(ClientRectangle,out first,out end);
                     if(!items.Skip(first).Take(end-first).Any(v=>v.Id==id))return;
                     image=await Task.Run(()=>Fetch(id,ct),ct);
-                }finally{slots.Release();}
+                }finally{ReleaseThumbnailSlot();}
                 if(disposed || ct.IsCancellationRequested)return;
                 if(image==null){failed.Add(id);return;}
                 if(images.Count>=64){
@@ -595,9 +654,20 @@ namespace LowTube {
         }
         protected override void Dispose(bool disposing){
             if(disposing && !disposed){
-                disposed=true;pageRequests.Cancel();pageRequests.Dispose();
+                List<TaskCompletionSource<bool>> pendingWaiters=null;
+                lock(thumbnailSlotGate){
+                    disposed=true;
+                    if(thumbnailWaiters.Count>0){
+                        pendingWaiters=new List<TaskCompletionSource<bool>>(thumbnailWaiters);
+                        thumbnailWaiters.Clear();
+                    }
+                }
+                if(pendingWaiters!=null){
+                    for(int i=0;i<pendingWaiters.Count;i++)pendingWaiters[i].TrySetCanceled();
+                }
+                pageRequests.Cancel();pageRequests.Dispose();
                 actionTip.Dispose();
-                avatarCache.Dispose();avatarSlots.Dispose();slots.Dispose();
+                avatarCache.Dispose();avatarSlots.Dispose();
                 foreach(var img in images.Values)img.Dispose();
                 images.Clear();order.Clear();
             }
