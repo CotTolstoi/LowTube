@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Concise log of key decisions shipped in LowTube `v1.2.0`.
+Concise log of key decisions shipped in LowTube `v1.3.0`.
 
 ## ADR-001: C# 5 / .NET Framework 4.8 WinForms (no Electron, WPF, or .NET 8 runtime)
 - **Decision:** Keep the desktop client as a single self-contained C# 5 / .NET Framework 4.8 x64 WinForms executable compiled with `csc.exe` (no `.sln`/`.csproj`, no NuGet packages, no `System.Web.Extensions`).
@@ -59,3 +59,13 @@ Concise log of key decisions shipped in LowTube `v1.2.0`.
 - **Decision:** Extract and sanitize subtitle (CC) and audio-language metadata from Stage 0 and `yt-dlp` in `src/TrackSelection.cs` (defaulting to `SubtitleLanguage = "off"` and `AudioLanguage = "auto"`), isolate subtitles via file-local `sub-files` in `player/lowtube.lua`, switch tracks live via `lowtube-subtitle` (`sub-remove` + `sub-add select`), and expose paginated controls in the gear menu (`lowtube-menu-state`).
 - **Why:** Delivers subtitle and multi-audio switching without video rebuffering, cross-video leaks, extra IPC polling timers, or URL/ASS injection risks.
 - **Consequences:** Audio language changes reload reusing `mpv` with preserved position, pause, and volume; subtitle URLs never enter `StartupTrace` or menu state payloads.
+
+## ADR-012: Key-skipping JSON parser & progressive first-batch InnerTube delivery
+- **Decision:** Add a zero-`StringBuilder` fast-path for unescaped strings and key-skipping `DeserializeSkipping<T>` (`ListSkipKeys`) to `src/JsonCodec.cs`, replace serialized live-badge scans with `HasLiveBadge` in `src/InnerTubeJson.cs`, raise InnerTube `ConfigTtl` to `60` minutes with cancellable authenticated warmup (`CancelCatalogueWarmup`), deliver page-0 Search / Recommendations / YouTube History results progressively via `onPartial` / `EmitPartialIfReady` (guarded by `feedViewVersion`), and scale `VideoGrid` thumbnail concurrency (`2` for `Eco` / `FeedPreset <= 0`, `4` for `Balanced` / `Performance`) without adding stale disk caching.
+- **Why:** Cuts InnerTube JSON allocation and CPU cost on legacy x86_64 CPUs and surfaces initial feed cards earlier while keeping results fresh and avoiding extra disk churn.
+- **Consequences:** Skipped keys (`topbar`, `header`, `sidebar`, `secondaryContents`, `engagementPanels`, `frameworkUpdates`, `menu`, `trackingParams`, `loggingDirectives`, `adSlotRenderer`, `promotedSparklesWebRenderer`, `serviceTrackingParams`) remain unmaterialized for list queries; stale partial callbacks from superseded views are dropped via `feedViewVersion`.
+
+## ADR-013: Opt-in k-anonymity SponsorBlock with event-driven one-shot Lua skip
+- **Decision:** Implement optional SponsorBlock (`src/SponsorBlock.cs`, default `SponsorBlock = false`, `SponsorBlockCategories = "sponsor"`) querying `https://sponsor.ajay.app/api/skipSegments/` with only the 4-char lowercase SHA-256 hex prefix of the video ID, bounded non-blocking async fetch (`2500 ms`, `512 KiB`, `64` segments), a `128`-entry, `30`-minute in-memory LRU cache, and a circuit breaker (`3` failures → `5`-minute cooldown). Push sanitized segments over `lowtube-sponsorblock` IPC and perform event-driven one-shot skipping inside `player/lowtube.lua` via `mp.observe_property('time-pos', 'number', ...)`.
+- **Why:** Zero startup delay, zero network traffic when disabled, no full video IDs sent to a third party, no extra C# IPC polling timers, and clean interaction with `safe_seeking` and fMP4 backward-seek reloads.
+- **Consequences:** Live and audio-only sessions skip SponsorBlock lookups; Lua tracks skipped segments per session (`sponsor_skipped`), defers OSD under `safe_seeking` (`sponsor_pending_osd`), clears segments on load/stop/shutdown/normal EOF, and preserves them across `seek_reload_active` fMP4 reloads.
