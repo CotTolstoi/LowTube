@@ -11,10 +11,22 @@ local labels = {
 local text = labels[opts.language] or labels.en
 local guard, timer
 local active_media, min_parsed_pos, seek_reload_active, seek_reload_pending, progress_active = nil, 0, false, nil, false
+local sponsor_segments, sponsor_skipped, sponsor_pending_osd = {}, {}, nil
+local sponsor_allowed = { sponsor = true, selfpromo = true, interaction = true, intro = true, outro = true }
+local sponsor_labels = {
+ en = { prefix = 'SponsorBlock: skipped ', sponsor = 'sponsor', selfpromo = 'self-promotion', interaction = 'interaction reminder', intro = 'intro', outro = 'outro' },
+ uk = { prefix = 'SponsorBlock: пропущено ', sponsor = 'спонсора', selfpromo = 'саморекламу', interaction = 'заклик до взаємодії', intro = 'інтро', outro = 'аутро' },
+ ru = { prefix = 'SponsorBlock: пропущено ', sponsor = 'спонсора', selfpromo = 'саморекламу', interaction = 'призыв к взаимодействию', intro = 'интро', outro = 'концовку' }
+}
 local copy_options, is_fmp4_vod, reload_at
 local function clear()
  if timer then timer:kill(); timer = nil end
  guard = nil
+end
+local function clear_sponsorblock()
+ sponsor_segments = {}
+ sponsor_skipped = {}
+ sponsor_pending_osd = nil
 end
 local function settings()
  mp.commandv('script-message', 'lowtube-settings')
@@ -45,13 +57,16 @@ mp.register_event('seek', function()
  mp.osd_message(text[1], 2)
  timer = mp.add_periodic_timer(0.1, function()
   if not guard then return end
-  if not mp.get_property_native('pause') then clear(); return end -- explicit user resume
+  if not mp.get_property_native('pause') then sponsor_pending_osd = nil; clear(); return end -- explicit user resume
   if guard.ready and not mp.get_property_native('seeking') then
    local resume_now = guard.resume
+   local osd_after = sponsor_pending_osd
+   sponsor_pending_osd = nil
    clear()
    if resume_now then mp.set_property_native('pause', false) end
-   mp.osd_message('', 0)
+   if osd_after then mp.osd_message(osd_after, 3) else mp.osd_message('', 0) end
   elseif mp.get_time() - guard.started >= 30 then
+   sponsor_pending_osd = nil
    clear() -- fail paused, never release sound on a timeout
    mp.osd_message(text[2], 8)
   end
@@ -205,6 +220,7 @@ mp.add_hook('on_load',50,function()
   transition_controls=nil
  end
  progress_active=false;last_progress=nil;progress_session=data.session;progress_ticks=0
+ clear_sponsorblock()
  attach_audio(data)
  mp.set_property_native('prefetch-playlist',false)
  mp.commandv('script-message','lowtube-next-start',data.session)
@@ -225,7 +241,7 @@ mp.register_event('file-loaded',function()
   end
  end
 end)
-mp.register_event('end-file',function() if not seek_reload_active then progress_sample(true) end;progress_active=false end)
+mp.register_event('end-file',function() if not seek_reload_active then progress_sample(true);clear_sponsorblock() end;progress_active=false end)
 -- Integer renderer rounding can leave a one-pixel edge at an otherwise fitted aspect.
 -- Cover only those rounding pixels, preserving aspect and respecting user zoom.
 local edge_zoom, edge_w, edge_h
@@ -256,14 +272,14 @@ mp.observe_property('fullscreen','bool',fit_pixel_edges)
 mp.observe_property('window-maximized','bool',fit_pixel_edges)
 mp.register_event('file-loaded',fit_pixel_edges)
 mp.register_event('end-file',clear_edge_fit)
-mp.register_event('shutdown',function() progress_sample(true) end)
+mp.register_event('shutdown',function() progress_sample(true);clear_sponsorblock() end)
 
 -- Keep the idle process, not the previous stream or its demuxer buffer.
 local function stop_idle()
  local stopped_session=progress_session
  pending_load=nil;active_media=nil;min_parsed_pos=0;seek_reload_active=false;seek_reload_pending=nil
  progress_sample(true);progress_active=false;progress_session='';last_progress=nil;restore_cache=nil
- clear()
+ clear();clear_sponsorblock()
  -- Identify the closed session before playlist changes can produce late EOF/errors.
  mp.commandv('script-message','lowtube-stopped',stopped_session)
  cancel_next();mp.commandv('stop')
@@ -276,7 +292,7 @@ mp.register_script_message('lowtube-load', function(payload)
  if not data then return end
  cancel_next();restore_cache=nil
  progress_sample(true);progress_active=false;last_progress=nil;progress_session=data.session or '';progress_ticks=0
- clear()
+ clear();clear_sponsorblock()
  diagnostic = data.debug == true
  opts.safe_seek = data.safe_seek
  opts.language = data.language
@@ -318,6 +334,48 @@ mp.register_script_message('lowtube-subtitle',function(payload)
   mp.set_property_native('file-local-options/sub-visibility',false)
  end
 end)
+
+mp.register_script_message('lowtube-sponsorblock',function(payload)
+ local data=require('mp.utils').parse_json(payload)
+ if type(data)~='table' then clear_sponsorblock();return end
+ local parsed={}
+ for _,item in ipairs(data) do
+  if #parsed>=64 then break end
+  if type(item)=='table' then
+   local s=tonumber(item.s)
+   local e=tonumber(item.e)
+   local c=type(item.c)=='string' and item.c:lower() or ''
+   if s and e and s==s and e==e and s~=math.huge and e~=math.huge and s>=0 and e>s and e<=864000 and sponsor_allowed[c] then
+    parsed[#parsed+1]={s=s,e=e,c=c}
+   end
+  end
+ end
+ sponsor_segments=parsed
+ sponsor_skipped={}
+ sponsor_pending_osd=nil
+end)
+local function check_sponsorblock(_,pos)
+ if #sponsor_segments==0 or not progress_active then return end
+ if type(pos)~='number' or pos~=pos then return end
+ if mp.get_property_native('pause')==true then return end
+ if mp.get_property_native('seeking')==true then return end
+ if guard~=nil or seek_reload_active then return end
+ for i,seg in ipairs(sponsor_segments) do
+  if not sponsor_skipped[i] and pos>=seg.s and pos<seg.e-0.25 then
+   sponsor_skipped[i]=true
+   local st=sponsor_labels[opts.language] or sponsor_labels.en
+   local msg=st.prefix..(st[seg.c] or seg.c)
+   sponsor_pending_osd=msg
+   mp.commandv('seek',string.format('%.3f',seg.e),'absolute+exact')
+   if guard==nil then
+    sponsor_pending_osd=nil
+    mp.osd_message(msg,3)
+   end
+   return
+  end
+ end
+end
+mp.observe_property('time-pos','number',check_sponsorblock)
 
 -- Small settings menu. No timers or drawing while closed.
 local menu_state = {height=720,h264=true,fps=true,language='en',busy=false,sub='off',sub_active='off',sub_tracks={},audio_lang='auto',audio_tracks={}}

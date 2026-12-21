@@ -45,6 +45,8 @@ namespace LowTube {
         string mediaId="",mediaChannel="",mediaTitle="",mediaUrl="",mediaTracksUrl="";bool mediaAudio,videoSettingsOpen,playbackStarting,initializing=true,miniPlayerVisible,statusVisibleSent;
         List<SubtitleTrack> mediaSubtitleTracks=new List<SubtitleTrack>();
         List<AudioTrackOption> mediaAudioTracks=new List<AudioTrackOption>();
+        readonly object sponsorGate=new object();
+        CancellationTokenSource sponsorCancel;
         CheckBox avc,fps;
         Label status,accountLabel;
         Button cancel,consoleToggle,previousPage,nextPageButton;
@@ -216,6 +218,10 @@ namespace LowTube {
             player.PlaybackEnded+=(endedSession,preparedNext)=>{if(!closing && !IsDisposed)BeginInvoke(new Action(async delegate{try{await OnEnded(endedSession,preparedNext);}catch(Exception e){Error(e);}}));};
             player.QuickSettingRequested+=delegate(string key,string value){if(!closing && !IsDisposed)BeginInvoke(new Action(async delegate{await VideoSettings(key,value);}));};
             player.SettingsRequested+=delegate{if(!closing && !IsDisposed)BeginInvoke(new Action(async delegate{await VideoSettings();}));};
+            player.Stopped+=delegate{CancelSponsorBlock();};
+            player.PreparedStarted+=ticket=>{if(!closing && !IsDisposed)ui.Post(delegate{StartSponsorBlockForCurrent(ticket);});};
+            FormClosing+=delegate{CancelSponsorBlock();};
+            Disposed+=delegate{CancelSponsorBlock();};
             Action languageChanged=delegate{
                 Text=L.WindowTitle;
                 changingFilters=true;int typeIndex=contentType.SelectedIndex;contentType.Items.Clear();foreach(string name in ContentFeeds.Labels)contentType.Items.Add(L.T(name));contentType.SelectedIndex=typeIndex;changingFilters=false;
@@ -824,6 +830,7 @@ namespace LowTube {
                 bool knownLive=selected!=null && selected.IsKnownLive;
                 var resolution=backend.ResolvePlayback(url,audio,ct,Append,false,!knownLive,knownLive);
                 CancelSelectedPreload();
+                CancelSponsorBlock();
                 var cleanup=ResetContinuity();
                 var preload=WaitForPreload();
                 var feeds=PauseFeeds();
@@ -843,6 +850,7 @@ namespace LowTube {
                 if(!continuing)SeedPlaylist(url);
                 if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}
                 OpenCompactPlayer(info);RememberVideo(info,url);
+                if(!audio && !media.IsLive && settings.SponsorBlock)StartSponsorBlockForCurrent(player.Session);
                 Append(L.T(audio?"Audio is playing in the mini-player.":"Video is playing in mpv. N: next video; F4 / right-click: settings; Space: pause; F: fullscreen; I: statistics."));
                 }catch(OperationCanceledException){queuePlaybackCancelled=true;throw;}catch(Exception e){trace.Failure(e);throw;}finally{playbackStarting=false;StartupTrace.Flush();}
             },true);
@@ -898,6 +906,8 @@ namespace LowTube {
                     if(player.Session!=own || !player.Running)return;
                     bool audioLangChanged=TrackSelection.NormalizeAudioLanguage(settings.AudioLanguage)!=TrackSelection.NormalizeAudioLanguage(dialog.Selection.AudioLanguage);
                     bool subtitleChanged=TrackSelection.NormalizeSubtitleLanguage(settings.SubtitleLanguage)!=TrackSelection.NormalizeSubtitleLanguage(dialog.Selection.SubtitleLanguage);
+                    bool sponsorChanged=settings.SponsorBlock!=dialog.Selection.SponsorBlock ||
+                        SponsorBlock.NormalizeCategories(settings.SponsorBlockCategories)!=SponsorBlock.NormalizeCategories(dialog.Selection.SponsorBlockCategories);
                     bool windowOnly=!audioLangChanged && PlayerTuning.Signature(settings)==PlayerTuning.Signature(dialog.Selection) && settings.Height==dialog.Selection.Height && settings.H264==dialog.Selection.H264 && settings.Fps30==dialog.Selection.Fps30 && settings.Decoder==dialog.Selection.Decoder && settings.Renderer==dialog.Selection.Renderer && settings.SafeSeeking==dialog.Selection.SafeSeeking && Rules.CacheSeconds(settings)==Rules.CacheSeconds(dialog.Selection) && Rules.CacheMiB(settings)==Rules.CacheMiB(dialog.Selection) && Rules.BackCacheMiB(settings)==Rules.BackCacheMiB(dialog.Selection) && Rules.StartCacheSeconds(settings)==Rules.StartCacheSeconds(dialog.Selection);
                     await InvalidatePrepared();preloadAttempt="";var previousSettings=settings;settings=dialog.Selection;SyncResourceProfile(previousSettings);if(miniPlayer!=null)miniPlayer.SetOnTop(settings.PlayerOnTop);quality.SelectedItem=settings.Height.ToString();avc.Checked=settings.H264;fps.Checked=settings.Fps30;decoder.SelectedItem=settings.Decoder;renderer.SelectedItem=settings.Renderer;SaveSettings();
                     if(windowOnly){
@@ -907,6 +917,10 @@ namespace LowTube {
                         if(subtitleChanged){
                             var sub=TrackSelection.SelectSubtitle(mediaSubtitleTracks,settings.SubtitleLanguage);
                             await player.SetSubtitle(own,sub);
+                        }
+                        if(sponsorChanged){
+                            if(settings.SponsorBlock)StartSponsorBlockForCurrent(own);
+                            else{CancelSponsorBlock();await player.ApplySponsorSegments(own,null);}
                         }
                         return;
                     }
@@ -929,6 +943,7 @@ namespace LowTube {
                         backend.RememberOpenedPlayback(mediaUrl,false,info);
                         var updatedMedia=Media.From(info,false,settings);
                         mediaTracksUrl=mediaUrl;mediaSubtitleTracks=updatedMedia.SubtitleTracks;mediaAudioTracks=updatedMedia.AudioTracks;
+                        if(!mediaLive && settings.SponsorBlock)StartSponsorBlockForCurrent(player.Session);
                         playbackDetails=PlaybackDetails(info);Append(playbackDetails);
                         Append(L.T("Video settings applied at {0}.",Ui.Time(position)));
                         }catch(Exception e){trace.Failure(e);throw;}finally{StartupTrace.Flush();}
@@ -942,7 +957,36 @@ namespace LowTube {
             return player.SyncMenu(settings,busy,mediaSubtitleTracks,mediaAudioTracks,activeSub!=null?activeSub.Language:TrackSelection.Off);
         }
         async void SyncPlayerMenu(){try{if(player.Running)await SyncPlayerMenuAsync(false);}catch(Exception){}}
-        async void StopPlayer(){if(stoppingPlayer)return;stoppingPlayer=true;try{CancelPlaybackWork();await CapturePosition();FlushWatched();await FlushPlayerSettings();resumeSession="";statusVisibleSent=false;mediaTracksUrl="";mediaSubtitleTracks=new List<SubtitleTrack>();mediaAudioTracks=new List<AudioTrackOption>();player.Stop();SetMiniPlayerVisible(false);await InvalidatePrepared();if(recovering)await recoveryTask;}finally{stoppingPlayer=false;}}
+        void CancelSponsorBlock(){
+            CancellationTokenSource cts;
+            lock(sponsorGate){cts=sponsorCancel;sponsorCancel=null;}
+            if(cts!=null){try{cts.Cancel();}catch(ObjectDisposedException){}}
+        }
+        void StartSponsorBlockForCurrent(string ownerSession){
+            if(closing || IsDisposed || mediaAudio || mediaLive || !settings.SponsorBlock)return;
+            if(String.IsNullOrEmpty(ownerSession) || !player.Running || player.Session!=ownerSession)return;
+            string videoId=SponsorBlock.ExtractVideoId(mediaId,mediaUrl);
+            if(videoId.Length==0)return;
+            string categories=SponsorBlock.NormalizeCategories(settings.SponsorBlockCategories);
+            CancelSponsorBlock();
+            var own=new CancellationTokenSource();
+            lock(sponsorGate){sponsorCancel=own;}
+            FetchAndApplySponsorBlock(ownerSession,videoId,categories,own);
+        }
+        async void FetchAndApplySponsorBlock(string ownerSession,string videoId,string categories,CancellationTokenSource own){
+            try{
+                var segments=await SponsorBlockClient.Shared.FetchAsync(videoId,categories,own.Token).ConfigureAwait(false);
+                if(own.IsCancellationRequested || closing || IsDisposed || !settings.SponsorBlock)return;
+                if(!player.Running || player.Session!=ownerSession)return;
+                await player.ApplySponsorSegments(ownerSession,segments).ConfigureAwait(false);
+            }catch(OperationCanceledException){}
+            catch(Exception){}
+            finally{
+                lock(sponsorGate){if(sponsorCancel==own)sponsorCancel=null;}
+                own.Dispose();
+            }
+        }
+        async void StopPlayer(){if(stoppingPlayer)return;stoppingPlayer=true;try{CancelPlaybackWork();CancelSponsorBlock();await CapturePosition();FlushWatched();await FlushPlayerSettings();resumeSession="";statusVisibleSent=false;mediaTracksUrl="";mediaSubtitleTracks=new List<SubtitleTrack>();mediaAudioTracks=new List<AudioTrackOption>();player.Stop();SetMiniPlayerVisible(false);await InvalidatePrepared();if(recovering)await recoveryTask;}finally{stoppingPlayer=false;}}
         async Task Download(Video requested=null) {
             var selected=requested??SelectedVideo();if(selected!=null && selected.Kind=="playlist"){await Play(false);return;}
             await Work(L.T("Loading download options…"),async delegate(CancellationToken ct){

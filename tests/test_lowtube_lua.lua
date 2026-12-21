@@ -390,6 +390,101 @@ local function run_all()
     check(commands[#commands][2] == 'lowtube-quick' and commands[#commands][3] == 'audio_lang' and commands[#commands][4] == 'uk', 'audio language menu choice emits lowtube-quick audio_lang')
     bindings['ESC']()
 
+    -- SponsorBlock auto-skip, single-skip guard, safe_seek OSD deferral, and isolation
+    fixture({ enabled = false })
+    props['path'] = 'stream-sb-1'; props['pause'] = false; props['seeking'] = false
+    payload = { session = 'sb-1', debug = false, safe_seek = false, language = 'en', audio = '', url = 'stream-sb-1', options = { start = '0' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    payload = { { s = 10, e = 25.5, c = 'sponsor' }, { s = 40, e = 50, c = 'invalid_cat' }, { s = 50, e = 45, c = 'intro' }, { s = -2, e = 5, c = 'outro' } }
+    messages['lowtube-sponsorblock']('{}')
+    -- Outside segment: no seek
+    local sb_before = #commands
+    observers['time-pos']('time-pos', 9.9)
+    check(#commands == sb_before, 'SponsorBlock does not seek before segment start')
+    -- Paused: no seek
+    props['pause'] = true; observers['time-pos']('time-pos', 12.0)
+    check(#commands == sb_before, 'SponsorBlock ignores time-pos while paused')
+    -- Seeking: no seek
+    props['pause'] = false; props['seeking'] = true; observers['time-pos']('time-pos', 12.0)
+    check(#commands == sb_before, 'SponsorBlock ignores time-pos while seeking')
+    -- Within last 0.25s: no seek
+    props['seeking'] = false; observers['time-pos']('time-pos', 25.3)
+    check(#commands == sb_before, 'SponsorBlock ignores last 0.25s of segment')
+    -- Inside segment: skips exactly once with formatted string target
+    last_osd = nil
+    observers['time-pos']('time-pos', 12.0)
+    check(commands[#commands][1] == 'seek' and commands[#commands][2] == '25.500' and commands[#commands][3] == 'absolute+exact',
+        'SponsorBlock seeks to string-formatted segment end using absolute+exact')
+    check(last_osd == 'SponsorBlock: skipped sponsor', 'SponsorBlock shows OSD skip notice')
+    -- Manual seek-back into already-skipped segment does NOT re-skip
+    sb_before = #commands
+    observers['time-pos']('time-pos', 15.0)
+    check(#commands == sb_before, 'SponsorBlock skips each segment at most once per load')
+    -- Invalid category / reversed / negative entries were rejected
+    observers['time-pos']('time-pos', 42.0)
+    check(#commands == sb_before, 'SponsorBlock Lua handler rejects invalid category and bounds')
+
+    -- Deferred OSD under active safe_seek guard
+    fixture({ enabled = true })
+    props['path'] = 'stream-sb-guard'; props['pause'] = false; props['seeking'] = false
+    payload = { session = 'sb-g', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-sb-guard', options = { start = '0' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    payload = { { s = 10, e = 20, c = 'intro' } }
+    messages['lowtube-sponsorblock']('{}')
+    local orig_commandv = mp.commandv
+    mp.commandv = function(...)
+        orig_commandv(...)
+        if select(1, ...) == 'seek' then
+            props['seeking'] = true
+            events['seek']()
+        end
+    end
+    last_osd = nil
+    observers['time-pos']('time-pos', 11.0)
+    check(props['pause'] == true, 'SponsorBlock seek engages safe_seek pause cleanly')
+    events['playback-restart'](); props['seeking'] = false; tick(0.1)
+    check(not props['pause'] and last_osd == 'SponsorBlock: skipped intro',
+        'SponsorBlock deferred OSD displays after safe_seek guard finishes')
+    mp.commandv = orig_commandv
+
+    -- fMP4 backward-seek reload preserves sponsor_segments and sponsor_skipped while seek_reload_active == true
+    fixture({ enabled = false })
+    props['file-format'] = 'mov,mp4,m4a,3gp,3g2,mj2'; props['duration'] = 300; props['pause'] = false; props['seeking'] = false
+    payload = { session = 'sb-fmp4', debug = false, safe_seek = false, language = 'en', audio = '', url = 'stream-sb-fmp4', options = { start = '100.0', pause = 'no' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    payload = { { s = 10, e = 20, c = 'sponsor' }, { s = 110, e = 120, c = 'outro' } }
+    messages['lowtube-sponsorblock']('{}')
+    -- Skip segment 2 before reload
+    observers['time-pos']('time-pos', 112.0)
+    check(commands[#commands][1] == 'seek' and commands[#commands][2] == '120.000', 'pre-reload segment 2 skipped')
+    -- Trigger fMP4 backward-seek reload (sets seek_reload_active = true)
+    props['time-pos'] = 5.0; events['seek']()
+    events['end-file'](); props['path'] = 'stream-sb-fmp4'; hooks['on_load'](); events['file-loaded']()
+    -- Segment 1 must still be active and skip after reload
+    sb_before = #commands
+    observers['time-pos']('time-pos', 12.0)
+    check(#commands == sb_before + 1 and commands[#commands][1] == 'seek' and commands[#commands][2] == '20.000',
+        'fMP4 backward-seek reload preserves unskipped sponsor segment across end-file')
+    -- Segment 2 must remain marked skipped after reload
+    sb_before = #commands
+    observers['time-pos']('time-pos', 112.0)
+    check(#commands == sb_before, 'fMP4 backward-seek reload preserves sponsor_skipped across end-file')
+
+    -- Normal end-file clears segments
+    events['end-file'](); events['file-loaded']()
+    sb_before = #commands
+    observers['time-pos']('time-pos', 12.0)
+    check(#commands == sb_before, 'normal end-file clears SponsorBlock segments')
+
+    -- lowtube-load clears segments
+    payload = { { s = 10, e = 20, c = 'sponsor' } }
+    messages['lowtube-sponsorblock']('{}')
+    payload = { session = 'sb-2', debug = false, safe_seek = false, language = 'en', audio = '', url = 'stream-sb-2', options = { start = '0' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    sb_before = #commands
+    observers['time-pos']('time-pos', 12.0)
+    check(#commands == sb_before, 'lowtube-load clears SponsorBlock segments from previous video')
+
     -- benchmark/sample.lua checks (ported from benchmark/tests/test_sample.py)
     install_mocks({ paused = false, video = true, enabled = true })
     props['time-pos'] = 12; props['hwdec-current'] = 'dxva2'; props['path'] = 'secret URL'; props['cookies'] = 'secret'

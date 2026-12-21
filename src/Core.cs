@@ -36,6 +36,8 @@ namespace LowTube {
         public bool Fps30 = true;
         public string SubtitleLanguage = TrackSelection.Off;
         public string AudioLanguage = TrackSelection.Auto;
+        public bool SponsorBlock = false;
+        public string SponsorBlockCategories = "sponsor";
         public bool DownloadFps30 = false;
         public int DownloadLimitKiB = 0;
         public bool AutoRecover = true, PreloadNext = true;
