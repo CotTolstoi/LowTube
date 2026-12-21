@@ -130,7 +130,7 @@ namespace LowTube {
             videos.Columns.Add(L.T("Video"),570);videos.Columns.Add(L.T("Channel"),210);videos.Columns.Add(L.T("Duration"),85);videos.Columns.Add(L.T("Date"),145);
             videos.DoubleClick+=async delegate { await Play(false); };
             videoHost=new Panel{Dock=DockStyle.Fill};videoHost.Controls.Add(videos);
-            cards=new VideoGrid{Dock=DockStyle.Fill};cards.Activated+=async delegate{await Play(false);};videoHost.Controls.Add(cards);
+            cards=new VideoGrid{Dock=DockStyle.Fill};cards.ThumbnailConcurrency=VideoGrid.ThumbnailConcurrencyFor(settings);cards.Activated+=async delegate{await Play(false);};videoHost.Controls.Add(cards);
             cards.SelectionChanged+=delegate{if(cards.Focused)WarmSelectedVideo();};
             videos.SelectedIndexChanged+=delegate{if(!settings.CardView && videos.Focused)WarmSelectedVideo();};
             cards.Visible=settings.CardView;videos.Visible=!settings.CardView;layout.Controls.Add(videoHost,0,4);
@@ -605,7 +605,7 @@ namespace LowTube {
             if(operation!=null || initializing || closePending)return;
             operation=new CancellationTokenSource();var own=operation;
             foreach(var c in locked)c.Enabled=false;cancel.Visible=true;cancel.Enabled=true;status.Text=title;
-            try{if(!playback){CancelSelectedPreload();await WaitForPreload();await PauseFeeds();SaveSettings();}await action(own.Token);if(!closing){status.Text=L.T("Done");}}
+            try{if(!playback){CancelCatalogueWarmup();CancelSelectedPreload();await WaitForPreload();await PauseFeeds();SaveSettings();}await action(own.Token);if(!closing){status.Text=L.T("Done");}}
             catch(OperationCanceledException){if(!closing){status.Text=L.T("Cancelled");}}
             catch(Exception e){if(!closing){status.Text=L.T("Request failed");Error(e);}}
             finally{operation=null;own.Dispose();if(!closing){foreach(var c in locked)c.Enabled=true;cancel.Enabled=false;cancel.Visible=false;UpdatePageButtons();}}
@@ -625,11 +625,41 @@ namespace LowTube {
             changingFilters=true;contentType.SelectedIndex=0;changingFilters=false;
             await Browse(target,label,false,0);
         }
+        static bool IsProgressiveListTarget(string target){
+            if(String.IsNullOrEmpty(target))return false;
+            return target==":ythistory"
+                || target.StartsWith("ytsearch",StringComparison.Ordinal)
+                || target.IndexOf("/results?",StringComparison.OrdinalIgnoreCase)>=0
+                || target.EndsWith("/results",StringComparison.OrdinalIgnoreCase);
+        }
         async Task Browse(string target,string label,bool account,int nextPage) {
             if(target==":ytrec"){await RecommendationView(true,nextPage);return;}
             await Work(L.T("Loading list…"),async delegate(CancellationToken ct) {
-                var result=target==":ythistory"?await new Backend(settings).BrowseVisiblePage(target,nextPage,account,ContentKind,ct,Append):await new Backend(settings).BrowsePage(target,nextPage,account,ct,Append);
-                currentTarget=target;currentLabel=label;currentAccount=account;page=nextPage;pageHasMore=result.HasMore;ShowVideos(result.Items,label+L.T(" — page ")+(nextPage+1));
+                int viewVersion=++feedViewVersion;
+                bool finished=false,partialShown=false;
+                Action<PlaylistBatch> onPartial=null;
+                if(nextPage==0 && IsProgressiveListTarget(target)){
+                    onPartial=delegate(PlaylistBatch partial){
+                        if(partial==null || partial.Items==null || partial.Items.Count==0)return;
+                        ui.Post(delegate{
+                            if(closing || IsDisposed || finished || ct.IsCancellationRequested || viewVersion!=feedViewVersion)return;
+                            bool firstPartial=!partialShown;
+                            partialShown=true;
+                            currentTarget=target;currentLabel=label;currentAccount=account;page=nextPage;pageHasMore=partial.HasMore;
+                            if(firstPartial)ShowVideos(partial.Items,label+L.T(" — page ")+(nextPage+1));
+                            else ShowVideosPreserving(partial.Items,label+L.T(" — page ")+(nextPage+1));
+                            status.Text=L.T("Loading list…");
+                        });
+                    };
+                }
+                PlaylistBatch result;
+                try{
+                    result=target==":ythistory"?await new Backend(settings).BrowseVisiblePage(target,nextPage,account,ContentKind,ct,Append,false,0,onPartial):await new Backend(settings).BrowsePage(target,nextPage,account,ct,Append,false,0,onPartial);
+                }finally{finished=true;}
+                if(closing || IsDisposed || viewVersion!=feedViewVersion)return;
+                currentTarget=target;currentLabel=label;currentAccount=account;page=nextPage;pageHasMore=result.HasMore;
+                if(partialShown)ShowVideosPreserving(result.Items,label+L.T(" — page ")+(nextPage+1));
+                else ShowVideos(result.Items,label+L.T(" — page ")+(nextPage+1));
                 if(result.Items.Count==0){status.Text=L.T("No results on this page.");Append(status.Text);}
             });
         }
@@ -692,6 +722,7 @@ namespace LowTube {
             if(currentTarget==":local-history")nextPageButton.Enabled=available && (page+1)*PageSize<ContentFeeds.Filter(history,ContentKind,"").Count();
         }
         void HistoryView(int number){
+            feedViewVersion++;
             currentTarget=":local-history";currentAccount=false;page=Math.Max(0,number);currentLabel=L.T("Local playback history");
             var filtered=ContentFeeds.Filter(history,ContentKind,"");ShowVideos(filtered.Skip(page*PageSize).Take(PageSize),currentLabel+L.T(" — page ")+(page+1));
         }
@@ -789,7 +820,7 @@ namespace LowTube {
                 var backend=new Backend(settings,trace);
                 trace.Event("foreground stream resolution started");
                 // Join an extraction for this item before releasing the prefetch waiter.
-                if(catalogueWarmup!=null)catalogueWarmup.Cancel();
+                CancelCatalogueWarmup();
                 bool knownLive=selected!=null && selected.IsKnownLive;
                 var resolution=backend.ResolvePlayback(url,audio,ct,Append,false,!knownLive,knownLive);
                 CancelSelectedPreload();
@@ -828,6 +859,7 @@ namespace LowTube {
         void SyncResourceProfile(Settings previous){
             if(previous!=null && previous.PreloadNext && !settings.PreloadNext)CancelSelectedPreload();
             if(previous!=null && previous.FeedPreset!=settings.FeedPreset)nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);
+            if(cards!=null)cards.ThumbnailConcurrency=VideoGrid.ThumbnailConcurrencyFor(settings);
         }
         static double Number(object value,double fallback){double n;return Double.TryParse(Convert.ToString(value,System.Globalization.CultureInfo.InvariantCulture),System.Globalization.NumberStyles.Any,System.Globalization.CultureInfo.InvariantCulture,out n) && !Double.IsNaN(n) && !Double.IsInfinity(n)?n:fallback;}
         void RefreshCachedTracksForCurrentMedia(){
@@ -1022,7 +1054,7 @@ namespace LowTube {
                 var update=new Button{Text=L.T("Update components (after closing LowTube)"),AutoSize=true};update.Click+=delegate{MessageBox.Show(form,L.T("Close LowTube and run SETUP.cmd again to update yt-dlp, mpv, FFmpeg, Node.js. Internet access is required."));};flow.Controls.Add(update);
                 var clear=new Button{Text=L.T("Clear local history"),AutoSize=true};clear.Click+=delegate{history.Clear();if(watched.Count>0){watched.Clear();checkpoints.MarkWatchedDirty();}resumePoints.Clear();SaveResume();FlushWatched();SaveHistory();ShowVideos(history,L.T("Local history cleared"));};flow.Controls.Add(clear);
                 var help=new Button{Text=L.T("Open instructions"),AutoSize=true};help.Click+=delegate{Instructions.Open(form);};flow.Controls.Add(help);
-                var save=new Button{Text=L.T("Save"),AutoSize=true};save.Click+=delegate{try{string full=Path.GetFullPath(folder.Text.Trim());Directory.CreateDirectory(full);settings.DownloadFolder=full;buffer.Write(settings);settings.ResumePlayback=resumePlayback.Checked;settings.AutoRecover=autoRecover.Checked;settings.PreloadNext=preload.Checked;if(!settings.PreloadNext)CancelSelectedPreload();settings.DownloadLimitKiB=(int)downloadRate.Value;QueueChanged();settings.PageSize=(int)pageSizeInput.Value;settings.FeedPreset=feedPreset.SelectedIndex;nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);ResourceProfiles.Normalize(settings);settings.Language=codes[language.SelectedIndex];settings.Theme=theme.SelectedIndex==1?"dark":"light";settings.DiscoveryTopic=topic.Text.Trim();settings.DiscoveryLanguage=LocalFeeds.LanguageCodes[recommendationLanguage.SelectedIndex];L.Set(settings.Language);Theme.Set(settings.Theme);SaveSettings();form.Close();}catch(Exception e){MessageBox.Show(form,e.Message);}};var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=45,Padding=new Padding(16,0,0,0)};footer.Controls.Add(save);form.Controls.Add(footer);form.AcceptButton=save;Ui.Attach(form);form.AutoScaleDimensions=new SizeF(96F,96F);form.AutoScaleMode=AutoScaleMode.Dpi;form.ResumeLayout(false);form.PerformLayout();form.ShowDialog(this);
+                var save=new Button{Text=L.T("Save"),AutoSize=true};save.Click+=delegate{try{string full=Path.GetFullPath(folder.Text.Trim());Directory.CreateDirectory(full);settings.DownloadFolder=full;buffer.Write(settings);settings.ResumePlayback=resumePlayback.Checked;settings.AutoRecover=autoRecover.Checked;settings.PreloadNext=preload.Checked;if(!settings.PreloadNext)CancelSelectedPreload();settings.DownloadLimitKiB=(int)downloadRate.Value;QueueChanged();settings.PageSize=(int)pageSizeInput.Value;settings.FeedPreset=feedPreset.SelectedIndex;nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);ResourceProfiles.Normalize(settings);if(cards!=null)cards.ThumbnailConcurrency=VideoGrid.ThumbnailConcurrencyFor(settings);settings.Language=codes[language.SelectedIndex];settings.Theme=theme.SelectedIndex==1?"dark":"light";settings.DiscoveryTopic=topic.Text.Trim();settings.DiscoveryLanguage=LocalFeeds.LanguageCodes[recommendationLanguage.SelectedIndex];L.Set(settings.Language);Theme.Set(settings.Theme);SaveSettings();form.Close();}catch(Exception e){MessageBox.Show(form,e.Message);}};var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=45,Padding=new Padding(16,0,0,0)};footer.Controls.Add(save);form.Controls.Add(footer);form.AcceptButton=save;Ui.Attach(form);form.AutoScaleDimensions=new SizeF(96F,96F);form.AutoScaleMode=AutoScaleMode.Dpi;form.ResumeLayout(false);form.PerformLayout();form.ShowDialog(this);
             }
             }finally{feedModal=false;}
             if(PageSize!=previousSize){

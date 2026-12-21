@@ -72,7 +72,13 @@ namespace LowTube {
         }
         bool MatchesFeedView(FeedJob job){return job.Target==currentTarget && job.ViewKind==ContentKind && job.ViewPage==page;}
         void FeedNotice(FeedJob job,string text){Append(text);if(MatchesFeedView(job) && operation==null)status.Text=text;}
+        void CancelCatalogueWarmup(){
+            var warm=catalogueWarmup;
+            if(warm!=null){try{warm.Cancel();}catch(ObjectDisposedException){}}
+        }
         void BeginFeedView(string label){
+            feedViewVersion++;
+            CancelCatalogueWarmup();
             CancelSelectedPreload();
             // Only the currently requested view may bypass the automatic budget.
             foreach(var job in feedJobs.Where(x=>FeedQueuePolicy.IsManual(x.Priority)))job.Priority=job.Action==null?2:1;
@@ -225,12 +231,26 @@ namespace LowTube {
             if(number<0)return;
             string key=RecommendationKey(youtube,number),kind=ContentKind;
             var saved=recommendationCache.Get(key);if(saved!=null)return;
-            var config=FeedSettings();string target=youtube?":ytrec":ContentFeeds.SearchTarget(LocalFeeds.DiscoveryTarget(config.DiscoveryTopic,config.DiscoveryLanguage).Substring("ytsearch100:".Length),kind);
-            QueueJob(new FeedJob{Key="rec:"+key,Priority=priority,Target=youtube?":ytrec":":guest-recommendations",ViewKind=kind,ViewPage=pendingRecommendationPage==number?page:number,Label=L.T(youtube?"YouTube recommendations":"Recommendations"),Action=async ct=>{
-                PlaylistBatch result;try{result=await Task.Run(()=>new Backend(config).BrowseVisiblePage(target,number,youtube,kind,ct,Append,!youtube));ct.ThrowIfCancellationRequested();}catch{if(pendingRecommendationPage==number)pendingRecommendationPage=-1;throw;}var rows=result.Items;
+            var config=FeedSettings();string viewTarget=youtube?":ytrec":":guest-recommendations";string target=youtube?":ytrec":ContentFeeds.SearchTarget(LocalFeeds.DiscoveryTarget(config.DiscoveryTopic,config.DiscoveryLanguage).Substring("ytsearch100:".Length),kind);
+            int viewVersion=feedViewVersion;
+            QueueJob(new FeedJob{Key="rec:"+key,Priority=priority,Target=viewTarget,ViewKind=kind,ViewPage=pendingRecommendationPage==number?page:number,Label=L.T(youtube?"YouTube recommendations":"Recommendations"),Action=async ct=>{
+                bool finished=false;
+                Action<PlaylistBatch> onPartial=null;
+                if(number==0){
+                    onPartial=delegate(PlaylistBatch partial){
+                        if(partial==null || partial.Items==null || partial.Items.Count==0)return;
+                        ui.Post(delegate{
+                            if(closing || IsDisposed || finished || ct.IsCancellationRequested || key!=RecommendationKey(youtube,number) || viewVersion!=feedViewVersion || currentTarget!=viewTarget || page!=number || pendingRecommendationPage!=-1)return;
+                            pageHasMore=partial.HasMore;
+                            ShowVideosPreserving(partial.Items,currentLabel+L.T(" — page ")+(page+1));
+                            status.Text=L.T("Loading in background…");
+                        });
+                    };
+                }
+                PlaylistBatch result;try{result=await Task.Run(()=>new Backend(config).BrowseVisiblePage(target,number,youtube,kind,ct,Append,!youtube,0,onPartial));ct.ThrowIfCancellationRequested();}catch{if(pendingRecommendationPage==number)pendingRecommendationPage=-1;throw;}finally{finished=true;}var rows=result.Items;
                 if(closing || key!=RecommendationKey(youtube,number))return;recommendationCache.Put(key,rows,result.HasMore);
-                if(currentTarget==(youtube?":ytrec":":guest-recommendations") && pendingRecommendationPage==number){pendingRecommendationPage=-1;page=number;}
-                if(currentTarget==(youtube?":ytrec":":guest-recommendations") && page==number){pageHasMore=result.HasMore;ShowVideosPreserving(rows,currentLabel+L.T(" — page ")+(page+1));string loaded=rows.Count==0?L.T("No results on this page."):L.T("Recommendation page loaded: {0} items.",rows.Count);status.Text=loaded;Append(loaded);if(pageHasMore)QueueRecommendation(youtube,number+1,1);}
+                if(currentTarget==viewTarget && pendingRecommendationPage==number){pendingRecommendationPage=-1;page=number;}
+                if(currentTarget==viewTarget && page==number){pageHasMore=result.HasMore;ShowVideosPreserving(rows,currentLabel+L.T(" — page ")+(page+1));string loaded=rows.Count==0?L.T("No results on this page."):L.T("Recommendation page loaded: {0} items.",rows.Count);status.Text=loaded;Append(loaded);if(pageHasMore)QueueRecommendation(youtube,number+1,1);}
             }});
         }
     }

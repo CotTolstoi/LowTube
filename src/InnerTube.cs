@@ -22,6 +22,12 @@ namespace LowTube {
     public sealed class InnerTubeClient {
         const string Origin="https://www.youtube.com";
         const int MaxItems=5000,MaxRequests=64;
+        internal static readonly TimeSpan ConfigTtl=TimeSpan.FromMinutes(60);
+        internal static readonly HashSet<string> ListSkipKeys=new HashSet<string>(StringComparer.Ordinal){
+            "topbar","header","sidebar","secondaryContents","engagementPanels",
+            "frameworkUpdates","menu","trackingParams","loggingDirectives",
+            "adSlotRenderer","promotedSparklesWebRenderer","serviceTrackingParams"
+        };
         static readonly SemaphoreSlim gate=new SemaphoreSlim(1,1);
         static readonly Dictionary<string,InnerTubeClient> clients=new Dictionary<string,InnerTubeClient>();
         static readonly object cacheGate=new object();
@@ -45,6 +51,8 @@ namespace LowTube {
         string version="",visitor="",sessionIndex="0",pageId="";
         DateTime configured,used;
         bool loggedIn;
+        internal Func<DateTime> Clock;
+        DateTime UtcNow(){return Clock!=null?Clock():DateTime.UtcNow;}
         sealed class ListState {
             public string Api,Continuation="";public bool Ended,Incomplete;
             public long Offset;
@@ -103,7 +111,7 @@ namespace LowTube {
             }
         }
         async Task Configure(CancellationToken ct){
-            if(context!=null && DateTime.UtcNow-configured<TimeSpan.FromMinutes(15))return;
+            if(context!=null && UtcNow()-configured<ConfigTtl)return;
             backoff.ThrowIfPaused();
             context=null;lists.Clear();browseEndpoints.Clear();endpointOrder.Clear();cookies=new CookieContainer(512,128,8192);
             if(authenticated){
@@ -115,7 +123,7 @@ namespace LowTube {
                     text=File.ReadAllText(settings.CookiesFile,Encoding.UTF8);
                 }else if(settings.Auth=="browser" || settings.Auth=="firefox")text=await SavedSession.ExportBrowser(BrowserSessions.Browser(settings),BrowserSessions.Profile(settings),ct);
                 else throw new InvalidOperationException(L.T("Connect a browser session in Account first."));
-                cookies=CookieJar(text,DateTime.UtcNow);
+                cookies=CookieJar(text,UtcNow());
             }
             string html=await Send("/?hl="+language,null,ct,false);
             var config=InnerTubeJson.Embedded(html,"ytcfg.set(");
@@ -126,7 +134,7 @@ namespace LowTube {
             sessionIndex=Json.Str(config,"SESSION_INDEX","0");pageId=Json.Str(config,"DELEGATED_SESSION_ID");
             loggedIn=Json.Str(config,"LOGGED_IN").Equals("true",StringComparison.OrdinalIgnoreCase);
             context=new Dictionary<string,object>{{"client",new Dictionary<string,object>{{"clientName","WEB"},{"clientVersion",version},{"hl",language},{"gl","US"},{"timeZone","UTC"},{"utcOffsetMinutes",0},{"visitorData",visitor}}}};
-            configured=DateTime.UtcNow;
+            configured=UtcNow();
         }
         public static CookieContainer CookieJar(string text,DateTime now){
             var jar=new CookieContainer(512,128,8192);
@@ -179,11 +187,11 @@ namespace LowTube {
             catch(WebException){ct.ThrowIfCancellationRequested();throw new InnerTubeException(InnerTubeFailure.Network,L.T("InnerTube request failed. Check your connection and retry."));}
             finally{StartupTrace.Mark("InnerTube "+requestKind+" HTTP: "+Seconds(clock.Elapsed));}
         }
-        async Task<Dictionary<string,object>> Api(string api,Dictionary<string,object> body,CancellationToken ct){
+        async Task<Dictionary<string,object>> Api(string api,Dictionary<string,object> body,CancellationToken ct,HashSet<string> skipKeys=null){
             if(!new[]{"browse","search","navigation/resolve_url"}.Contains(api))throw new ArgumentException("Invalid catalogue endpoint.");
             body["context"]=context;
             string json=await Send("/youtubei/v1/"+api+"?prettyPrint=false",body,ct,true);Dictionary<string,object> root;
-            try{root=Json.Object(json);}catch(ArgumentException){throw InnerTubeException.InvalidResponse();}
+            try{root=Json.Object(json,skipKeys);}catch(ArgumentException){throw InnerTubeException.InvalidResponse();}
             if(root==null)throw InnerTubeException.InvalidResponse();
             if(root.ContainsKey("error")){
                 int status;if(Int32.TryParse(InnerTubeJson.StringAt(root,"error","code"),out status) && status>=400 && status<=599){var error=InnerTubeException.Http(status);backoff.Observe(error);throw error;}
@@ -201,24 +209,30 @@ namespace LowTube {
             return (await BrowsePage(target,page,size,account,ct,progress,fresh)).Items;
         }
         public Task<PlaylistBatch> BrowsePage(string target,int page,int size,bool account,CancellationToken ct,Action<string> progress,bool fresh=false){
+            return BrowsePage(target,page,size,account,ct,progress,fresh,null);
+        }
+        public Task<PlaylistBatch> BrowsePage(string target,int page,int size,bool account,CancellationToken ct,Action<string> progress,bool fresh,Action<PlaylistBatch> onPartial){
             return Operation(ct,progress,async token=>{
                 if(account)RequireAccount();
                 string videoId=ResumeRules.Key(target);
                 if(videoId.Length>0 && QueueRules.PlaylistUrl(target).Length==0){return new PlaylistBatch{Items=page>0?new List<Video>():new List<Video>{Video.From(await GetMetadata(target,token))},HasMore=false};}
                 ListState previous;if(fresh && (!lists.TryGetValue(target,out previous) || !previous.Incomplete))lists.Remove(target);
                 long first=(long)Math.Max(0,page)*Paging.Size(size);
-                var state=await List(target,first,Paging.Size(size),account,token);
+                var state=await List(target,first,Paging.Size(size),account,token,null,onPartial);
                 return new PlaylistBatch{Items=first>=state.Offset+state.Items.Count?new List<Video>():state.Items.Skip((int)(first-state.Offset)).Take(Paging.Size(size)).Where(x=>x!=null).Select(CopyVideo).ToList(),HasMore=state.Offset+state.Items.Count>first+Paging.Size(size) || !state.Ended};
             });
         }
         public Task<PlaylistBatch> BrowseVisiblePage(string target,int page,int size,bool account,string kind,CancellationToken ct,Action<string> progress,bool fresh=false){
+            return BrowseVisiblePage(target,page,size,account,kind,ct,progress,fresh,null);
+        }
+        public Task<PlaylistBatch> BrowseVisiblePage(string target,int page,int size,bool account,string kind,CancellationToken ct,Action<string> progress,bool fresh,Action<PlaylistBatch> onPartial){
             return Operation(ct,progress,async token=>{
                 if(account)RequireAccount();size=Paging.Size(size);long first=(long)Math.Max(0,page)*size;
                 if(!ContentFeeds.Kinds.Contains(kind))throw new ArgumentException("Invalid content kind.");
                 string videoId=ResumeRules.Key(target);
                 if(videoId.Length>0 && QueueRules.PlaylistUrl(target).Length==0){if(page>0)return new PlaylistBatch();var video=Video.From(await GetMetadata(target,token));return new PlaylistBatch{Items=(kind=="all" || video.Kind==kind)?new List<Video>{video}:new List<Video>(),HasMore=false};}
                 string key=VisibleKey(target,kind);ListState old;if(fresh && (!lists.TryGetValue(key,out old) || !old.Incomplete))lists.Remove(key);
-                var state=await List(target,first,size,account,token,kind);
+                var state=await List(target,first,size,account,token,kind,onPartial);
                 try{
                     return new PlaylistBatch{Items=first>=state.Offset+state.Items.Count?new List<Video>():state.Items.Skip((int)(first-state.Offset)).Take(size).Select(CopyVideo).ToList(),HasMore=state.Offset+state.Items.Count>first+size || !state.Ended};
                 }finally{Trim(state,null);}
@@ -259,14 +273,27 @@ namespace LowTube {
         }
         static string Query(Uri uri,string name){foreach(string part in uri.Query.TrimStart('?').Split('&')){var pair=part.Split(new[]{'='},2);if(pair[0]==name)return pair.Length>1?Uri.UnescapeDataString(pair[1].Replace("+"," ")):"";}return "";}
         static string VisibleKey(string target,string kind){return ((char)0)+"visible:"+kind+":"+target;}
-        async Task<ListState> List(string target,long first,int size,bool account,CancellationToken ct,string visibleKind=null){
+        static bool EmitPartialIfReady(ListState state,string target,long first,int size,Action<PlaylistBatch> onPartial){
+            if(onPartial==null || first!=0 || target==":ytchannels" || state==null || state.Ended)return false;
+            int start=(int)Math.Max(0,first-state.Offset);
+            if(start>=state.Items.Count)return false;
+            var items=new List<Video>();
+            for(int i=start;i<state.Items.Count && items.Count<size;i++){
+                var v=state.Items[i];
+                if(v!=null)items.Add(CopyVideo(v));
+            }
+            if(items.Count==0 || items.Count>=size)return false;
+            onPartial(new PlaylistBatch{Items=items,HasMore=true});
+            return true;
+        }
+        async Task<ListState> List(string target,long first,int size,bool account,CancellationToken ct,string visibleKind=null,Action<PlaylistBatch> onPartial=null){
             if(first<0 || first+size<first)throw new ArgumentOutOfRangeException("first");
             string key=visibleKind==null?target:VisibleKey(target,visibleKind);
             ListState state;lists.TryGetValue(key,out state);
             if(state!=null && DateTime.UtcNow-state.Created>TimeSpan.FromMinutes(10)){lists.Remove(key);state=null;}
             if(state!=null && first<state.Offset){lists.Remove(key);state=null;}
             if(state!=null)state.Incomplete=false;
-            int requests=0;
+            int requests=0;bool partialSent=false;
             try{
                 if(state==null){
                     state=new ListState();Dictionary<string,object> body,resolvedEndpoint=null;string search="",parameters="";
@@ -295,7 +322,7 @@ namespace LowTube {
                         }
                     }
                     fetch:
-                    var root=await Api(state.Api,body,ct);requests++;if(account)RequireAccount();Append(state,root,visibleKind,first);
+                    var root=await Api(state.Api,body,ct,ListSkipKeys);requests++;if(account)RequireAccount();Append(state,root,visibleKind,first);
                     if(resolvedEndpoint!=null){
                         if(endpointOrder.Count>=64)browseEndpoints.Remove(endpointOrder.Dequeue());
                         browseEndpoints.Add(target,resolvedEndpoint);
@@ -304,9 +331,10 @@ namespace LowTube {
                     if(lists.Count>=4)lists.Remove(lists.OrderBy(x=>x.Value.Created).First().Key);lists[key]=state;
                 }
                 while(!state.Ended && (target==":ytchannels" && visibleKind==null?state.Channels.Count:state.Offset+state.Items.Count)<first+size){
+                    if(!partialSent)partialSent=EmitPartialIfReady(state,target,first,size,onPartial);
                     if(++requests>MaxRequests)throw new InnerTubeException(InnerTubeFailure.RequestBudget,L.T("InnerTube request limit reached. Reopen this list to continue."));
                     ct.ThrowIfCancellationRequested();
-                    var root=await Api(state.Api,new Dictionary<string,object>{{"continuation",state.Continuation}},ct);if(account)RequireAccount();Append(state,root,visibleKind,first);
+                    var root=await Api(state.Api,new Dictionary<string,object>{{"continuation",state.Continuation}},ct,ListSkipKeys);if(account)RequireAccount();Append(state,root,visibleKind,first);
                 }
                 if(first<state.Offset)throw new InnerTubeException(InnerTubeFailure.InvalidResponse,L.T("InnerTube list limit reached. Refine the search or open a smaller list."));
                 return state;
@@ -346,7 +374,7 @@ namespace LowTube {
                         using(var stream=response.GetResponseStream())using(var buffer=new MemoryStream()){
                             byte[] bytes=new byte[8192];int read;
                             while((read=await stream.ReadAsync(bytes,0,bytes.Length,timeout.Token))>0){if(buffer.Length+read>limit)throw new InvalidDataException(L.T("InnerTube response exceeds 8 MB. Request fewer results."));buffer.Write(bytes,0,read);}
-                            return Encoding.UTF8.GetString(buffer.ToArray());
+                            return Encoding.UTF8.GetString(buffer.GetBuffer(),0,(int)buffer.Length);
                         }
                     }
                 }catch(WebException e){

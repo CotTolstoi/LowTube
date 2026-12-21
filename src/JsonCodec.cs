@@ -11,7 +11,8 @@ namespace LowTube {
     public sealed class JsonCodec {
         const int Limit=32*1024*1024,DepthLimit=150;
         static readonly CultureInfo Invariant=CultureInfo.InvariantCulture;
-        public T Deserialize<T>(string text){return (T)ConvertValue(new Reader(text).Read(),typeof(T));}
+        public T Deserialize<T>(string text){return (T)ConvertValue(new Reader(text,null).Read(),typeof(T));}
+        public T DeserializeSkipping<T>(string text,HashSet<string> skipKeys){return (T)ConvertValue(new Reader(text,skipKeys).Read(),typeof(T));}
         static object ConvertValue(object value,Type type){
             if(value==null)return type.IsValueType?Activator.CreateInstance(type):null;
             if(type==typeof(object) || type.IsInstanceOfType(value))return value;
@@ -57,8 +58,10 @@ namespace LowTube {
         }
         static void Quote(StringBuilder b,string text){b.Append('"');foreach(char c in text){if(c=='"' || c=='\\'){b.Append('\\');b.Append(c);}else if(c<32 || Char.IsSurrogate(c)){b.Append("\\u");b.Append(((int)c).ToString("x4",Invariant));}else b.Append(c);}b.Append('"');}
         sealed class Reader {
-            readonly string text;int at;
-            public Reader(string value){if(value==null || value.Length>Limit)throw new ArgumentException("JSON exceeds limit.");text=value;}
+            readonly string text;
+            readonly HashSet<string> skipKeys;
+            int at;
+            public Reader(string value,HashSet<string> skipKeys){if(value==null || value.Length>Limit)throw new ArgumentException("JSON exceeds limit.");text=value;this.skipKeys=skipKeys;}
             ArgumentException Invalid(){return new ArgumentException("Invalid JSON at "+at.ToString(Invariant)+".");}
             void White(){while(at<text.Length && (text[at]==' ' || text[at]=='\r' || text[at]=='\n' || text[at]=='\t'))at++;}
             bool Eat(char c){White();if(at<text.Length && text[at]==c){at++;return true;}return false;}
@@ -67,7 +70,16 @@ namespace LowTube {
             object Value(int depth){
                 White();if(depth>DepthLimit || at>=text.Length)throw Invalid();char c=text[at];
                 if(c=='"')return String();
-                if(c=='{'){at++;var map=new Dictionary<string,object>();if(Eat('}'))return map;do{White();if(at>=text.Length || text[at]!='"')throw Invalid();string key=String();Need(':');map[key]=Value(depth+1);}while(Eat(','));Need('}');return map;}
+                if(c=='{'){
+                    at++;var map=new Dictionary<string,object>();if(Eat('}'))return map;
+                    do{
+                        White();if(at>=text.Length || text[at]!='"')throw Invalid();
+                        string key=String();Need(':');
+                        if(skipKeys!=null && skipKeys.Contains(key))SkipValue(depth+1);
+                        else map[key]=Value(depth+1);
+                    }while(Eat(','));
+                    Need('}');return map;
+                }
                 if(c=='['){at++;var list=new List<object>();if(Eat(']'))return list.ToArray();do{list.Add(Value(depth+1));}while(Eat(','));Need(']');return list.ToArray();}
                 if(c=='t'){Literal("true");return true;}if(c=='f'){Literal("false");return false;}if(c=='n'){Literal("null");return null;}
                 int start=at;if(c=='-')at++;if(at>=text.Length)throw Invalid();
@@ -78,13 +90,103 @@ namespace LowTube {
                 if(!real && Int64.TryParse(number,NumberStyles.Integer,Invariant,out integer))return integer;
                 if(!Double.TryParse(number,NumberStyles.Float,Invariant,out floating) || Double.IsInfinity(floating) || Double.IsNaN(floating))throw Invalid();return floating;
             }
+            void SkipValue(int depth){
+                White();if(depth>DepthLimit || at>=text.Length)throw Invalid();char c=text[at];
+                if(c=='"'){SkipString();return;}
+                if(c=='{'){
+                    at++;if(Eat('}'))return;
+                    do{White();if(at>=text.Length || text[at]!='"')throw Invalid();SkipString();Need(':');SkipValue(depth+1);}while(Eat(','));
+                    Need('}');return;
+                }
+                if(c=='['){
+                    at++;if(Eat(']'))return;
+                    do{SkipValue(depth+1);}while(Eat(','));
+                    Need(']');return;
+                }
+                if(c=='t'){Literal("true");return;}if(c=='f'){Literal("false");return;}if(c=='n'){Literal("null");return;}
+                int start=at;if(c=='-')at++;if(at>=text.Length)throw Invalid();
+                if(text[at]=='0')at++;else{if(text[at]<'1' || text[at]>'9')throw Invalid();Digits();}
+                bool hasExp=false;
+                if(at<text.Length && text[at]=='.'){at++;Digits();}
+                if(at<text.Length && (text[at]=='e' || text[at]=='E')){hasExp=true;at++;if(at<text.Length && (text[at]=='+' || text[at]=='-'))at++;Digits();}
+                if(hasExp || at-start>300){
+                    double floating;
+                    if(!Double.TryParse(text.Substring(start,at-start),NumberStyles.Float,Invariant,out floating) || Double.IsInfinity(floating) || Double.IsNaN(floating))throw Invalid();
+                }
+            }
             void Digits(){int start=at;while(at<text.Length && text[at]>='0' && text[at]<='9')at++;if(at==start)throw Invalid();}
-            void Literal(string word){if(at+word.Length>text.Length || text.Substring(at,word.Length)!=word)throw Invalid();at+=word.Length;}
+            void Literal(string word){if(at+word.Length>text.Length || System.String.CompareOrdinal(text,at,word,0,word.Length)!=0)throw Invalid();at+=word.Length;}
+            bool TryParseHex4(int offset,out ushort value){
+                value=0;
+                if(offset+4>text.Length)return false;
+                int result=0;
+                for(int i=0;i<4;i++){
+                    char h=text[offset+i];
+                    int d;
+                    if(h>='0' && h<='9')d=h-'0';
+                    else if(h>='a' && h<='f')d=h-'a'+10;
+                    else if(h>='A' && h<='F')d=h-'A'+10;
+                    else return false;
+                    result=(result<<4)|d;
+                }
+                value=(ushort)result;
+                return true;
+            }
+            void SkipString(){
+                Need('"');
+                while(at<text.Length){
+                    char c=text[at++];
+                    if(c=='"')return;
+                    if(c<32)throw Invalid();
+                    if(c!='\\')continue;
+                    if(at>=text.Length)throw Invalid();
+                    c=text[at++];
+                    switch(c){
+                        case '"':case '\\':case '/':case 'b':case 'f':case 'n':case 'r':case 't':break;
+                        case 'u':
+                            ushort hex;
+                            if(!TryParseHex4(at,out hex))throw Invalid();
+                            at+=4;break;
+                        default:throw Invalid();
+                    }
+                }
+                throw Invalid();
+            }
             string String(){
-                Need('"');var b=new StringBuilder();while(at<text.Length){char c=text[at++];if(c=='"')return b.ToString();if(c<32)throw Invalid();if(c!='\\'){b.Append(c);continue;}
-                    if(at>=text.Length)throw Invalid();c=text[at++];switch(c){case '"':case '\\':case '/':b.Append(c);break;case 'b':b.Append('\b');break;case 'f':b.Append('\f');break;case 'n':b.Append('\n');break;case 'r':b.Append('\r');break;case 't':b.Append('\t');break;
-                    case 'u':ushort hex;if(at+4>text.Length || !UInt16.TryParse(text.Substring(at,4),NumberStyles.HexNumber,Invariant,out hex))throw Invalid();b.Append((char)hex);at+=4;break;default:throw Invalid();}
-                }throw Invalid();
+                Need('"');
+                int start=at;
+                while(at<text.Length){
+                    char c=text[at];
+                    if(c=='"'){string plain=text.Substring(start,at-start);at++;return plain;}
+                    if(c<32)throw Invalid();
+                    if(c=='\\')break;
+                    at++;
+                }
+                if(at>=text.Length)throw Invalid();
+                var b=new StringBuilder(Math.Max(16,(at-start)+16));
+                if(at>start)b.Append(text,start,at-start);
+                while(at<text.Length){
+                    char c=text[at++];
+                    if(c=='"')return b.ToString();
+                    if(c<32)throw Invalid();
+                    if(c!='\\'){b.Append(c);continue;}
+                    if(at>=text.Length)throw Invalid();
+                    c=text[at++];
+                    switch(c){
+                        case '"':case '\\':case '/':b.Append(c);break;
+                        case 'b':b.Append('\b');break;
+                        case 'f':b.Append('\f');break;
+                        case 'n':b.Append('\n');break;
+                        case 'r':b.Append('\r');break;
+                        case 't':b.Append('\t');break;
+                        case 'u':
+                            ushort hex;
+                            if(!TryParseHex4(at,out hex))throw Invalid();
+                            b.Append((char)hex);at+=4;break;
+                        default:throw Invalid();
+                    }
+                }
+                throw Invalid();
             }
         }
     }

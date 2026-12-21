@@ -117,6 +117,7 @@ namespace LowTube {
     public static class Json {
         public static JsonCodec Serializer() { return new JsonCodec(); }
         public static Dictionary<string, object> Object(string text) { return Serializer().Deserialize<Dictionary<string, object>>(text); }
+        public static Dictionary<string, object> Object(string text, HashSet<string> skipKeys) { return skipKeys==null || skipKeys.Count==0 ? Object(text) : Serializer().DeserializeSkipping<Dictionary<string, object>>(text,skipKeys); }
         public static string Str(Dictionary<string, object> d, string key, string fallback="") {
             object value; return d != null && d.TryGetValue(key, out value) && value != null ? Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) : fallback;
         }
@@ -557,21 +558,28 @@ namespace LowTube {
             if(r.Code!=0 && (!partial || String.IsNullOrWhiteSpace(r.Output))) throw new InvalidOperationException(String.IsNullOrWhiteSpace(r.Error)?L.T("yt-dlp exited with code ")+r.Code:r.Error);
             return r;
         }
-        internal Task WarmCatalogue(CancellationToken ct){return Catalogue(settings.Auth!="none" && settings.AuthMedia).Warm(ct);}
+        internal static bool ShouldWarmAuthenticated(Settings s){return s!=null && s.Auth!="none";}
+        internal Task WarmCatalogue(CancellationToken ct){return Catalogue(ShouldWarmAuthenticated(settings)).Warm(ct);}
         public async Task<List<Video>> Browse(string target,int page,bool account,CancellationToken ct,Action<string> progress,bool guestOnly=false,int pageSize=0) {
             if(account && settings.Auth=="none") throw new InvalidOperationException(L.T("Connect a browser session in Account first."));
             int size=Paging.Size(pageSize==0?settings.PageSize:pageSize);
             return await Catalogue(!guestOnly && settings.Auth!="none" && (account || settings.AuthMedia),guestOnly).Browse(target,page,size,account,ct,progress,page==0);
         }
         public async Task<PlaylistBatch> BrowsePage(string target,int page,bool account,CancellationToken ct,Action<string> progress,bool guestOnly=false,int pageSize=0) {
+            return await BrowsePage(target,page,account,ct,progress,guestOnly,pageSize,null);
+        }
+        public async Task<PlaylistBatch> BrowsePage(string target,int page,bool account,CancellationToken ct,Action<string> progress,bool guestOnly,int pageSize,Action<PlaylistBatch> onPartial) {
             if(account && settings.Auth=="none")throw new InvalidOperationException(L.T("Connect a browser session in Account first."));
             int size=Paging.Size(pageSize==0?settings.PageSize:pageSize);
-            return await Catalogue(!guestOnly && settings.Auth!="none" && (account || settings.AuthMedia),guestOnly).BrowsePage(target,page,size,account,ct,progress,page==0);
+            return await Catalogue(!guestOnly && settings.Auth!="none" && (account || settings.AuthMedia),guestOnly).BrowsePage(target,page,size,account,ct,progress,page==0,onPartial);
         }
         public async Task<PlaylistBatch> BrowseVisiblePage(string target,int page,bool account,string kind,CancellationToken ct,Action<string> progress,bool guestOnly=false,int pageSize=0) {
+            return await BrowseVisiblePage(target,page,account,kind,ct,progress,guestOnly,pageSize,null);
+        }
+        public async Task<PlaylistBatch> BrowseVisiblePage(string target,int page,bool account,string kind,CancellationToken ct,Action<string> progress,bool guestOnly,int pageSize,Action<PlaylistBatch> onPartial) {
             if(account && settings.Auth=="none")throw new InvalidOperationException(L.T("Connect a browser session in Account first."));
             int size=Paging.Size(pageSize==0?settings.PageSize:pageSize);
-            return await Catalogue(!guestOnly && settings.Auth!="none" && (account || settings.AuthMedia),guestOnly).BrowseVisiblePage(target,page,size,account,kind,ct,progress,page==0);
+            return await Catalogue(!guestOnly && settings.Auth!="none" && (account || settings.AuthMedia),guestOnly).BrowseVisiblePage(target,page,size,account,kind,ct,progress,page==0,onPartial);
         }
         public async Task<PlaylistBatch> PlaylistPage(string target,int page,int size,bool account,CancellationToken ct,Action<string> progress){
             return await Catalogue(settings.Auth!="none" && (account || settings.AuthMedia)).Playlist(Rules.YouTubeUrl(target),page,size,account,ct,progress);
