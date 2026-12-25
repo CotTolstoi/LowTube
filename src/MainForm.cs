@@ -401,6 +401,8 @@ namespace LowTube {
             }
             SyncStatusVisibility();
         }
+        // A replacement that failed or was cancelled after the previous video was closed raises no Stopped event.
+        void HideIdleMiniPlayer(){if(!closing && !player.Running && resumeSession.Length==0)SetMiniPlayerVisible(false);}
         async void SyncStatusVisibility(){
             bool want=player.Alive && ((miniPlayerVisible && WindowState!=FormWindowState.Minimized) || playbackWindow!=null);
             if(want==statusVisibleSent)return;
@@ -851,7 +853,7 @@ namespace LowTube {
                 OpenCompactPlayer(info);RememberVideo(info,url);
                 if(!audio && !media.IsLive && settings.SponsorBlock)StartSponsorBlockForCurrent(player.Session);
                 Append(L.T(audio?"Audio is playing in the mini-player.":"Video is playing in mpv. N: next video; F4 / right-click: settings; Space: pause; F: fullscreen; I: statistics."));
-                }catch(OperationCanceledException){queuePlaybackCancelled=true;throw;}catch(Exception e){trace.Failure(e);throw;}finally{playbackStarting=false;StartupTrace.Flush();}
+                }catch(OperationCanceledException){queuePlaybackCancelled=true;throw;}catch(Exception e){trace.Failure(e);throw;}finally{playbackStarting=false;HideIdleMiniPlayer();StartupTrace.Flush();}
             },true);
             activePlay=work;
             try{await work;}finally{if(activePlay==work)activePlay=null;}
@@ -944,7 +946,7 @@ namespace LowTube {
                         if(!mediaLive && settings.SponsorBlock)StartSponsorBlockForCurrent(player.Session);
                         playbackDetails=PlaybackDetails(info);Append(playbackDetails);
                         Append(L.T("Video settings applied at {0}.",Ui.Time(position)));
-                        }catch(Exception e){trace.Failure(e);throw;}finally{StartupTrace.Flush();}
+                        }catch(Exception e){trace.Failure(e);throw;}finally{HideIdleMiniPlayer();StartupTrace.Flush();}
                     });
                 }
             }catch(Exception e){Error(e);}finally{videoSettingsOpen=false;SyncPlayerMenu();if(!mediaAudio)player.FocusWindow();}

@@ -17,7 +17,7 @@ using LowTube;
 // No network, no mpv, no window: the extractor is this executable copied as yt-dlp.exe.
 public static class PlaybackSessionRegressionTests {
     const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
-    const string A = "AAAAAAAAAAA", B = "BBBBBBBBBBB", C = "CCCCCCCCCCC";
+    const string A = "AAAAAAAAAAA", B = "BBBBBBBBBBB", C = "CCCCCCCCCCC", Unavailable = "UUUUUUUUUUU";
     static int count;
 
     static void Check(bool ok, string name) {
@@ -53,6 +53,7 @@ public static class PlaybackSessionRegressionTests {
         public readonly List<Dictionary<string, object>> Payloads = new List<Dictionary<string, object>>();
         public readonly Dictionary<string, object> Properties = new Dictionary<string, object> { { "time-pos", 100 }, { "speed", 1 }, { "pause", false } };
         public int Loads, MenuStates;
+        public volatile bool RejectLoads;
 
         public FakeMpv(string name) {
             pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536);
@@ -78,6 +79,10 @@ public static class PlaybackSessionRegressionTests {
         public void FailNext(string ticket, bool announceEnd) {
             if (announceEnd) Write(new Dictionary<string, object> { { "event", "end-file" }, { "playlist_entry_id", entry }, { "reason", "eof" } });
             Host("lowtube-next-start", ticket);
+            Failed();
+        }
+
+        void Failed() {
             int id = ++entry;
             Write(new Dictionary<string, object> { { "event", "start-file" }, { "playlist_entry_id", id } });
             Write(new Dictionary<string, object> { { "event", "end-file" }, { "playlist_entry_id", id }, { "reason", "error" }, { "file_error", "loading failed" } });
@@ -99,7 +104,7 @@ public static class PlaybackSessionRegressionTests {
                         Write(new Dictionary<string, object> { { "request_id", message["request_id"] }, { "error", "success" }, { "data", data } });
                         if (command[0] != "script-message") continue;
                         if (name == "lowtube-sponsorblock") lock (Segments) Segments.Add(command[2]);
-                        else if (name == "lowtube-load") { Loads++; lock (Payloads) Payloads.Add(Json.Object(command[2])); Opened(); }
+                        else if (name == "lowtube-load") { Loads++; lock (Payloads) Payloads.Add(Json.Object(command[2])); if (RejectLoads) Failed(); else Opened(); }
                         else if (name == "lowtube-menu-state") MenuStates++;
                         else if (name == "lowtube-play-next") StartNext(command[3]);
                         else if (name == "lowtube-cancel-next") Host("lowtube-next-cancelled", command[2]);
@@ -236,6 +241,24 @@ public static class PlaybackSessionRegressionTests {
         queue.Clear();
     }
 
+    static void FailedStartChecks(MainForm form, Player player, FakeMpv mpv) {
+        Func<bool> idle = () => Get<object>(form, "operation") == null && !Get<bool>(form, "videoSettingsOpen");
+        Func<string, Video> video = id => new Video { Id = id, Url = Url(id), Title = "Video " + id[0] };
+        OnUi(form, () => Call(form, "Play", false, video(C), true)); Pump(idle, "playback"); Settle();
+        Check(player.Running && Get<bool>(form, "miniPlayerVisible"), "the mini-player shows the playing video");
+        OnUi(form, () => Call(form, "Play", false, video(Unavailable), true)); Pump(idle, "unavailable video"); Settle();
+        Check(player.Running && Get<bool>(form, "miniPlayerVisible"), "a video that cannot be resolved leaves the playing one in the mini-player");
+        mpv.RejectLoads = true;
+        OnUi(form, () => Call(form, "Play", false, video(A), true)); Pump(idle, "failed start"); Settle();
+        Check(!player.Running && !Get<bool>(form, "miniPlayerVisible"), "a failed start does not leave the replaced video in the mini-player");
+        mpv.RejectLoads = false;
+        OnUi(form, () => Call(form, "Play", false, video(C), true)); Pump(idle, "playback"); Settle();
+        mpv.RejectLoads = true;
+        OnUi(form, () => Call(form, "VideoSettings", "height", Get<Settings>(form, "settings").Height == 480 ? "720" : "480")); Pump(idle, "failed quality change"); Settle();
+        Check(!player.Running && !Get<bool>(form, "miniPlayerVisible"), "a failed quality change does not leave the closed video in the mini-player");
+        mpv.RejectLoads = false;
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void Run(string root) {
         string data = Path.Combine(root, "data");
@@ -305,6 +328,7 @@ public static class PlaybackSessionRegressionTests {
                 DroppedPrefetchChecks(form, player, mpv);
                 FailedPrefetchChecks(form, player, mpv);
                 PlaylistModeChecks(form, player, mpv);
+                FailedStartChecks(form, player, mpv);
             } finally {
                 Set(form, "closing", true);
                 player.Dispose(); job.Kill(); Settle();
@@ -315,6 +339,7 @@ public static class PlaybackSessionRegressionTests {
     static int Extract(string[] args) {
         string url = args[args.Length - 1], id = url.Substring(url.LastIndexOf('=') + 1);
         File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "calls.txt"), id + Environment.NewLine);
+        if (id == Unavailable) { Console.Error.WriteLine("ERROR: [youtube] Video unavailable"); return 1; }
         Console.WriteLine("{\"id\":\"" + id + "\",\"title\":\"Video\",\"duration\":600,\"availability\":\"public\",\"formats\":[{\"format_id\":\"18\",\"ext\":\"mp4\",\"protocol\":\"https\",\"height\":360,\"width\":640,\"fps\":30,\"tbr\":500,\"vcodec\":\"avc1.42001E\",\"acodec\":\"mp4a.40.2\",\"url\":\"https://example.invalid/" + id + "\"}]}");
         return 0;
     }
