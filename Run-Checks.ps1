@@ -9,7 +9,11 @@ foreach ($relative in @('Setup.ps1','scripts\Build-Release.ps1')) {
     Write-Host "PASS: PowerShell AST $relative"
 }
 & (Join-Path $root 'tests\Test-SetupLock.ps1')
+& (Join-Path $root 'tests\Test-Installer.ps1')
+& (Join-Path $root 'tests\Test-NodeSetup.ps1')
 & (Join-Path $root 'Build-All.ps1')
+# Reads the PE header of the freshly built LowTube.exe.
+& (Join-Path $root 'tests\Test-SetupDependencies.ps1')
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $references = @('/reference:System.dll','/reference:System.Core.dll','/reference:System.Xml.dll','/reference:System.Security.dll','/reference:System.Drawing.dll','/reference:System.Windows.Forms.dll',('/reference:' + (Join-Path $root 'LowTube.exe')))
 $testNames = @('CoreTests','AppVersionTests','StartupFatalTests','StandaloneTests','ThemeTests','FeatureTests','GoogleTests','ContinuityTests','CheckpointTests','WorkerTransportTests','InnerTubeTests','InnerTubeReliabilityTests','VisiblePagingTests','SessionRefreshTests','StreamOpenTests','PlaybackSelectionTests','Stage0ExtractorTests','ResourceProfileTests','ChaptersAndShortcutsTests','PlayerPrewarmTests','TrackSelectionTests','FastInnerTubeTests','SponsorBlockTests','BenchPlanTests')
