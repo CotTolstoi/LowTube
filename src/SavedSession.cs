@@ -112,11 +112,15 @@ namespace LowTube {
         public static Task<bool> RefreshExistingBrowser(string browser,string profile,CancellationToken ct){
             return RefreshExisting(token=>ExportBrowser(browser,profile,token),ReadCookies,()=>Stamp,Save,ct);
         }
-        public static void Save(string text){
-            byte[] bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes(Filter(text)),entropy,DataProtectionScope.CurrentUser);
+        // Kept as a comment inside the encrypted session, which Filter drops for every reader.
+        const string importMark="# LowTube: imported from cookies.txt\n";
+        internal static bool Imported {get{if(!Exists)return false;try{return Read().StartsWith(importMark,StringComparison.Ordinal);}catch(InvalidOperationException){return false;}}}
+        public static void Save(string text){Write(Filter(text));}
+        static void Write(string text){
+            byte[] bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes(text),entropy,DataProtectionScope.CurrentUser);
             Directory.CreateDirectory(Paths.Data);string temp=Store+"."+Guid.NewGuid().ToString("N")+".tmp";File.WriteAllBytes(temp,bytes);if(File.Exists(Store))File.Replace(temp,Store,null);else File.Move(temp,Store);Backend.ClearMetadataCache();
         }
-        public static void Import(string path){if(new FileInfo(path).Length>8*1024*1024)throw new InvalidDataException(L.T("Invalid cookies file."));Save(File.ReadAllText(path,Encoding.UTF8));}
+        public static void Import(string path){if(new FileInfo(path).Length>8*1024*1024)throw new InvalidDataException(L.T("Invalid cookies file."));Write(importMark+Filter(File.ReadAllText(path,Encoding.UTF8)));}
         public static void Remove(){try{if(File.Exists(Store))File.Delete(Store);}finally{Lease.Cleanup();}Backend.ClearMetadataCache();}
         static string Read(){if(!Exists)throw new InvalidOperationException(L.T("Save a YouTube session in Account first."));try{return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(Store),entropy,DataProtectionScope.CurrentUser));}catch(CryptographicException){throw new InvalidOperationException(L.T("Saved session cannot be opened. Save it again on this Windows account."));}}
         // The catalogue reads the protected session directly into memory, without a

@@ -1125,8 +1125,9 @@ namespace LowTube {
     }
     public sealed class AccountForm : Form {
         // An imported cookies.txt session has no browser profile to refresh it from.
+        // A blank profile alone is not enough: it also means the automatic browser profile.
         internal static bool UsesCookiesFile(Settings s){
-            return s.Auth=="saved"?SavedSession.Exists && String.IsNullOrWhiteSpace(BrowserSessions.Profile(s)):s.Auth=="file" && File.Exists(s.CookiesFile);
+            return s.Auth=="saved"?String.IsNullOrWhiteSpace(BrowserSessions.Profile(s)) && SavedSession.Imported:s.Auth=="file" && File.Exists(s.CookiesFile);
         }
         internal static void CopyAccount(Settings from,Settings to){
             to.Auth=from.Auth;to.BrowserName=from.BrowserName;to.BrowserProfile=from.BrowserProfile;to.FirefoxProfile=from.FirefoxProfile;to.CookiesFile=from.CookiesFile;to.AuthMedia=from.AuthMedia;

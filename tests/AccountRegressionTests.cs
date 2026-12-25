@@ -141,6 +141,27 @@ public static class AccountRegressionTests {
         SavedSession.Remove();
     }
 
+    static void SynchronizeReimportsAutomaticProfiles() {
+        // "Save browser session" with a blank profile leaves the same settings as an import.
+        var settings = new Settings { Auth = "saved" };
+        AccountForm.ApplySavedSession(settings, "firefox", "");
+        SavedSession.Import(ImportFile("ACCOUNT_B"));
+        SavedSession.Save(Session("ACCOUNT_A"));
+        int detected = 0, asked = 0;
+        using (var form = NewForm(settings)) {
+            Set(form, "DetectProfilesOverride", new Func<CancellationToken, BrowserDiscoveryResult>(ct => {
+                detected++;
+                var found = new BrowserDiscoveryResult();
+                found.Profiles.Add(new BrowserProfileChoice { Browser = "firefox", Profile = Path.Combine(Paths.Data, "missing-profile"), Label = "Fixture" });
+                return found;
+            }));
+            Set(form, "ChooseProfileOverride", new Func<BrowserDiscoveryResult, BrowserProfileChoice>(found => { asked++; return null; }));
+            Pump(Call(form, "Synchronize"));
+        }
+        Check(detected == 1 && asked == 1 && SessionIs("ACCOUNT_A"), "Synchronize offers a new import for a browser session saved with the automatic profile");
+        SavedSession.Remove();
+    }
+
     // Runs the real quick-setting path; the IPC command after the settings switch has no pipe and fails.
     static void QuickSetting(MainForm form, string key, string value) {
         Set(form, "latestPlayback", new Dictionary<string, object> { { "session", "fixture" }, { "speed", "1" }, { "hwdec-current", "no" } });
@@ -201,6 +222,7 @@ public static class AccountRegressionTests {
             ImportForgetsTheBrowserProfile();
             DeleteDisconnectsTheAccount();
             SynchronizeKeepsImportedSessions();
+            SynchronizeReimportsAutomaticProfiles();
             QuickSettingsKeepAccountChanges();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
         Console.WriteLine("TOTAL: " + count + " account checks passed");
