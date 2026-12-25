@@ -95,7 +95,7 @@ namespace LowTube {
         public string ChannelUrl = "";
         public string ChannelAvatarUrl = "";
         public string Published = "";
-        public string SortTime = ""; // latest possible time, estimated from a relative or missing date
+        public string SortTime = ""; // estimated from a relative or missing date
         public string Kind = "video";
         public string LiveStatus = "";
         public string Url = "";

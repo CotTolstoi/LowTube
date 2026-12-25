@@ -25,7 +25,7 @@ public static class FeedOrderRegressionTests {
             var part=row.Split('|');
             return kind=="shorts"
                 ?"{\"shortsLockupViewModel\":{\"onTap\":{\"innertubeCommand\":{\"reelWatchEndpoint\":{\"videoId\":\""+Id(part[0])+"\"}}}}}"
-                :"{\"videoRenderer\":{\"videoId\":\""+Id(part[0])+"\",\"title\":{\"simpleText\":\"t\"},\"publishedTimeText\":{\"simpleText\":\""+part[1]+"\"}}}";
+                :"{\"videoRenderer\":{\"videoId\":\""+Id(part[0])+"\",\"title\":{\"simpleText\":\"t\"},"+(part[1]=="upcoming"?"\"upcomingEventData\":{}":part[1]=="live"?"\"badges\":[{\"metadataBadgeRenderer\":{\"style\":\"BADGE_STYLE_TYPE_LIVE_NOW\"}}]":"\"publishedTimeText\":{\"simpleText\":\""+part[1]+"\"}")+"}}";
         });
         var page=InnerTubeJson.Parse(Json.Object("{\"contents\":{\"richGridRenderer\":{\"contents\":["+String.Join(",",items)+"]}}}")).Items;
         if(page.Count!=rows.Length)throw new Exception("fixture was not parsed");
@@ -58,6 +58,33 @@ public static class FeedOrderRegressionTests {
         var again=Fetch(A,"video","Atop|1 minute ago","Amid|1 month ago");
         cache.Add("local",A,"video",0,again);
         Check(Read(cache,"video")=="Atop Bnew Amid Astream Bold Aold","a repeated fetch keeps the closer estimate");
+    }
+    // The same cache some time later: every stored time moves back.
+    static FeedCache After(string path,TimeSpan time){
+        var saved=Json.Load(path,new List<ChannelCacheEntry>());Func<string,string> back=x=>x.Length==0?x:DateTimeOffset.Parse(x).UtcDateTime.Subtract(time).ToString("yyyy-MM-ddTHH:mm:ssZ");
+        foreach(var entry in saved){entry.Checked-=time.Ticks;foreach(var v in entry.Rows){v.SortTime=back(v.SortTime);v.Published=back(v.Published);}}
+        Json.Save(path,saved);var cache=new FeedCache(path);cache.Load();return cache;
+    }
+    static List<Video> Shown(FeedCache cache){var rows=cache.Read("local",new[]{A,B},"all");FeedDates.RefreshText(rows,DateTime.UtcNow);return rows;}
+    static void Broadcasts(){
+        string path=Path.Combine(data,"live.json");var cache=new FeedCache(path);cache.Load();
+        cache.Add("local",A,"live",0,Fetch(A,"live","Aplan|upcoming","Anext|upcoming","Aold|Streamed 3 weeks ago"));
+        cache=After(path,TimeSpan.FromDays(10));cache.Add("local",B,"video",0,Fetch(B,"video","Bvideo|2 weeks ago"));
+        cache.Add("local",A,"live",0,Fetch(A,"live","Anext|live","Aplan|Streamed 2 hours ago","Aold|Streamed 1 month ago"));
+        var rows=Shown(cache);
+        Check(Order(rows)=="Anext Aplan Bvideo Aold","a scheduled stream moves up when it starts and stays there after it has aired");
+        Check(rows[1].Date=="Streamed 2 hours ago","an aired stream shows the date that was received");
+        cache=After(path,TimeSpan.FromHours(13));cache.Add("local",A,"live",0,Fetch(A,"live","Anext|Streamed 1 hour ago","Aplan|Streamed 15 hours ago"));
+        rows=Shown(cache);
+        Check(Order(rows)=="Anext Aplan Bvideo Aold" && rows[0].Date=="Streamed 1 hour ago","a finished stream is dated from its end, not from when it was first seen live");
+        // A premiere can be saved under one tab as planned and under another as published.
+        cache.Add("local",B,"live",0,Fetch(B,"live","Bshow|upcoming","Bpast|Streamed 2 years ago"));cache.Add("local",B,"video",0,Fetch(B,"video","Bshow|Premiered 3 hours ago"));
+        Check(Read(cache)=="Anext Bshow Aplan Bvideo Aold Bpast","a premiere saved in two lists uses its real date");
+        // Rows of the fallback extractor have no dates at all.
+        path=Path.Combine(data,"undated.json");cache=new FeedCache(path);cache.Load();
+        var plain=Fetch(A,"video","A1|x","A2|x","A3|x");foreach(var v in plain)v.Date="";cache.Add("local",A,"video",0,plain);
+        cache.Add("local",A,"video",0,Fetch(A,"video","A1|1 hour ago","A2|2 hours ago","A3|3 hours ago"));cache.Add("local",B,"video",0,Fetch(B,"video","Bday|5 hours ago"));
+        Check(Order(Shown(cache))=="A1 A2 A3 Bday","a received date replaces a guessed one");
     }
     static void OldCache(){
         string path=Path.Combine(data,"old.json");var saved=DateTime.UtcNow.AddDays(-10);
@@ -117,7 +144,7 @@ public static class FeedOrderRegressionTests {
         int code=1;
         try{
             if(Paths.Data!=data)throw new Exception("profile is not isolated");
-            L.Set("en");Sorting();OldCache();
+            L.Set("en");Sorting();Broadcasts();OldCache();
             Exception failure=null;var start=new System.Windows.Forms.Timer{Interval=1};
             start.Tick+=async delegate{start.Stop();try{await Schedule();}catch(Exception e){failure=e;}Application.ExitThread();};
             start.Start();Application.Run();if(failure!=null)throw failure;code=0;

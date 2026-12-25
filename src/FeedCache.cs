@@ -71,7 +71,7 @@ namespace LowTube {
         public static string Key(Video v){return String.IsNullOrEmpty(v.Id)?v.Url:v.Id;}
         public static List<Video> Merge(IEnumerable<Video> fresh,IEnumerable<Video> old){
             var map=new Dictionary<string,Video>();var order=new List<Video>();
-            foreach(var v in fresh.Concat(old).Where(v=>v!=null && !String.IsNullOrEmpty(v.Url))){Video prior;string key=Key(v);if(map.TryGetValue(key,out prior)){if(String.IsNullOrEmpty(prior.Published) && !String.IsNullOrEmpty(v.Published)){prior.Published=v.Published;prior.Date=v.Date;}prior.SortTime=FeedDates.Earlier(prior.SortTime,v.SortTime);if(String.IsNullOrEmpty(prior.ChannelUrl) && !String.IsNullOrEmpty(v.ChannelUrl))prior.ChannelUrl=v.ChannelUrl;if(String.IsNullOrEmpty(prior.ChannelAvatarUrl) && !String.IsNullOrEmpty(v.ChannelAvatarUrl))prior.ChannelAvatarUrl=v.ChannelAvatarUrl;continue;}map.Add(key,v);order.Add(v);}
+            foreach(var v in fresh.Concat(old).Where(v=>v!=null && !String.IsNullOrEmpty(v.Url))){Video prior;string key=Key(v);if(map.TryGetValue(key,out prior)){if(String.IsNullOrEmpty(prior.Published) && !String.IsNullOrEmpty(v.Published)){prior.Published=v.Published;prior.Date=v.Date;}prior.SortTime=FeedDates.Closer(prior,v);if(String.IsNullOrEmpty(prior.ChannelUrl) && !String.IsNullOrEmpty(v.ChannelUrl))prior.ChannelUrl=v.ChannelUrl;if(String.IsNullOrEmpty(prior.ChannelAvatarUrl) && !String.IsNullOrEmpty(v.ChannelAvatarUrl))prior.ChannelAvatarUrl=v.ChannelAvatarUrl;continue;}map.Add(key,v);order.Add(v);}
             // LINQ's stable order preserves source order for unknown/tied dates.
             return order.OrderByDescending(FeedDates.Time,StringComparer.Ordinal).ToList();
         }
@@ -91,8 +91,15 @@ namespace LowTube {
         static string Format(DateTime time){return time.ToString("yyyy-MM-ddTHH:mm:ssZ",CultureInfo.InvariantCulture);}
         static DateTime Back(DateTime now,double amount){return now.Ticks/(double)TimeSpan.TicksPerSecond>amount?now.AddSeconds(-amount):DateTime.MinValue;}
         public static string Time(Video v){return !String.IsNullOrEmpty(v.Published)?v.Published:v.SortTime??"";}
-        // Every estimate is a latest possible time, so the earlier of two is the closer one.
+        // A received date is a latest possible time, so the earlier of two is the closer one.
         public static string Earlier(string left,string right){return String.IsNullOrEmpty(left)?right??"":String.IsNullOrEmpty(right) || String.CompareOrdinal(left,right)<=0?left:right;}
+        // The time of a scheduled stream or an undated row is a guess. It gives way once the row is
+        // seen live, and both give way to a received "2 hours ago".
+        public static string Closer(Video left,Video right){
+            int a=Source(left),b=Source(right);
+            return a==b || String.IsNullOrEmpty(left.SortTime) || String.IsNullOrEmpty(right.SortTime)?Earlier(left.SortTime,right.SortTime):a>b?left.SortTime:right.SortTime;
+        }
+        static int Source(Video v){long amount;int unit;return v.LiveStatus=="is_live"?1:Parse(v.Date,out amount,out unit)?2:0;}
         static bool Parse(string text,out long amount,out int unit){
             amount=0;unit=0;var match=relative.Match(text??"");if(!match.Success)return false;
             amount=Int64.Parse(match.Groups[1].Value,CultureInfo.InvariantCulture);unit=Array.IndexOf(units,match.Groups[2].Value.ToLowerInvariant());return true;
