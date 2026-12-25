@@ -39,8 +39,31 @@ public static class SessionCookieRegressionTests {
         Check(SavedSession.SameCookies(Row("13644473600000000"), Row("2000000000")), "sessions saved with raw Chromium expiries match after refresh");
     }
 
+    static void Touch(params string[] parts) {
+        string path = Path.Combine(parts);
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        File.WriteAllText(path, "{}");
+    }
+    static void OperaLayouts(string root) {
+        string local = Path.Combine(root, "local"), roaming = Path.Combine(root, "roaming");
+        string stable = Path.Combine(roaming, "Opera Software", "Opera Stable"), child = Path.Combine(stable, "Default");
+        string gx = Path.Combine(roaming, "Opera Software", "Opera GX Stable");
+        Directory.CreateDirectory(local);
+        Touch(stable, "Local State"); Touch(child, "Network", "Cookies");
+        Touch(gx, "Local State"); Touch(gx, "Network", "Cookies");
+        var found = BrowserDiscovery.Scan(local, roaming, new string[0], System.Threading.CancellationToken.None).Profiles;
+        var choice = found.Single(x => x.Profile == child);
+        Check(BrowserSessions.Argument(choice.Browser, choice.Profile) == "chromium:" + child, "discovered Opera child profile is exported with the chromium engine");
+        Check(BrowserSessions.Argument("opera", child + "\\") == "chromium:" + child, "trailing separator does not hide the Opera Local State folder");
+        choice = found.Single(x => x.Profile == gx);
+        Check(BrowserSessions.Argument(choice.Browser, choice.Profile) == "opera:" + gx, "root Opera GX profile keeps the opera engine");
+        Check(BrowserSessions.Argument("opera", "") == "opera" && BrowserSessions.Argument("opera", "Default") == "opera:Default" && BrowserSessions.Argument("chrome", child) == "chrome:" + child, "automatic, named and non-Opera profiles stay unchanged");
+    }
+
     static void Main() {
         ExpiryUnits();
+        string root = Path.Combine(Path.GetTempPath(), "lowtube-session-" + Guid.NewGuid().ToString("N"));
+        try { OperaLayouts(root); } finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
         Console.WriteLine("TOTAL: " + count + " session cookie checks passed");
     }
 }

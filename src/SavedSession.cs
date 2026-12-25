@@ -16,7 +16,16 @@ namespace LowTube {
             if(!Names.Contains(browser))throw new ArgumentException(L.T("Unsupported browser."));
             profile=(profile??"").Trim();
             if(profile.IndexOfAny(new[]{'\r','\n','\0'})>=0 || profile.Contains("::"))throw new ArgumentException(L.T("Invalid profile path."));
+            string child=browser=="opera"?OperaChildProfile(profile):null;if(child!=null)return "chromium:"+child;
             return browser+(profile.Length==0?"":":"+profile);
+        }
+        // yt-dlp's opera engine expects Local State inside the profile itself. Newer Opera keeps
+        // it one level up, like Chromium, which decrypts identically on Windows.
+        static string OperaChildProfile(string profile){
+            try{
+                string folder=profile.TrimEnd('\\','/'),parent=folder.Length==0?null:Path.GetDirectoryName(folder);
+                return !String.IsNullOrEmpty(parent) && !File.Exists(Path.Combine(folder,"Local State")) && File.Exists(Path.Combine(parent,"Local State"))?folder:null;
+            }catch(ArgumentException){return null;}catch(PathTooLongException){return null;}
         }
         public static string Browser(Settings s){return s.Auth=="firefox"?"firefox":Names.Contains(s.BrowserName)?s.BrowserName:"firefox";}
         public static string Profile(Settings s){return s.Auth=="firefox"?s.FirefoxProfile:s.BrowserProfile;}
