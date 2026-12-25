@@ -49,12 +49,8 @@ namespace LowTube {
             var page=new InnerTubePage{Playlist=playlist};
             var contents=Map(At(root,"contents"));bool selected=false;
             foreach(string layout in new[]{"twoColumnBrowseResultsRenderer","singleColumnBrowseResultsRenderer"}){
-                foreach(var tab in Json.Items(Map(At(contents,layout)),"tabs")){
-                    var renderer=Map(At(tab,"tabRenderer"));
-                    if(Json.Str(renderer,"selected").Equals("true",StringComparison.OrdinalIgnoreCase)){
-                        Scan(At(renderer,"content"),page,0);selected=true;break;
-                    }
-                }
+                var tab=SelectedTab(contents,layout);
+                if(tab!=null){Scan(At(tab,"content"),page,0);selected=true;}
             }
             if(!selected){
                 object primary=At(contents,"twoColumnSearchResultsRenderer","primaryContents");
@@ -67,6 +63,18 @@ namespace LowTube {
                 }
             object continuation=At(root,"continuationContents");if(continuation!=null)Scan(continuation,page,0);
             return page;
+        }
+        static Dictionary<string,object> SelectedTab(Dictionary<string,object> contents,string layout){
+            return Json.Items(Map(At(contents,layout)),"tabs").Select(x=>Map(At(x,"tabRenderer"))).FirstOrDefault(x=>Json.Str(x,"selected").Equals("true",StringComparison.OrdinalIgnoreCase));
+        }
+        // YouTube answers a request for a tab the channel does not have with another
+        // tab, usually Home. Returns the missing tab's name; a tab without an address is trusted.
+        internal static string MissingChannelTab(Dictionary<string,object> root,string target){
+            var wanted=Regex.Match(target,@"youtube\.com/(?:@[^/?#]+|(?:channel|c|user)/[^/?#]+)/(videos|shorts|streams|playlists)/?(?:[?#]|$)",RegexOptions.IgnoreCase);if(!wanted.Success)return "";
+            var contents=Map(At(root,"contents"));
+            string url=StringAt(SelectedTab(contents,"twoColumnBrowseResultsRenderer")??SelectedTab(contents,"singleColumnBrowseResultsRenderer"),"endpoint","commandMetadata","webCommandMetadata","url");
+            string tab=wanted.Groups[1].Value.ToLowerInvariant();
+            return url.Length==0 || Regex.IsMatch(url,"/"+tab+"/?(?:[?#]|$)",RegexOptions.IgnoreCase)?"":tab;
         }
         static void Scan(object value,InnerTubePage page,int depth){
             if(depth>100 || page.Complete)return;

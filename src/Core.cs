@@ -589,6 +589,14 @@ namespace LowTube {
         public async Task<List<LocalChannel>> SessionChannels(CancellationToken ct,Action<string> progress){
             return await Catalogue(true).SessionChannels(ct,progress);
         }
+        async Task<List<Video>> ChannelRows(LocalChannel channel,string kind,int page,int size,bool account,CancellationToken ct,Action<string> progress){
+            if(account && settings.Auth=="none")throw new InvalidOperationException(L.T("Connect a browser session in Account first."));
+            return (await Catalogue(settings.Auth!="none" && account,!account).BrowsePage(ContentFeeds.ChannelTarget(channel.Id,kind),page,size,account,ct,progress,page==0,null,true)).Items;
+        }
+        static void StampChannel(List<Video> rows,LocalChannel channel,string kind){
+            rows.RemoveAll(x=>ContentFeeds.IsPlaylist(x.Url)!=(kind=="playlist"));
+            foreach(var item in rows){item.ChannelId=channel.Id;item.Channel=channel.Title;item.Kind=kind;}
+        }
         public async Task<Dictionary<string,List<Video>>> ChannelBatch(List<LocalChannel> channels,string kind,int page,bool account,CancellationToken ct,Action<string> progress,int count=25){
             count=Paging.BatchCount(count);var result=new Dictionary<string,List<Video>>();
             foreach(var channel in channels){
@@ -596,8 +604,8 @@ namespace LowTube {
                 try{
                     // Channel cache pages are fixed at 25, independently of UI size.
                     var rows=new List<Video>();int remaining=count,offset=Math.Max(0,page);
-                    while(remaining>0){int take=Math.Min(25,remaining);var part=await Browse(ContentFeeds.ChannelTarget(channel.Id,kind),offset,account,ct,progress,!account,25);rows.AddRange(part);if(part.Count<25)break;remaining-=take;offset++;}
-                    foreach(var item in rows){item.ChannelId=channel.Id;item.Channel=channel.Title;item.Kind=kind;}result[channel.Id]=rows;
+                    while(remaining>0){int take=Math.Min(25,remaining);var part=await ChannelRows(channel,kind,offset,25,account,ct,progress);rows.AddRange(part);if(part.Count<25)break;remaining-=take;offset++;}
+                    StampChannel(rows,channel,kind);result[channel.Id]=rows;
                 }catch(OperationCanceledException){throw;}catch(InnerTubeException e){if(progress!=null)progress(L.T("Channel content unavailable: {0}",channel.Title)+" "+e.Message);if(e.StopsBatch)break;}catch(TimeoutException e){if(progress!=null)progress(e.Message);break;}catch(Exception e){if(progress!=null)progress(L.T("Channel content unavailable: {0}",channel.Title)+" "+Rules.Redact(e.Message));}
             }
             return result;
@@ -617,8 +625,9 @@ namespace LowTube {
         public async Task<List<Video>> ChannelContent(List<LocalChannel> channels,string kind,int page,bool account,CancellationToken ct,Action<string> progress){
             using(var gate=new SemaphoreSlim(2)){
                 var tasks=channels.Select(async channel=>{await gate.WaitAsync(ct);try{
+                    if(kind!="all"){var tab=await ChannelRows(channel,kind,page,Paging.Size(settings.PageSize),account,ct,progress);StampChannel(tab,channel,kind);return tab;}
                     var rows=await Browse(ContentFeeds.ChannelTarget(channel.Id,kind),page,account,ct,progress,!account);
-                    foreach(var item in rows){item.ChannelId=channel.Id;item.Channel=channel.Title;if(kind!="all")item.Kind=kind;}
+                    foreach(var item in rows){item.ChannelId=channel.Id;item.Channel=channel.Title;}
                     return rows;
                 }catch(OperationCanceledException){throw;}catch(Exception){if(progress!=null)progress(L.T("Channel content unavailable: {0}",channel.Title));return new List<Video>();}finally{gate.Release();}}).ToArray();
                 var result=await Task.WhenAll(tasks);ct.ThrowIfCancellationRequested();return result.SelectMany(x=>x).GroupBy(x=>x.Url).Select(x=>x.First()).ToList();

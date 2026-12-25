@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -74,9 +75,60 @@ public static class InnerTubeRegressionTests {
         Check(feed.Items.Count==2 && feed.Continuation=="OUTER","ordinary feeds keep every section and the outer token");
     }
 
+    const string ChannelId="UCabcdefghijklmnopqrstuv";
+    static object Home(string url){
+        return Tab(url,Section(
+            Obj("videoRenderer",Obj("videoId",Id("h",1),"title",Obj("simpleText","Upload"))),
+            Obj("shortsLockupViewModel",Obj("onTap",Obj("innertubeCommand",Obj("reelWatchEndpoint",Obj("videoId",Id("s",1)))))),
+            Obj("playlistRenderer",Obj("playlistId","PLhome","title",Obj("simpleText","Playlist")))));
+    }
+    static async Task<List<Video>> Batch(string kind,Func<string,string> answer){
+        var channel=new LocalChannel{Id=ChannelId,Title="Channel"};
+        var result=await new Backend(new Settings(),null,Client(new List<string>(),answer)).ChannelBatch(new List<LocalChannel>{channel},kind,0,false,CancellationToken.None,null);
+        return result.ContainsKey(ChannelId)?result[ChannelId]:null;
+    }
+    static async Task MissingChannelTab(){
+        foreach(string kind in new[]{"playlist","live","shorts"}){
+            var none=await Batch(kind,token=>Page(Home("/@fixture/featured")));
+            Check(none!=null && none.Count==0,"channel without the requested tab saves an empty "+kind+" list");
+        }
+        var rows=await Batch("video",token=>Page(Home("/@fixture")));
+        Check(rows.Count==1 && rows[0].Id==Id("h",1) && rows[0].Kind=="video","channel without a Videos tab keeps only the real videos of its Home tab");
+        rows=await Batch("live",token=>Page(Tab("/@fixture/streams",Section(Obj("videoRenderer",Obj("videoId",Id("h",1),"title",Obj("simpleText","Stream")))))));
+        Check(rows.Count==1 && rows[0].Kind=="live","the requested tab is still accepted by its address");
+        rows=await Batch("playlist",token=>Page(Home(null)));
+        Check(rows.Count==1 && rows[0].Url=="https://www.youtube.com/playlist?list=PLhome","a tab without an address cannot turn a video into a playlist");
+        var client=Client(new List<string>(),token=>Page(Home("/@fixture/featured")));
+        var open=await client.BrowsePage("https://www.youtube.com/@fixture/videos",0,25,false,CancellationToken.None,null);
+        Check(open.Items.Count==3,"opening a channel without a Videos tab still shows its Home tab");
+    }
+    static Task OldChannelCache(){
+        string directory=Path.Combine(Path.GetTempPath(),"lowtube-feed-regression-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(directory);
+        try{
+            string path=Path.Combine(directory,"cache.json");
+            Func<string,string,string,Video> row=(id,kind,live)=>new Video{Id=id,Title=id,Kind=kind,LiveStatus=live,Url=kind=="playlist" && id.StartsWith("PL",StringComparison.Ordinal)?"https://www.youtube.com/playlist?list="+id:"https://www.youtube.com/watch?v="+id};
+            Func<string,Video[],object> entry=(kind,rows)=>Obj("Scope","local","Channel",ChannelId,"Kind",kind,"Depth",2,"Checked",DateTime.UtcNow.Ticks,"Used",1,"End",true,"Rows",rows);
+            var brief=row(Id("s",1),"shorts","");brief.Url="https://www.youtube.com/shorts/"+brief.Id;
+            Json.Save(path,new[]{
+                entry("video",new[]{row(Id("h",1),"video","")}),
+                entry("live",new[]{row(Id("h",1),"live",""),row(Id("l",1),"live","was_live")}),
+                entry("shorts",new[]{row(Id("h",1),"shorts",""),brief}),
+                entry("playlist",new[]{row(Id("h",1),"playlist",""),row("PLgood","playlist","")})});
+            var cache=new FeedCache(path);cache.Load();
+            Func<string,string> ids=kind=>String.Join(",",cache.Read("local",new[]{ChannelId},kind).Select(x=>x.Id));
+            Check(ids("playlist")=="PLgood" && ids("live")==Id("l",1) && ids("shorts")==Id("s",1),"Home videos saved under another kind are removed from an old cache");
+            Check(cache.Read("local",new[]{ChannelId},"all").Single(x=>x.Id==Id("h",1)).Kind=="video","the correct video row returns to the All view");
+            Check(!cache.End("local",ChannelId,"live") && cache.Depth("local",ChannelId,"live")==0 && cache.End("local",ChannelId,"video") && cache.Depth("local",ChannelId,"video")==2,"only repaired lists are loaded again");
+            cache.Add("local",ChannelId,"live",0,new List<Video>{row(Id("l",2),"live","")});
+            cache=new FeedCache(path);cache.Load();
+            Check(ids("live")==Id("l",1)+","+Id("l",2) || ids("live")==Id("l",2)+","+Id("l",1),"localized live rows without a status survive the next start");
+        }finally{Directory.Delete(directory,true);}
+        return Task.FromResult(0);
+    }
+
     public static int Main(){
         L.Set("en");int failed=0;
-        foreach(var test in new Func<Task>[]{CommandExecutorTokens,PlaylistOwnsItsToken}){
+        foreach(var test in new Func<Task>[]{CommandExecutorTokens,PlaylistOwnsItsToken,MissingChannelTab,OldChannelCache}){
             try{test().GetAwaiter().GetResult();}catch(Exception error){failed++;Console.WriteLine("FAIL: "+test.Method.Name+": "+error.Message);}
         }
         if(failed==0)Console.WriteLine("TOTAL: "+count+" InnerTube regression checks passed");
