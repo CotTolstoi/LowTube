@@ -240,6 +240,19 @@ local function run_all()
     next_item['session'] = 'd'; payload = next_item; messages['lowtube-stage']('{}'); bindings['q']()
     check(props['prefetch-playlist'] == false, 'user Stop cancels native prefetch')
 
+    -- The final position leaves before mpv reports end-file, so a seek to the end is not an early EOF
+    fixture()
+    props['time-pos'] = 59; props['duration'] = 120; props['path'] = 'stream-end'; props['pause'] = false
+    payload = { session = 'end-a', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-end', options = {} }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    start_cnt = #commands
+    events['seek'](); props['time-pos'] = 120; hooks['on_unload']()
+    check(#commands == start_cnt + 1 and commands[#commands][2] == 'lowtube-progress' and diagnostic_values['time-pos'] == 120,
+        'final position after a seek to the end is sent before end-file')
+    check(diagnostic_values['ending'] == true and diagnostic_values['pause'] == false, 'final sample is marked and does not report the seek guard as a user pause')
+    props['time-pos'] = nil; events['end-file']()
+    check(diagnostic_values['time-pos'] == 120, 'end-file repeats the final position instead of the one before the seek')
+
     -- Sub-pixel rounding edge correction
     fixture()
     props['osd-dimensions'] = { w = 800, h = 450, mt = 1 }
@@ -260,6 +273,7 @@ local function run_all()
     native_command = nil; local cmd_before = #commands
     props['time-pos'] = 1.0; events['seek']()
     check(native_command ~= nil and native_command['flags'] == 'replace' and native_command['url'] == 'stream-a', 'fMP4 backward seek before start triggers in-place loadfile replace')
+    start_cnt = #commands; hooks['on_unload'](); check(#commands == start_cnt, 'in-place seek reload is not reported as the end of playback')
     check(native_command['options']['start'] == '1.000' and native_command['options']['pause'] == 'no' and native_command['options']['speed'] == '1.25', 'reload preserves target, pause and speed')
     local notified = false
     for i = cmd_before + 1, #commands do

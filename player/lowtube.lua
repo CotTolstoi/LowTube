@@ -102,13 +102,17 @@ end)
 -- Session IDs prevent late samples from the previous file changing the new resume point.
 local progress_session, status_visible = '', false
 local last_progress, progress_ticks = nil, 0
-local function progress_sample(send)
+local function progress_sample(send,ending)
  if not progress_active or progress_session == '' then return end
  local p = {session=progress_session}
  for _,name in ipairs({'time-pos','duration','pause','paused-for-cache','seeking','cache-buffering-state','demuxer-cache-duration','video-codec','audio-codec','hwdec-current','video-params/w','video-params/h','container-fps','estimated-vf-fps','frame-drop-count','decoder-frame-drop-count','avsync','speed','volume','current-vo','gpu-context'}) do
   p[name] = mp.get_property_native(name)
  end
  if p['time-pos'] ~= nil then last_progress=p end
+ if ending and last_progress then
+  last_progress.ending=true
+  if guard then last_progress.pause=not guard.resume end -- the seek guard's own pause is not the user's
+ end
  if send and last_progress then mp.commandv('script-message','lowtube-progress',require('mp.utils').format_json(last_progress)) end
 end
 mp.add_periodic_timer(1,function()
@@ -195,6 +199,9 @@ mp.register_script_message('lowtube-stage',function(payload)
  mp.commandv('script-message','lowtube-stage-ready',data.session)
 end)
 mp.add_hook('on_unload',50,function()
+ -- mpv delivers end-file to the host before a sample sent from that event. Send the final
+ -- position while time-pos is still known, so a seek or skip to the end is not an early EOF.
+ if not seek_reload_active then progress_sample(true,true) end
  if pending_next then
   transition_controls={pause=mp.get_property_native('pause'),speed=mp.get_property_native('speed')}
  end

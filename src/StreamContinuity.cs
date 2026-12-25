@@ -76,6 +76,7 @@ namespace LowTube {
         }
         void ObserveContinuity(Dictionary<string,object> sample){
             if(closing || closePending || playbackStarting || recovering || videoSettingsOpen || stoppingPlayer || resumeSession.Length==0)return;
+            if(Json.Str(sample,"ending")=="True")return; // OnEnded decides what follows; nothing left to prefetch or recover here.
             double pos=Number(Json.Str(sample,"time-pos"),-1),duration=Number(Json.Str(sample,"duration"),0);
             bool paused=Json.Str(sample,"pause")=="True",seeking=Json.Str(sample,"seeking")=="True",buffering=Json.Str(sample,"paused-for-cache")=="True";
             if(buffering && !paused && !seeking){CancelSelectedPreload();PauseAutomaticFeedsForBuffer();}
