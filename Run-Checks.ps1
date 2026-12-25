@@ -29,6 +29,10 @@ foreach ($name in $testNames) {
     if ($LASTEXITCODE -ne 0) { throw "Test compilation failed: $name" }
     & $output
     if ($LASTEXITCODE -ne 0) { throw "Test failed: $name" }
+    if ($name -eq 'CoreTests') {
+        & $output --process-monitor
+        if ($LASTEXITCODE -ne 0) { throw 'Native process monitor check failed.' }
+    }
 }
 $python = Get-Command python -ErrorAction SilentlyContinue
 $luaRan = $false
