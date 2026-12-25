@@ -138,6 +138,7 @@ namespace LowTube {
         async Task RunFeedJob(){
             if(feedActive!=null || operation!=null || recovering || preparingNext || feedModal || !feedsReady || closing || feedJobs.Count==0)return;
             var first=feedJobs.OrderBy(x=>x.Priority).First();
+            if(first.Action==null && !FeedQueuePolicy.IsManual(first.Priority) && feedBudget.DateDue())first=feedJobs.Where(x=>x.Key.StartsWith("date:",StringComparison.Ordinal)).OrderBy(x=>x.Priority).FirstOrDefault()??first;
             bool demand=FeedQueuePolicy.IsManual(first.Priority);
             if(!demand && (selectionPreload!=null || BufferNeedsNetwork()))return;
             bool date=first.Key.StartsWith("date:",StringComparison.Ordinal);
@@ -186,6 +187,7 @@ namespace LowTube {
                 return Tuple.Create(cachedRows,missing,more);
             });var rows=snapshot.Item1;
             if(closing || version!=feedViewVersion || currentTarget!=(youtube?":youtube-subscriptions":":local-subscriptions") || page!=wantedPage || PageSize!=size || ContentKind!=kind || ChannelFilterId!=filter || FeedScope(youtube)!=scope)return;
+            FeedDates.RefreshText(rows.Skip(wantedPage*size).Take(size),DateTime.UtcNow);
             subscriptionFeed=rows;pageHasMore=snapshot.Item3;ShowVideosPreserving(rows.Skip(wantedPage*size).Take(size),L.T(youtube?"YouTube subscriptions":"Subscription videos")+L.T(" — page ")+(wantedPage+1));
             // Expand depth only when the requested global page cannot be filled from saved rows.
             foreach(var missing in snapshot.Item2)QueueChannels(new[]{missing.Item1},youtube,missing.Item2,missing.Item3,0,false);
@@ -202,7 +204,8 @@ namespace LowTube {
         }
         void QueueMissingDates(IEnumerable<Video> rows,string scope,int priority=4){
             if(feedJobs.Count(x=>x.Key.StartsWith("date:",StringComparison.Ordinal))>=25)return;
-            foreach(var video in rows.Where(v=>String.IsNullOrEmpty(v.Published) && v.Kind!="playlist" && v.LiveStatus!="is_upcoming").Take(25)){
+            // Rows without any date (Shorts) first: the others are already sorted by "3 weeks ago".
+            foreach(var video in rows.Where(v=>String.IsNullOrEmpty(v.Published) && v.Kind!="playlist" && v.LiveStatus!="is_upcoming").OrderBy(v=>String.IsNullOrEmpty(v.Date)?0:1).Take(25)){
                 if(feedJobs.Count(x=>x.Key.StartsWith("date:",StringComparison.Ordinal))>=25)break;
                 string id=video.Id,key="date:"+scope+":"+id;if(dateAttempts.Contains(key))continue;
                 var captured=video;

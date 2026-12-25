@@ -1,0 +1,129 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using LowTube;
+
+public static class FeedOrderRegressionTests {
+    const BindingFlags Any=BindingFlags.Instance|BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic;
+    const string A="UCaaaaaaaaaaaaaaaaaaaaaa",B="UCbbbbbbbbbbbbbbbbbbbbbb";
+    static string data;
+    static void Check(bool ok,string name){
+        if(!ok)throw new Exception("FAIL: "+name);
+        Console.WriteLine("PASS: "+name);
+    }
+    static string Id(string name){return (name+"___________").Substring(0,11);}
+    // What Backend.ChannelBatch returns: the real renderer parser, then channel and kind.
+    static List<Video> Fetch(string channel,string kind,params string[] rows){
+        var items=rows.Select(row=>{
+            var part=row.Split('|');
+            return kind=="shorts"
+                ?"{\"shortsLockupViewModel\":{\"onTap\":{\"innertubeCommand\":{\"reelWatchEndpoint\":{\"videoId\":\""+Id(part[0])+"\"}}}}}"
+                :"{\"videoRenderer\":{\"videoId\":\""+Id(part[0])+"\",\"title\":{\"simpleText\":\"t\"},\"publishedTimeText\":{\"simpleText\":\""+part[1]+"\"}}}";
+        });
+        var page=InnerTubeJson.Parse(Json.Object("{\"contents\":{\"richGridRenderer\":{\"contents\":["+String.Join(",",items)+"]}}}")).Items;
+        if(page.Count!=rows.Length)throw new Exception("fixture was not parsed");
+        foreach(var v in page){v.ChannelId=channel;v.Kind=kind;}
+        return page;
+    }
+    static string Order(IEnumerable<Video> rows){return String.Join(" ",rows.Select(v=>v.Id.TrimEnd('_')));}
+    static string Read(FeedCache cache,string kind="all"){return Order(cache.Read("local",new[]{A,B},kind));}
+
+    static void Sorting(){
+        string path=Path.Combine(data,"cache.json");var cache=new FeedCache(path);cache.Load();
+        cache.Add("local",B,"video",0,Fetch(B,"video","Bnew|2 hours ago","Bold|1 year ago"));
+        cache.Add("local",A,"video",0,Fetch(A,"video","Amid|3 weeks ago","Astream|Streamed 5 months ago","Aold|4 years ago"));
+        Check(Read(cache)=="Bnew Amid Astream Bold Aold","relative dates of several channels are mixed newest first");
+        Check(cache.Read("local",new[]{A,B},"all").All(v=>v.Published==""),"no exact publication time is invented");
+        cache.Enrich(Id("Aold"),new Video{Published="2022-12-01T00:00:00Z",Date="2022-12-01"});
+        Check(Read(cache)=="Bnew Amid Astream Bold Aold","an exact date of an old video does not lift it above new uploads");
+        var restored=new FeedCache(path);restored.Load();
+        Check(Read(restored)=="Bnew Amid Astream Bold Aold","the order survives a restart");
+
+        cache.Add("local",B,"shorts",0,Fetch(B,"shorts","Bs1","Bs2"));
+        string mixed=Read(cache);Func<string,int> at=id=>mixed.IndexOf(id,StringComparison.Ordinal);
+        Check(at("Bs1")<at("Amid") && at("Bs2")>at("Astream") && at("Bs2")<at("Aold"),"undated Shorts follow the videos of their channel instead of sinking to the end");
+        cache.Add("local",B,"shorts",0,Fetch(B,"shorts","Bs0","Bs1","Bs2"));
+        Check(Read(cache).StartsWith("Bs0 ",StringComparison.Ordinal),"a Short that appears above known ones is sorted as new");
+        Check(Read(cache,"shorts")=="Bs0 Bs1 Bs2","Shorts keep their channel order");
+        cache.Enrich(Id("Bs1"),new Video{Published=DateTime.UtcNow.AddDays(-40).ToString("yyyy-MM-ddTHH:mm:ssZ"),Date="x"});
+        Check(Read(cache,"shorts")=="Bs0 Bs1 Bs2","one exact date keeps the channel order around it");
+
+        var again=Fetch(A,"video","Atop|1 minute ago","Amid|1 month ago");
+        cache.Add("local",A,"video",0,again);
+        Check(Read(cache,"video")=="Atop Bnew Amid Astream Bold Aold","a repeated fetch keeps the closer estimate");
+    }
+    static void OldCache(){
+        string path=Path.Combine(data,"old.json");var saved=DateTime.UtcNow.AddDays(-10);
+        Func<string,string,string> row=(id,date)=>"{\"Id\":\""+Id(id)+"\",\"Url\":\"u"+id+"\",\"Date\":\""+date+"\"}";
+        File.WriteAllText(path,"[{\"Scope\":\"local\",\"Channel\":\""+A+"\",\"Kind\":\"video\",\"Checked\":"+saved.Ticks+",\"Rows\":["+row("saved","2 hours ago")+","+row("older","2 months ago")+"]}]");
+        var cache=new FeedCache(path);cache.Load();cache.Add("local",B,"video",0,Fetch(B,"video","Bweek|1 week ago"));
+        Check(Read(cache)=="Bweek saved older","a cache from an earlier version is dated from its last check");
+        var rows=cache.Read("local",new[]{A,B},"all");FeedDates.RefreshText(rows,DateTime.UtcNow);
+        Check(rows[1].Date=="1 week ago" && rows[0].Date=="1 week ago","a saved relative date ages with the cache");
+        var one=new List<Video>{new Video{Id="x",Url="x",Date="Streamed 3 hours ago"}};var now=DateTime.UtcNow;
+        FeedDates.Estimate(one,now);FeedDates.RefreshText(one,now.AddMinutes(30));string fresh=one[0].Date;FeedDates.RefreshText(one,now.AddDays(1));
+        Check(fresh=="Streamed 3 hours ago" && one[0].Date=="Streamed 1 day ago","fresh text is untouched and its prefix is kept");
+    }
+    static object Field(object o,string name){return o.GetType().GetField(name,Any).GetValue(o);}
+    static void Set(object o,string name,object value){o.GetType().GetField(name,Any).SetValue(o,value);}
+    static object Call(object o,string name,params object[] args){return o.GetType().GetMethod(name,Any).Invoke(o,args);}
+    // Offline run on the real scheduler; only the clock of the allowance is moved.
+    static async Task Scheduler(int channels){
+        int dates=0,lists=0;
+        var client=new InnerTubeClient(new Settings(),false,"en",(request,ct)=>{
+            if(request.Path.Contains("watch?v=")){dates++;throw new InvalidOperationException("offline");}
+            if(request.Body==null)return Task.FromResult("ytcfg.set({\"INNERTUBE_CLIENT_VERSION\":\"x\",\"LOGGED_IN\":false});");
+            throw new InvalidOperationException("offline");
+        });
+        InnerTubeClient.ClearCache();var clients=(IDictionary)typeof(InnerTubeClient).GetField("clients",Any).GetValue(null);
+        clients["en|guest"]=clients["any|guest"]=client;
+        LocalFeeds.Save(Enumerable.Range(0,channels).Select(i=>new LocalChannel{Id="UC"+i.ToString("0000000000000000000000"),Title="c"+i}).ToList());
+        using(var form=new MainForm()){
+            var handle=form.Handle;Set(form,"initializing",false);Set(form,"feedsReady",true);
+            var jobs=(IList)Field(form,"feedJobs");object budget=Field(form,"feedBudget");
+            for(int window=0;window<12;window++){
+                Call(form,"QueueFeedRefresh");
+                Call(form,"QueueMissingDates",Enumerable.Range(0,25).Select(i=>new Video{Id="v"+window.ToString("00000")+i.ToString("00000"),Url="https://www.youtube.com/watch?v=v"+window.ToString("00000")+i.ToString("00000"),Date="1 day ago"}),"local",3);
+                int started=0;
+                while(true){
+                    Set(form,"nextFeedJob",DateTime.MinValue);int before=jobs.Count,seen=dates;
+                    await (Task)Call(form,"RunFeedJob");if(jobs.Count==before)break;
+                    started++;if(dates==seen)lists++;
+                }
+                if(started>4)throw new Exception("FAIL: more than four background starts in one interval");
+                Set(budget,"window",DateTime.MinValue);
+            }
+        }
+        Check(dates==12 && lists==12*3,channels+" channels: each interval has one date lookup and three list batches");
+    }
+    static async Task ListsOnly(){
+        using(var form=new MainForm()){
+            var handle=form.Handle;Set(form,"initializing",false);Set(form,"feedsReady",true);
+            var jobs=(IList)Field(form,"feedJobs");Call(form,"QueueFeedRefresh");int total=jobs.Count,ran=0;
+            while(true){Set(form,"nextFeedJob",DateTime.MinValue);int before=jobs.Count;await (Task)Call(form,"RunFeedJob");if(jobs.Count==before)break;ran++;}
+            Check(total>=4 && ran==4,"without pending dates all four starts stay available to lists");
+        }
+    }
+    [STAThread] public static int Main(){
+        data=Path.Combine(Path.GetTempPath(),"lowtube-order-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(data);
+        typeof(Paths).GetField("Data").SetValue(null,data);WebRequest.DefaultWebProxy=new WebProxy("http://127.0.0.1:9");
+        int code=1;
+        try{
+            if(Paths.Data!=data)throw new Exception("profile is not isolated");
+            L.Set("en");Sorting();OldCache();
+            Exception failure=null;var start=new System.Windows.Forms.Timer{Interval=1};
+            start.Tick+=async delegate{start.Stop();try{await Schedule();}catch(Exception e){failure=e;}Application.ExitThread();};
+            start.Start();Application.Run();if(failure!=null)throw failure;code=0;
+        }catch(Exception e){Console.WriteLine(e);}
+        finally{Directory.Delete(data,true);}
+        return code;
+    }
+    static async Task Schedule(){await Scheduler(1);await Scheduler(10);await ListsOnly();}
+}
