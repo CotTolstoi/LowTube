@@ -277,7 +277,10 @@ namespace LowTube {
                         });
                     };
                 }
-                PlaylistBatch result;try{result=await Task.Run(()=>new Backend(config).BrowseVisiblePage(target,number,youtube,kind,ct,Append,!youtube,0,onPartial));ct.ThrowIfCancellationRequested();}catch{if(pendingRecommendationPage==number)pendingRecommendationPage=-1;throw;}finally{finished=true;}var rows=result.Items;
+                PlaylistBatch result;try{result=await Task.Run(()=>new Backend(config).BrowseVisiblePage(target,number,youtube,kind,ct,Append,!youtube,0,onPartial));ct.ThrowIfCancellationRequested();}
+                catch(OperationCanceledException){throw;} // The same job is queued again and still has to open its page.
+                catch{if(pendingRecommendationPage==number)pendingRecommendationPage=-1;throw;}finally{finished=true;}var rows=result.Items;
+                if(!closing && key!=RecommendationKey(youtube,number) && pendingRecommendationPage==number)pendingRecommendationPage=-1;
                 if(closing || key!=RecommendationKey(youtube,number))return;recommendationCache.Put(key,rows,result.HasMore);
                 if(currentTarget==viewTarget && pendingRecommendationPage==number){pendingRecommendationPage=-1;page=number;}
                 if(currentTarget==viewTarget && page==number){pageHasMore=result.HasMore;ShowVideosPreserving(rows,currentLabel+L.T(" — page ")+(page+1));string loaded=rows.Count==0?L.T("No results on this page."):L.T("Recommendation page loaded: {0} items.",rows.Count);status.Text=loaded;Append(loaded);if(pageHasMore)QueueRecommendation(youtube,number+1,1);}

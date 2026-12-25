@@ -120,7 +120,29 @@ public static class FeedViewRegressionTests {
             Check(Shown(form).Count==1 && Shown(form)[0].Id==rows[4].Id,"the content filter applies to synchronized rows");
         }
     }
+    static async Task InterruptedNext(){
+        using(var form=Form(new Settings{DiscoveryTopic="cats",PageSize=10})){
+            Catalogue();var gate=new TaskCompletionSource<bool>();bool block=true;
+            try{
+                await Run(form,"RecommendationView",false,0);await Idle(form);
+                await Run(form,"RunFeedJob");Check((int)Field(form,"page")==0 && Shown(form).Count==10,"first recommendation page is loaded");
+                ((RecommendationCache)Field(form,"recommendationCache")).Clear();((IList)Field(form,"feedJobs")).Clear();
+                Catalogue();beforePage=async (number,ct)=>{if(block && number==1){gate.TrySetResult(true);await Task.Delay(30000,ct);}};
+                await Run(form,"ChangePage",1);await gate.Task;
+                // Starting a video pauses feeds in the same way.
+                await Run(form,"PauseFeeds");Check((int)Field(form,"page")==0,"interrupted request leaves the current page open");
+                block=false;Set(form,"nextFeedJob",DateTime.MinValue);await Run(form,"RunFeedJob");
+                Check((int)Field(form,"page")==1 && Shown(form).Count==10 && Shown(form)[0].Id=="vid00000010","the page requested with Next opens when the interrupted job is repeated");
+                Check(!Status(form).StartsWith("Loading",StringComparison.Ordinal),"the status line does not keep saying that the page is loading");
+
+                block=true;gate=new TaskCompletionSource<bool>();beforePage=async (number,ct)=>{gate.TrySetResult(true);while(block)await Task.Delay(5,ct);};
+                await Run(form,"ChangePage",2);await gate.Task;((Settings)Field(form,"settings")).DiscoveryTopic="dogs";block=false;await Idle(form);
+                Check((int)Field(form,"pendingRecommendationPage")==-1 && (int)Field(form,"page")==1,"a page for changed settings is dropped together with its pending mark");
+            }finally{beforePage=(number,ct)=>Task.FromResult(0);}
+        }
+    }
     static async Task Everything(){
+        await InterruptedNext();
         await SessionRefresh();
         await Synchronized();
         await Topics();
