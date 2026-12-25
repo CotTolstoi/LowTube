@@ -157,7 +157,8 @@ namespace LowTube {
                         job.Dispose();
                         try{
                             if(started && !process.WaitForExit(500)){
-                                try{process.Kill();}catch(InvalidOperationException){}
+                                // Access is denied while a terminated worker is still exiting on a busy PC.
+                                try{process.Kill();}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
                                 process.WaitForExit(500);
                             }
                         }finally{

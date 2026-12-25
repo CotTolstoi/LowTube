@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using LowTube;
@@ -78,6 +79,8 @@ static class WorkerRestartRegressionTests {
                 Kind.GetField("retryAt", Any).SetValue(target, DateTime.MinValue);
                 Maintain();
                 object worker = Field("current");
+                // Warm up at normal priority, or other programs on a busy machine starve the stub.
+                worker.GetType().GetMethod("Foreground", Any).Invoke(worker, null);
                 var ready = (Task<bool>)worker.GetType().GetField("Ready", Any).GetValue(worker);
                 if (!ready.Wait(15000)) throw new Exception("stub worker start hung");
                 if (ready.Result) return;
@@ -85,6 +88,10 @@ static class WorkerRestartRegressionTests {
                 foreach (var time in before) counted.Enqueue(time);
             }
             throw new Exception("stub worker never became ready");
+        }
+        public Process OpenWorker() {
+            object worker = Field("current");
+            return Process.GetProcessById(((Process)worker.GetType().GetField("process", Any).GetValue(worker)).Id);
         }
         public Task<RunResult> Extract(string use, string mode, bool node, int seconds, CancellationToken ct) {
             var args = new List<string>();
@@ -94,10 +101,70 @@ static class WorkerRestartRegressionTests {
         }
     }
 
+    // A terminated process stays until its debugger continues the exit event. This reproduces a worker that
+    // takes long to exit, whose second termination Windows refuses with "Access is denied".
+    sealed class SlowExit : IDisposable {
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool DebugActiveProcess(int id);
+        [DllImport("kernel32.dll")] static extern bool DebugActiveProcessStop(int id);
+        [DllImport("kernel32.dll")] static extern bool WaitForDebugEvent(int[] data, uint timeout);
+        [DllImport("kernel32.dll")] static extern bool ContinueDebugEvent(int process, int thread, uint status);
+        readonly ManualResetEventSlim attached = new ManualResetEventSlim(), release = new ManualResetEventSlim();
+        readonly Thread debugger;
+        readonly Process process;
+        int error;
+        volatile bool exiting;
+        public SlowExit(Process process) {
+            this.process = process;
+            int id = process.Id;
+            debugger = new Thread(delegate() {
+                if (!DebugActiveProcess(id)) error = Marshal.GetLastWin32Error();
+                attached.Set();
+                var data = new int[64]; // DEBUG_EVENT: code, process, thread, details
+                while (error == 0 && !release.IsSet) {
+                    if (!WaitForDebugEvent(data, 20)) continue;
+                    if (data[0] == 5) { exiting = true; release.Wait(); } // EXIT_PROCESS_DEBUG_EVENT
+                    ContinueDebugEvent(data[1], data[2], 0x00010002);
+                }
+                DebugActiveProcessStop(id);
+            }) { IsBackground = true };
+            debugger.Start();
+            attached.Wait();
+            if (error != 0) { Dispose(); throw new System.ComponentModel.Win32Exception(error); }
+        }
+        public bool Exiting { get { return exiting && !process.WaitForExit(0); } }
+        public void Dispose() { release.Set(); debugger.Join(); process.WaitForExit(5000); process.Dispose(); }
+    }
+
     static Exception Settle(Task task) {
         try { if (!task.Wait(10000)) throw new Exception("worker request hung"); return null; }
         catch (AggregateException e) { return e.GetBaseException(); }
         finally { Thread.Sleep(250); } // let a late Exited callback land before counting
+    }
+
+    static void SlowExitIsNotACrash() {
+        var slow = new Extractor();
+        try {
+            for (int i = 1; i <= 3; i++) {
+                slow.Start();
+                using (var exit = new SlowExit(slow.OpenWorker()))
+                using (var ct = new CancellationTokenSource()) {
+                    var prefetch = slow.Extract("Prefetch", "stall", false, 12, ct.Token);
+                    Thread.Sleep(100);
+                    ct.Cancel();
+                    var error = Settle(prefetch);
+                    Check(exit.Exiting && error is OperationCanceledException && slow.Failures == 0 && !slow.HasWorker,
+                        "cancelled prefetch " + i + " is not counted when its worker is slow to exit");
+                }
+            }
+            slow.Start();
+            using (var exit = new SlowExit(slow.OpenWorker())) {
+                var prefetch = slow.Extract("Prefetch", "stall", true, 12, CancellationToken.None);
+                Thread.Sleep(100);
+                var play = slow.Extract("Foreground", "stall", false, 12, CancellationToken.None);
+                Check(Settle(play) == null && exit.Exiting && play.Result == null && slow.Failures == 0, "Play falls back to the CLI when the superseded worker is slow to exit");
+                Settle(prefetch);
+            }
+        } finally { slow.Shutdown(); }
     }
 
     static void Run() {
@@ -135,6 +202,8 @@ static class WorkerRestartRegressionTests {
             Settle(slow);
             Check(browse.Failures == 0, "superseded request is not counted as a worker crash");
         } finally { browse.Shutdown(); }
+
+        SlowExitIsNotACrash();
 
         foreach (string mode in new[] { "crash", "stall" }) {
             var broken = new Extractor();
