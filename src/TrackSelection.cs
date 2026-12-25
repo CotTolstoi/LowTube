@@ -240,9 +240,16 @@ namespace LowTube {
             return NormalizeLanguageTag(Json.Str(format, "language"));
         }
 
+        // yt-dlp scale: original 10, default 5, other or unknown -1, audio description -10.
+        static double LanguagePreference(Dictionary<string, object> format) {
+            return Json.Str(format, "language_preference").Length > 0 ? Rules.Number(format, "language_preference") : -1;
+        }
+
         public static bool IsDefaultAudioFormat(Dictionary<string, object> format) {
             if (format == null) return false;
-            if (Rules.Number(format, "language_preference") > 0) return true;
+            double preference = LanguagePreference(format);
+            if (preference > 0) return true;
+            if (preference <= -10) return false;
             string note = (Json.Str(format, "format_note") + " " + Json.Str(format, "audio_track_name")).ToLowerInvariant();
             return note.Contains("original") || note.Contains("default");
         }
@@ -334,6 +341,13 @@ namespace LowTube {
 
         public static List<Dictionary<string, object>> MatchAudioCandidates(List<Dictionary<string, object>> separate, string preferredLanguage) {
             if (separate == null || separate.Count == 0) return new List<Dictionary<string, object>>();
+            // A default dub must not compete with the original on bitrate or container.
+            var matches = MatchAudioLanguage(separate, preferredLanguage);
+            double best = matches.Max(f => LanguagePreference(f));
+            return matches.Where(f => LanguagePreference(f) == best).ToList();
+        }
+
+        static List<Dictionary<string, object>> MatchAudioLanguage(List<Dictionary<string, object>> separate, string preferredLanguage) {
             string pref = NormalizeAudioLanguage(preferredLanguage);
             var defaults = separate.Where(IsDefaultAudioFormat).ToList();
             if (pref == Auto) return defaults.Count > 0 ? defaults : separate;
