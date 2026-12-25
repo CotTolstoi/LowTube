@@ -286,8 +286,46 @@ namespace LowTube {
             return list.ToArray();
         }
 
+        static readonly object ownGate = new object();
+        static string ownDirectory;
+        static FileStream ownMarker;
+
+        // Every process that plays video has its own folder with an exclusively held
+        // marker, so cleanup at startup cannot remove chapters another one has staged.
         public static string TempDirectory() {
-            return Path.Combine(Path.GetTempPath(), "LowTube");
+            lock (ownGate) {
+                if (ownDirectory != null) return ownDirectory;
+                string root = Path.Combine(Path.GetTempPath(), "LowTube");
+                string own = Path.Combine(root, FilePrefix + Guid.NewGuid().ToString("N"));
+                try {
+                    CleanupAbandoned(root);
+                    Directory.CreateDirectory(own);
+                    ownMarker = new FileStream(Path.Combine(own, "active.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+                } catch (IOException) {
+                } catch (UnauthorizedAccessException) {
+                }
+                return ownDirectory = own;
+            }
+        }
+
+        static void CleanupAbandoned(string root) {
+            if (!Directory.Exists(root)) return;
+            DateTime old = DateTime.UtcNow.AddDays(-1);
+            // Files directly in the root come from versions that shared one folder.
+            foreach (string file in Directory.GetFiles(root, FilePrefix + "*" + FileExtension)) {
+                if (File.GetLastWriteTimeUtc(file) < old) CleanupFile(file);
+            }
+            foreach (string folder in Directory.GetDirectories(root, FilePrefix + "*")) {
+                try {
+                    string marker = Path.Combine(folder, "active.lock");
+                    if (File.Exists(marker)) {
+                        using (new FileStream(marker, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+                    } else if (Directory.GetLastWriteTimeUtc(folder) >= old) continue;
+                    Directory.Delete(folder, true);
+                } catch (IOException) {
+                } catch (UnauthorizedAccessException) {
+                }
+            }
         }
 
         public static string WriteTempFile(string directory, string sessionId, IEnumerable<ChapterEntry> entries, double duration = 0) {
