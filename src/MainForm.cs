@@ -202,6 +202,7 @@ namespace LowTube {
                 }catch(Exception e){if(!closing)Error(e);}
                 finally{initializing=false;if(!closing && !closePending){foreach(var control in locked)control.Enabled=true;UpdatePageButtons();StartupTrace.Mark("history and tool checks ready");}}
                 if(!closing && !closePending){
+                    var sessionCleanup=Task.Run(()=>SavedSession.Lease.Cleanup());
                     bool willRefreshBrowser=settings.Auth=="saved" && SavedSession.Exists && !String.IsNullOrWhiteSpace(BrowserSessions.Profile(settings));
                     if(!willRefreshBrowser && ExtractorRuntime.Embedded && operation==null && (!settings.AuthMedia || settings.Auth=="none"))
                         GuestExtractor.Shared.Maintain(FeedSettings());

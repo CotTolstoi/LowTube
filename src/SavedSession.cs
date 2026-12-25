@@ -117,30 +117,35 @@ namespace LowTube {
             Directory.CreateDirectory(Paths.Data);string temp=Store+"."+Guid.NewGuid().ToString("N")+".tmp";File.WriteAllBytes(temp,bytes);if(File.Exists(Store))File.Replace(temp,Store,null);else File.Move(temp,Store);Backend.ClearMetadataCache();
         }
         public static void Import(string path){if(new FileInfo(path).Length>8*1024*1024)throw new InvalidDataException(L.T("Invalid cookies file."));Save(File.ReadAllText(path,Encoding.UTF8));}
-        public static void Remove(){if(File.Exists(Store))File.Delete(Store);Backend.ClearMetadataCache();}
+        public static void Remove(){try{if(File.Exists(Store))File.Delete(Store);}finally{Lease.Cleanup();}Backend.ClearMetadataCache();}
         static string Read(){if(!Exists)throw new InvalidOperationException(L.T("Save a YouTube session in Account first."));try{return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(Store),entropy,DataProtectionScope.CurrentUser));}catch(CryptographicException){throw new InvalidOperationException(L.T("Saved session cannot be opened. Save it again on this Windows account."));}}
         // The catalogue reads the protected session directly into memory, without a
         // plaintext lease on disk. Media extraction still uses its existing lease.
         internal static string ReadCookies(){return Filter(Read());}
         public sealed class Lease : IDisposable {
             public readonly string DirectoryPath,FilePath;
+            // Cleanup must not see a new lease between its directory and its marker.
+            static readonly object cleanupGate=new object();
             FileStream marker;
-            static void Cleanup(){
-                string parent=Path.Combine(Paths.Data,"session-work");if(!Directory.Exists(parent))return;
-                foreach(string dir in Directory.GetDirectories(parent))try{
+            // Removes plaintext cookies left by an interrupted run. Never throws for a busy folder.
+            internal static void Cleanup(){lock(cleanupGate){
+                string parent=Path.Combine(Paths.Data,"session-work");string[] dirs;
+                try{if(!Directory.Exists(parent))return;dirs=Directory.GetDirectories(parent);}catch(IOException){return;}catch(UnauthorizedAccessException){return;}
+                foreach(string dir in dirs)try{
                     Guid id;if(!Guid.TryParseExact(Path.GetFileName(dir),"N",out id))continue;
                     // A live LowTube instance holds the marker exclusively. Do not touch it.
                     using(var probe=new FileStream(Path.Combine(dir,"active.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)){}
                     Directory.Delete(dir,true);
                 }catch(IOException){}catch(UnauthorizedAccessException){}
-            }
+            }}
             public Lease(bool load){
                 Cleanup();
                 DirectoryPath=Path.Combine(Paths.Data,"session-work",Guid.NewGuid().ToString("N"));
                 FilePath=Path.Combine(DirectoryPath,"cookies.txt");
                 try{
+                lock(cleanupGate){
                 Directory.CreateDirectory(DirectoryPath);
-                marker=new FileStream(Path.Combine(DirectoryPath,"active.lock"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
+                marker=new FileStream(Path.Combine(DirectoryPath,"active.lock"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);}
                 if(Environment.OSVersion.Platform==PlatformID.Win32NT){
                     var acl=new DirectorySecurity();acl.SetAccessRuleProtection(true,false);var user=WindowsIdentity.GetCurrent().User;
                     acl.AddAccessRule(new FileSystemAccessRule(user,FileSystemRights.FullControl,InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));new DirectoryInfo(DirectoryPath).SetAccessControl(acl);
