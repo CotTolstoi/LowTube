@@ -16,6 +16,7 @@ namespace LowTube {
 
   [STAThread]
   public static void Main(string[] args) {
+   InnerTubeClient.ConfigureHttpDefaults();
    if (args.Length == 2 && args[0] == "--worker") {
     try {
      var job = Json.Load<BenchWorkerInput>(args[1], null);
