@@ -259,6 +259,20 @@ public static class PlaybackSessionRegressionTests {
         mpv.RejectLoads = false;
     }
 
+    static void ModeSwitchChecks(MainForm form, Player player, FakeMpv mpv) {
+        Func<bool> idle = () => Get<object>(form, "operation") == null;
+        Get<Settings>(form, "settings").ResumePlayback = false;
+        OnUi(form, () => Call(form, "Play", true, new Video { Id = C, Url = Url(C), Title = "Video C" }, true)); Pump(idle, "audio playback"); Settle();
+        Check(Get<bool>(form, "mediaAudio") && LoadOption(mpv, "start") == "0", "with resume turned off a new item starts from the beginning");
+        OnUi(form, () => Call(form, "OnPlaybackProgress", Sample(player, 90))); // Supplies the duration.
+        var switchToVideo = Get<Action>(Get<MiniPlayerBar>(form, "miniPlayer"), "SwitchToVideoRequested");
+        OnUi(form, switchToVideo); Pump(idle, "switch to video"); Settle();
+        Check(!Get<bool>(form, "mediaAudio") && LoadOption(mpv, "start") == "100", "switching the playing audio to video continues from the live position with resume turned off");
+        OnUi(form, () => Call(form, "Play", false, new Video { Id = C, Url = Url(C), Title = "Video C" }, true)); Pump(idle, "replay"); Settle();
+        Check(LoadOption(mpv, "start") == "0", "opening the same item again in the same mode still starts over with resume turned off");
+        Get<Settings>(form, "settings").ResumePlayback = true;
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void Run(string root) {
         string data = Path.Combine(root, "data");
@@ -329,6 +343,7 @@ public static class PlaybackSessionRegressionTests {
                 FailedPrefetchChecks(form, player, mpv);
                 PlaylistModeChecks(form, player, mpv);
                 FailedStartChecks(form, player, mpv);
+                ModeSwitchChecks(form, player, mpv);
             } finally {
                 Set(form, "closing", true);
                 player.Dispose(); job.Kill(); Settle();

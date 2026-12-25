@@ -840,8 +840,10 @@ namespace LowTube {
                 trace.Event("stream resolution and background cleanup complete");
                 var info=await resolution;
                 if(!audio && settings.Fps30) Append(L.T("The 30 FPS limit can select 480p when higher quality is only available at 50/60 FPS. See Available formats."));
+                // Switching the running item between audio and video is not a new start: always continue.
+                bool switching=player.Running && player.Session==resumeSession && url==mediaUrl && audio!=mediaAudio;
                 var media=Media.From(info,audio,settings);await CapturePosition();FlushWatched();
-                double resume=settings.ResumePlayback?ResumeRules.Position(resumePoints,url,media.IsLive):0;
+                double resume=settings.ResumePlayback || switching?ResumeRules.Position(resumePoints,url,media.IsLive):0;
                 resumeSession="";status.Text=L.T("Starting mpv…");
                 info=await StreamOpenRecovery.Open(info,settings.AutoRecover,current=>backend.AlternatePlayback(current,audio),backend.CanRefreshPlayback?(Func<Dictionary<string,object>,Task<Dictionary<string,object>>>)(current=>backend.RefreshPlayback(url,audio,current,ct,Append)):null,async refreshed=>{var next=Media.From(refreshed,audio,settings);await player.Start(settings,next,audio,Append,next.IsLive?0:resume,false,1,trace,ct);if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}},()=>backend.InvalidateStreamCache(url),ct,()=>{trace.Event("stream open failed; trying alternate playback");Append(L.T("Stream opening failed. Trying another stream…"));},Backend.IsGuestFast,Backend.RecordStreamOpenResult);
                 backend.RememberOpenedPlayback(url,audio,info);
