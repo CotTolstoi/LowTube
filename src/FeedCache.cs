@@ -122,8 +122,11 @@ namespace LowTube {
                 if(times[i].Length==0){
                     if(first<0){
                         // Nothing in the list is dated. Follow the channel's videos, or assume one upload a day.
+                        // Old videos do not make the Shorts old: assume at least one a week, the newest from yesterday.
+                        // A row dated too late is on a visible page and gets an exact date; a buried one never does.
                         string pace=videos!=null && videos.Count>0?Time(videos[Math.Min(videos.Count-1,offset+i)]):"";
-                        times[i]=Earlier(pace.Length>0?pace:Format(Back(now,86400.0*(offset+i+1))),last);
+                        string weekly=Format(Back(now,86400.0+604800.0*(offset+i)));
+                        times[i]=Earlier(pace.Length==0?Format(Back(now,86400.0*(offset+i+1))):String.CompareOrdinal(pace,weekly)>0?pace:weekly,last);
                     }else if(last.Length>0)times[i]=last;
                     // New above rows that were already saved: it appeared since the last check.
                     else times[i]=overlap?Format(now):times[first];

@@ -48,7 +48,7 @@ public static class FeedOrderRegressionTests {
 
         cache.Add("local",B,"shorts",0,Fetch(B,"shorts","Bs1","Bs2"));
         string mixed=Read(cache);Func<string,int> at=id=>mixed.IndexOf(id,StringComparison.Ordinal);
-        Check(at("Bs1")<at("Amid") && at("Bs2")>at("Astream") && at("Bs2")<at("Aold"),"undated Shorts follow the videos of their channel instead of sinking to the end");
+        Check(at("Bs1")<at("Amid") && at("Bs2")>at("Bs1") && at("Bs2")<at("Amid"),"undated Shorts follow the videos of their channel instead of sinking to the end");
         cache.Add("local",B,"shorts",0,Fetch(B,"shorts","Bs0","Bs1","Bs2"));
         Check(Read(cache).StartsWith("Bs0 ",StringComparison.Ordinal),"a Short that appears above known ones is sorted as new");
         Check(Read(cache,"shorts")=="Bs0 Bs1 Bs2","Shorts keep their channel order");
@@ -85,6 +85,18 @@ public static class FeedOrderRegressionTests {
         var plain=Fetch(A,"video","A1|x","A2|x","A3|x");foreach(var v in plain)v.Date="";cache.Add("local",A,"video",0,plain);
         cache.Add("local",A,"video",0,Fetch(A,"video","A1|1 hour ago","A2|2 hours ago","A3|3 hours ago"));cache.Add("local",B,"video",0,Fetch(B,"video","Bday|5 hours ago"));
         Check(Order(Shown(cache))=="A1 A2 A3 Bday","a received date replaces a guessed one");
+    }
+    static void ShortsOnly(){
+        var cache=new FeedCache(Path.Combine(data,"shorts.json"));cache.Load();
+        cache.Add("local",A,"video",0,Fetch(A,"video","Alast|6 years ago"));cache.Add("local",A,"shorts",0,Fetch(A,"shorts","As1","As2","As3"));
+        cache.Add("local",B,"video",0,Fetch(B,"video","Bnew|1 hour ago","Bold|5 years ago"));cache.Add("local",B,"shorts",0,Fetch(B,"shorts","Bs1","Bs2"));
+        string mixed=Read(cache);int old=mixed.IndexOf("Bold",StringComparison.Ordinal);
+        Check(new[]{"As1","As2","As3","Bs2"}.All(id=>mixed.IndexOf(id,StringComparison.Ordinal)<old),"Shorts of a channel with old videos are not dated years back");
+        Check(String.CompareOrdinal(cache.Read("local",new[]{A},"shorts")[2].SortTime,DateTime.UtcNow.AddDays(-10).ToString("yyyy-MM-ddTHH:mm:ssZ"))<0,"they do not fill the last days either");
+        cache=new FeedCache(Path.Combine(data,"pace.json"));cache.Load();
+        cache.Add("local",A,"video",0,Fetch(A,"video","A1|1 hour ago","A2|5 hours ago","A3|2 days ago"));cache.Add("local",A,"shorts",0,Fetch(A,"shorts","As1","As2","As3"));
+        cache.Add("local",B,"video",0,Fetch(B,"video","B1|3 hours ago","B2|1 day ago","B3|3 days ago"));
+        Check(Order(cache.Read("local",new[]{A,B},"all").Where(v=>v.Kind=="shorts" || v.ChannelId==B))=="As1 B1 As2 B2 As3 B3","Shorts keep the pace of a channel with frequent videos");
     }
     static void OldCache(){
         string path=Path.Combine(data,"old.json");var saved=DateTime.UtcNow.AddDays(-10);
@@ -144,7 +156,7 @@ public static class FeedOrderRegressionTests {
         int code=1;
         try{
             if(Paths.Data!=data)throw new Exception("profile is not isolated");
-            L.Set("en");Sorting();Broadcasts();OldCache();
+            L.Set("en");Sorting();Broadcasts();ShortsOnly();OldCache();
             Exception failure=null;var start=new System.Windows.Forms.Timer{Interval=1};
             start.Tick+=async delegate{start.Stop();try{await Schedule();}catch(Exception e){failure=e;}Application.ExitThread();};
             start.Start();Application.Run();if(failure!=null)throw failure;code=0;
