@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+using LowTube;
+
+// Thumbnail requests are redirected to a loopback server; nothing here reaches the network.
+static class VideoGridRegressionTests {
+    const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    static void Check(bool ok, string name) {
+        if (!ok) throw new Exception("FAIL: " + name);
+        Console.WriteLine("PASS: " + name);
+    }
+
+    // Answers every request with the current Status; Status 0 drops the connection.
+    sealed class ImageServer : IWebRequestCreate, IDisposable {
+        readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+        readonly byte[] image;
+        int requests;
+        public volatile int Status = 200;
+        public int Requests { get { return Thread.VolatileRead(ref requests); } }
+
+        public ImageServer() {
+            using (var bitmap = new Bitmap(320, 180))
+            using (var data = new MemoryStream()) {
+                bitmap.Save(data, ImageFormat.Jpeg);
+                image = data.ToArray();
+            }
+            listener.Start();
+            new Thread(Accept) { IsBackground = true }.Start();
+        }
+        public WebRequest Create(Uri uri) {
+            Interlocked.Increment(ref requests);
+            var request = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port + uri.AbsolutePath);
+            request.Proxy = null;
+            request.KeepAlive = false;
+            return request;
+        }
+        void Accept() {
+            while (true) {
+                TcpClient client;
+                try { client = listener.AcceptTcpClient(); } catch (Exception) { return; }
+                ThreadPool.QueueUserWorkItem(delegate { Answer(client); });
+            }
+        }
+        void Answer(TcpClient client) {
+            try {
+                using (client)
+                using (var stream = client.GetStream()) {
+                    if (Status == 0) { client.Client.LingerState = new LingerOption(true, 0); return; }
+                    var reader = new StreamReader(stream, Encoding.ASCII);
+                    while (!String.IsNullOrEmpty(reader.ReadLine())) { }
+                    byte[] body = Status == 200 ? image : new byte[0];
+                    byte[] head = Encoding.ASCII.GetBytes("HTTP/1.1 " + Status + " Test\r\nContent-Type: image/jpeg\r\nConnection: close\r\nContent-Length: " + body.Length + "\r\n\r\n");
+                    stream.Write(head, 0, head.Length);
+                    stream.Write(body, 0, body.Length);
+                }
+            } catch (Exception) { }
+        }
+        public void Dispose() { listener.Stop(); }
+    }
+
+    static ImageServer server;
+
+    static T Field<T>(object target, string name) { return (T)target.GetType().GetField(name, Hidden).GetValue(target); }
+
+    static List<Video> Videos(int count) {
+        return Enumerable.Range(0, count).Select(i => new Video {
+            Id = "synth" + i.ToString("D6"), Title = "Synthetic " + i, Channel = "Channel", Duration = "1:00",
+            Url = "https://www.youtube.com/watch?v=synth" + i.ToString("D6")
+        }).ToList();
+    }
+
+    static void Repaint(VideoGrid grid) {
+        using (var surface = new Bitmap(grid.Width, grid.Height))
+        using (var g = Graphics.FromImage(surface))
+        using (var e = new PaintEventArgs(g, grid.ClientRectangle))
+            typeof(VideoGrid).GetMethod("OnPaint", Hidden).Invoke(grid, new object[] { e });
+    }
+
+    static void Settle(VideoGrid grid) {
+        var limit = DateTime.UtcNow.AddSeconds(60);
+        while (Field<HashSet<string>>(grid, "pending").Count > 0 || Field<HashSet<string>>(grid, "avatarPending").Count > 0) {
+            if (DateTime.UtcNow > limit) throw new Exception("FAIL: thumbnail requests did not finish");
+            Application.DoEvents();
+            Thread.Sleep(5);
+        }
+    }
+
+    static int RequestsAfterRepaint(VideoGrid grid) {
+        int before = server.Requests;
+        Repaint(grid);
+        Settle(grid);
+        return server.Requests - before;
+    }
+
+    static void ThumbnailCacheFitsViewport() {
+        server.Status = 200;
+        using (var font = new Font("Segoe UI", 9f))
+        using (var grid = new VideoGrid { Size = new Size(3840, 2000), Font = font }) {
+            var images = Field<Dictionary<string, Image>>(grid, "images");
+            var handle = grid.Handle; // Scrolling needs a window; the grid is never shown.
+            grid.SetVideos(Videos(200));
+            int visible = RequestsAfterRepaint(grid);
+            Check(visible > 64, "a 3840x2000 grid shows more than 64 cards (" + visible + ")");
+            Check(images.Count == visible, "every visible thumbnail stays cached (" + images.Count + "/" + visible + ")");
+            Check(RequestsAfterRepaint(grid) == 0, "a second full repaint downloads no visible thumbnail again");
+
+            grid.AutoScrollPosition = new Point(0, 100000);
+            Check(RequestsAfterRepaint(grid) > 0 && images.Count <= visible + 20 && RequestsAfterRepaint(grid) == 0,
+                "scrolling a large grid keeps the cache bounded to one viewport (" + images.Count + ")");
+
+            grid.Size = new Size(1000, 700);
+            grid.SetVideos(Videos(25));
+            Check(RequestsAfterRepaint(grid) > 0 && images.Count <= 64, "the cache shrinks back to 64 images after the window gets smaller");
+        }
+    }
+
+    [STAThread]
+    static void Main(string[] args) {
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+        L.Set("en");
+        using (server = new ImageServer()) {
+            WebRequest.RegisterPrefix("https://i.ytimg.com/", server);
+            WebRequest.RegisterPrefix("https://avatar.invalid/", server);
+            var cases = new Dictionary<string, Action> {
+                { "cache", ThumbnailCacheFitsViewport }
+            };
+            foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
+        }
+    }
+}

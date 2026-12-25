@@ -541,18 +541,28 @@ namespace LowTube {
                 }finally{ReleaseThumbnailSlot();}
                 if(disposed || ct.IsCancellationRequested)return;
                 if(image==null){failed.Add(id);return;}
-                if(images.Count>=64){
-                    string old=order.First.Value;order.RemoveFirst();
-                    images[old].Dispose();images.Remove(old);
-                }
-                images[id]=image;order.AddLast(id);image=null;
                 int start,stop;CardRange(ClientRectangle,out start,out stop);
+                TrimThumbnails(start,stop);
+                images[id]=image;order.AddLast(id);image=null;
                 for(int i=start;i<stop;i++)if(items[i].Id==id)Invalidate(Card(i));
             }catch(Exception){
                 if(!disposed && !ct.IsCancellationRequested)failed.Add(id);
             }finally{
                 requests.Remove(id);
                 if(image!=null)image.Dispose();
+            }
+        }
+        // 64 images normally; a window showing more cards than that keeps every visible one plus a row.
+        void TrimThumbnails(int start,int stop){
+            int capacity=Math.Max(64,stop-start+columns);
+            if(images.Count<capacity)return;
+            var visible=new HashSet<string>(items.Skip(start).Take(stop-start).Select(v=>v.Id));
+            for(var node=order.First;node!=null && images.Count>=capacity;){
+                var next=node.Next;
+                if(!visible.Contains(node.Value)){
+                    images[node.Value].Dispose();images.Remove(node.Value);order.Remove(node);
+                }
+                node=next;
             }
         }
         static Image Fetch(string id,CancellationToken ct){
