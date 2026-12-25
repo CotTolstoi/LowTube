@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -152,6 +153,10 @@ public static class PlaybackEndRegressionTests {
                 end = await PlayToEnd(player, broken, 40, () => player.Command("seek", 90, "absolute"));
                 Check(Early(end), "a seek beyond the break still counts as an early EOF");
 
+                await Within(player.Start(new Settings(), new Media { VideoUrl = full, Title = Title }, true, delegate { }, 0, true));
+                string caption = Convert.ToString(await player.Command("expand-text", Convert.ToString(await player.Command("get_property", "title"))));
+                Check(caption == "LowTube — " + Title, "mpv shows the video title in the window caption literally");
+
                 int next = 0, stopped = 0; bool finished = false;
                 player.NextRequested += () => next++; player.Stopped += () => stopped++; player.PlaybackEnded += (session, prepared) => finished = true;
                 var chapters = new List<ChapterEntry> { new ChapterEntry { Start = 0, End = 60, Title = "One" }, new ChapterEntry { Start = 60, End = 120, Title = "Two" } };
@@ -169,12 +174,16 @@ public static class PlaybackEndRegressionTests {
         }
     }
 
+    const string Title = "Bash ${HOME} $$$ ${path}";
+
     static int Main() {
         string dir = Path.Combine(Path.GetTempPath(), "lowtube-end-fixture-" + Guid.NewGuid().ToString("N"));
         typeof(Paths).GetField("Data").SetValue(null, dir);
         Directory.CreateDirectory(dir);
         Environment.SetEnvironmentVariable("TEMP", dir); Environment.SetEnvironmentVariable("TMP", dir);
         try {
+            var launch = Player.BuildArgs(new Settings(), new Media { VideoUrl = "https://example.invalid/", Title = Title }, false, "pipe");
+            Check(launch.Contains("--force-media-title=" + Title) && !launch.Any(x => x.StartsWith("--title=") && x.Contains("Bash")), "video titles never become an mpv property template");
             if (Paths.FindTool("mpv") == null) { Console.WriteLine("INFO: bundled mpv not found; playback end checks not run"); return 0; }
             var context = new TestContext();
             SynchronizationContext.SetSynchronizationContext(context);

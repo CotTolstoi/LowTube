@@ -193,8 +193,9 @@ namespace LowTube {
         public static List<string> BuildArgs(Settings s,Media m,bool audio,string pipe,double position=0,bool paused=false,double volume=100,double speed=1) {
             if(!Rules.Decoders.Contains(s.Decoder) || !Rules.Renderers.Contains(s.Renderer)) throw new ArgumentException(L.T("Unsupported decoder or renderer."));
             string effectiveRenderer=Rules.CompatibleRenderer(s.Decoder,s.Renderer);
+            // mpv expands ${...} and $$ in --title, but not in the media title: untrusted text goes only there.
             var a=new List<string>{"--no-config","--load-scripts=no","--ytdl=no","--force-window="+(audio?"no":"yes"),"--keep-open=no","--input-ipc-server="+pipe,
-                "--title=LowTube — "+m.Title,"--force-media-title="+m.Title,"--cache=yes","--cache-secs="+Rules.CacheSeconds(s),"--demuxer-max-bytes="+Rules.CacheMiB(s)+"MiB","--demuxer-max-back-bytes="+Rules.BackCacheMiB(s)+"MiB","--demuxer-donate-buffer=no","--cache-on-disk=no",
+                "--title=LowTube — ${media-title}","--force-media-title="+m.Title,"--cache=yes","--cache-secs="+Rules.CacheSeconds(s),"--demuxer-max-bytes="+Rules.CacheMiB(s)+"MiB","--demuxer-max-back-bytes="+Rules.BackCacheMiB(s)+"MiB","--demuxer-donate-buffer=no","--cache-on-disk=no",
                 "--cache-pause=yes","--cache-pause-initial=yes","--cache-pause-wait="+Rules.StartCacheSeconds(s),"--initial-audio-sync=yes","--stream-lavf-o=request_size=8388608,short_seek_size=8388608",
                 "--hwdec="+(audio?"no":s.Decoder),"--msg-level=all=warn"};
             a.AddRange(PlayerTuning.Arguments(s));
