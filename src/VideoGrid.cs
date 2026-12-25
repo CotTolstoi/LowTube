@@ -175,13 +175,14 @@ namespace LowTube {
         readonly Dictionary<string,Image> images=new Dictionary<string,Image>();
         readonly LinkedList<string> order=new LinkedList<string>();
         HashSet<string> pending=new HashSet<string>();
-        readonly HashSet<string> failed=new HashSet<string>();
+        // When a failed request may be repeated: MaxValue for a definitive answer, soon for a network error.
+        readonly Dictionary<string,DateTime> failed=new Dictionary<string,DateTime>();
         readonly object thumbnailSlotGate=new object();
         readonly Queue<TaskCompletionSource<bool>> thumbnailWaiters=new Queue<TaskCompletionSource<bool>>();
         int maxThumbnailSlots=4, activeThumbnailSlots;
         readonly ChannelAvatarCache avatarCache=new ChannelAvatarCache(128);
         HashSet<string> avatarPending=new HashSet<string>();
-        readonly HashSet<string> avatarFailed=new HashSet<string>();
+        readonly Dictionary<string,DateTime> avatarFailed=new Dictionary<string,DateTime>();
         readonly SemaphoreSlim avatarSlots=new SemaphoreSlim(4);
         CancellationTokenSource pageRequests=new CancellationTokenSource();
         int selected=-1, columns=1, cellWidth=280, cellHeight=235, cachedAvatarSize;
@@ -528,8 +529,21 @@ namespace LowTube {
             first=Math.Min(items.Count,Math.Max(0,(area.Top-offset-5)/cellHeight)*columns);
             end=Math.Min(items.Count,(Math.Max(0,area.Bottom-offset+5)/cellHeight+1)*columns);
         }
+        static bool Blocked(Dictionary<string,DateTime> failures,string key){
+            DateTime until;return failures.TryGetValue(key,out until) && DateTime.UtcNow<until;
+        }
+        static DateTime RetryTime(Exception e){
+            // Only a missing or undecodable image is final. Everything else may be the connection.
+            bool final=e is ArgumentException;
+            var web=e as WebException;
+            if(web!=null && web.Response!=null)using(web.Response){
+                var response=web.Response as HttpWebResponse;
+                final=response!=null && (response.StatusCode==HttpStatusCode.NotFound || response.StatusCode==HttpStatusCode.Gone);
+            }
+            return final?DateTime.MaxValue:DateTime.UtcNow.AddSeconds(30);
+        }
         async void Queue(string id){
-            if(disposed || !Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{11}$") || failed.Contains(id) || !pending.Add(id))return;
+            if(disposed || !Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{11}$") || Blocked(failed,id) || !pending.Add(id))return;
             var requests=pending;var ct=pageRequests.Token;Image image=null;
             try{
                 await AcquireThumbnailSlot(ct);
@@ -540,13 +554,14 @@ namespace LowTube {
                     image=await Task.Run(()=>Fetch(id,ct),ct);
                 }finally{ReleaseThumbnailSlot();}
                 if(disposed || ct.IsCancellationRequested)return;
-                if(image==null){failed.Add(id);return;}
+                if(image==null){failed[id]=DateTime.MaxValue;return;}
                 int start,stop;CardRange(ClientRectangle,out start,out stop);
                 TrimThumbnails(start,stop);
                 images[id]=image;order.AddLast(id);image=null;
                 for(int i=start;i<stop;i++)if(items[i].Id==id)Invalidate(Card(i));
-            }catch(Exception){
-                if(!disposed && !ct.IsCancellationRequested)failed.Add(id);
+            }catch(Exception e){
+                var retry=RetryTime(e);
+                if(!disposed && !ct.IsCancellationRequested)failed[id]=retry;
             }finally{
                 requests.Remove(id);
                 if(image!=null)image.Dispose();
@@ -573,7 +588,7 @@ namespace LowTube {
             }
         }
         async void QueueAvatar(string url,int size){
-            if(disposed || String.IsNullOrEmpty(url) || avatarFailed.Contains(url) || avatarCache.Get(url)!=null)return;
+            if(disposed || String.IsNullOrEmpty(url) || Blocked(avatarFailed,url) || avatarCache.Get(url)!=null)return;
             Uri uri;
             if(!Uri.TryCreate(url,UriKind.Absolute,out uri) || !uri.Scheme.Equals("https",StringComparison.OrdinalIgnoreCase) || !String.IsNullOrEmpty(uri.UserInfo))return;
             if(!avatarPending.Add(url))return;
@@ -590,12 +605,13 @@ namespace LowTube {
                     if(avatar!=null){avatar.Dispose();avatar=null;}
                     return;
                 }
-                if(avatar==null){avatarFailed.Add(url);return;}
+                if(avatar==null){avatarFailed[url]=DateTime.MaxValue;return;}
                 avatarCache.Put(url,avatar);avatar=null;
                 int start,stop;CardRange(ClientRectangle,out start,out stop);
                 for(int i=start;i<stop;i++)if(items[i].ChannelAvatarUrl==url)Invalidate(Card(i));
-            }catch(Exception){
-                if(!disposed && !ct.IsCancellationRequested)avatarFailed.Add(url);
+            }catch(Exception e){
+                var retry=RetryTime(e);
+                if(!disposed && !ct.IsCancellationRequested)avatarFailed[url]=retry;
             }finally{
                 requests.Remove(url);
                 if(avatar!=null)avatar.Dispose();

@@ -125,6 +125,49 @@ static class VideoGridRegressionTests {
         }
     }
 
+    // Moves the retry time of every recorded transient failure into the past.
+    static void PassRetryDelay(VideoGrid grid) {
+        foreach (string name in new[] { "failed", "avatarFailed" }) {
+            var times = typeof(VideoGrid).GetField(name, Hidden).GetValue(grid) as Dictionary<string, DateTime>;
+            if (times == null) continue; // The old permanent sets have no delay to pass.
+            foreach (string key in times.Keys.ToList())
+                if (times[key] != DateTime.MaxValue) times[key] = DateTime.UtcNow.AddSeconds(-1);
+        }
+    }
+
+    static void FailedThumbnailsRetry() {
+        using (var font = new Font("Segoe UI", 9f))
+        using (var grid = new VideoGrid { Size = new Size(1100, 700), Font = font }) {
+            var images = Field<Dictionary<string, Image>>(grid, "images");
+            var avatars = Field<ChannelAvatarCache>(grid, "avatarCache");
+            foreach (int status in new[] { 0, 503, 429 }) {
+                var rows = Videos(6);
+                foreach (var video in rows) {
+                    video.Id = "s" + status.ToString("D3") + video.Id.Substring(4);
+                    video.ChannelAvatarUrl = "https://avatar.invalid/" + status + "/" + video.Id;
+                }
+                int cached = images.Count, cachedAvatars = avatars.Count;
+                server.Status = status;
+                grid.SetVideos(rows);
+                string label = status == 0 ? "a dropped connection" : "HTTP " + status;
+                Check(RequestsAfterRepaint(grid) == 12 && images.Count == cached && avatars.Count == cachedAvatars, label + " leaves placeholders");
+                server.Status = 200;
+                Check(RequestsAfterRepaint(grid) == 0, label + " is not retried on every repaint");
+                PassRetryDelay(grid);
+                Check(RequestsAfterRepaint(grid) == 12 && images.Count == cached + 6 && avatars.Count == cachedAvatars + 6,
+                    "thumbnails and avatars recover on a later repaint after " + label);
+            }
+
+            server.Status = 404;
+            var missing = Videos(6);
+            foreach (var video in missing) video.ChannelAvatarUrl = "https://avatar.invalid/missing/" + video.Id;
+            grid.SetVideos(missing);
+            Check(RequestsAfterRepaint(grid) == 12, "missing images are requested once");
+            PassRetryDelay(grid);
+            Check(RequestsAfterRepaint(grid) == 0, "HTTP 404 stays final until the list is loaded again");
+        }
+    }
+
     [STAThread]
     static void Main(string[] args) {
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
@@ -133,7 +176,8 @@ static class VideoGridRegressionTests {
             WebRequest.RegisterPrefix("https://i.ytimg.com/", server);
             WebRequest.RegisterPrefix("https://avatar.invalid/", server);
             var cases = new Dictionary<string, Action> {
-                { "cache", ThumbnailCacheFitsViewport }
+                { "cache", ThumbnailCacheFitsViewport },
+                { "retry", FailedThumbnailsRetry }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
         }
