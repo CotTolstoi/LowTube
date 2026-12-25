@@ -226,7 +226,7 @@ namespace LowTube {
                 Text=L.WindowTitle;
                 changingFilters=true;int typeIndex=contentType.SelectedIndex;contentType.Items.Clear();foreach(string name in ContentFeeds.Labels)contentType.Items.Add(L.T(name));contentType.SelectedIndex=typeIndex;changingFilters=false;
                 UpdateAccountLabel();status.Text=L.T("Ready");
-                currentLabel=L.Relocalize(currentLabel);
+                currentLabel=L.Relocalize(currentLabel);RelocalizeFeed();
             };
             L.Changed+=languageChanged;Disposed+=delegate{L.Changed-=languageChanged;};Ui.Attach(this);
             Action themeChanged=delegate{if(!IsDisposed){UpdateBrandMark();if(miniPlayer!=null)miniPlayer.ApplyTheme();}};
@@ -786,11 +786,25 @@ namespace LowTube {
                 try{
                     videos.Items.Clear();
                     videos.Items.AddRange(filteredRows.Select(v=>new ListViewItem(new[]{
-                        v.Title,v.Channel,v.Kind=="playlist"?L.T("Playlist"):v.LiveStatus=="is_live"?L.T("LIVE"):v.Duration,v.Date
+                        v.Title,v.Channel,DurationLabel(v),v.Date
                     }){Tag=v}).ToArray());
                     listDirty=false;
                 }finally{videos.EndUpdate();}
             }
+        }
+        static string DurationLabel(Video v){return v.Kind=="playlist"?L.T("Playlist"):v.LiveStatus=="is_live"?L.T("LIVE"):v.Duration;}
+        static string RelocalizeLabel(string label){
+            foreach(string language in new[]{"en","uk","ru"}){
+                string suffix=L.Get(" — page ",language);int split=label.LastIndexOf(suffix,StringComparison.Ordinal),number;
+                if(split>=0 && Int32.TryParse(label.Substring(split+suffix.Length),out number))return L.Relocalize(label.Substring(0,split))+L.T(" — page ")+number;
+            }
+            return L.Relocalize(label);
+        }
+        // Updates the open list in place, so that the selection and the scroll position stay.
+        void RelocalizeFeed(){
+            displayedLabel=RelocalizeLabel(displayedLabel);feedTitle.Text=displayedLabel;
+            foreach(ListViewItem item in videos.Items)item.SubItems[2].Text=DurationLabel((Video)item.Tag);
+            cards.Invalidate();
         }
         void SelectRenderedVideo(string url){
             if(settings.CardView)cards.SelectVideo(url==null?null:filteredRows.FirstOrDefault(v=>v.Url==url));

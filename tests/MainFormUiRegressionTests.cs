@@ -72,6 +72,40 @@ static class MainFormUiRegressionTests {
         return String.Join("|", Field<ListView>(form, "videos").Columns.Cast<ColumnHeader>().Select(c => c.Text));
     }
 
+    static void LanguageSwitchUpdatesOpenList() {
+        Json.Save(Path.Combine(Paths.Data, "settings.json"), new Settings { Language = "uk", CardView = false });
+        using (var form = new MainForm()) {
+            var list = Field<ListView>(form, "videos");
+            var title = Field<Label>(form, "feedTitle");
+            Check(title.Text == L.Get("Local playback history", "uk") + L.Get(" — page ", "uk") + "1", "the history title starts in Ukrainian");
+
+            var rows = Videos(40);
+            rows[1].Kind = "playlist";
+            rows[2].LiveStatus = "is_live";
+            // A subscription list does not set currentLabel; it still belongs to the previous list.
+            Call(form, "ShowVideos", rows, L.T("Subscription videos") + L.T(" — page ") + 3);
+            list.Items[1].Selected = true;
+            var handle = list.Handle;
+            string previous = "uk";
+            foreach (string language in new[] { "en", "ru", "uk", "ru", "en" }) {
+                L.Set(language);
+                string step = previous + " to " + language;
+                Check(title.Text == L.Get("Subscription videos", language) + L.Get(" — page ", language) + "3", step + ": the title of the open list follows, page included");
+                Check(list.Items[1].SubItems[2].Text == L.Get("Playlist", language) && list.Items[2].SubItems[2].Text == L.Get("LIVE", language) &&
+                    list.Items[3].SubItems[2].Text == "1:00", step + ": playlist and live rows follow");
+                Check(list.SelectedItems.Count == 1 && list.Items[1].Selected, step + ": the selected row stays selected");
+                previous = language;
+            }
+
+            Call(form, "ShowVideos", rows, L.T("Local history cleared"));
+            L.Set("ru");
+            Check(title.Text == L.Get("Local history cleared", "ru"), "a title without a page number is translated too");
+            Call(form, "ShowVideos", rows, "Канал — страница обзоров" + L.T(" — page ") + 2);
+            L.Set("en");
+            Check(title.Text == "Канал — страница обзоров — page 2", "a channel name in the title is kept");
+        }
+    }
+
     static void ColumnHeadersKeepTheirKey() {
         // "Video" and "Videos" share both translations.
         Json.Save(Path.Combine(Paths.Data, "settings.json"), new Settings { Language = "en" });
@@ -94,6 +128,7 @@ static class MainFormUiRegressionTests {
         try {
             var cases = new Dictionary<string, Action> {
                 { "progress", ProgressRepaintsOnlyItsBar },
+                { "language", LanguageSwitchUpdatesOpenList },
                 { "columns", ColumnHeadersKeepTheirKey }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
