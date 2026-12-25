@@ -302,6 +302,8 @@ local function run_all()
         end
     end
     check(notified, 'reload notifies host before loadfile')
+    check(commands[cmd_before + 1][2] == 'lowtube-progress' and diagnostic_values['time-pos'] == 1.0 and diagnostic_values['session'] == 'fmp4-a',
+        'reload reports the target position first, so a failed reload is recovered there')
     events['end-file'](); props['path'] = 'stream-a'; hooks['on_load']()
     check(props['file-local-options/audio-files'][1] == 'audio-a', 'reload re-attaches external audio on load hook')
     native_command = nil; props['time-pos'] = 0.0; events['seek']()
@@ -319,7 +321,9 @@ local function run_all()
     native_command = nil
     props['time-pos'] = 40.0; events['seek']()
     check(native_command == nil, 'rapid second seek during active reload does not spawn concurrent loadfile')
-    events['end-file'](); hooks['on_load'](); events['file-loaded']()
+    check(diagnostic_values['time-pos'] == 40.0, 'coalesced target is reported before the reload that may fail')
+    events['end-file'](); hooks['on_load'](); props['time-pos'] = 80.0; events['file-loaded']()
+    check(diagnostic_values['time-pos'] == 40.0, 'second reload reports its own target, not the position of the first one')
     check(native_command ~= nil and native_command['options']['start'] == '40.000', 'coalesced earlier target executes cleanly after file-loaded')
 
     -- WebM container never triggers reload guard

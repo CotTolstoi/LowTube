@@ -18,7 +18,7 @@ local sponsor_labels = {
  uk = { prefix = 'SponsorBlock: пропущено ', sponsor = 'спонсора', selfpromo = 'саморекламу', interaction = 'заклик до взаємодії', intro = 'інтро', outro = 'аутро' },
  ru = { prefix = 'SponsorBlock: пропущено ', sponsor = 'спонсора', selfpromo = 'саморекламу', interaction = 'призыв к взаимодействию', intro = 'интро', outro = 'концовку' }
 }
-local copy_options, is_fmp4_vod, reload_at
+local copy_options, is_fmp4_vod, reload_at, report_target
 -- The seek guard pauses on its own. Everything that opens another stream needs the user's choice, so
 -- the host reads the held state from user-data/lowtube-seek-hold next to the raw pause property.
 local function paused_intent()
@@ -60,7 +60,7 @@ mp.register_event('seek', function()
  if seek_reload_active then
   if progress_active then
    local target = mp.get_property_number('time-pos', -1)
-   if target >= 0 and math.abs(target - min_parsed_pos) > 0.5 then seek_reload_pending = target end
+   if target >= 0 and math.abs(target - min_parsed_pos) > 0.5 then seek_reload_pending = target; report_target(target) end
   end
   return
  end
@@ -185,8 +185,17 @@ is_fmp4_vod = function()
  local fmt = mp.get_property_native('file-format') or ''
  return fmt:find('mov', 1, true) ~= nil or fmt:find('mp4', 1, true) ~= nil
 end
+-- A reload in place can fail to open. Tell the host where the user went first, so that recovery
+-- continues there and not at the position before the seek.
+report_target = function(target)
+ progress_sample(false)
+ if not last_progress then return end
+ last_progress['time-pos'] = target
+ mp.commandv('script-message', 'lowtube-progress', require('mp.utils').format_json(last_progress))
+end
 reload_at = function(target)
  target = math.max(0, target)
+ report_target(target)
  local paused = paused_intent()
  local speed = mp.get_property_number('speed', 1)
  clear()
