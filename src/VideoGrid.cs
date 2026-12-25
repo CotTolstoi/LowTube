@@ -307,7 +307,10 @@ namespace LowTube {
             int avatarSize,titleH,chH,dateH;
             CardFooterMetrics(out avatarSize,out titleH,out chH,out dateH);
             int width=Math.Max(230,ClientSize.Width-SystemInformation.VerticalScrollBarWidth-12);
-            columns=Math.Max(1,width/260);cellWidth=width/columns;
+            // Pixels are physical: scale the 260 px column with the font (15.96 px line at 9 pt, 96 DPI).
+            // A narrow scaled window still keeps two columns while each has 260 px.
+            int target=Math.Max(260,(int)(260*Font.GetHeight()/15.96f));
+            columns=Math.Max(1,Math.Max(Math.Min(2,width/260),width/target));cellWidth=width/columns;
             int footerH=Math.Max(92,6+titleH+2+chH+dateH+18);
             cellHeight=(cellWidth-20)*9/16+footerH;
             AutoScrollMinSize=new Size(0,((items.Count+columns-1)/columns)*cellHeight+12);Invalidate();

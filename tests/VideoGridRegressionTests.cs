@@ -168,6 +168,31 @@ static class VideoGridRegressionTests {
         }
     }
 
+    static void ColumnsFollowScaling() {
+        foreach (int logicalWidth in new[] { 1100, 1450, 1700, 2300 }) {
+            int expected = 0;
+            foreach (float scale in new[] { 1f, 1.25f, 1.5f, 1.75f, 2f }) {
+                using (var font = new Font("Segoe UI", 9f * scale))
+                using (var grid = new VideoGrid { Font = font }) {
+                    // The scroll bar and the 12 px margin are not scaled here.
+                    int fixedWidth = SystemInformation.VerticalScrollBarWidth + 12;
+                    grid.Size = new Size((int)(logicalWidth * scale) + fixedWidth, (int)(700 * scale));
+                    grid.SetVideos(Videos(25));
+                    int columns = Field<int>(grid, "columns");
+                    if (expected == 0) {
+                        expected = columns;
+                        Check(columns == logicalWidth / 260, logicalWidth + " px keeps " + columns + " columns at 100%");
+                    } else Check(columns == expected, logicalWidth + " logical px keeps " + expected + " columns at " + (int)(scale * 100) + "% (" + columns + ")");
+                }
+            }
+        }
+        using (var font = new Font("Segoe UI", 18f))
+        using (var grid = new VideoGrid { Font = font, Size = new Size(650, 500) }) {
+            grid.SetVideos(Videos(25));
+            Check(Field<int>(grid, "columns") == 2, "a narrow window at 200% keeps two columns");
+        }
+    }
+
     [STAThread]
     static void Main(string[] args) {
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
@@ -177,7 +202,8 @@ static class VideoGridRegressionTests {
             WebRequest.RegisterPrefix("https://avatar.invalid/", server);
             var cases = new Dictionary<string, Action> {
                 { "cache", ThumbnailCacheFitsViewport },
-                { "retry", FailedThumbnailsRetry }
+                { "retry", FailedThumbnailsRetry },
+                { "columns", ColumnsFollowScaling }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
         }
