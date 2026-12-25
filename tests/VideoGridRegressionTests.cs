@@ -193,6 +193,42 @@ static class VideoGridRegressionTests {
         }
     }
 
+    static void Raise(VideoGrid grid, string handler, EventArgs e) {
+        typeof(VideoGrid).GetMethod(handler, Hidden).Invoke(grid, new object[] { e });
+    }
+
+    static void ScrollingUpdatesHover() {
+        using (var font = new Font("Segoe UI", 9f))
+        using (var grid = new VideoGrid { Size = new Size(1100, 700), Font = font }) {
+            var handle = grid.Handle;
+            grid.SetVideos(Videos(60));
+            var button = grid.QuickActionBounds(1)[(int)VideoGrid.QuickAction.Download];
+            var pointer = new Point(button.X + button.Width / 2, button.Y + button.Height / 2);
+            Raise(grid, "OnMouseMove", new MouseEventArgs(MouseButtons.None, 0, pointer.X, pointer.Y, 0));
+            Check(Field<int>(grid, "hoverCard") == 1 && Field<int>(grid, "hoverAction") == (int)VideoGrid.QuickAction.Download, "pointer hovers Download on card 1");
+
+            bool matched = true, reachedButton = false;
+            for (int notch = 0; notch < 40; notch++) {
+                Raise(grid, "OnMouseWheel", new MouseEventArgs(MouseButtons.None, 0, pointer.X, pointer.Y, -120));
+                int card, action = grid.HitTestQuickAction(pointer, out card);
+                matched &= Field<int>(grid, "hoverCard") == card && Field<int>(grid, "hoverAction") == action;
+                reachedButton |= card > 1 && action >= 0;
+            }
+            Check(grid.AutoScrollPosition.Y < 0 && matched, "after every wheel notch the hovered card and button are the ones under the pointer");
+            Check(reachedButton, "the wheel check covered another card's quick action");
+
+            Raise(grid, "OnMouseWheel", new MouseEventArgs(MouseButtons.None, 0, -50, 20, 120));
+            Check(Field<int>(grid, "hoverCard") == -1, "scrolling with the pointer outside the grid clears the hover");
+
+            grid.AutoScrollPosition = Point.Empty;
+            Raise(grid, "OnMouseMove", new MouseEventArgs(MouseButtons.None, 0, pointer.X, pointer.Y, 0));
+            Raise(grid, "OnKeyDown", new KeyEventArgs(Keys.Down));
+            Check(grid.AutoScrollPosition.Y == 0 && Field<int>(grid, "hoverCard") == 1, "selecting a visible card with the keyboard keeps the hover");
+            for (int i = 0; i < 6; i++) Raise(grid, "OnKeyDown", new KeyEventArgs(Keys.Down));
+            Check(grid.AutoScrollPosition.Y < 0 && Field<int>(grid, "hoverCard") == -1, "keyboard scrolling clears the hover");
+        }
+    }
+
     [STAThread]
     static void Main(string[] args) {
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
@@ -203,7 +239,8 @@ static class VideoGridRegressionTests {
             var cases = new Dictionary<string, Action> {
                 { "cache", ThumbnailCacheFitsViewport },
                 { "retry", FailedThumbnailsRetry },
-                { "columns", ColumnsFollowScaling }
+                { "columns", ColumnsFollowScaling },
+                { "hover", ScrollingUpdatesHover }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
         }

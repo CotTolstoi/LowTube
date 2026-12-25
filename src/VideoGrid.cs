@@ -629,9 +629,17 @@ namespace LowTube {
         }
         protected override void OnMouseMove(MouseEventArgs e){
             base.OnMouseMove(e);
-            int nextCard,nextAction=HitTestQuickAction(e.Location,out nextCard);
+            UpdateHover(e.Location);
+        }
+        // Wheel scrolling moves the cards under a still pointer and raises no Scroll event.
+        protected override void OnMouseWheel(MouseEventArgs e){
+            base.OnMouseWheel(e);
+            if(ClientRectangle.Contains(e.Location))UpdateHover(e.Location);else ClearHoverState(true);
+        }
+        void UpdateHover(Point location){
+            int nextCard,nextAction=HitTestQuickAction(location,out nextCard);
             int chanCard=-1;
-            bool nextChannel=nextAction<0 && HitTestChannel(e.Location,out chanCard);
+            bool nextChannel=nextAction<0 && HitTestChannel(location,out chanCard);
             if(nextChannel)nextCard=chanCard;
             if(nextCard==hoverCard && nextAction==hoverAction && nextChannel==hoverChannel)return;
             int oldCard=hoverCard;
@@ -679,7 +687,9 @@ namespace LowTube {
             int change=e.KeyCode==Keys.Left?-1:e.KeyCode==Keys.Right?1:e.KeyCode==Keys.Up?-columns:e.KeyCode==Keys.Down?columns:0;
             if(change==0)return;ChangeSelection(selected<0?0:Math.Max(0,Math.Min(items.Count-1,selected+change)));
             var card=Card(selected);int scroll=-AutoScrollPosition.Y;if(card.Top<0)scroll+=card.Top-8;else if(card.Bottom>ClientSize.Height)scroll+=card.Bottom-ClientSize.Height+8;
-            AutoScrollPosition=new Point(0,Math.Max(0,scroll));Invalidate();e.Handled=true;
+            int previous=AutoScrollPosition.Y;AutoScrollPosition=new Point(0,Math.Max(0,scroll));
+            if(AutoScrollPosition.Y!=previous)ClearHoverState(false);
+            Invalidate();e.Handled=true;
         }
         protected override void Dispose(bool disposing){
             if(disposing && !disposed){
