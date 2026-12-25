@@ -2288,11 +2288,7 @@ local function osc_init()
     elements = {}
 
     -- some often needed stuff
-    local pl_count = mp.get_property_number("playlist-count", 0)
-    local have_pl = (pl_count > 1)
-    local pl_pos = mp.get_property_number("playlist-pos", 0) + 1
     local have_ch = (mp.get_property_number("chapters", 0) > 0)
-    local loop = mp.get_property("loop-playlist", "no")
 
     local ne
 
@@ -2328,7 +2324,8 @@ local function osc_init()
     ne = new_element("playlist_next", "button")
 
     ne.content = icons.next
-    ne.enabled = (have_pl and (pl_pos < pl_count)) or (loop ~= "no")
+    -- LowTube: the host owns the queue. mpv's playlist has a second entry only shortly before the end.
+    ne.enabled = true
     bind_mouse_buttons("playlist_next")
 
 

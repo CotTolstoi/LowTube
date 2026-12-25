@@ -56,7 +56,7 @@ local function install_harness(cfg)
         ['options/osd-font'] = 'sans-serif',
         ['options/osc'] = false,
         ['osd-level'] = 1,
-        ['playlist-count'] = cfg.playlist_count or 2,
+        ['playlist-count'] = cfg.playlist_count or 1, -- LowTube stages the second entry only near the end
         ['playlist-pos'] = cfg.playlist_pos or 0,
         ['seekable'] = (cfg.seekable == nil) and true or cfg.seekable,
         ['partially-seekable'] = cfg.partially_seekable or false,
@@ -716,6 +716,13 @@ do
     h.input_click(78, 702)
     check(h.string_commands[#h.string_commands] == 'script-message lowtube-next-request',
           'clicking playlist_next sends lowtube-next-request')
+    for _, case in ipairs({ { 2, 0 }, { 2, 1 } }) do
+        h = install_harness({ duration = 120, playback_time = 25, playlist_count = case[1], playlist_pos = case[2] })
+        h.move_mouse(500, 300)
+        h.input_click(78, 702)
+        check(h.string_commands[#h.string_commands] == 'script-message lowtube-next-request',
+              'playlist_next works at native playlist entry ' .. (case[2] + 1) .. ' of ' .. case[1])
+    end
 end
 
 -- 9. Previous and play/pause never step or loop mpv's own playlist, which LowTube does not queue in
