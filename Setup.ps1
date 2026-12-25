@@ -86,13 +86,18 @@ function InstallNode22 {
     $asset = @{name=$name;digest=("sha256:$nodeSha");browser_download_url="https://nodejs.org/dist/$version/$name";fallback_urls=@("https://nodejs.org/download/release/$version/$name","https://mirrors.huaweicloud.com/nodejs/$version/$name")}
     $archive = Join-Path $stage 'node22.zip'
     Fetch $asset $archive
-    $extract = Join-Path $stage 'node22-extracted'
-    Expand-Archive -LiteralPath $archive -DestinationPath $extract
-    $node = FindOne $extract 'node.exe'
     $destination = Join-Path $toolStage 'js\node22'
     New-Item -ItemType Directory -Force -Path $destination | Out-Null
-    Copy-Item -LiteralPath $node -Destination (Join-Path $destination 'node.exe') -Force
-    Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $node) 'LICENSE') -Destination (Join-Path $destination 'LICENSE') -Force
+    # Unpack only what LowTube uses: the npm tree in this ZIP exceeds MAX_PATH in ordinary install folders.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $package = [IO.Compression.ZipFile]::OpenRead($archive)
+    try {
+        foreach ($file in @('node.exe','LICENSE')) {
+            $entries = @($package.Entries | Where-Object { $_.FullName.Replace('\','/') -eq "node-$version-win-x64/$file" })
+            if ($entries.Count -ne 1) { throw "Expected one $file in $name; found $($entries.Count)." }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0],(Join-Path $destination $file),$true)
+        }
+    } finally { $package.Dispose() }
 }
 
 function Extract7z([string]$archive,[string]$destination) {
