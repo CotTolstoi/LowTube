@@ -549,11 +549,12 @@ local function draw_menu()
  menu_overlay.res_x=width;menu_overlay.res_y=720;menu_overlay.data=a.text;menu_overlay:update()
 end
 local function close_menu()
+ if not menu_open then return end
  menu_open=false
  if menu_timer then menu_timer:kill();menu_timer=nil end
  if menu_overlay then menu_overlay:remove() end
  for _,k in ipairs({'click','esc','up','down','enter','right','f4','move','double'}) do mp.remove_key_binding('lowtube-menu-'..k) end
- mp.commandv('script-message-to','lowtube_osc','osc-visibility','auto')
+ mp.commandv('script-message-to','lowtube_osc','osc-visibility','auto','no-osd')
 end
 local function activate_menu(index)
  if menu_state.busy then return end
@@ -575,7 +576,7 @@ end
 mp.register_script_message('lowtube-menu-toggle',function()
  if menu_open then close_menu();return end
  menu_open=true;menu_page='main';menu_list_page=1;menu_index=1
- mp.commandv('script-message-to','lowtube_osc','osc-visibility','never')
+ mp.commandv('script-message-to','lowtube_osc','osc-visibility','never','no-osd')
  mp.add_forced_key_binding('MBTN_LEFT','lowtube-menu-click',function() local i=mouse_row();if i then activate_menu(i) else close_menu() end end)
  mp.add_forced_key_binding('MBTN_LEFT_DBL','lowtube-menu-double',function() end)
  mp.add_forced_key_binding('ESC','lowtube-menu-esc',close_menu)

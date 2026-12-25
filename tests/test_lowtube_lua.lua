@@ -176,6 +176,20 @@ local function run_all()
     bindings['F8'](); check(commands[#commands - 1][2] == 'lowtube-debug-mark', 'F8 emits distinct user marker')
     events['end-file'](); local cnt = #commands; tick(2); check(#commands == cnt, 'diagnostic sampling stops while idle')
 
+    -- Hiding the OSC under the quick menu stays silent, and a file that ends without the menu leaves the OSC alone
+    local function visibility_commands()
+        local found = {}
+        for _, c in ipairs(commands) do if c[3] == 'osc-visibility' then found[#found + 1] = table.concat(c, ' ', 4) end end
+        return table.concat(found, ',')
+    end
+    fixture()
+    events['end-file'](); events['shutdown']()
+    check(visibility_commands() == '', 'end of a file with the menu closed does not touch OSC visibility')
+    messages['lowtube-menu-toggle'](); messages['lowtube-menu-toggle']()
+    check(visibility_commands() == 'never no-osd,auto no-osd', 'opening and closing the menu switches the OSC without an on-screen message')
+    messages['lowtube-menu-toggle'](); events['end-file']()
+    check(visibility_commands() == 'never no-osd,auto no-osd,never no-osd,auto no-osd' and overlay_text == nil, 'end of a file closes an open menu and restores the OSC')
+
     -- Quick menu checks
     fixture()
     messages['lowtube-menu-toggle']()
