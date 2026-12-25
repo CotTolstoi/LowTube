@@ -589,8 +589,8 @@ do
             if math.abs(y - row_y) <= 2 then
                 local w, label = 22, 'btn'
                 if rest:find('fs22', 1, true) then w, label = 26, 'play_pause'
-                elseif rest:find('00:30', 1, true) or rest:find('00:25', 1, true) then w, label = 58, 'tc_left'
-                elseif rest:find('02:00', 1, true) or rest:find('-01:', 1, true) then w, label = 64, 'tc_right'
+                elseif rest:find('00:30', 1, true) or rest:find('00:25', 1, true) then w, label = rest:find('.000', 1, true) and 92 or 58, 'tc_left'
+                elseif rest:find('02:00', 1, true) or rest:find('-01:', 1, true) then w, label = rest:find('.000', 1, true) and 96 or 64, 'tc_right'
                 elseif rest:find('Cache:', 1, true) then w, label = 92, 'cache'
                 elseif has_title_text and rest:find(has_title_text, 1, true) then
                     local cx1, cx2 = rest:match('\\clip%(([%d%.]+),[^,]+,([%d%.]+),')
@@ -654,6 +654,32 @@ do
           '480x270 with chapters+ms progressively hides volume_slider while retaining volume button')
     check(squeezed_osd:find('{\\p4}', 1, true) ~= nil and squeezed_osd:find('{\\p0}', 1, true) ~= nil,
           '480x270 keeps vector settings gear button accessible')
+
+    -- Tall portrait windows: the time label, then the chapter buttons, give way before they cover the gear
+    for _, case in ipairs({
+        { w = 324, chapters = 0, ms = false, time = true },
+        { w = 324, chapters = 3, ms = false, time = false },
+        { w = 324, chapters = 3, ms = true, time = false, no_chapters = true },
+        { w = 405, chapters = 3, ms = false, time = true },
+        { w = 405, chapters = 3, ms = true, time = false },
+    }) do
+        local name = case.w .. 'x720 with ' .. case.chapters .. ' chapters' .. (case.ms and ' and milliseconds' or '')
+        local h_tall = install_harness({ w = case.w, h = 720, duration = 120, playback_time = 25, chapters = case.chapters, user_opts = { timems = case.ms } })
+        h_tall.move_mouse(100, 400)
+        local scale = math.max(340, case.w) / case.w
+        local ok_tall, err_tall, list = extract_row2_intervals(h_tall.osd(), 720 * scale - 18, nil)
+        check(ok_tall, name .. ' keeps Row 2 controls apart' .. (err_tall and (': ' .. err_tall) or ''))
+        local shown, buttons, gear = false, 0, nil
+        for _, item in ipairs(list) do
+            if item.name == 'tc_right' then shown = true end
+            if item.name == 'sym' then buttons = buttons + 1 end
+            if item.name == 'audio_track' then gear = (item.x1 + item.x2) / 2 end
+        end
+        -- previous, next, volume and fullscreen, plus both chapter buttons when they fit
+        check(shown == case.time and buttons == ((case.chapters > 0 and not case.no_chapters) and 6 or 4), name .. ' hides only what does not fit')
+        h_tall.input_click(gear / scale, 720 - 18 / scale)
+        check(h_tall.commands[#h_tall.commands] ~= nil and h_tall.commands[#h_tall.commands][2] == 'lowtube-menu-toggle', name .. ' keeps the settings gear clickable')
+    end
 end
 
 -- 8. Merged ASS event integrity + vector gear icon hover & IPC hooks

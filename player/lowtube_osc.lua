@@ -1805,8 +1805,8 @@ local function yt_bottombar_layout()
 
     local row_y = osc_geo.y + 36
     local row_h = 26
-    local have_ch = (mp.get_property_number("chapters", 0) or 0) > 0
-    local have_duration = (mp.get_property_number("duration", 0) or 0) > 0
+    local show_chapters = (mp.get_property_number("chapters", 0) or 0) > 0
+    local show_tc_right = (mp.get_property_number("duration", 0) or 0) > 0
     local cache_avail = cache_enabled()
 
     local tcL_w = state.tc_ms and 92 or 58
@@ -1817,7 +1817,7 @@ local function yt_bottombar_layout()
     local function compute_left_w(with_vol_slider)
         -- play_pause(26) + gap(6) + prev(20) + gap(4) + next(22)
         local w = 26 + 6 + 20 + 4 + 22
-        if have_ch then
+        if show_chapters then
             -- gap(6) + ch_prev(20) + gap(4) + ch_next(20)
             w = w + 6 + 20 + 4 + 20
         end
@@ -1828,7 +1828,7 @@ local function yt_bottombar_layout()
         end
         -- gap(8) + tc_left
         w = w + 8 + tcL_w
-        if have_duration then
+        if show_tc_right then
             w = w + 4 + tcR_w
         end
         return w
@@ -1850,7 +1850,7 @@ local function yt_bottombar_layout()
     local xR0 = osc_geo.x + osc_geo.w - marginX
     local min_gap = 8
 
-    -- Progressive narrow-window hiding: title -> cache -> volume_slider
+    -- Progressive narrow-window hiding: title -> cache -> volume_slider -> tc_right -> chapter buttons
     local show_vol_slider = true
     local show_cache = cache_avail
     local show_title = true
@@ -1864,6 +1864,15 @@ local function yt_bottombar_layout()
     end
     if show_vol_slider and (xL0 + compute_left_w(true) + min_gap > xR0 - compute_right_w(show_cache)) then
         show_vol_slider = false
+    end
+    local function row_overflows()
+        return xL0 + compute_left_w(show_vol_slider) + min_gap > xR0 - compute_right_w(show_cache)
+    end
+    if row_overflows() then
+        show_tc_right = false
+    end
+    if row_overflows() then
+        show_chapters = false
     end
 
     -- Place left controls cleanly left-to-right
@@ -1882,7 +1891,7 @@ local function yt_bottombar_layout()
     place_left("playlist_prev", 20, osc_styles.ytSmallButtonsBar, 6)
     place_left("playlist_next", 22, osc_styles.ytSmallButtonsBar, 4)
 
-    if have_ch then
+    if show_chapters then
         place_left("chapter_prev", 20, osc_styles.ytSmallButtonsBar, 6)
         place_left("chapter_next", 20, osc_styles.ytSmallButtonsBar, 4)
     else
@@ -1910,7 +1919,7 @@ local function yt_bottombar_layout()
     end
 
     place_left("tc_left", tcL_w, osc_styles.ytTimecodesBar, 8)
-    if have_duration then
+    if show_tc_right then
         place_left("tc_right", tcR_w, osc_styles.ytTimecodesBar, 4)
     elseif elements["tc_right"] then
         elements["tc_right"].visible = false
