@@ -1206,7 +1206,7 @@ namespace LowTube {
                 finally{if(!IsDisposed)autoConnect.Enabled=advancedToggle.Enabled=browser.Enabled=profile.Enabled=profileButtons.Enabled=mode.Enabled=copySession.Enabled=importSession.Enabled=removeSession.Enabled=save.Enabled=true;}
             };
             importSession.Click+=delegate{string file=SessionFileOverride!=null?SessionFileOverride():ChooseSessionFile(this);if(file!=null)try{SavedSession.Import(file);mode.SelectedIndex=3;ApplySavedSession(s,null,null);profiles.Clear();profile.Text="";}catch(Exception e){MessageBox.Show(this,e.Message);}};
-            removeSession.Click+=delegate{try{SavedSession.Remove();if(mode.SelectedIndex==3)mode.SelectedIndex=0;}catch(Exception e){MessageBox.Show(this,e.Message);}};
+            removeSession.Click+=delegate{try{SavedSession.Remove();if(s.Auth=="saved")s.Auth="none";if(mode.SelectedIndex==3)mode.SelectedIndex=0;}catch(Exception e){MessageBox.Show(this,e.Message);}};
             save.Click+=delegate{
                 if(mode.SelectedIndex==3 && !SavedSession.Exists){MessageBox.Show(this,L.T("Save a YouTube session in Account first."));return;}
                 if(mode.SelectedIndex==2 && !File.Exists(cookie.Text)){MessageBox.Show(this,L.T("Choose an existing cookies.txt file."));return;}

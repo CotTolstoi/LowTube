@@ -105,6 +105,14 @@ public static class AccountRegressionTests {
             Check(dialog.DialogResult == DialogResult.OK && settings.Auth == "saved" && settings.BrowserProfile == "" && settings.FirefoxProfile == "", "saving the dialog after an import does not restore the earlier profile");
         }
     }
+    static void DeleteDisconnectsTheAccount() {
+        foreach (string auth in new[] { "saved", "file", "browser" }) {
+            SavedSession.Save(Session("FAKE_A"));
+            var settings = new Settings { Auth = auth, AuthMedia = true };
+            using (var dialog = new AccountForm(settings)) Click(dialog, "Delete saved session");
+            Check(!SavedSession.Exists && settings.Auth == (auth == "saved" ? "none" : auth), "deleting the saved session without Save leaves a usable account mode after " + auth);
+        }
+    }
     static void SynchronizeKeepsImportedSessions() {
         SavedSession.Import(ImportFile("ACCOUNT_B"));
         int detected = 0, asked = 0;
@@ -146,6 +154,7 @@ public static class AccountRegressionTests {
             DeleteRemovesInterruptedLeases();
             CleanupDoesNotRaceLeases();
             ImportForgetsTheBrowserProfile();
+            DeleteDisconnectsTheAccount();
             SynchronizeKeepsImportedSessions();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
         Console.WriteLine("TOTAL: " + count + " account checks passed");
