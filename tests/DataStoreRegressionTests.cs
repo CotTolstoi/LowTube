@@ -70,6 +70,7 @@ public static class DataStoreRegressionTests {
     static void Subscriptions(){
         Clean();LocalFeeds.Save(Enumerable.Range(0,40).Select(i=>new LocalChannel{Id=Id(i),Title="c"+i}).ToList());
         byte[] original=File.ReadAllBytes(LocalFeeds.StorePath);bool refused=false;
+        var edited=LocalFeeds.LoadForEdit();
         using(var form=new MainForm()){
             var handle=form.Handle;form.GetType().GetField("initializing",Any).SetValue(form,false);
             Action subscribe=delegate{
@@ -78,9 +79,12 @@ public static class DataStoreRegressionTests {
             };
             using(Hold(LocalFeeds.StorePath)){
                 Check(LocalFeeds.Load().Count==0,"display code tolerates a locked subscriptions file");
+                Check(((Label)Field(form,"status")).Text==L.T("{0} is in use by another program or cannot be read. Try again.","subscriptions.json"),"the notice about a locked subscriptions file does not ask for a restart");
                 subscribe();
             }
             Check(File.ReadAllBytes(LocalFeeds.StorePath).SequenceEqual(original),"subscribing while the file is locked keeps the other subscriptions");
+            LocalFeeds.Save(edited);
+            Check(LocalFeeds.Load().Count==40,"a list opened for editing can still be saved after a view met a locked file");
             subscribe();
             Check(LocalFeeds.Load().Count==41,"subscribing works again once the file can be read");
         }

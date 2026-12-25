@@ -22,7 +22,8 @@ namespace LowTube {
             return (channels??Enumerable.Empty<LocalChannel>()).Where(c=>c!=null && ValidChannelId(c.Id)).GroupBy(c=>c.Id).Select(g=>g.First()).Take(100)
                 .Select(c=>new LocalChannel{Id=c.Id,Title=String.IsNullOrWhiteSpace(c.Title)?c.Id:c.Title.Substring(0,Math.Min(250,c.Title.Length))}).ToList();
         }
-        public static List<LocalChannel> Load(){return Normalize(UserData.Load(StorePath,new List<LocalChannel>()));}
+        // Read again for every view, so a locked file is only a passing notice here.
+        public static List<LocalChannel> Load(){try{return LoadForEdit();}catch(IOException e){UserData.Notice(e.Message);return new List<LocalChannel>();}}
         // Throws while the file is unreadable: this list is written back after the edit.
         public static List<LocalChannel> LoadForEdit(){return Normalize(UserData.Load(StorePath,new List<LocalChannel>(),true));}
         public static void Save(List<LocalChannel> channels){Json.SaveDurable(StorePath,Normalize(channels));}

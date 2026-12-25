@@ -11,7 +11,7 @@ namespace LowTube {
     // Disposable caches keep the silent fallback of Json.Load.
     public static class UserData {
         const int DamagedCopies=3;
-        sealed class Issue {public string File,Copy;}
+        sealed class Issue {public string File,Copy,Text;}
         static readonly object gate=new object();
         static readonly HashSet<string> unread=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         static readonly List<Issue> issues=new List<Issue>();
@@ -58,14 +58,16 @@ namespace LowTube {
             return Directory.Exists(folder)?Directory.GetFiles(folder,Path.GetFileName(path)+".damaged-*"):new string[0];
         }
         static void Delete(string path){try{File.Delete(path);}catch(IOException){}catch(UnauthorizedAccessException){}}
-        static void Report(string path,string copy){
-            lock(gate)issues.Add(new Issue{File=Path.GetFileName(path),Copy=copy});
+        internal static void Notice(string text){Report(new Issue{Text=text});}
+        static void Report(string path,string copy){Report(new Issue{File=Path.GetFileName(path),Copy=copy});}
+        static void Report(Issue issue){
+            lock(gate)issues.Add(issue);
             var added=IssueAdded;if(added!=null)added();
         }
         // Translated when shown: settings.json is read before the language is known.
         public static List<string> TakeIssues(){
             lock(gate){
-                var result=issues.Select(x=>x.Copy==null?Unread(x.File):L.T("{0} was damaged and could not be loaded. The original was kept as {1} in the LowTube data folder.",x.File,x.Copy)).ToList();
+                var result=issues.Select(x=>x.Text!=null?x.Text:x.Copy==null?Unread(x.File):L.T("{0} was damaged and could not be loaded. The original was kept as {1} in the LowTube data folder.",x.File,x.Copy)).ToList();
                 issues.Clear();return result;
             }
         }
