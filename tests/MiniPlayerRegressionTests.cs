@@ -81,6 +81,56 @@ static class MiniPlayerRegressionTests {
         }
     }
 
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+    const int WM_CANCELMODE = 0x1F, WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202;
+    static void Mouse(Control control, int message, int x) {
+        bool pressed = message == WM_LBUTTONDOWN;
+        SendMessage(control.Handle, message, (IntPtr)(pressed ? 1 : 0), (IntPtr)((control.Height / 2 << 16) | x));
+    }
+
+    static void LostCaptureEndsDrag() {
+        using (var bar = new MiniPlayerBar()) {
+            bar.Size = new Size(1200, 60);
+            var handle = bar.Handle;
+            bar.SetTrack("dQw4w9WgXcQ", "Title", "Channel", true, false, null);
+            var volume = bar.Controls.Find("MiniPlayerVolume", false).Single();
+            var seek = bar.Controls.Find("MiniPlayerSeek", false).Single();
+            var time = bar.Controls.Find("MiniPlayerCurrentTime", false).Single();
+            var volumes = new List<int>();
+            var seeks = new List<double>();
+            bar.VolumeChanged += volumes.Add;
+            bar.SeekAbsoluteRequested += seeks.Add;
+
+            bar.UpdateAudio(80, false);
+            Mouse(volume, WM_LBUTTONDOWN, volume.Width / 2);
+            Check(volumes.Count == 1 && volume.Capture, "pressing the volume slider starts a drag");
+            SendMessage(volume.Handle, WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero);
+            Mouse(volume, WM_MOUSEMOVE, 2);
+            Check(!volume.Capture && volumes.Count == 1, "hovering after the capture was lost does not change the volume");
+            bar.UpdateAudio(77, false);
+            Check(Field<int>(volume, "volume") == 77, "the slider follows the player volume again");
+            Mouse(volume, WM_LBUTTONDOWN, volume.Width / 2);
+            Mouse(volume, WM_MOUSEMOVE, volume.Width - 1);
+            Mouse(volume, WM_LBUTTONUP, volume.Width - 1);
+            Check(volumes.Last() == 100 && volumes.Count == 3 && !Field<bool>(volume, "dragging"), "a normal volume drag still works");
+
+            // UpdateProgress ignores a hidden bar, so set the state the way it does.
+            typeof(MiniPlayerBar).GetField("currentPos", Hidden).SetValue(bar, 10.0);
+            typeof(MiniPlayerBar).GetField("currentDuration", Hidden).SetValue(bar, 100.0);
+            var setState = seek.GetType().GetMethod("SetState");
+            setState.Invoke(seek, new object[] { 10.0, 100.0, false });
+            Mouse(seek, WM_LBUTTONDOWN, seek.Width / 2);
+            Check(time.Text == "0:50" && seek.Capture, "dragging the seek bar previews the time");
+            SendMessage(seek.Handle, WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero);
+            Check(time.Text == "0:10" && seeks.Count == 0, "losing the capture drops the preview without seeking");
+            setState.Invoke(seek, new object[] { 20.0, 100.0, false });
+            Check(Math.Abs(Field<double>(seek, "ratio") - 0.2) < 0.001 && !Field<bool>(seek, "dragging"), "the seek bar follows playback again");
+            Mouse(seek, WM_LBUTTONDOWN, seek.Width / 2);
+            Mouse(seek, WM_LBUTTONUP, seek.Width / 2);
+            Check(seeks.Count == 1 && Math.Abs(seeks[0] - 50) < 1, "a normal seek is committed exactly once");
+        }
+    }
+
     [STAThread]
     static void Main(string[] args) {
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
@@ -89,7 +139,8 @@ static class MiniPlayerRegressionTests {
         if (Paths.Data != profile) throw new Exception("FAIL: the test needs a disposable profile");
         Directory.CreateDirectory(profile);
         try {
-            foreach (string language in new[] { "en", "uk", "ru" })
+            if (args.Length == 0 || args.Contains("capture")) LostCaptureEndsDrag();
+            if (args.Length == 0 || args.Contains("layout")) foreach (string language in new[] { "en", "uk", "ru" })
                 foreach (float scale in new[] { 1f, 1.25f, 1.5f, 1.75f, 2f }) NarrowScaledWindow(language, scale);
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
     }

@@ -109,6 +109,7 @@ namespace LowTube {
 
             public event Action<double> PreviewRatioChanged;
             public event Action<double> SeekCommitted;
+            public event Action DragCancelled;
 
             public MiniSeekBar() {
                 Name = "MiniPlayerSeek";
@@ -183,6 +184,15 @@ namespace LowTube {
                 ratio = committed;
                 Invalidate();
                 if (!live && duration > 0 && SeekCommitted != null) SeekCommitted(committed);
+            }
+
+            // A dialog, a window switch or another mouse button took the capture: MouseUp never comes.
+            protected override void OnMouseCaptureChanged(EventArgs e) {
+                base.OnMouseCaptureChanged(e);
+                if (!dragging || Capture) return;
+                dragging = false;
+                Invalidate();
+                if (DragCancelled != null) DragCancelled();
             }
 
             protected override void OnPaint(PaintEventArgs e) {
@@ -295,6 +305,13 @@ namespace LowTube {
                     volume = next;
                     if (VolumeChanged != null) VolumeChanged(volume);
                 }
+                Invalidate();
+            }
+
+            protected override void OnMouseCaptureChanged(EventArgs e) {
+                base.OnMouseCaptureChanged(e);
+                if (!dragging || Capture) return;
+                dragging = false;
                 Invalidate();
             }
 
@@ -425,6 +442,7 @@ namespace LowTube {
                 double target = SeekPositionFromRatio(r, currentDuration);
                 if (!isLive && currentDuration > 0 && SeekAbsoluteRequested != null) SeekAbsoluteRequested(target);
             };
+            seekBar.DragCancelled += delegate { currentTimeLabel.Text = Ui.Time(currentPos); };
             volumeSlider.VolumeChanged += delegate(int vol) {
                 if (VolumeChanged != null) VolumeChanged(vol);
             };
