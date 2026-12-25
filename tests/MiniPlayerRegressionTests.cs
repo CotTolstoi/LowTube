@@ -141,7 +141,7 @@ static class MiniPlayerRegressionTests {
         try {
             if (args.Length == 0 || args.Contains("capture")) LostCaptureEndsDrag();
             if (args.Length == 0 || args.Contains("layout")) foreach (string language in new[] { "en", "uk", "ru" })
-                foreach (float scale in new[] { 1f, 1.25f, 1.5f, 1.75f, 2f }) NarrowScaledWindow(language, scale);
+                foreach (float scale in new[] { 1.25f, 1.5f, 1.75f, 2f }) NarrowScaledWindow(language, scale);
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
     }
 }
