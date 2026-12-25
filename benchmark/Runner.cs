@@ -18,6 +18,34 @@ namespace LowTube {
    return (PrefixArgs ?? new string[0]).Concat(args ?? Enumerable.Empty<string>());
   }
  }
+ // Turns sampler messages into a result. Time comes from the sender's clock because messages queue in the pipe
+ // while performance counters are enumerated or the PC is busy; read times would shrink the measured wall time.
+ public sealed class BenchSampler {
+  // Samples are sent once a second, so one that arrives sooner after its predecessor was waiting in the queue.
+  const double FreshGap=0.5;
+  readonly BenchResult result;readonly double warmup;
+  double lastRead,ready=-1,measure=-1,firstPos,firstDrop,firstDecoderDrop,cpuTotal;bool readyCorrected;int cpuSamples;
+  public BenchSampler(BenchResult result,double warmupSeconds,double start){this.result=result;warmup=Math.Max(0,warmupSeconds);lastRead=start;}
+  // Returns true for a measured sample. resources stays null for a queued one: its CPU interval would be a few milliseconds.
+  public bool Add(Dictionary<string,object> data,double now,Func<Dictionary<string,object>> readResources,out Dictionary<string,object> resources){
+   resources=null;bool fresh=now-lastRead>=FreshGap;lastRead=now;
+   if(!Object.Equals(BenchPlan.Get(data,"ready"),true))return false;
+   double time=BenchPlan.Get(data,"sample-time")==null?now:Rules.Number(data,"sample-time");
+   if(ready<0){ready=time;result.ReadySeconds=now;}
+   if(fresh){resources=readResources();if(!readyCorrected){readyCorrected=true;result.ReadySeconds=now-(time-ready);}}
+   if(measure<0){
+    // Playback that ran while the harness itself was busy is not measured; start with the first sample read on time.
+    if(!fresh || time-ready<warmup)return false;
+    measure=time;firstPos=Rules.Number(data,"time-pos");firstDrop=Rules.Number(data,"frame-drop-count");firstDecoderDrop=Rules.Number(data,"decoder-frame-drop-count");
+   }else if(resources!=null){
+    double cpu=Rules.Number(resources,"mpv_cpu_percent_machine");cpuTotal+=cpu;result.Cpu=cpuTotal/++cpuSamples;result.PeakCpu=Math.Max(result.PeakCpu,cpu);
+   }
+   result.Fps=Rules.Number(data,"container-fps");result.Samples++;result.Actual=Json.Str(data,"hwdec-current","unknown");
+   if(resources!=null)result.Ram=Math.Max(result.Ram,Rules.Number(resources,"mpv_working_set_MiB"));
+   result.Drops=Math.Max(0,Rules.Number(data,"frame-drop-count")-firstDrop);result.DecoderDrops=Math.Max(0,Rules.Number(data,"decoder-frame-drop-count")-firstDecoderDrop);result.AvSync=Math.Max(result.AvSync,Math.Abs(Rules.Number(data,"avsync")));result.Advance=Rules.Number(data,"time-pos")-firstPos;result.Elapsed=time-measure;
+   return true;
+  }
+ }
  public static class BenchRunner {
   public static YtDlpCommand ResolveYtDlp() {
    return ResolveYtDlp(Paths.Root);
@@ -102,7 +130,7 @@ namespace LowTube {
       if(!client.IsConnected)throw new TimeoutException("IPC startup timeout");
       using(var reader=new StreamReader(client,Encoding.UTF8,false,8192,true))
       using(var metrics=new BenchMetrics(p)){
-       log("COUNTERS "+metrics.Availability);Task<string> pending=null;double ready=-1,measure=-1,firstPos=0,firstDrop=0,firstDecoderDrop=0;
+       log("COUNTERS "+metrics.Availability);Task<string> pending=null;var sampler=new BenchSampler(result,effectiveWarmup,watch.Elapsed.TotalSeconds);
        while(watch.Elapsed.TotalSeconds<seconds+effectiveWarmup+35){
         ct.ThrowIfCancellationRequested();if(p.HasExited){result.Status="PROCESS_EXIT";break;}
         if(pending==null)pending=reader.ReadLineAsync();
@@ -112,14 +140,7 @@ namespace LowTube {
         if(items==null || items.Length!=2 || !Object.Equals(items[0],"lowtube-benchmark-sample"))continue;
         var data=Json.Object(Convert.ToString(items[1]));
         if(Object.Equals(BenchPlan.Get(data,"ended"),true)){result.Status="EARLY_END";break;}
-        if(!Object.Equals(BenchPlan.Get(data,"ready"),true))continue;
-        if(ready<0){ready=watch.Elapsed.TotalSeconds;result.ReadySeconds=ready;}
-        var resources=metrics.Read(p);
-        if(watch.Elapsed.TotalSeconds-ready<effectiveWarmup)continue;
-        if(measure<0){measure=watch.Elapsed.TotalSeconds;firstPos=Rules.Number(data,"time-pos");firstDrop=Rules.Number(data,"frame-drop-count");firstDecoderDrop=Rules.Number(data,"decoder-frame-drop-count");}
-        result.Fps=Rules.Number(data,"container-fps");result.Samples++;result.Actual=Json.Str(data,"hwdec-current","unknown");
-        double cpu=Rules.Number(resources,"mpv_cpu_percent_machine");result.Cpu+=cpu;result.PeakCpu=Math.Max(result.PeakCpu,cpu);result.Ram=Math.Max(result.Ram,Rules.Number(resources,"mpv_working_set_MiB"));
-        result.Drops=Math.Max(0,Rules.Number(data,"frame-drop-count")-firstDrop);result.DecoderDrops=Math.Max(0,Rules.Number(data,"decoder-frame-drop-count")-firstDecoderDrop);result.AvSync=Math.Max(result.AvSync,Math.Abs(Rules.Number(data,"avsync")));result.Advance=Rules.Number(data,"time-pos")-firstPos;result.Elapsed=watch.Elapsed.TotalSeconds-measure;
+        Dictionary<string,object> resources;if(!sampler.Add(data,watch.Elapsed.TotalSeconds,()=>metrics.Read(p),out resources))continue;
         log("SAMPLE "+watch.Elapsed.TotalSeconds.ToString("F3",CultureInfo.InvariantCulture)+" "+Json.Serializer().Serialize(new{player=data,resources=resources}));
         if(BenchPlan.Status(test.Options.Decoder,result.Actual).StartsWith("FALLBACK")){result.Status="FALLBACK";break;}
         if(result.Elapsed>=seconds){result.Classify();break;}
@@ -135,7 +156,7 @@ namespace LowTube {
     finally{
      try{if(!p.HasExited){p.Kill();p.WaitForExit(2000);}}catch(Exception){}
      lock(errors){if(errors.Length>0)log("MPV STDERR "+Rules.Redact(errors.ToString()));}
-     if(result.Samples>0)result.Cpu/=result.Samples;log("RESULT "+result+"\n");
+     log("RESULT "+result+"\n");
     }
    }return result;
   }

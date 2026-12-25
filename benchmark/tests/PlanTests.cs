@@ -35,6 +35,28 @@ public static class BenchPlanTests {
   }
  }
 
+ // Feeds one sample per second taken from sender time 1000, read at the given times. The clip plays at the given speed.
+ static BenchResult Sampled(int warmup, double speed, bool sendTime, double[] readTimes, List<double> measuredReads) {
+  var result = new BenchResult { Name = "sampled" };
+  var sampler = new BenchSampler(result, warmup, 5);
+  double lastCpuRead = 5;
+  for (int i = 0; i < readTimes.Length; i++) {
+   double now = readTimes[i];
+   var data = new Dictionary<string, object> { { "ready", true }, { "time-pos", (i + 1) * speed }, { "container-fps", 30 }, { "hwdec-current", "no" }, { "avsync", 0 }, { "frame-drop-count", i < 5 ? 40 : 41 }, { "decoder-frame-drop-count", 0 } };
+   if (sendTime) data["sample-time"] = 1000.0 + i;
+   Dictionary<string, object> resources;
+   bool measured = sampler.Add(data, now, delegate {
+    // A read over a few milliseconds reports a meaningless spike, as the real counters do.
+    double cpu = now - lastCpuRead < 0.5 ? 100 : 4;
+    lastCpuRead = now;
+    return new Dictionary<string, object> { { "mpv_cpu_percent_machine", cpu }, { "mpv_working_set_MiB", 50 } };
+   }, out resources);
+   if (measured) measuredReads.Add(now);
+   if (measured && result.Elapsed >= 10) { result.Classify(); break; }
+  }
+  return result;
+ }
+
  [STAThread]
  public static void Main() {
   var original = new Settings { D3D11Flip = true, Equalizer = new EqualizerSettings { Enabled = true } };
@@ -95,11 +117,33 @@ public static class BenchPlanTests {
   rating.Advance = 10; rating.Fps = 0; rating.Classify();
   Check(!rating.Valid, "missing FPS cannot be verified smooth");
 
+  // Counter enumeration blocked the reader for five seconds: samples 1-5 are waiting and are read in one burst.
+  var burst = new[] { 5.01, 5.02, 5.03, 5.04, 5.05 }.Concat(Enumerable.Range(6, 20).Select(x => x + 0.0)).ToArray();
+  foreach (int warmup in new[] { 0, 3 }) {
+   var reads = new List<double>();
+   var late = Sampled(warmup, 1, true, burst, reads);
+   Check(late.Status == "OK" && late.Elapsed == 10 && late.Advance == late.Elapsed, "queued samples do not shrink measured time, warm-up " + warmup + ": " + late);
+   Check(reads[0] == 6 && late.Cpu == 4 && late.PeakCpu == 4, "measurement and CPU load start after the queue is drained, warm-up " + warmup);
+   Check(Math.Abs(late.ReadySeconds - 1) < 0.001, "ready time is when the player was ready, not when its message was read, warm-up " + warmup);
+  }
+  var slow = Sampled(0, 0.8, true, burst, new List<double>());
+  Check(slow.Status == "SLOW_OR_STALLED", "really slow playback is still reported after a queued start");
+  var stall = Enumerable.Range(6, 4).Select(x => x + 0.0).Concat(new[] { 13.0, 13.01, 13.02, 13.03 }).Concat(Enumerable.Range(14, 12).Select(x => x + 0.0)).ToArray();
+  var stalled = Sampled(0, 1, true, stall, new List<double>());
+  Check(stalled.Status == "OK" && stalled.Elapsed == 10 && stalled.PeakCpu == 4, "a reader pause during measurement changes neither speed nor CPU load");
+  var warm = Sampled(3, 1, true, Enumerable.Range(6, 20).Select(x => x + 0.0).ToArray(), new List<double>());
+  Check(warm.Status == "OK" && warm.Samples == 11 && warm.ReadySeconds == 6, "samples read on time are measured after the warm-up");
+  var untimed = Sampled(0, 1, false, burst, new List<double>());
+  Check(untimed.Status == "OK" && untimed.Elapsed == 10, "an older sample.lua without sender time falls back to read time");
+
   var saved = new BenchCheckpoint { Url = "8AApd803TUE", Seconds = 10, Baseline = BenchCheckpoint.Clean(new Settings { CookiesFile = "PRIVATE", Auth = "saved", AuthMedia = true }) };
   saved.Pending = "case";
   saved.Put("done", rating);
   var restored = Json.Serializer().Deserialize<BenchCheckpoint>(Json.Serializer().Serialize(saved));
   Check(restored.Pending == "case" && restored.Find("done") != null && restored.Baseline.CookiesFile == "" && !restored.Baseline.AuthMedia, "checkpoint restores results and pending case without credentials");
+
+  Check(new BenchCheckpoint { Url = "id", Seconds = 10, RuntimeKey = "r", OptionsFingerprint = "f" }.Matches("id", 10, "r", "f"), "matching checkpoint is resumed");
+  Check(!new BenchCheckpoint { Version = 12, Url = "id", Seconds = 10, RuntimeKey = "r", OptionsFingerprint = "f" }.Matches("id", 10, "r", "f"), "results measured by the old read-time method are not reused");
 
   string legacy = Environment.GetEnvironmentVariable("LOWTUBE_TEST_REPORT");
   if (!String.IsNullOrEmpty(legacy)) {

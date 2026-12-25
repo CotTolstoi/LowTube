@@ -9,7 +9,8 @@ mp.register_event('file-loaded',function() active=true end)
 mp.register_event('playback-restart',function() ready=true;restarts=restarts+1 end)
 mp.register_event('end-file',function() ended=true end)
 mp.add_periodic_timer(1,function()
- local data={loaded=active,ready=ready,ended=ended,restarts=restarts}
+ -- Sender clock with an arbitrary origin: the reader may drain queued samples late and must only use differences.
+ local data={loaded=active,ready=ready,ended=ended,restarts=restarts,['sample-time']=mp.get_time()}
  for _,key in ipairs(keys) do
   local value=mp.get_property_native(key)
   if type(value)=='number' or type(value)=='string' or type(value)=='boolean' then data[key]=value end

@@ -145,7 +145,7 @@ namespace LowTube {
     string checkpointPath = Path.Combine(directory, BenchCheckpoint.ProgressFileName(id, options));
     string runtimeKey = BenchCheckpoint.Runtime();
     var state = options.Resume ? Json.Load<BenchCheckpoint>(checkpointPath, null) : null;
-    if (state == null || state.Version != 12 || state.Seconds != options.Seconds || state.Url != id || state.RuntimeKey != runtimeKey || state.OptionsFingerprint != fingerprint) {
+    if (state == null || !state.Matches(id, options.Seconds, runtimeKey, fingerprint)) {
      state = new BenchCheckpoint {
       Url = id,
       Seconds = options.Seconds,
