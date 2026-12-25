@@ -54,7 +54,7 @@ namespace LowTube {
         internal Func<DateTime> Clock;
         DateTime UtcNow(){return Clock!=null?Clock():DateTime.UtcNow;}
         sealed class ListState {
-            public string Api,Continuation="";public bool Ended,Incomplete;
+            public string Api,Continuation="";public bool Ended,Incomplete,Playlist;
             public long Offset;
             public DateTime Created=DateTime.UtcNow;
             public readonly List<Video> Items=new List<Video>();
@@ -309,7 +309,7 @@ namespace LowTube {
                     if(search.Length>0){state.Api="search";body=new Dictionary<string,object>{{"query",search}};if(parameters.Length>0)body["params"]=parameters;}
                     else{
                         string playlist=QueueRules.PlaylistUrl(target);state.Api="browse";
-                        if(playlist.Length>0)body=new Dictionary<string,object>{{"browseId","VL"+Query(new Uri(playlist),"list")}};
+                        if(playlist.Length>0){state.Playlist=true;body=new Dictionary<string,object>{{"browseId","VL"+Query(new Uri(playlist),"list")}};}
                         else{
                             Dictionary<string,object> endpoint;
                             if(!browseEndpoints.TryGetValue(target,out endpoint)){
@@ -347,7 +347,7 @@ namespace LowTube {
             }
         }
         static void Append(ListState state,Dictionary<string,object> root,string visibleKind,long first){
-            var page=InnerTubeJson.Parse(root);
+            var page=InnerTubeJson.Parse(root,state.Playlist);
             if(!page.Recognized)throw InnerTubeException.InvalidResponse();
             if(page.Items.Count>MaxItems)throw new InvalidOperationException(L.T("InnerTube list limit reached. Refine the search or open a smaller list."));
             if(page.Continuation.Length>0 && !state.Seen.Add(page.Continuation))throw new InvalidOperationException(L.T("InnerTube repeated a page token. Reopen this list to retry."));

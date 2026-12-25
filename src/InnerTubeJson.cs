@@ -12,6 +12,7 @@ namespace LowTube {
         public readonly List<LocalChannel> Channels=new List<LocalChannel>();
         public string Continuation="";
         public bool Recognized;
+        internal bool Playlist,Complete; // Complete: the playlist's own rows and token were found
     }
     public static class InnerTubeJson {
         static readonly HashSet<string> containers=new HashSet<string>{"richGridRenderer","sectionListRenderer","itemSectionRenderer","gridRenderer","playlistVideoListRenderer","playlistPanelRenderer","richGridContinuation","sectionListContinuation","itemSectionContinuation","gridContinuation","playlistVideoListContinuation","messageRenderer","backgroundPromoRenderer"};
@@ -43,8 +44,9 @@ namespace LowTube {
             }
             return new Dictionary<string,object>();
         }
-        public static InnerTubePage Parse(Dictionary<string,object> root){
-            var page=new InnerTubePage();
+        public static InnerTubePage Parse(Dictionary<string,object> root){return Parse(root,false);}
+        internal static InnerTubePage Parse(Dictionary<string,object> root,bool playlist){
+            var page=new InnerTubePage{Playlist=playlist};
             var contents=Map(At(root,"contents"));bool selected=false;
             foreach(string layout in new[]{"twoColumnBrowseResultsRenderer","singleColumnBrowseResultsRenderer"}){
                 foreach(var tab in Json.Items(Map(At(contents,layout)),"tabs")){
@@ -67,12 +69,24 @@ namespace LowTube {
             return page;
         }
         static void Scan(object value,InnerTubePage page,int depth){
-            if(depth>100)return;
+            if(depth>100 || page.Complete)return;
             var array=value as object[];if(array!=null){foreach(var item in array)Scan(item,page,depth+1);return;}
             var map=value as Dictionary<string,object>;if(map==null)return;
             foreach(var pair in map){
+                if(page.Complete)return;
                 string key=pair.Key;var r=pair.Value as Dictionary<string,object>;
                 if(containers.Contains(key))page.Recognized=true;
+                // Sections around a playlist hold suggestions with a token of their own.
+                if(key=="playlistVideoListRenderer" || key=="playlistVideoListContinuation"){
+                    page.Items.Clear();page.Channels.Clear();page.Continuation="";
+                    Scan(r,page,depth+1);page.Complete=true;return;
+                }
+                if(page.Playlist && key=="itemSectionRenderer"){
+                    int before=page.Items.Count;string outer=page.Continuation;page.Continuation="";
+                    Scan(r,page,depth+1);if(page.Complete)return;
+                    if(page.Items.Count>before && page.Continuation.Length>0){page.Complete=true;return;}
+                    if(page.Continuation.Length==0)page.Continuation=outer;continue;
+                }
                 if(key=="continuationItemRenderer" || key=="continuationItemViewModel"){
                     page.Recognized=true;
                     string token=CommandToken(At(r,"continuationEndpoint"));

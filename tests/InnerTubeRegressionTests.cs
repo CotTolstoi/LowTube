@@ -51,9 +51,32 @@ public static class InnerTubeRegressionTests {
         Check(rejected,"an executor without any token is still rejected as a broken continuation");
     }
 
+    static async Task PlaylistOwnsItsToken(){
+        var asked=new List<string>();
+        var foreign=Section(Obj("videoRenderer",Obj("videoId",Id("r",0),"title",Obj("simpleText","Suggested"))));
+        var client=Client(asked,token=>token==""?Page(Tab(null,VideoList(Rows("p",0,100).Concat(new[]{Token("INNER")}).ToArray()),foreign,Token("OUTER"))):
+            token=="INNER"?Next(Rows("p",100,50)):Next(foreign));
+        var batch=await Playlist(client,200);
+        Check(String.Join(",",asked)=="VLPLfixture,INNER","a section after the playlist cannot replace the playlist's own token");
+        Check(batch.Items.Count==150 && batch.Items.All(x=>x.Id[0]=='p') && !batch.HasMore,"playlist lists exactly its own entries");
+
+        asked.Clear();
+        client=Client(asked,token=>token==""?Page(Tab(null,VideoList(Rows("p",0,10)),Token("OUTER"))):"{\"responseContext\":{}}");
+        batch=await Playlist(client,50);
+        Check(batch.Items.Count==10 && !batch.HasMore && asked.Count==1,"short playlist opens without requesting the suggestions token");
+
+        Func<string,object> card=id=>Obj("lockupViewModel",Obj("contentType","LOCKUP_CONTENT_TYPE_VIDEO","contentId",id));
+        asked.Clear();
+        client=Client(asked,token=>token==""?Page(Tab(null,Section(card(Id("p",0)),Token("INNER")),Token("OUTER"))):Next(card(Id(token=="INNER"?"p":"r",1))));
+        batch=await Playlist(client,50);
+        Check(batch.Items.Count==2 && batch.Items[1].Id==Id("p",1) && asked[1]=="INNER","playlist of lockup cards prefers the token beside its rows");
+        var feed=InnerTubeJson.Parse(Json.Object(Page(Tab(null,Section(card(Id("p",0)),Token("INNER")),Section(card(Id("p",1))),Token("OUTER")))));
+        Check(feed.Items.Count==2 && feed.Continuation=="OUTER","ordinary feeds keep every section and the outer token");
+    }
+
     public static int Main(){
         L.Set("en");int failed=0;
-        foreach(var test in new Func<Task>[]{CommandExecutorTokens}){
+        foreach(var test in new Func<Task>[]{CommandExecutorTokens,PlaylistOwnsItsToken}){
             try{test().GetAwaiter().GetResult();}catch(Exception error){failed++;Console.WriteLine("FAIL: "+test.Method.Name+": "+error.Message);}
         }
         if(failed==0)Console.WriteLine("TOTAL: "+count+" InnerTube regression checks passed");
