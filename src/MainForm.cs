@@ -671,7 +671,7 @@ namespace LowTube {
                 if(result.Items.Count==0){status.Text=L.T("No results on this page.");Append(status.Text);}
             });
         }
-        Task Recommendations(int nextPage){return RecommendationView(false,nextPage);}
+        async Task Recommendations(int nextPage){try{await RecommendationView(false,nextPage);}catch(Exception e){Error(e);}}
         async Task SyncFeeds(CancellationToken ct){
             var data=ContentFeeds.Load();data.SessionStamp=SavedSession.Stamp;var backend=new Backend(settings);int failed=0;
             try{data.Channels=await backend.SessionChannels(ct,Append);}catch(OperationCanceledException){throw;}catch(Exception e){failed++;Append(L.T("YouTube channels could not be synchronized: {0}",e.Message));}

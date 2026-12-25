@@ -256,7 +256,7 @@ namespace LowTube {
             if(number<0)return;
             string key=RecommendationKey(youtube,number),kind=ContentKind;
             var saved=recommendationCache.Get(key);if(saved!=null)return;
-            var config=FeedSettings();string viewTarget=youtube?":ytrec":":guest-recommendations";string target=youtube?":ytrec":ContentFeeds.SearchTarget(LocalFeeds.DiscoveryTarget(config.DiscoveryTopic,config.DiscoveryLanguage).Substring("ytsearch100:".Length),kind);
+            var config=FeedSettings();string viewTarget=youtube?":ytrec":":guest-recommendations";string target=youtube?":ytrec":ContentFeeds.QueryTarget(LocalFeeds.DiscoveryTarget(config.DiscoveryTopic,config.DiscoveryLanguage).Substring("ytsearch100:".Length),kind);
             int viewVersion=feedViewVersion;
             QueueJob(new FeedJob{Key="rec:"+key,Priority=priority,Target=viewTarget,ViewKind=kind,ViewPage=pendingRecommendationPage==number?page:number,Label=L.T(youtube?"YouTube recommendations":"Recommendations"),Action=async ct=>{
                 bool finished=false;

@@ -69,8 +69,38 @@ public static class FeedViewRegressionTests {
             Check(jobs.Count==0 && (int)Field(budget,"starts")==0,"work of a replaced session does not use the background allowance");
         }
     }
+    // Offline catalogue: ten results per page. Requests are recorded.
+    static readonly List<string> requests=new List<string>();
+    static Func<int,CancellationToken,Task> beforePage=(number,ct)=>Task.FromResult(0);
+    static void Catalogue(){
+        Func<int,string> rows=page=>String.Join(",",Enumerable.Range(page*10,10).Select(i=>"{\"videoRenderer\":{\"videoId\":\"vid"+i.ToString("00000000")+"\",\"title\":{\"simpleText\":\"t\"}}}"))+
+            ",{\"continuationItemRenderer\":{\"continuationEndpoint\":{\"continuationCommand\":{\"token\":\""+(page+1)+"\"}}}}";
+        var client=new InnerTubeClient(new Settings(),false,"en",async (request,ct)=>{
+            if(request.Body==null)return "ytcfg.set({\"INNERTUBE_CLIENT_VERSION\":\"x\",\"LOGGED_IN\":false});";
+            requests.Add(request.Body);
+            var body=Json.Object(request.Body);string token=Json.Str(body,"continuation");
+            if(token.Length==0)return "{\"contents\":{\"twoColumnSearchResultsRenderer\":{\"primaryContents\":{\"sectionListRenderer\":{\"contents\":["+rows(0)+"]}}}}}";
+            await beforePage(Int32.Parse(token),ct);
+            return "{\"onResponseReceivedActions\":[{\"appendContinuationItemsAction\":{\"continuationItems\":["+rows(Int32.Parse(token))+"]}}]}";
+        });
+        requests.Clear();InnerTubeClient.ClearCache();var clients=(IDictionary)typeof(InnerTubeClient).GetField("clients",Any).GetValue(null);
+        clients["en|guest"]=clients["any|guest"]=client;
+    }
+    static async Task Idle(object form){for(int i=0;i<3;i++){await Task.Delay(20);while(Field(form,"feedActive")!=null)await Task.Delay(5);}}
+    static async Task Topics(){
+        foreach(string topic in new[]{"https://example.com/news","https:","https://www.youtube.com/watch?v=abcdefghijk","cats"})
+        using(var form=Form(new Settings{DiscoveryTopic=topic,PageSize=10})){
+            Catalogue();
+            var button=((Dictionary<Button,string>)Field(form,"navTargets")).First(x=>x.Value==":guest-recommendations").Key;
+            typeof(Button).GetMethod("OnClick",Any).Invoke(button,new object[]{EventArgs.Empty});await Idle(form);
+            Check(Shown(form).Count==10 && requests.Count>0 && requests[0].Contains(Json.Serializer().Serialize(topic).Trim('"')),"topic '"+topic+"' is searched as text");
+        }
+        Check(ContentFeeds.QueryTarget("https://a b","live")=="https://www.youtube.com/results?search_query=https%3A%2F%2Fa%20b&sp=EgJAAQ%3D%3D" && ContentFeeds.QueryTarget("cats","shorts")=="ytsearch100:cats","playlist and live topics stay a search on youtube.com");
+        Check(ContentFeeds.SearchTarget(" cats ","playlist")=="https://www.youtube.com/results?search_query=cats&sp=EgIQAw%3D%3D" && ContentFeeds.SearchTarget("https://youtu.be/abcdefghijk","all").StartsWith("https://youtu.be/",StringComparison.Ordinal),"links typed into the search box still open as links");
+    }
     static async Task Everything(){
         await SessionRefresh();
+        await Topics();
     }
     [STAThread] public static int Main(){
         data=Path.Combine(Path.GetTempPath(),"lowtube-views-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(data);

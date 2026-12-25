@@ -38,9 +38,12 @@ namespace LowTube {
             return "video";
         }
         public static string SearchTarget(string input,string kind){
-            string target=Rules.Search(input,100);if(!target.StartsWith("ytsearch",StringComparison.Ordinal))return target;
-            if(kind!="playlist" && kind!="live")return target;
-            return "https://www.youtube.com/results?search_query="+Uri.EscapeDataString(input.Trim())+"&sp="+Uri.EscapeDataString(kind=="playlist"?"EgIQAw==":"EgJAAQ==");
+            string target=Rules.Search(input,100);return target.StartsWith("ytsearch",StringComparison.Ordinal)?QueryTarget(input.Trim(),kind):target;
+        }
+        // The text is always searched for, even when it looks like a link.
+        public static string QueryTarget(string query,string kind){
+            if(kind!="playlist" && kind!="live")return "ytsearch100:"+query;
+            return "https://www.youtube.com/results?search_query="+Uri.EscapeDataString(query)+"&sp="+Uri.EscapeDataString(kind=="playlist"?"EgIQAw==":"EgJAAQ==");
         }
         public static bool IsPlaylist(string url){Uri uri;return Uri.TryCreate(url,UriKind.Absolute,out uri) && uri.AbsolutePath.TrimEnd('/').Equals("/playlist",StringComparison.OrdinalIgnoreCase);}
         public static IEnumerable<Video> Filter(IEnumerable<Video> rows,string kind,string channel){return rows.Where(x=>x!=null && (kind=="all" || x.Kind==kind) && (String.IsNullOrEmpty(channel) || x.ChannelId==channel));}
