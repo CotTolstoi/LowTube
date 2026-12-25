@@ -196,6 +196,8 @@ namespace LowTube {
             {"Press Apply to hear and save changes. Positive bands automatically reduce input gain to leave headroom.",new[]{"Натисни «Застосувати», щоб почути й зберегти зміни. Підсилення смуг автоматично компенсується зменшенням вхідного рівня.","Нажми «Применить», чтобы услышать и сохранить изменения. Усиление полос автоматически компенсируется снижением входного уровня."}},
             {"Equalizer saved and applied.",new[]{"Еквалайзер збережено й застосовано.","Эквалайзер сохранён и применён."}},
             {"All content",new[]{"Увесь контент","Весь контент"}},
+            // Same translations as "Videos": Relocalize takes the first match, and only "Video" is a caption.
+            {"Video",new[]{"Відео","Видео"}},
             {"Videos",new[]{"Відео","Видео"}},
             {"Shorts",new[]{"Shorts","Shorts"}},
             {"Live streams",new[]{"Прямі трансляції","Прямые трансляции"}},
@@ -390,7 +392,6 @@ namespace LowTube {
             {"Renderer:",new[]{"Вивід:","Вывод:"}},
             {"Available formats",new[]{"Доступні формати","Доступные форматы"}},
             {"Player diagnostics",new[]{"Діагностика плеєра","Диагностика плеера"}},
-            {"Video",new[]{"Відео","Видео"}},
             {"Channel",new[]{"Канал","Канал"}},
             {"Duration",new[]{"Тривалість","Длительность"}},
             {"Last played",new[]{"Запуск","Запуск"}},

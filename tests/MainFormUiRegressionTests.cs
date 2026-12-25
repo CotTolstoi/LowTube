@@ -68,6 +68,22 @@ static class MainFormUiRegressionTests {
         }
     }
 
+    static string Columns(MainForm form) {
+        return String.Join("|", Field<ListView>(form, "videos").Columns.Cast<ColumnHeader>().Select(c => c.Text));
+    }
+
+    static void ColumnHeadersKeepTheirKey() {
+        // "Video" and "Videos" share both translations.
+        Json.Save(Path.Combine(Paths.Data, "settings.json"), new Settings { Language = "en" });
+        using (var form = new MainForm()) {
+            foreach (string language in new[] { "uk", "ru" }) {
+                L.Set(language);
+                L.Set("en");
+                Check(Columns(form) == "Video|Channel|Duration|Date", "column headers return from " + language + " as " + Columns(form));
+            }
+        }
+    }
+
     [STAThread]
     static void Main(string[] args) {
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
@@ -77,7 +93,8 @@ static class MainFormUiRegressionTests {
         Directory.CreateDirectory(profile);
         try {
             var cases = new Dictionary<string, Action> {
-                { "progress", ProgressRepaintsOnlyItsBar }
+                { "progress", ProgressRepaintsOnlyItsBar },
+                { "columns", ColumnHeadersKeepTheirKey }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
