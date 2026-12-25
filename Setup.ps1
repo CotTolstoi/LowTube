@@ -184,7 +184,11 @@ function CommitToolsDirectory([string]$source,[string]$destination) {
         }
         throw $installError
     }
-    if ($moved) { Remove-Item -LiteralPath $backup -Recurse -Force }
+    if ($moved) {
+        # The new tools are already in place, so a locked old file must not report a failed installation.
+        try { Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction Stop }
+        catch { Write-Host "New components are installed, but the old copy could not be deleted: $($_.Exception.Message)`nClose any program still using it, then delete this folder: $backup" -ForegroundColor Yellow }
+    }
 }
 function FfmpegBin([string]$directory) {
     $ffmpeg = FindOne $directory 'ffmpeg.exe'
