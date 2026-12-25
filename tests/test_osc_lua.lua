@@ -690,6 +690,19 @@ do
     check(h.string_commands[#h.string_commands] == 'script-message lowtube-settings',
           'right-clicking OSC button sends lowtube-settings')
 
+    -- chapter_next must go through the host script, which knows about the last chapter
+    local h_chapters = install_harness({ w = 1280, h = 720, duration = 120, playback_time = 25, chapters = 2 })
+    h_chapters.move_mouse(500, 300)
+    local chapter_command
+    for x = 60, 400, 4 do
+        h_chapters.input_click(x, 702)
+        local last = h_chapters.string_commands[#h_chapters.string_commands] or ''
+        if last:find('chapter', 1, true) and not last:find('-1', 1, true) then chapter_command = last end
+    end
+    check(chapter_command == 'script-message lowtube-next-chapter', 'clicking chapter_next never sends a raw chapter step')
+
+    h = install_harness({ border = false, title_bar = false, duration = 120, playback_time = 25 })
+    h.move_mouse(500, 300)
     -- playlist_next (x = 12 + 26 + 6 + 20 + 4 = 68..90, row_y=702)
     h.input_click(78, 702)
     check(h.string_commands[#h.string_commands] == 'script-message lowtube-next-request',

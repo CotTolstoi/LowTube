@@ -34,6 +34,19 @@ end
 mp.add_forced_key_binding('F4', 'lowtube-settings-key', settings)
 mp.add_forced_key_binding('MBTN_RIGHT', 'lowtube-settings-mouse', settings)
 mp.add_forced_key_binding('N', 'lowtube-next-video', function() mp.commandv('script-message', 'lowtube-next-request') end)
+-- In the last chapter mpv's own 'add chapter 1' stops the file, which the host cannot tell from a
+-- replacement load. Ask the host for the next video instead, like N, and keep playing until it opens.
+local function next_chapter(osd)
+ local current = mp.get_property_number('chapter')
+ if current and current + 1 >= mp.get_property_number('chapters', 0) then
+  mp.commandv('script-message', 'lowtube-next-request')
+ else
+  mp.commandv(osd, 'add', 'chapter', '1')
+ end
+end
+mp.add_key_binding('PGUP', 'lowtube-next-chapter', function() next_chapter('osd-auto') end)
+mp.add_key_binding('@', 'lowtube-next-chapter-alt', function() next_chapter('osd-auto') end)
+mp.register_script_message('lowtube-next-chapter', function() next_chapter('osd-msg') end)
 -- mpv handles both streams and audio-clock synchronization. Hold user pause
 -- during a seek so already buffered audio cannot run ahead of a blocked frame.
 mp.register_event('seek', function()

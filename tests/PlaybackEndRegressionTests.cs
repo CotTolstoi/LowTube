@@ -151,6 +151,19 @@ public static class PlaybackEndRegressionTests {
                 Check(end.Duration > 119 && end.Position > 69 && end.Position < 72 && Early(end), "a stream that breaks off is still recovered from where it stopped");
                 end = await PlayToEnd(player, broken, 40, () => player.Command("seek", 90, "absolute"));
                 Check(Early(end), "a seek beyond the break still counts as an early EOF");
+
+                int next = 0, stopped = 0; bool finished = false;
+                player.NextRequested += () => next++; player.Stopped += () => stopped++; player.PlaybackEnded += (session, prepared) => finished = true;
+                var chapters = new List<ChapterEntry> { new ChapterEntry { Start = 0, End = 60, Title = "One" }, new ChapterEntry { Start = 60, End = 120, Title = "Two" } };
+                await Within(player.Start(new Settings(), new Media { VideoUrl = full, Chapters = chapters }, false, delegate { }, 20, true));
+                string owner = player.Session;
+                await player.Command("keypress", "PGUP"); await Task.Delay(300);
+                Check(Convert.ToInt32(await player.Command("get_property", "chapter")) == 1 && next == 0, "next chapter still moves to the following chapter");
+                await player.Command("keypress", "PGUP"); await Task.Delay(300);
+                await player.Command("script-message", "lowtube-next-chapter"); await Task.Delay(300);
+                Check(player.Running && player.Session == owner && !finished && stopped == 0 && Object.Equals(await player.Command("get_property", "idle-active"), false),
+                    "next chapter in the last chapter keeps the video playing");
+                Check(next == 2, "next chapter in the last chapter asks the queue for the next video");
                 listener.Stop(); player.Dispose(); job.Kill(); await stdout; await stderr;
             }
         }
@@ -160,6 +173,7 @@ public static class PlaybackEndRegressionTests {
         string dir = Path.Combine(Path.GetTempPath(), "lowtube-end-fixture-" + Guid.NewGuid().ToString("N"));
         typeof(Paths).GetField("Data").SetValue(null, dir);
         Directory.CreateDirectory(dir);
+        Environment.SetEnvironmentVariable("TEMP", dir); Environment.SetEnvironmentVariable("TMP", dir);
         try {
             if (Paths.FindTool("mpv") == null) { Console.WriteLine("INFO: bundled mpv not found; playback end checks not run"); return 0; }
             var context = new TestContext();

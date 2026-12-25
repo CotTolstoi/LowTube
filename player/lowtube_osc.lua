@@ -104,7 +104,7 @@ local user_opts = {
     chapter_prev_mbtn_mid_command = "show-text ${chapter-list} 3000",
     chapter_prev_mbtn_right_command = "script-message lowtube-settings",
 
-    chapter_next_mbtn_left_command = "osd-msg add chapter 1",
+    chapter_next_mbtn_left_command = "script-message lowtube-next-chapter",
     chapter_next_mbtn_mid_command = "show-text ${chapter-list} 3000",
     chapter_next_mbtn_right_command = "script-message lowtube-settings",
 

@@ -184,6 +184,21 @@ local function run_all()
     messages['lowtube-menu-toggle'](); bindings['ESC'](); check(overlay_text == nil and not timers[#timers].active, 'closing menu removes overlay and stops redraw timer')
     bindings['N'](); check(commands[#commands][2] == 'lowtube-next-request', 'N requests the next queued video through the host')
 
+    -- Next chapter never stops the file from the last chapter
+    fixture()
+    props['chapters'] = 3; props['chapter'] = 1
+    for _, key in ipairs({ 'PGUP', '@' }) do
+        bindings[key]()
+        check(table.concat(commands[#commands], ' ') == 'osd-auto add chapter 1', key .. ' moves to the next chapter')
+    end
+    messages['lowtube-next-chapter']()
+    check(table.concat(commands[#commands], ' ') == 'osd-msg add chapter 1', 'OSC next chapter moves to the next chapter')
+    props['chapter'] = 2
+    for _, press in ipairs({ bindings['PGUP'], bindings['@'], messages['lowtube-next-chapter'] }) do
+        cnt = #commands; press()
+        check(#commands == cnt + 1 and commands[#commands][2] == 'lowtube-next-request', 'next chapter in the last chapter requests the next video')
+    end
+
     -- Resume telemetry & external audio hook checks
     fixture()
     props['time-pos'] = 123; props['duration'] = 600; props['path'] = 'PRIVATE_STREAM_URL'; props['audio-files'] = { 'audio-previous' }
