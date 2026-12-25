@@ -269,9 +269,25 @@ namespace LowTube {
             if(v.ChannelId.Length==0){string chId=StringAt(avatarTap,"browseId");if(LocalFeeds.ValidChannelId(chId))v.ChannelId=chId;}
             if(v.ChannelUrl.Length==0)v.ChannelUrl=NormalizeChannelUrl(StringAt(avatarTap,"canonicalBaseUrl"));
             v.ChannelAvatarUrl=FirstAvatarUrl(At(avatarVm,"avatar","avatarViewModel","image","sources"),At(md,"image","avatarViewModel","image","sources"));
+            if(!playlist && v.ChannelId.Length==0 && v.ChannelUrl.Length==0)FirstCollaborator(At(md,"image","avatarStackViewModel"),v);
             FindBadges(At(r,"contentImage"),v,0);
             if(!playlist && v.Date.IndexOf("streamed",StringComparison.OrdinalIgnoreCase)>=0){v.LiveStatus="was_live";v.Kind="live";}
             return v;
+        }
+        // A video credited to several channels has no channel link in its byline, only in the dialog behind the avatars.
+        static void FirstCollaborator(object stack,Video v){
+            object list=At(stack,"rendererContext","commandContext","onTap","innertubeCommand","showDialogCommand","panelLoadingStrategy","inlineContent","dialogViewModel","customContent","listViewModel");
+            foreach(var item in Json.Items(Map(list),"listItems")){
+                var title=Map(At(item,"listItemViewModel","title"));
+                foreach(var run in Json.Items(title,"commandRuns")){
+                    var be=At(run,"onTap","innertubeCommand","browseEndpoint");string id=StringAt(be,"browseId"),url=NormalizeChannelUrl(StringAt(be,"canonicalBaseUrl"));
+                    if(!LocalFeeds.ValidChannelId(id) && url.Length==0)continue;
+                    if(LocalFeeds.ValidChannelId(id))v.ChannelId=id;
+                    v.ChannelUrl=url;v.Channel=Text(title);
+                    if(v.ChannelAvatarUrl.Length==0)v.ChannelAvatarUrl=FirstAvatarUrl(Json.Items(Map(stack),"avatars").Select(x=>At(x,"avatarViewModel","image","sources")).FirstOrDefault());
+                    return;
+                }
+            }
         }
         static void FindBadges(object value,Video video,int depth){
             if(depth>25)return;var array=value as object[];if(array!=null){foreach(var item in array)FindBadges(item,video,depth+1);return;}

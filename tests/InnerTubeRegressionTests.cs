@@ -143,9 +143,28 @@ public static class InnerTubeRegressionTests {
         Check(batch.Items.Count==1 && asked.Single()=="VLRDCLAK5uy_fixture","curated music playlists still open");
     }
 
+    static object Part(string text){return Obj("text",Obj("content",text));}
+    static object Collaborator(string name,string id,string handle){
+        return Obj("listItemViewModel",Obj("title",Obj("content",name,"commandRuns",new object[]{Obj("onTap",Obj("innertubeCommand",Obj("browseEndpoint",Obj("browseId",id,"canonicalBaseUrl",handle))))})));
+    }
+    static object Collaboration(string type,string id){
+        var dialog=Obj("dialogViewModel",Obj("customContent",Obj("listViewModel",Obj("listItems",new object[]{Collaborator("Alice",ChannelId,"/@alice"),Collaborator("Bob","UCzyxwvutsrqponmlkjihgfe","/@bob")}))));
+        var stack=Obj("avatars",new object[]{Obj("avatarViewModel",Obj("image",Obj("sources",new object[]{Obj("url","https://yt3.ggpht.com/alice","width",68,"height",68)})))},
+            "rendererContext",Obj("commandContext",Obj("onTap",Obj("innertubeCommand",Obj("showDialogCommand",Obj("panelLoadingStrategy",Obj("inlineContent",dialog)))))));
+        return Obj("lockupViewModel",Obj("contentType",type,"contentId",id,"metadata",Obj("lockupMetadataViewModel",Obj("title",Obj("content","Together"),"image",Obj("avatarStackViewModel",stack),
+            "metadata",Obj("contentMetadataViewModel",Obj("metadataRows",new object[]{Obj("metadataParts",new object[]{Part("Alice and Bob")}),Obj("metadataParts",new object[]{Part("1K views"),Part("2 days ago")})}))))));
+    }
+    static async Task CollaborationCards(){
+        var client=Client(new List<string>(),token=>Page(Tab(null,Section(Collaboration("LOCKUP_CONTENT_TYPE_VIDEO",Id("c",1)),Collaboration("LOCKUP_CONTENT_TYPE_PLAYLIST","PLtogether")))));
+        var rows=await client.Browse("https://www.youtube.com/@fixture",0,25,false,CancellationToken.None,null);
+        Check(rows[0].Channel=="Alice" && rows[0].ChannelId==ChannelId && rows[0].ChannelUrl=="https://www.youtube.com/@alice","video by several channels links to its first channel");
+        Check(rows[0].Date=="2 days ago" && rows[0].ChannelAvatarUrl=="https://yt3.ggpht.com/alice","collaboration card keeps its upload age and channel picture");
+        Check(rows[1].Kind=="playlist" && rows[1].ChannelId=="","playlist cards are not attributed to a collaborator");
+    }
+
     public static int Main(){
         L.Set("en");int failed=0;
-        foreach(var test in new Func<Task>[]{CommandExecutorTokens,PlaylistOwnsItsToken,MissingChannelTab,OldChannelCache,MixLinks}){
+        foreach(var test in new Func<Task>[]{CommandExecutorTokens,PlaylistOwnsItsToken,MissingChannelTab,OldChannelCache,MixLinks,CollaborationCards}){
             try{test().GetAwaiter().GetResult();}catch(Exception error){failed++;Console.WriteLine("FAIL: "+test.Method.Name+": "+error.Message);}
         }
         if(failed==0)Console.WriteLine("TOTAL: "+count+" InnerTube regression checks passed");
