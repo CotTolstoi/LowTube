@@ -108,11 +108,11 @@ local user_opts = {
     chapter_next_mbtn_mid_command = "show-text ${chapter-list} 3000",
     chapter_next_mbtn_right_command = "script-message lowtube-settings",
 
-    audio_track_mbtn_left_command = "cycle audio",
-    audio_track_mbtn_mid_command = "cycle audio down",
+    audio_track_mbtn_left_command = "",
+    audio_track_mbtn_mid_command = "",
     audio_track_mbtn_right_command = "script-message lowtube-settings",
-    audio_track_wheel_down_command = "cycle audio",
-    audio_track_wheel_up_command = "cycle audio down",
+    audio_track_wheel_down_command = "",
+    audio_track_wheel_up_command = "",
 
     sub_track_mbtn_left_command = "cycle sub",
     sub_track_mbtn_mid_command = "cycle sub down",

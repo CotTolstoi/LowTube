@@ -699,6 +699,11 @@ do
     check(h.string_commands[#h.string_commands] == 'script-message lowtube-settings',
           'right-clicking OSC button sends lowtube-settings')
 
+    -- The old audio-track selector's wheel and middle-click actions would switch the only audio track off
+    local before_gear, before_host = #h.string_commands, #h.commands
+    for _, button in ipairs({ 'wheel_down', 'wheel_up', 'mbtn_mid', 'shift+mbtn_left' }) do h.input_press(1222, 702, button) end
+    check(#h.string_commands == before_gear and #h.commands == before_host, 'wheel and middle click on the settings gear never change the audio track')
+
     -- chapter_next must go through the host script, which knows about the last chapter
     local h_chapters = install_harness({ w = 1280, h = 720, duration = 120, playback_time = 25, chapters = 2 })
     h_chapters.move_mouse(500, 300)
