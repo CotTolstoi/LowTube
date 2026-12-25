@@ -126,9 +126,26 @@ public static class InnerTubeRegressionTests {
         return Task.FromResult(0);
     }
 
+    static async Task MixLinks(){
+        string id="CdEpmU9pRaE",link="https://www.youtube.com/watch?v="+id;var asked=new List<string>();
+        Func<string,string> watch=path=>path.StartsWith("/watch?",StringComparison.Ordinal)?"ytInitialPlayerResponse = "+Encode(Obj("videoDetails",Obj("videoId",id,"title","Linked","lengthSeconds","90")))+";":Page(Tab(null,VideoList(Row(id))));
+        var client=Client(asked,watch);
+        var batch=await client.BrowsePage(link+"&list=RD"+id+"&start_radio=1",0,25,false,CancellationToken.None,null);
+        Check(batch.Items.Count==1 && batch.Items[0].Id==id && !batch.HasMore && asked.Count==1 && asked[0].StartsWith("/watch?v="+id,StringComparison.Ordinal),"video link copied from a Mix opens the linked video");
+        batch=await client.BrowseVisiblePage("https://youtu.be/"+id+"?list=RDMM",0,25,false,"all",CancellationToken.None,null);
+        Check(batch.Items.Count==1 && !asked.Any(x=>x.StartsWith("VL",StringComparison.Ordinal)),"filtered lists treat Mix links the same way");
+        Check(QueueRules.PlaylistUrl(link+"&list=RD"+id)=="","playing a video from a Mix link queues no unopenable playlist");
+        Check(QueueRules.PlaylistUrl(link+"&list=RDCLAK5uy_fixture")=="https://www.youtube.com/playlist?list=RDCLAK5uy_fixture","curated music playlists keep their continuation");
+        asked.Clear();string error="";
+        try{await client.Playlist("https://www.youtube.com/playlist?list=RD"+id,0,25,false,CancellationToken.None,null);}catch(InvalidOperationException e){error=e.Message;}
+        Check(error.Contains("Mix") && asked.Count==0,"a Mix card explains that Mixes cannot be opened as a list");
+        batch=await client.Playlist("https://www.youtube.com/playlist?list=RDCLAK5uy_fixture",0,25,false,CancellationToken.None,null);
+        Check(batch.Items.Count==1 && asked.Single()=="VLRDCLAK5uy_fixture","curated music playlists still open");
+    }
+
     public static int Main(){
         L.Set("en");int failed=0;
-        foreach(var test in new Func<Task>[]{CommandExecutorTokens,PlaylistOwnsItsToken,MissingChannelTab,OldChannelCache}){
+        foreach(var test in new Func<Task>[]{CommandExecutorTokens,PlaylistOwnsItsToken,MissingChannelTab,OldChannelCache,MixLinks}){
             try{test().GetAwaiter().GetResult();}catch(Exception error){failed++;Console.WriteLine("FAIL: "+test.Method.Name+": "+error.Message);}
         }
         if(failed==0)Console.WriteLine("TOTAL: "+count+" InnerTube regression checks passed");

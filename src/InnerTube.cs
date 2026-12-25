@@ -314,7 +314,10 @@ namespace LowTube {
                     if(search.Length>0){state.Api="search";body=new Dictionary<string,object>{{"query",search}};if(parameters.Length>0)body["params"]=parameters;}
                     else{
                         string playlist=QueueRules.PlaylistUrl(target);state.Api="browse";
-                        if(playlist.Length>0){state.Playlist=true;body=new Dictionary<string,object>{{"browseId","VL"+Query(new Uri(playlist),"list")}};}
+                        if(playlist.Length>0){
+                            string list=Query(new Uri(playlist),"list");if(QueueRules.IsMix(list))throw new InvalidOperationException(L.T("YouTube Mixes cannot be opened as a list. Open one of the videos instead."));
+                            state.Playlist=true;body=new Dictionary<string,object>{{"browseId","VL"+list}};
+                        }
                         else{
                             Dictionary<string,object> endpoint;
                             if(!browseEndpoints.TryGetValue(target,out endpoint)){

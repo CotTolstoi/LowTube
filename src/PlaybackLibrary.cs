@@ -42,8 +42,10 @@ namespace LowTube {
         }
     }
     public static class QueueRules {
+        // A Mix is generated around a video and has no playlist page. Curated music lists (RDCLAK) do.
+        public static bool IsMix(string list){return list.StartsWith("RD",StringComparison.Ordinal) && !list.StartsWith("RDCLAK",StringComparison.Ordinal);}
         public static string PlaylistUrl(string value){
-            try{var uri=new Uri(Rules.YouTubeUrl(value));var match=Regex.Match(uri.Query,@"(?:\?|&)list=([A-Za-z0-9_-]{1,256})(?:&|$)");return match.Success?"https://www.youtube.com/playlist?list="+match.Groups[1].Value:"";}catch(ArgumentException){return "";}
+            try{var uri=new Uri(Rules.YouTubeUrl(value));var match=Regex.Match(uri.Query,@"(?:\?|&)list=([A-Za-z0-9_-]{1,256})(?:&|$)");if(match.Success && IsMix(match.Groups[1].Value) && ResumeRules.Key(uri.AbsoluteUri).Length>0)return "";return match.Success?"https://www.youtube.com/playlist?list="+match.Groups[1].Value:"";}catch(ArgumentException){return "";}
         }
 
         public static void Move<T>(List<T> rows,int from,int to){if(from<0 || from>=rows.Count || to<0 || to>=rows.Count || from==to)return;var item=rows[from];rows.RemoveAt(from);rows.Insert(to,item);}
