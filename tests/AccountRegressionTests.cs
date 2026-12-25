@@ -162,6 +162,50 @@ public static class AccountRegressionTests {
         SavedSession.Remove();
     }
 
+    // Points LowTube at a folder where a copy of this test plays yt-dlp and no other tool exists.
+    static void UseFakeTools() {
+        string root = Path.Combine(Paths.Data, "root"), tools = Path.Combine(root, "tools", "yt-dlp");
+        Directory.CreateDirectory(tools);
+        File.Copy(Assembly.GetExecutingAssembly().Location, Path.Combine(tools, "yt-dlp.exe"));
+        File.Copy(typeof(Paths).Assembly.Location, Path.Combine(tools, "LowTube.exe"));
+        typeof(Paths).GetField("Root").SetValue(null, root);
+        if (Paths.Tool("yt-dlp") != Path.Combine(tools, "yt-dlp.exe") || Paths.FindTool("mpv") != null) throw new Exception("account tests require fake tools");
+    }
+    // The "browser" is a folder with a ready cookies.txt.
+    static int FakeExtractor(string[] args) {
+        int from = Array.IndexOf(args, "--cookies-from-browser"), to = Array.IndexOf(args, "--cookies");
+        if (from < 0 || to < 0) return 1;
+        File.Copy(Path.Combine(args[from + 1].Substring("firefox:".Length), "cookies.txt"), args[to + 1], true);
+        return 0;
+    }
+    static void SynchronizeAsksBeforeReplacingAnotherAccount() {
+        // Settings of v1.3.0: account A was connected first, then account B was imported.
+        string old = Path.Combine(Paths.Data, "account-a");
+        Directory.CreateDirectory(old);
+        File.WriteAllText(Path.Combine(old, "cookies.txt"), Session("ACCOUNT_A"));
+        int asked = 0; bool answer = false; string auth = "saved";
+        Action<string, string, int, string> run = (saved, expected, questions, name) => {
+            if (saved != null) SavedSession.Save(Session(saved));
+            asked = 0;
+            using (var form = NewForm(new Settings { Auth = auth, BrowserName = "firefox", BrowserProfile = old, FirefoxProfile = old })) {
+                Set(form, "ReplaceSessionOverride", new Func<bool>(() => { asked++; return answer; }));
+                Pump(Call(form, "Synchronize"));
+                Check(asked == questions && SessionIs(expected) && Field<Settings>(form, "settings").Auth == "saved" && Field<string>(form, "currentTarget") == ":youtube-subscriptions", name);
+            }
+        };
+        run("ACCOUNT_B", "ACCOUNT_B", 1, "Synchronize keeps the saved session when its stored profile has another account and the user declines");
+        auth = "browser";
+        run("ACCOUNT_B", "ACCOUNT_B", 1, "Declining in browser mode synchronizes with the saved session");
+        auth = "saved"; answer = true;
+        run("ACCOUNT_B", "ACCOUNT_A", 1, "Synchronize replaces the saved session after the user confirms");
+        answer = false;
+        File.WriteAllText(Path.Combine(old, "cookies.txt"), Session("ACCOUNT_A") + ".youtube.com\tTRUE\t/\tTRUE\t4000000000\tPREF\tFRESH\n");
+        run("ACCOUNT_A", "FRESH", 0, "Synchronize refreshes the same account without a question");
+        File.WriteAllText(Path.Combine(Paths.Data, "youtube-session.bin"), "damaged");
+        run(null, "FRESH", 0, "Synchronize replaces a session that can no longer be opened");
+        SavedSession.Remove();
+    }
+
     // Runs the real quick-setting path; the IPC command after the settings switch has no pipe and fails.
     static void QuickSetting(MainForm form, string key, string value) {
         Set(form, "latestPlayback", new Dictionary<string, object> { { "session", "fixture" }, { "speed", "1" }, { "hwdec-current", "no" } });
@@ -206,8 +250,9 @@ public static class AccountRegressionTests {
     }
 
     [STAThread]
-    static void Main(string[] args) {
-        if (args.Length == 1 && args[0] == "--player") { Console.In.ReadLine(); return; }
+    static int Main(string[] args) {
+        if (args.Contains("--ignore-config")) return FakeExtractor(args);
+        if (args.Length == 1 && args[0] == "--player") { Console.In.ReadLine(); return 0; }
         string profile = Path.Combine(Path.GetTempPath(), "lowtube-account-" + Guid.NewGuid().ToString("N"));
         typeof(Paths).GetField("Data").SetValue(null, profile);
         if (Paths.Data != profile) throw new Exception("account tests require a disposable data folder");
@@ -224,7 +269,10 @@ public static class AccountRegressionTests {
             SynchronizeKeepsImportedSessions();
             SynchronizeReimportsAutomaticProfiles();
             QuickSettingsKeepAccountChanges();
+            UseFakeTools();
+            SynchronizeAsksBeforeReplacingAnotherAccount();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
         Console.WriteLine("TOTAL: " + count + " account checks passed");
+        return 0;
     }
 }

@@ -226,6 +226,7 @@ namespace LowTube {
             {"Show advanced session settings",new[]{"Показати додаткові налаштування сесії","Показать дополнительные настройки сессии"}},
             {"Looking for browsers and profiles...",new[]{"Пошук браузерів і профілів…","Поиск браузеров и профилей…"}},
             {"No compatible profile found. Open your browser, sign in to YouTube, then try again.",new[]{"Сумісний профіль не знайдено. Відкрий браузер, увійди в YouTube й повтори спробу.","Совместимый профиль не найден. Открой браузер, войди в YouTube и повтори попытку."}},
+            {"The selected browser profile has a different YouTube sign-in than the saved session. Replace the saved session?\n\nChoose No to keep it and synchronize with it.",new[]{"У вибраному профілі браузера інший вхід у YouTube, ніж у збереженій сесії. Замінити збережену сесію?\n\nНатисни «Ні», щоб залишити її та синхронізувати з нею.","В выбранном профиле браузера другой вход в YouTube, чем в сохранённой сессии. Заменить сохранённую сессию?\n\nНажми «Нет», чтобы оставить её и синхронизировать с ней."}},
             {"Import cancelled. Your saved session was not changed.",new[]{"Імпорт скасовано. Збережену сесію не змінено.","Импорт отменён. Сохранённая сессия не изменена."}},
             {"Importing YouTube session...",new[]{"Імпорт сесії YouTube…","Импорт сессии YouTube…"}},
             {"Choose a browser profile",new[]{"Обери профіль браузера","Выбери профиль браузера"}},

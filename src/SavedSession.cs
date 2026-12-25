@@ -159,11 +159,14 @@ namespace LowTube {
             public void Dispose(){if(marker!=null){marker.Dispose();marker=null;}try{if(Directory.Exists(DirectoryPath))Directory.Delete(DirectoryPath,true);}catch(IOException){}catch(UnauthorizedAccessException){}}
         }
         public static Task CaptureFirefox(string profile,CancellationToken ct){return CaptureBrowser("firefox",profile,ct);}
-        public static async Task CaptureBrowser(string browser,string profile,CancellationToken ct,bool requireSignIn=false){
+        public static async Task<bool> CaptureBrowser(string browser,string profile,CancellationToken ct,bool requireSignIn=false,Func<bool> confirmReplace=null){
             string text=await ExportBrowser(browser,profile,ct);ct.ThrowIfCancellationRequested();
             if(requireSignIn && !HasSignInCookies(text))throw new InvalidOperationException(L.T("No sign-in cookies could be read. Sign in to YouTube in this profile. Browser encryption may also prevent import. Your saved session was not changed."));
-            Save(text);
+            if(confirmReplace!=null && ReplacesOtherSignIn(text)){if(!confirmReplace())return false;ct.ThrowIfCancellationRequested();}
+            Save(text);return true;
         }
+        // A missing session, or one that can no longer be opened, has nothing to lose.
+        static bool ReplacesOtherSignIn(string fresh){try{return !SameSignIn(ReadCookies(),fresh);}catch(InvalidOperationException){return false;}}
         internal static async Task<string> ExportBrowser(string browser,string profile,CancellationToken ct){
             string browserArgument=BrowserSessions.Argument(browser,profile);
             if((profile??"").IndexOfAny(new[]{'\r','\n'})>=0)throw new ArgumentException(L.T("Invalid profile path."));

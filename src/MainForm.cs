@@ -683,22 +683,28 @@ namespace LowTube {
         }
         internal Func<CancellationToken,BrowserDiscoveryResult> DetectProfilesOverride;
         internal Func<BrowserDiscoveryResult,BrowserProfileChoice> ChooseProfileOverride;
+        internal Func<bool> ReplaceSessionOverride;
+        bool ConfirmReplaceSession(){return MessageBox.Show(this,L.T("The selected browser profile has a different YouTube sign-in than the saved session. Replace the saved session?\n\nChoose No to keep it and synchronize with it."),L.T("YouTube account — local browser session"),MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
         async Task Synchronize(){
             await Work(L.T("Synchronizing..."),async delegate(CancellationToken ct){
                 await CancelStartupRefresh();
                 ct.ThrowIfCancellationRequested();
                 if(!AccountForm.UsesCookiesFile(settings)){
                 string browser=BrowserSessions.Browser(settings),profile=BrowserSessions.Profile(settings);
+                // A stored profile can be older than the saved session and belong to another account.
+                Func<bool> confirmReplace=ReplaceSessionOverride??ConfirmReplaceSession;
                 if(String.IsNullOrWhiteSpace(profile) || !Directory.Exists(profile)){
                     var found=await Task.Run(()=>(DetectProfilesOverride??BrowserDiscovery.Detect)(ct),ct);
                     if(found.Profiles.Count==0)throw new InvalidOperationException(L.T("No compatible profile found. Open your browser, sign in to YouTube, then try again."));
                     // Never replace an existing session with a guessed profile.
                     var choice=found.Profiles.Count==1 && !found.Limited && !SavedSession.Exists?found.Profiles[0]:(ChooseProfileOverride??AccountForm.ChooseDetectedProfile)(found);
                     if(choice==null){Append(L.T("Import cancelled. Your saved session was not changed."));throw new OperationCanceledException();}
-                    browser=choice.Browser;profile=choice.Profile;Append(L.T("Importing from: {0}",choice.Label));
+                    browser=choice.Browser;profile=choice.Profile;confirmReplace=null;Append(L.T("Importing from: {0}",choice.Label));
                 }
-                await SavedSession.CaptureBrowser(browser,profile,ct,true);ct.ThrowIfCancellationRequested();
-                AccountForm.ApplySavedSession(settings,browser,profile);SaveSettings();UpdateAccountLabel();
+                bool replaced=await SavedSession.CaptureBrowser(browser,profile,ct,true,confirmReplace);ct.ThrowIfCancellationRequested();
+                if(replaced)AccountForm.ApplySavedSession(settings,browser,profile);
+                else{settings.Auth="saved";Append(L.T("Import cancelled. Your saved session was not changed."));}
+                SaveSettings();UpdateAccountLabel();
                 }
                 await SyncFeeds(ct);currentTarget=":youtube-subscriptions";page=0;ConfigureChannels(ContentFeeds.Load().Channels);ShowVideos(ContentFeeds.Load().Subscriptions,L.T("YouTube subscriptions"));
             });
