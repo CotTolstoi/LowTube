@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Windows.Forms;
 using LowTube;
 
@@ -55,6 +58,29 @@ public static class BenchPlanTests {
    if (measured && result.Elapsed >= 10) { result.Classify(); break; }
   }
   return result;
+ }
+
+ [MethodImpl(MethodImplOptions.NoInlining)]
+ static bool PathsUnder(string folder) {
+  return Paths.Root.StartsWith(folder, StringComparison.OrdinalIgnoreCase) && Paths.Data.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
+ }
+
+ // Runs the real entry point; the output goes to a string because it contains ERROR lines by design.
+ static int ExitCodeOf(string[] args, out string output) {
+  TextWriter console = Console.Out, errors = Console.Error;
+  var text = new StringWriter();
+  Environment.ExitCode = 0;
+  try {
+   Console.SetOut(text);
+   Console.SetError(text);
+   BenchmarkProgram.Main(args);
+   output = text.ToString();
+   return Environment.ExitCode;
+  } finally {
+   Console.SetOut(console);
+   Console.SetError(errors);
+   Environment.ExitCode = 0;
+  }
  }
 
  [STAThread]
@@ -144,6 +170,16 @@ public static class BenchPlanTests {
 
   Check(new BenchCheckpoint { Url = "id", Seconds = 10, RuntimeKey = "r", OptionsFingerprint = "f" }.Matches("id", 10, "r", "f"), "matching checkpoint is resumed");
   Check(!new BenchCheckpoint { Version = 12, Url = "id", Seconds = 10, RuntimeKey = "r", OptionsFingerprint = "f" }.Matches("id", 10, "r", "f"), "results measured by the old read-time method are not reused");
+
+  Check(new[] { "OK", "FRAME_DROPS", "AV_DESYNC", "SLOW_OR_STALLED", "FALLBACK", "UNVERIFIED_DECODER", "UNVERIFIED_FPS" }.All(x => new BenchResult { Status = x }.Measured), "ordinary verdicts count as measured");
+  Check(!new[] { "FAILED", "FAILED: IOException", "WORKER_FAILED", "WORKER_RESULT_MISSING", "WATCHDOG_TIMEOUT", "TIMEOUT", "PROCESS_EXIT", "IPC_CLOSED", "EARLY_END", "INTERRUPTED", "INSUFFICIENT_DATA" }.Any(x => new BenchResult { Status = x }.Measured), "failed cases do not count as measured");
+  var group = new BenchCheckpoint();
+  Check(group.GroupMeasured("a"), "group imported without saved cases is not a failure");
+  group.Put("a::1", new BenchResult { Status = "WORKER_FAILED" });
+  group.Put("ab::1", new BenchResult { Status = "OK" });
+  Check(!group.GroupMeasured("a"), "group where every case failed measured nothing");
+  group.Put("a::2", new BenchResult { Status = "FRAME_DROPS" });
+  Check(group.GroupMeasured("a"), "one measured case is enough for a group");
 
   string legacy = Environment.GetEnvironmentVariable("LOWTUBE_TEST_REPORT");
   if (!String.IsNullOrEmpty(legacy)) {
@@ -332,6 +368,47 @@ public static class BenchPlanTests {
      Check(line.TrimEnd().EndsWith("%*"), Path.GetFileName(launcher) + " forwards its command line arguments");
     }
    }
+  }
+
+  // 9. Exit code tests. Every run fails before it can use the network, because its tools are missing or empty files.
+  string exitRoot = Path.Combine(Path.GetTempPath(), "LowTube-bench-exit-" + Guid.NewGuid().ToString("N"));
+  string realRoot = Paths.Root, realData = Paths.Data;
+  FieldInfo rootField = typeof(Paths).GetField("Root"), dataField = typeof(Paths).GetField("Data");
+  var cancelField = typeof(BenchmarkProgram).GetField("cancellation", BindingFlags.NonPublic | BindingFlags.Static);
+  // The dialog test above leaves its message-loop context on this thread; Main starts without one.
+  SynchronizationContext.SetSynchronizationContext(null);
+  try {
+   Directory.CreateDirectory(exitRoot);
+   rootField.SetValue(null, exitRoot);
+   dataField.SetValue(null, Path.Combine(exitRoot, "data"));
+   if (!PathsUnder(exitRoot)) throw new Exception("Test sandbox was not applied; refusing to run the benchmark.");
+   var runArgs = new[] { "--url", "https://youtu.be/dQw4w9WgXcQ", "--preset", "quick" };
+   string output;
+   int code = ExitCodeOf(runArgs, out output);
+   Check(code == 1 && output.Contains("mpv.exe"), "headless run without tools exits with 1");
+
+   foreach (string tool in new[] { "mpv", "ffmpeg", "ffprobe", "yt-dlp" }) {
+    Directory.CreateDirectory(Path.Combine(exitRoot, "tools"));
+    File.WriteAllText(Path.Combine(exitRoot, "tools", tool + ".exe"), "");
+   }
+   code = ExitCodeOf(runArgs, out output);
+   Check(code == 1 && output.Contains("Video failed:"), "headless run whose video fails exits with 1");
+
+   Check(ExitCodeOf(new[] { "--seconds", "5" }, out output) == 2, "argument errors still exit with 2");
+   Check(ExitCodeOf(new[] { "--help" }, out output) == 0, "--help still exits with 0");
+
+   var stopped = new CancellationTokenSource();
+   stopped.Cancel();
+   object running = cancelField.GetValue(null);
+   try {
+    cancelField.SetValue(null, stopped);
+    code = ExitCodeOf(runArgs, out output);
+   } finally { cancelField.SetValue(null, running); }
+   Check(code == 1 && output.Contains("Stopped."), "cancelled run exits with 1");
+  } finally {
+   rootField.SetValue(null, realRoot);
+   dataField.SetValue(null, realData);
+   try { Directory.Delete(exitRoot, true); } catch { }
   }
 
   Console.WriteLine("TOTAL " + checks + " benchmark planning checks passed");
