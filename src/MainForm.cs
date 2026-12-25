@@ -66,7 +66,7 @@ namespace LowTube {
             ui=new UiPoster(this);
             SuspendLayout();StartupTrace.Mark("main window construction");
             Directory.CreateDirectory(Paths.Data);
-            settings=Json.Load(Path.Combine(Paths.Data,"settings.json"),new Settings())??new Settings();
+            settings=UserData.Load(Path.Combine(Paths.Data,"settings.json"),new Settings())??new Settings();
             ResourceProfiles.Normalize(settings);
             L.Set(settings.Language);Theme.Set(settings.Theme);
             history=new List<Video>();StartupTrace.Mark("settings loaded");
@@ -194,7 +194,7 @@ namespace LowTube {
                 StartupTrace.Mark("window shown");await Task.Yield();StartupTrace.Mark("UI message loop ready");
                 status.Text=L.T("Loading local history…");
                 try{
-                    var loaded=await Task.Run(delegate{return Json.Load(Path.Combine(Paths.Data,"history.json"),new List<Video>())??new List<Video>();});
+                    var loaded=await Task.Run(delegate{return UserData.Load(Path.Combine(Paths.Data,"history.json"),new List<Video>())??new List<Video>();});
                     if(closing)return;history=loaded.Where(v=>v!=null).Take(500).ToList();HistoryView(0);
                     string missing=await Task.Run(delegate{foreach(string name in new[]{"yt-dlp","mpv","ffmpeg","ffprobe"})try{if(name!="yt-dlp" || !ExtractorRuntime.Embedded)Paths.Tool(name);}catch(FileNotFoundException){return name;}return File.Exists(JavaScriptRuntime.Executable)?"":"node";});
                     if(closing)return;if(missing.Length>0)Append(L.T("Close LowTube and run SETUP.cmd first. Internet access is required to install components."));
@@ -588,7 +588,7 @@ namespace LowTube {
             playerSettingsTimer.Stop();
             string path=Path.Combine(Paths.Data,"settings.json");
             string snapshot=Json.Serializer().Serialize(settings);
-            playbackWrites.Queue(path,()=>Json.SaveSerialized(path,snapshot));
+            playbackWrites.Queue(path,()=>Json.SaveSerialized(path,snapshot,true));
         }
         void Append(string text){ui.Post(()=>AppendOnUi(text));}
         void AppendOnUi(string text){
@@ -746,7 +746,7 @@ namespace LowTube {
                 Video chosen=requested??SelectedVideo();
                 var channel=chosen!=null && LocalFeeds.ValidChannelId(chosen.ChannelId)?new LocalChannel{Id=chosen.ChannelId,Title=chosen.Channel}:
                     await new Backend(settings).ResolveChannel(chosen!=null?chosen.Url:SelectedUrl(),ct,Append);
-                ct.ThrowIfCancellationRequested();var channels=LocalFeeds.Load();
+                ct.ThrowIfCancellationRequested();var channels=LocalFeeds.LoadForEdit();
                 if(LocalFeeds.Add(channels,channel)){LocalFeeds.Save(channels);QueueChannels(new[]{channel},false,"all",0,1,true);Append(L.T("Subscribed locally: {0}",channel.Title));}
                 else Append(L.T("Already subscribed: {0}",channel.Title));
             });
@@ -1096,7 +1096,7 @@ namespace LowTube {
                 var report=Ui.Button("Startup report",delegate{ShowReport(L.T("Startup report"),StartupTrace.Report());});flow.Controls.Add(report);
                 var fresh=Ui.Button("Clear stream cache",delegate{Backend.ClearMetadataCache();MessageBox.Show(form,L.T("Stream cache cleared. The next playback will fetch fresh metadata."));});flow.Controls.Add(fresh);
                 var update=new Button{Text=L.T("Update components (after closing LowTube)"),AutoSize=true};update.Click+=delegate{MessageBox.Show(form,L.T("Close LowTube and run SETUP.cmd again to update yt-dlp, mpv, FFmpeg, Node.js. Internet access is required."));};flow.Controls.Add(update);
-                var clear=new Button{Text=L.T("Clear local history"),AutoSize=true};clear.Click+=delegate{history.Clear();if(watched.Count>0){watched.Clear();checkpoints.MarkWatchedDirty();}resumePoints.Clear();SaveResume();FlushWatched();SaveHistory();ShowVideos(history,L.T("Local history cleared"));};flow.Controls.Add(clear);
+                var clear=new Button{Text=L.T("Clear local history"),AutoSize=true};clear.Click+=delegate{foreach(string file in new[]{Path.Combine(Paths.Data,"history.json"),WatchedPath,ResumePath})UserData.Forget(file);history.Clear();if(watched.Count>0){watched.Clear();checkpoints.MarkWatchedDirty();}resumePoints.Clear();SaveResume();FlushWatched();SaveHistory();ShowVideos(history,L.T("Local history cleared"));};flow.Controls.Add(clear);
                 var help=new Button{Text=L.T("Open instructions"),AutoSize=true};help.Click+=delegate{Instructions.Open(form);};flow.Controls.Add(help);
                 var save=new Button{Text=L.T("Save"),AutoSize=true};save.Click+=delegate{try{string full=Path.GetFullPath(folder.Text.Trim());Directory.CreateDirectory(full);settings.DownloadFolder=full;buffer.Write(settings);settings.ResumePlayback=resumePlayback.Checked;settings.AutoRecover=autoRecover.Checked;settings.PreloadNext=preload.Checked;if(!settings.PreloadNext)CancelSelectedPreload();settings.DownloadLimitKiB=(int)downloadRate.Value;QueueChanged();settings.PageSize=(int)pageSizeInput.Value;settings.FeedPreset=feedPreset.SelectedIndex;nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);ResourceProfiles.Normalize(settings);if(cards!=null)cards.ThumbnailConcurrency=VideoGrid.ThumbnailConcurrencyFor(settings);settings.Language=codes[language.SelectedIndex];settings.Theme=theme.SelectedIndex==1?"dark":"light";settings.DiscoveryTopic=topic.Text.Trim();settings.DiscoveryLanguage=LocalFeeds.LanguageCodes[recommendationLanguage.SelectedIndex];L.Set(settings.Language);Theme.Set(settings.Theme);SaveSettings();form.Close();}catch(Exception e){MessageBox.Show(form,e.Message);}};var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=45,Padding=new Padding(16,0,0,0)};footer.Controls.Add(save);form.Controls.Add(footer);form.AcceptButton=save;Ui.Attach(form);form.AutoScaleDimensions=new SizeF(96F,96F);form.AutoScaleMode=AutoScaleMode.Dpi;form.ResumeLayout(false);form.PerformLayout();form.ShowDialog(this);
             }

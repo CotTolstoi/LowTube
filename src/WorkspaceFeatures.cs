@@ -30,8 +30,9 @@ namespace LowTube {
         void InitializeWorkspace(){
             playbackWrites=new PlaybackWrites(Error);
             checkpoints=new PlaybackCheckpoints(playbackWrites,ResumePath,WatchedPath);
-            resumePoints=Json.Load(ResumePath,new List<ResumePoint>())??new List<ResumePoint>();
-            watchQueue=QueueRules.Clean(Json.Load(QueuePath,new List<WatchEntry>()));
+            Action dataIssue=delegate{ui.Post(ShowDataIssues);};UserData.IssueAdded+=dataIssue;Disposed+=delegate{UserData.IssueAdded-=dataIssue;};
+            resumePoints=UserData.Load(ResumePath,new List<ResumePoint>())??new List<ResumePoint>();
+            watchQueue=QueueRules.Clean(UserData.Load(QueuePath,new List<WatchEntry>()));
             downloads=new DownloadManager(Path.Combine(Paths.Data,"downloads.json"),()=>settings,Error);
             var statusHelp=new ToolTip();status.MouseEnter+=delegate{statusHelp.SetToolTip(status,status.Text);};Disposed+=delegate{statusHelp.Dispose();};
             status.Click+=delegate{if(log.TextLength>0)ShowReport(L.T("Details"),status.Text+Environment.NewLine+log.Text);};
@@ -97,14 +98,18 @@ namespace LowTube {
             CancelPlaybackWork();resumeSession="";statusVisibleSent=false;SetMiniPlayerVisible(false);
             FlushWatched();await FlushPlayerSettings();await InvalidatePrepared();
         }
-        void SaveResume(){checkpoints.SaveResume(resumePoints);}
+        void ShowDataIssues(){
+            if(initializing || closing)return;
+            foreach(string text in UserData.TakeIssues()){Append(text);Notify(text);}
+        }
+        void SaveResume(bool durable=false){checkpoints.SaveResume(resumePoints,durable);}
         void FlushWatched(){checkpoints.FlushWatched(watched.Values);}
         void SaveHistory(){
             var snapshot=history.Select(v=>v.Copy()).ToArray();
             string path=Path.Combine(Paths.Data,"history.json");
-            playbackWrites.Queue(path,()=>Json.Save(path,snapshot));
+            playbackWrites.Queue(path,()=>Json.SaveDurable(path,snapshot));
         }
-        void SaveQueue(){try{Json.Save(QueuePath,watchQueue);}catch(Exception e){Error(e);}QueueChanged();RefreshQueueRows();}
+        void SaveQueue(bool durable=false){try{if(durable)Json.SaveDurable(QueuePath,watchQueue);else Json.Save(QueuePath,watchQueue);}catch(Exception e){Error(e);}QueueChanged();RefreshQueueRows();}
         void OnPlaybackProgress(Dictionary<string,object> sample){
             if(closing || IsDisposed || !IsHandleCreated)return;
             if(InvokeRequired){try{BeginInvoke(new Action<Dictionary<string,object>>(OnPlaybackProgress),sample);}catch(InvalidOperationException){}return;}
@@ -138,9 +143,9 @@ namespace LowTube {
             await Task.Run(()=>GuestExtractor.Shared.Shutdown());
             await CapturePosition();await FlushPlayerSettings();resumeSession="";closing=true;
             await startupRefreshTask;
-            SaveResume();FlushWatched();await playbackWrites.Flush();
+            SaveResume(true);FlushWatched();await playbackWrites.Flush();
             try{await downloads.Shutdown();}catch(Exception){}
-            SaveQueue();player.Dispose();await playbackWrites.Flush();
+            SaveQueue(true);player.Dispose();await playbackWrites.Flush();
             Close();
         }
         void AddToQueue(){

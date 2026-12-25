@@ -31,6 +31,7 @@ namespace LowTube {
         string FeedScope(bool youtube){return youtube?"youtube:"+settings.Auth+":"+SavedSession.Stamp+":"+BrowserSessions.Profile(settings)+":"+settings.CookiesFile:"local";}
         Settings FeedSettings(){return Json.Serializer().Deserialize<Settings>(Json.Serializer().Serialize(settings));}
         async void StartFeeds(){
+            ShowDataIssues();
             try{await Task.Run(()=>{feedCache.Load();ContentFeeds.RemoveLegacyRecommendations();});}
             catch(Exception e){if(!closing)Append(L.T("Background update failed: {0}",e.Message));}
             if(closing)return;feedsReady=true;

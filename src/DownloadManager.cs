@@ -16,11 +16,12 @@ namespace LowTube {
         public readonly List<DownloadJob> Jobs;CancellationTokenSource active;DownloadJob current;Task pump=Task.FromResult(0);bool stopping;
         public DownloadManager(string path,Func<Settings> settings,Action<Exception> report,Func<Settings,DownloadJob,CancellationToken,Action<string>,Task> transfer=null){
             this.path=path;this.settings=settings;this.report=report;this.transfer=transfer??((s,j,ct,progress)=>new Backend(s).Download(j.Url,j.Selection.Kind,ct,progress,j.Selection));
-            Jobs=(Json.Load(path,new List<DownloadJob>())??new List<DownloadJob>()).Where(x=>x!=null && x.Selection!=null).Take(1000).ToList();
+            Jobs=(UserData.Load(path,new List<DownloadJob>())??new List<DownloadJob>()).Where(x=>x!=null && x.Selection!=null).Take(1000).ToList();
             foreach(var j in Jobs)if(j.State=="Downloading" || j.State=="Queued"){j.State="Interrupted";j.Detail="";}
         }
         public bool Busy {get{return current!=null;}}
-        public void Save(){try{Json.Save(path,Jobs);}catch(Exception e){report(e);}}
+        public void Save(){Save(false);}
+        void Save(bool durable){try{if(durable)Json.SaveDurable(path,Jobs);else Json.Save(path,Jobs);}catch(Exception e){report(e);}}
         public void Add(string url,string title,string folder,DownloadSelection selection){
             if(Jobs.Count>=1000)throw new InvalidOperationException(L.T("Remove old downloads before adding more."));
             Jobs.Add(new DownloadJob{Url=url,Title=title,Folder=folder,Selection=selection});Save();Start();
@@ -47,6 +48,6 @@ namespace LowTube {
         public void Cancel(DownloadJob j){if(j==null)return;if(j==current){j.State="Cancelled";active.Cancel();}else if(j.State=="Queued")j.State="Cancelled";Save();}
         public void Retry(DownloadJob j){if(j==null || j==current || j.State=="Downloading" || j.State=="Queued")return;j.State="Queued";j.Detail="";Save();Start();}
         public void Remove(DownloadJob j){if(j!=null && j!=current && j.State!="Queued"){Jobs.Remove(j);Save();}}
-        public async Task Shutdown(){stopping=true;if(current!=null){current.State="Interrupted";active.Cancel();}foreach(var j in Jobs)if(j.State=="Queued")j.State="Interrupted";Save();await pump;}
+        public async Task Shutdown(){stopping=true;if(current!=null){current.State="Interrupted";active.Cancel();}foreach(var j in Jobs)if(j.State=="Queued")j.State="Interrupted";Save(true);await pump;}
     }
 }

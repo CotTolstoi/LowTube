@@ -131,10 +131,16 @@ namespace LowTube {
         public static void Save(string path, object value) {
             SaveSerialized(path,Serializer().Serialize(value));
         }
-        internal static void SaveSerialized(string path,string value){
+        // Survives a power cut right after the save. Waits for the disk, so not for frequent writes.
+        public static void SaveDurable(string path, object value) {
+            SaveSerialized(path,Serializer().Serialize(value),true);
+        }
+        internal static void SaveSerialized(string path,string value,bool durable=false){
+            UserData.RequireLoaded(path);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             string temp=path+".tmp";
-            File.WriteAllText(temp,value,new UTF8Encoding(false));
+            if(durable)using(var stream=new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None))using(var writer=new StreamWriter(stream,new UTF8Encoding(false))){writer.Write(value);writer.Flush();stream.Flush(true);}
+            else File.WriteAllText(temp,value,new UTF8Encoding(false));
             if(File.Exists(path)) File.Replace(temp,path,null); else File.Move(temp,path);
         }
         public static T Load<T>(string path, T fallback) {

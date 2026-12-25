@@ -1,16 +1,19 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Threading;
 using System.Windows.Forms;
 
 namespace LowTube {
     public sealed class ChannelsForm : Form {
-        readonly List<LocalChannel> channels=LocalFeeds.Load();
+        readonly List<LocalChannel> channels;
         readonly ListBox list;
         readonly Label status;
         CancellationTokenSource pending;
         public ChannelsForm(Settings settings) {
+            string unreadable=null;
+            try{channels=LocalFeeds.LoadForEdit();}catch(IOException e){channels=new List<LocalChannel>();unreadable=e.Message;}
             SuspendLayout();
             Text=L.T("Local channels");Size=new Size(700,490);MinimumSize=new Size(580,400);
             StartPosition=FormStartPosition.CenterParent;Font=new Font("Segoe UI",9F);
@@ -44,6 +47,8 @@ namespace LowTube {
                 }catch(OperationCanceledException){}catch(Exception e){if(!IsDisposed)status.Text=Rules.Redact(e.Message);}
                 finally{pending=null;own.Dispose();if(!IsDisposed)add.Enabled=remove.Enabled=show.Enabled=input.Enabled=true;}
             };
+            // An edit here would replace the stored list with only the new entry.
+            if(unreadable!=null){status.Text=unreadable;add.Enabled=remove.Enabled=input.Enabled=false;}
             FormClosing+=delegate{if(pending!=null)pending.Cancel();};Ui.Attach(this);
             AutoScaleDimensions=new SizeF(96F,96F);AutoScaleMode=AutoScaleMode.Dpi;
             ResumeLayout(false);PerformLayout();

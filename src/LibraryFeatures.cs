@@ -16,12 +16,12 @@ namespace LowTube {
         string WatchedPath {get{return Path.Combine(Paths.Data,"watched.json");}}
         string LocalPlaylistsPath {get{return Path.Combine(Paths.Data,"local-playlists.json");}}
         void InitializeLibraryFeatures(){
-            foreach(var p in Json.Load(WatchedPath,new List<WatchedVideo>())??new List<WatchedVideo>())if(p!=null && p.Key.Length==11)watched[p.Key]=p;
+            foreach(var p in UserData.Load(WatchedPath,new List<WatchedVideo>())??new List<WatchedVideo>())if(p!=null && p.Key.Length==11)watched[p.Key]=p;
             if(watched.Count==0){
                 foreach(var p in resumePoints.Where(x=>x!=null))WatchedRules.Record(watched,"https://youtu.be/"+p.Key,p.Position,p.Duration,false);
                 if(watched.Count>0)checkpoints.MarkWatchedDirty();
             }
-            localPlaylists=LocalPlaylistRules.Clean(Json.Load(LocalPlaylistsPath,new List<LocalPlaylist>()));
+            localPlaylists=LocalPlaylistRules.Clean(UserData.Load(LocalPlaylistsPath,new List<LocalPlaylist>()));
             cards.WatchProgress=v=>{WatchedVideo progress;return watched.TryGetValue(ResumeRules.Key(v.Url),out progress)?WatchedRules.Fraction(progress):0;};
             cards.ContextRequested+=(v,point)=>ShowVideoContext(v,cards,point);
             cards.QuickActionRequested+=async delegate(Video v,VideoGrid.QuickAction action){
@@ -88,7 +88,7 @@ namespace LowTube {
             string name=AskText("New playlist","");if(name==null)return null;
             try{var p=new LocalPlaylist{Name=LocalPlaylistRules.Name(name)};localPlaylists.Add(p);SaveLocalPlaylists();RefreshLocalPlaylistNames(p.Id);return p;}catch(Exception e){Error(e);return null;}
         }
-        void SaveLocalPlaylists(){try{Json.Save(LocalPlaylistsPath,localPlaylists);}catch(Exception e){Error(e);}}
+        void SaveLocalPlaylists(){try{Json.SaveDurable(LocalPlaylistsPath,localPlaylists);}catch(Exception e){Error(e);}}
         void AddLocalVideo(LocalPlaylist p,Video v){
             if(p==null)return;if(p.Items.Count>=1000){Notify(L.T("A local playlist can contain up to 1000 videos."));return;}
             p.Items.Add(v);SaveLocalPlaylists();RefreshLocalPlaylistRows();Notify(L.T("Added to local playlist: {0}",p.Name));
