@@ -148,6 +148,13 @@ namespace LowTube {
             SaveQueue(true);player.Dispose();await playbackWrites.Flush();
             Close();
         }
+        internal void ShowForSecondLaunch(Action shown){
+            try{BeginInvoke(new Action(delegate{
+                // A closing window is not an answer: the second launch waits for the exit and then starts.
+                if(closing || closePending || IsDisposed)return;
+                SingleInstance.BringToFront(Handle);shown();
+            }));}catch(InvalidOperationException){}
+        }
         void AddToQueue(){
             try{
                 if(initializing)return;

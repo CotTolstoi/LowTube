@@ -39,7 +39,7 @@ namespace LowTube {
                 return fallback;
             }
         }
-        static string Read(string path){
+        internal static string Read(string path){
             using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
                 if(stream.Length>32*1024*1024)return null;
                 using(var reader=new StreamReader(stream,Encoding.UTF8,true))return reader.ReadToEnd();

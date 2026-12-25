@@ -1222,7 +1222,19 @@ namespace LowTube {
             Environment.ExitCode=1;
             try{MessageBox.Show(error.Message,L.T("LowTube — startup error"));}catch(Exception){}
         }
+        static string SavedLanguage(){
+            try{return Json.Str(Json.Object(UserData.Read(Path.Combine(Paths.Data,"settings.json"))),"Language");}catch(Exception){return "";}
+        }
+        // False: another copy is in front, or the user decided to wait for it.
+        static bool MayStart(SingleInstance instance){
+            var entry=instance.Enter(10000);
+            if(entry!=InstanceEntry.NoAnswer)return entry==InstanceEntry.Acquired;
+            Application.EnableVisualStyles();L.Set(SavedLanguage());
+            if(MessageBox.Show(L.T("LowTube is already running but does not respond. It may still be starting or closing. Open another window anyway? The two windows can overwrite each other's changes."),"LowTube",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return false;
+            return instance.Enter(1000)!=InstanceEntry.Shown;
+        }
         [STAThread] public static void Main(string[] args) {
+            SingleInstance instance=null;
             try{
                 AppDomain.CurrentDomain.UnhandledException+=delegate(object sender,UnhandledExceptionEventArgs e){LogFatal(e.ExceptionObject as Exception);};
                 Application.ThreadException+=delegate(object sender,ThreadExceptionEventArgs e){
@@ -1230,16 +1242,21 @@ namespace LowTube {
                     try{Application.ExitThread();}catch(Exception){}
                 };
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                instance=SingleInstance.Open(Paths.Data);
+                if(instance!=null && !MayStart(instance))return;
                 NodeFirst=args.Contains("--node-first",StringComparer.Ordinal);
                 StartupTrace.Begin();
                 InnerTubeClient.ConfigureHttpDefaults();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 StartupTrace.Mark("Windows styles ready");
-                Application.Run(new MainForm());
+                var form=new MainForm();
+                if(instance!=null)form.Shown+=delegate{instance.Listen(form.ShowForSecondLaunch);};
+                Application.Run(form);
             }catch(Exception e){ShowFatal(e);}
             finally{
                 try{GuestExtractor.Shared.Shutdown();}catch(Exception e){LogFatal(e);Environment.ExitCode=1;}
+                if(instance!=null)instance.Dispose();
             }
         }
     }
