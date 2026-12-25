@@ -164,7 +164,7 @@ namespace LowTube {
             if(operation!=null || initializing)return;
             if(watchQueue.Count>=5000){Notify(L.T("Watch queue is full."));return;}
             watchQueue.Insert(0,new WatchEntry{Video=selected??new Video{Url=Rules.YouTubeUrl(url),Title=L.T("Playlist"),Kind="playlist"},Account=currentAccount});
-            mediaAudio=audio;SaveQueue();await AdvanceQueue(true);
+            SaveQueue();await AdvanceQueue(true,audio);
         }
         async Task OnEnded(string endedSession,bool preloaded){
             if(closing || closePending || stoppingPlayer || resumeSession.Length==0 || endedSession!=resumeSession || player.Session!=endedSession)return;
@@ -184,7 +184,7 @@ namespace LowTube {
             if(!closing && !closePending && player.Session==endedSession)await AdvanceQueue(false);
             if(!closing && !closePending && !player.Running)SetMiniPlayerVisible(false);
         }
-        async Task AdvanceQueue(bool explicitRequest){
+        async Task AdvanceQueue(bool explicitRequest,bool? audio=null){
             if(advancingQueue || closing || closePending || operation!=null || initializing)return;
             if(!explicitRequest && !settings.AutoNext)return;
             advancingQueue=true;CancelSelectedPreload();queueCancelled=false;int failures=0,emptyPages=0;
@@ -211,15 +211,19 @@ namespace LowTube {
                         }
                         SaveQueue();continue;
                     }
-                    if(explicitRequest && await AdvancePrepared(entry))return;
+                    if(explicitRequest && (audio??mediaAudio)==mediaAudio && await AdvancePrepared(entry))return;
                     if(queueCancelled || closing || closePending)return;
-                    string before=player.Session;queuePlaybackCancelled=false;await Play(mediaAudio,entry.Video,true);
+                    string before=player.Session;queuePlaybackCancelled=false;await Play(audio??mediaAudio,entry.Video,true);
                     if(queuePlaybackCancelled || queueCancelled)return;
                     if(player.Running && player.Session!=before){watchQueue.Remove(entry);SaveQueue();return;}
                     entry.Error=L.T("Could not play this item. Select it and retry.");SaveQueue();
                     Notify(L.T("Skipped an unavailable queue item: {0}",entry.Video.Title));if(++failures>=3){Notify(L.T("Queue paused after three failures. Check the connection or session and retry."));return;}
                 }
-            }catch(Exception e){Error(e);}finally{advancingQueue=false;RefreshQueueRows();}
+            }catch(Exception e){Error(e);}finally{
+                advancingQueue=false;RefreshQueueRows();
+                // A video that is still playing keeps its own mode; otherwise a retry uses the requested one.
+                if(audio.HasValue && !player.Running)mediaAudio=audio.Value;
+            }
         }
         bool queuePlaybackCancelled;
         Form FeatureWindow(string title,Size size){var f=new Form{Text=L.T(title),Size=size,MinimumSize=new Size(600,350),StartPosition=FormStartPosition.CenterParent,Font=Font,AutoScaleDimensions=new SizeF(96F,96F),AutoScaleMode=AutoScaleMode.Dpi};Ui.Attach(f);return f;}

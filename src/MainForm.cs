@@ -884,7 +884,7 @@ namespace LowTube {
         }
         async Task VideoSettings(string quickKey=null,string quickValue=null){
             if(videoSettingsOpen || recovering || operation!=null || initializing){if(quickKey!=null && player.Running)await SyncPlayerMenuAsync(false);return;}
-            if(!player.Running || mediaAudio){Append(L.T("Start video playback first."));return;}
+            if(!player.Running || mediaAudio){Append(L.T("Start video playback first."));if(quickKey!=null && player.Running)await SyncPlayerMenuAsync(false);return;}
             videoSettingsOpen=true;string own=player.Session;
             try{
                 RefreshCachedTracksForCurrentMedia();

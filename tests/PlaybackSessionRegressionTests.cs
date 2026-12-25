@@ -52,7 +52,7 @@ public static class PlaybackSessionRegressionTests {
         public readonly List<string> Segments = new List<string>();
         public readonly List<Dictionary<string, object>> Payloads = new List<Dictionary<string, object>>();
         public readonly Dictionary<string, object> Properties = new Dictionary<string, object> { { "time-pos", 100 }, { "speed", 1 }, { "pause", false } };
-        public int Loads;
+        public int Loads, MenuStates;
 
         public FakeMpv(string name) {
             pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536);
@@ -100,6 +100,7 @@ public static class PlaybackSessionRegressionTests {
                         if (command[0] != "script-message") continue;
                         if (name == "lowtube-sponsorblock") lock (Segments) Segments.Add(command[2]);
                         else if (name == "lowtube-load") { Loads++; lock (Payloads) Payloads.Add(Json.Object(command[2])); Opened(); }
+                        else if (name == "lowtube-menu-state") MenuStates++;
                         else if (name == "lowtube-play-next") StartNext(command[3]);
                         else if (name == "lowtube-cancel-next") Host("lowtube-next-cancelled", command[2]);
                     }
@@ -213,6 +214,28 @@ public static class PlaybackSessionRegressionTests {
         Check(Get<string>(form, "mediaId") == C && queue.Count == 0, "the transition deadline reopens a prepared video that is not running");
     }
 
+    static void PlaylistModeChecks(MainForm form, Player player, FakeMpv mpv) {
+        var queue = Get<List<WatchEntry>>(form, "watchQueue");
+        var playlist = new Video { Url = "https://www.youtube.com/playlist?list=PLtest0000000000000", Title = "Playlist", Kind = "playlist" };
+        string session = player.Session;
+        Func<bool> idle = () => queue.Count == 1 && queue[0].Error.Length > 0 && Get<object>(form, "operation") == null && !Get<bool>(form, "advancingQueue");
+        OnUi(form, () => Call(form, "Play", true, playlist, false));
+        Pump(idle, "failing audio playlist"); Settle();
+        Check(player.Running && player.Session == session && !Get<bool>(form, "mediaAudio"), "an audio playlist that fails to load leaves the playing video in video mode");
+        queue.Clear(); queue.Add(new WatchEntry { Video = new Video { Id = B, Url = Url(B), Title = "Video B" } });
+        OnUi(form, () => Call(form, "AdvanceQueue", true, true));
+        Pump(() => queue.Count == 0 && !Get<bool>(form, "advancingQueue"), "audio queue"); Settle();
+        Check(Get<bool>(form, "mediaAudio") && LoadOption(mpv, "vid") == "no", "a requested audio queue opens as audio");
+        int menus = mpv.MenuStates;
+        OnUi(form, () => Call(form, "VideoSettings", "height", "720")); Settle();
+        Check(mpv.MenuStates == menus + 1, "a quick setting refused during audio playback releases the in-player menu");
+        Set(player, "playing", false); Set(form, "mediaAudio", false); Set(form, "resumeSession", "");
+        OnUi(form, () => Call(form, "Play", true, playlist, false));
+        Pump(idle, "failing audio playlist without playback"); Settle();
+        Check(Get<bool>(form, "mediaAudio"), "retrying a failed audio playlist from the queue stays in audio mode when nothing is playing");
+        queue.Clear();
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void Run(string root) {
         string data = Path.Combine(root, "data");
@@ -281,6 +304,7 @@ public static class PlaybackSessionRegressionTests {
                 PauseIntentChecks(form, player, mpv);
                 DroppedPrefetchChecks(form, player, mpv);
                 FailedPrefetchChecks(form, player, mpv);
+                PlaylistModeChecks(form, player, mpv);
             } finally {
                 Set(form, "closing", true);
                 player.Dispose(); job.Kill(); Settle();
