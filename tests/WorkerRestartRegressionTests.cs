@@ -1,0 +1,144 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using LowTube;
+
+// Runs the real GuestExtractor from a disposable folder. A copy of this program stands in
+// for the bundled python.exe, so tools/ and the network are never needed.
+static class WorkerRestartRegressionTests {
+    const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+
+    static void Check(bool condition, string label) {
+        if (!condition) throw new Exception("FAIL: " + label);
+        Console.WriteLine("PASS: " + label);
+    }
+
+    static int StubWorker() {
+        Console.ReadLine();
+        Console.WriteLine("ready 1");
+        string request = Console.ReadLine();
+        if (request == null) return 0;
+        if (request.Contains("crash")) return 3;
+        Thread.Sleep(15000);
+        return 0;
+    }
+
+    static int Main(string[] args) {
+        if (args.Length > 0 && args[0] == "-I") return StubWorker();
+        if (args.Length == 1 && args[0] == "--run") { Run(); return 0; }
+        string dir = Path.Combine(Path.GetTempPath(), "LowTube restart test " + Guid.NewGuid().ToString("N"));
+        string self = Assembly.GetExecutingAssembly().Location;
+        try {
+            Directory.CreateDirectory(Path.Combine(dir, "tools", "yt-dlp", "python"));
+            Directory.CreateDirectory(Path.Combine(dir, "tools", "yt-dlp", "packages", "yt_dlp"));
+            Directory.CreateDirectory(Path.Combine(dir, "tools", "js", "node22"));
+            string runner = Path.Combine(dir, Path.GetFileName(self));
+            File.Copy(self, runner);
+            File.Copy(self, Path.Combine(dir, "tools", "yt-dlp", "python", "python.exe"));
+            File.Copy(Path.Combine(Path.GetDirectoryName(self), "LowTube.exe"), Path.Combine(dir, "LowTube.exe"));
+            File.WriteAllText(Path.Combine(dir, "yt-dlp-worker.py"), "");
+            File.WriteAllText(Path.Combine(dir, "tools", "yt-dlp", "packages", "yt_dlp", "__main__.py"), "");
+            File.WriteAllText(Path.Combine(dir, "tools", "js", "node22", "node.exe"), "");
+            File.WriteAllText(Path.Combine(dir, "tools", "ffmpeg.exe"), "");
+            using (var child = Process.Start(new ProcessStartInfo(runner, "--run") { UseShellExecute = false, WorkingDirectory = dir })) {
+                if (!child.WaitForExit(90000)) { child.Kill(); child.WaitForExit(); throw new TimeoutException("restart scenarios hung"); }
+                return child.ExitCode;
+            }
+        } finally {
+            for (int i = 0; ; i++) {
+                try { Directory.Delete(dir, true); break; }
+                catch (Exception e) {
+                    if (!(e is IOException) && !(e is UnauthorizedAccessException) || i == 20) throw;
+                    Thread.Sleep(100);
+                }
+            }
+        }
+    }
+
+    sealed class Extractor {
+        static readonly Type Kind = typeof(Backend).Assembly.GetType("LowTube.GuestExtractor", true);
+        static readonly Type Use = Kind.GetNestedType("Use", Any);
+        readonly object target = Activator.CreateInstance(Kind, true);
+        object Field(string name) { return Kind.GetField(name, Any).GetValue(target); }
+        public bool HasWorker { get { return Field("current") != null; } }
+        public int Failures { get { return ((Queue<DateTime>)Field("failures")).Count; } }
+        public DateTime RetryAt { get { return (DateTime)Field("retryAt"); } }
+        public void Maintain() { Kind.GetMethod("Maintain", Any).Invoke(target, new object[] { new Settings() }); }
+        public void Shutdown() { Kind.GetMethod("Shutdown", Any).Invoke(target, null); }
+        // Skips the restart pause itself; only its length matters here.
+        public void Start() {
+            Kind.GetField("retryAt", Any).SetValue(target, DateTime.MinValue);
+            Maintain();
+            object worker = Field("current");
+            var ready = (Task<bool>)worker.GetType().GetField("Ready", Any).GetValue(worker);
+            if (!ready.Wait(8000) || !ready.Result) throw new Exception("stub worker never became ready");
+        }
+        public Task<RunResult> Extract(string use, string mode, bool node, int seconds, CancellationToken ct) {
+            var args = new List<string>();
+            if (node) args.Add("--js-runtimes");
+            args.AddRange(new[] { "--", "https://example.invalid/" + mode });
+            return (Task<RunResult>)Kind.GetMethod("TryExtract", Any).Invoke(target, new object[] { args, Enum.Parse(Use, use), ct, seconds, null });
+        }
+    }
+
+    static Exception Settle(Task task) {
+        try { if (!task.Wait(10000)) throw new Exception("worker request hung"); return null; }
+        catch (AggregateException e) { return e.GetBaseException(); }
+        finally { Thread.Sleep(250); } // let a late Exited callback land before counting
+    }
+
+    static void Run() {
+        string data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "profile");
+        typeof(Paths).GetField("Data").SetValue(null, data);
+        if (Paths.Data != data) throw new Exception("test requires a disposable profile");
+
+        var browse = new Extractor();
+        try {
+            for (int i = 1; i <= 4; i++) {
+                browse.Start();
+                DateTime cancelled;
+                using (var ct = new CancellationTokenSource()) {
+                    var prefetch = browse.Extract("Prefetch", "stall", false, 12, ct.Token);
+                    Thread.Sleep(100);
+                    cancelled = DateTime.UtcNow;
+                    ct.Cancel();
+                    Check(Settle(prefetch) is OperationCanceledException && !browse.HasWorker, "cancelled prefetch " + i + " still releases its worker process");
+                }
+                Check(browse.Failures == 0, "cancelled prefetch " + i + " is not counted as a worker crash");
+                Check(browse.RetryAt > cancelled.AddSeconds(1) && browse.RetryAt <= DateTime.UtcNow.AddSeconds(2), "cancelled prefetch " + i + " allows a restart after a short pause");
+            }
+
+            browse.Start();
+            var slow = browse.Extract("Prefetch", "stall", false, 12, CancellationToken.None);
+            Thread.Sleep(100);
+            var play = browse.Extract("Foreground", "stall", false, 12, CancellationToken.None);
+            Check(Settle(play) == null && play.Result == null && !browse.HasWorker && browse.Failures == 0, "Play preempting a slow prefetch is not counted as a worker crash");
+            Settle(slow);
+            browse.Start();
+            slow = browse.Extract("Prefetch", "stall", true, 12, CancellationToken.None);
+            Thread.Sleep(100);
+            play = browse.Extract("Foreground", "stall", false, 12, CancellationToken.None);
+            Check(Settle(play) == null && play.Result == null && !browse.HasWorker, "Play supersedes an active Node prefetch");
+            Settle(slow);
+            Check(browse.Failures == 0, "superseded request is not counted as a worker crash");
+        } finally { browse.Shutdown(); }
+
+        foreach (string mode in new[] { "crash", "stall" }) {
+            var broken = new Extractor();
+            try {
+                for (int i = 1; i <= 3; i++) {
+                    broken.Start();
+                    var request = broken.Extract("Foreground", mode, false, 1, CancellationToken.None);
+                    Check(Settle(request) == null && request.Result == null && broken.Failures == i,
+                        (mode == "crash" ? "worker crash " : "worker request timeout ") + i + " is counted exactly once");
+                }
+                broken.Maintain();
+                Check(broken.RetryAt > DateTime.UtcNow.AddSeconds(60) && !broken.HasWorker, "three " + (mode == "crash" ? "crashes" : "timeouts") + " still trip the restart cap");
+            } finally { broken.Shutdown(); }
+        }
+    }
+}
