@@ -208,7 +208,7 @@ namespace LowTube {
             else if(HasLiveBadge(At(r,"badges"),0) || HasLiveBadge(At(r,"thumbnailOverlays"),0))v.LiveStatus="is_live";
             else if(v.Date.IndexOf("streamed",StringComparison.OrdinalIgnoreCase)>=0)v.LiveStatus="was_live";
             if(v.LiveStatus.Length>0)v.Kind="live";
-            if(v.Duration.Length==0){long seconds;if(Int64.TryParse(Json.Str(r,"lengthSeconds"),out seconds) && seconds>0 && seconds<864000)v.Duration=TimeSpan.FromSeconds(seconds).ToString(seconds>=3600?@"h\:mm\:ss":@"m\:ss");else v.Duration="—";}
+            if(v.Duration.Length==0){long seconds;if(Int64.TryParse(Json.Str(r,"lengthSeconds"),out seconds) && seconds>0 && seconds<864000)v.Duration=Ui.Time(seconds);else v.Duration="—";}
             return v;
         }
         static Video Lockup(Dictionary<string,object> r){
