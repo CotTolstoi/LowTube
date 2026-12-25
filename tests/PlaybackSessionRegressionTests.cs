@@ -153,7 +153,7 @@ public static class PlaybackSessionRegressionTests {
     static void Recover(MainForm form, string what) {
         Get<RecoveryBudget>(form, "recoveryBudget").Reset();
         OnUi(form, () => Call(form, "RequestRecovery", "test"));
-        Pump(() => !Get<bool>(form, "recovering"), what); Settle();
+        Pump(() => !Get<bool>(form, "recovering"), what);
     }
 
     static void PauseIntentChecks(MainForm form, Player player, FakeMpv mpv) {
@@ -167,7 +167,7 @@ public static class PlaybackSessionRegressionTests {
         int loads = mpv.Loads;
         Set(form, "initializing", false); // Normally cleared once the window is shown.
         OnUi(form, () => Call(form, "VideoSettings", "height", "480"));
-        Pump(() => !Get<bool>(form, "videoSettingsOpen"), "quality change during a seek"); Settle();
+        Pump(() => !Get<bool>(form, "videoSettingsOpen"), "quality change during a seek");
         Check(Get<Settings>(form, "settings").Height == 480 && mpv.Loads == loads + 1 && LoadOption(mpv, "pause") == "no", "a quality change during a guarded seek keeps playing");
         mpv.Properties["user-data/lowtube-seek-hold"] = false;
         Recover(form, "recovery of a paused video");
@@ -203,7 +203,7 @@ public static class PlaybackSessionRegressionTests {
             OnUi(form, () => Call(form, "OnPlaybackProgress", Sample(player, 585, "ending", true)));
             Stage(form, player, id, "broken-" + id);
             mpv.FailNext("broken-" + id, announced);
-            Pump(() => mpv.Loads > loads && Get<object>(form, "operation") == null && !Get<bool>(form, "advancingQueue"), "regular open after a failed prefetch"); Settle();
+            Pump(() => mpv.Loads > loads && Get<object>(form, "operation") == null && !Get<bool>(form, "advancingQueue"), "regular open after a failed prefetch");
             Check(player.Running && Get<string>(form, "mediaId") == id && queue.Count == 0, "a prepared video that fails to open " + kind + " is opened regularly");
             Check(Extractions(id) > extractions, "the failed link is not reused " + kind);
             Check(Get<string>(form, "waitingPrepared") == "" && Get<object>(form, "prepared") == null, "no transition stays pending " + kind);
@@ -215,7 +215,7 @@ public static class PlaybackSessionRegressionTests {
         Set(form, "waitingPrepared", player.Session); Set(form, "resumeSession", ""); Set(form, "preparedDeadline", DateTime.MinValue);
         Set(player, "playing", false); Set(player, "nextTicket", null); Set(player, "session", "broken-late");
         OnUi(form, () => Call(form, "CheckPreparedTransition"));
-        Pump(() => mpv.Loads > before && Get<object>(form, "operation") == null && !Get<bool>(form, "advancingQueue"), "transition deadline"); Settle();
+        Pump(() => mpv.Loads > before && Get<object>(form, "operation") == null && !Get<bool>(form, "advancingQueue"), "transition deadline");
         Check(Get<string>(form, "mediaId") == C && queue.Count == 0, "the transition deadline reopens a prepared video that is not running");
     }
 
@@ -225,18 +225,18 @@ public static class PlaybackSessionRegressionTests {
         string session = player.Session;
         Func<bool> idle = () => queue.Count == 1 && queue[0].Error.Length > 0 && Get<object>(form, "operation") == null && !Get<bool>(form, "advancingQueue");
         OnUi(form, () => Call(form, "Play", true, playlist, false));
-        Pump(idle, "failing audio playlist"); Settle();
+        Pump(idle, "failing audio playlist");
         Check(player.Running && player.Session == session && !Get<bool>(form, "mediaAudio"), "an audio playlist that fails to load leaves the playing video in video mode");
         queue.Clear(); queue.Add(new WatchEntry { Video = new Video { Id = B, Url = Url(B), Title = "Video B" } });
         OnUi(form, () => Call(form, "AdvanceQueue", true, true));
-        Pump(() => queue.Count == 0 && !Get<bool>(form, "advancingQueue"), "audio queue"); Settle();
+        Pump(() => queue.Count == 0 && !Get<bool>(form, "advancingQueue"), "audio queue");
         Check(Get<bool>(form, "mediaAudio") && LoadOption(mpv, "vid") == "no", "a requested audio queue opens as audio");
         int menus = mpv.MenuStates;
         OnUi(form, () => Call(form, "VideoSettings", "height", "720")); Settle();
         Check(mpv.MenuStates == menus + 1, "a quick setting refused during audio playback releases the in-player menu");
         Set(player, "playing", false); Set(form, "mediaAudio", false); Set(form, "resumeSession", "");
         OnUi(form, () => Call(form, "Play", true, playlist, false));
-        Pump(idle, "failing audio playlist without playback"); Settle();
+        Pump(idle, "failing audio playlist without playback");
         Check(Get<bool>(form, "mediaAudio"), "retrying a failed audio playlist from the queue stays in audio mode when nothing is playing");
         queue.Clear();
     }
@@ -244,17 +244,17 @@ public static class PlaybackSessionRegressionTests {
     static void FailedStartChecks(MainForm form, Player player, FakeMpv mpv) {
         Func<bool> idle = () => Get<object>(form, "operation") == null && !Get<bool>(form, "videoSettingsOpen");
         Func<string, Video> video = id => new Video { Id = id, Url = Url(id), Title = "Video " + id[0] };
-        OnUi(form, () => Call(form, "Play", false, video(C), true)); Pump(idle, "playback"); Settle();
+        OnUi(form, () => Call(form, "Play", false, video(C), true)); Pump(idle, "playback");
         Check(player.Running && Get<bool>(form, "miniPlayerVisible"), "the mini-player shows the playing video");
-        OnUi(form, () => Call(form, "Play", false, video(Unavailable), true)); Pump(idle, "unavailable video"); Settle();
+        OnUi(form, () => Call(form, "Play", false, video(Unavailable), true)); Pump(idle, "unavailable video");
         Check(player.Running && Get<bool>(form, "miniPlayerVisible"), "a video that cannot be resolved leaves the playing one in the mini-player");
         mpv.RejectLoads = true;
-        OnUi(form, () => Call(form, "Play", false, video(A), true)); Pump(idle, "failed start"); Settle();
+        OnUi(form, () => Call(form, "Play", false, video(A), true)); Pump(idle, "failed start");
         Check(!player.Running && !Get<bool>(form, "miniPlayerVisible"), "a failed start does not leave the replaced video in the mini-player");
         mpv.RejectLoads = false;
-        OnUi(form, () => Call(form, "Play", false, video(C), true)); Pump(idle, "playback"); Settle();
+        OnUi(form, () => Call(form, "Play", false, video(C), true)); Pump(idle, "playback");
         mpv.RejectLoads = true;
-        OnUi(form, () => Call(form, "VideoSettings", "height", Get<Settings>(form, "settings").Height == 480 ? "720" : "480")); Pump(idle, "failed quality change"); Settle();
+        OnUi(form, () => Call(form, "VideoSettings", "height", Get<Settings>(form, "settings").Height == 480 ? "720" : "480")); Pump(idle, "failed quality change");
         Check(!player.Running && !Get<bool>(form, "miniPlayerVisible"), "a failed quality change does not leave the closed video in the mini-player");
         mpv.RejectLoads = false;
     }
@@ -262,13 +262,13 @@ public static class PlaybackSessionRegressionTests {
     static void ModeSwitchChecks(MainForm form, Player player, FakeMpv mpv) {
         Func<bool> idle = () => Get<object>(form, "operation") == null;
         Get<Settings>(form, "settings").ResumePlayback = false;
-        OnUi(form, () => Call(form, "Play", true, new Video { Id = C, Url = Url(C), Title = "Video C" }, true)); Pump(idle, "audio playback"); Settle();
+        OnUi(form, () => Call(form, "Play", true, new Video { Id = C, Url = Url(C), Title = "Video C" }, true)); Pump(idle, "audio playback");
         Check(Get<bool>(form, "mediaAudio") && LoadOption(mpv, "start") == "0", "with resume turned off a new item starts from the beginning");
         OnUi(form, () => Call(form, "OnPlaybackProgress", Sample(player, 90))); // Supplies the duration.
         var switchToVideo = Get<Action>(Get<MiniPlayerBar>(form, "miniPlayer"), "SwitchToVideoRequested");
-        OnUi(form, switchToVideo); Pump(idle, "switch to video"); Settle();
+        OnUi(form, switchToVideo); Pump(idle, "switch to video");
         Check(!Get<bool>(form, "mediaAudio") && LoadOption(mpv, "start") == "100", "switching the playing audio to video continues from the live position with resume turned off");
-        OnUi(form, () => Call(form, "Play", false, new Video { Id = C, Url = Url(C), Title = "Video C" }, true)); Pump(idle, "replay"); Settle();
+        OnUi(form, () => Call(form, "Play", false, new Video { Id = C, Url = Url(C), Title = "Video C" }, true)); Pump(idle, "replay");
         Check(LoadOption(mpv, "start") == "0", "opening the same item again in the same mode still starts over with resume turned off");
         Get<Settings>(form, "settings").ResumePlayback = true;
     }
@@ -351,11 +351,15 @@ public static class PlaybackSessionRegressionTests {
         }
     }
 
+    static string Format(string id, string format, int height) {
+        return "{\"format_id\":\"" + format + "\",\"ext\":\"mp4\",\"protocol\":\"https\",\"height\":" + height + ",\"width\":" + height * 16 / 9 + ",\"fps\":30,\"tbr\":500,\"vcodec\":\"avc1.42001E\",\"acodec\":\"mp4a.40.2\",\"url\":\"https://example.invalid/" + id + "\"}";
+    }
+
     static int Extract(string[] args) {
         string url = args[args.Length - 1], id = url.Substring(url.LastIndexOf('=') + 1);
         File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "calls.txt"), id + Environment.NewLine);
         if (id == Unavailable) { Console.Error.WriteLine("ERROR: [youtube] Video unavailable"); return 1; }
-        Console.WriteLine("{\"id\":\"" + id + "\",\"title\":\"Video\",\"duration\":600,\"availability\":\"public\",\"formats\":[{\"format_id\":\"18\",\"ext\":\"mp4\",\"protocol\":\"https\",\"height\":360,\"width\":640,\"fps\":30,\"tbr\":500,\"vcodec\":\"avc1.42001E\",\"acodec\":\"mp4a.40.2\",\"url\":\"https://example.invalid/" + id + "\"}]}");
+        Console.WriteLine("{\"id\":\"" + id + "\",\"title\":\"Video\",\"duration\":600,\"availability\":\"public\",\"formats\":[" + Format(id, "18", 480) + "," + Format(id, "22", 720) + "]}");
         return 0;
     }
 
