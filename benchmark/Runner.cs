@@ -24,7 +24,7 @@ namespace LowTube {
   // Samples are sent once a second, so one that arrives sooner after its predecessor was waiting in the queue.
   const double FreshGap=0.5;
   readonly BenchResult result;readonly double warmup;
-  double lastRead,ready=-1,measure=-1,firstPos,firstDrop,firstDecoderDrop,cpuTotal;bool readyCorrected;int cpuSamples;
+  double lastRead,ready=-1,started=-1,measure=-1,firstPos,firstDrop,firstDecoderDrop,cpuTotal;bool readyCorrected;int cpuSamples;
   public BenchSampler(BenchResult result,double warmupSeconds,double start){this.result=result;warmup=Math.Max(0,warmupSeconds);lastRead=start;}
   // Returns true for a measured sample. resources stays null for a queued one: its CPU interval would be a few milliseconds.
   public bool Add(Dictionary<string,object> data,double now,Func<Dictionary<string,object>> readResources,out Dictionary<string,object> resources){
@@ -33,9 +33,11 @@ namespace LowTube {
    double time=BenchPlan.Get(data,"sample-time")==null?now:Rules.Number(data,"sample-time");
    if(ready<0){ready=time;result.ReadySeconds=now;}
    if(fresh){resources=readResources();if(!readyCorrected){readyCorrected=true;result.ReadySeconds=now-(time-ready);}}
+   // Playback begins paused and is released by the runner, so warm-up counts from the first playing sample.
+   if(started<0){if(Object.Equals(BenchPlan.Get(data,"pause"),true))return false;started=time;}
    if(measure<0){
     // Playback that ran while the harness itself was busy is not measured; start with the first sample read on time.
-    if(!fresh || time-ready<warmup)return false;
+    if(!fresh || time-started<warmup)return false;
     measure=time;firstPos=Rules.Number(data,"time-pos");firstDrop=Rules.Number(data,"frame-drop-count");firstDecoderDrop=Rules.Number(data,"decoder-frame-drop-count");
    }else if(resources!=null){
     double cpu=Rules.Number(resources,"mpv_cpu_percent_machine");cpuTotal+=cpu;result.Cpu=cpuTotal/++cpuSamples;result.PeakCpu=Math.Max(result.PeakCpu,cpu);
@@ -116,7 +118,7 @@ namespace LowTube {
    var result=new BenchResult{Name=test.Name};string pipe="lowtube-bench-"+Guid.NewGuid().ToString("N");
    var args=Player.BuildArgs(test.Options,new Media{Title="LowTube benchmark: "+test.Name,VideoUrl=file},false,@"\\.\pipe\"+pipe);
    args.RemoveRange(args.Count-2,2);args.RemoveAll(x=>x.StartsWith("--script=") || x.StartsWith("--script-opts=") || x.StartsWith("--autofit=") || x.StartsWith("--keep-open="));
-   args.AddRange(new[]{"--script="+Path.Combine(Paths.Root,"benchmark","sample.lua"),"--keep-open=yes","--geometry=960x540","--autofit=960x540","--input-default-bindings=no","--input-vo-keyboard=no","--terminal=no","--",file});
+   args.AddRange(new[]{"--script="+Path.Combine(Paths.Root,"benchmark","sample.lua"),"--keep-open=yes","--pause=yes","--geometry=960x540","--autofit=960x540","--input-default-bindings=no","--input-vo-keyboard=no","--terminal=no","--",file});
    log("CASE "+test.Name+"\nOPTIONS "+Rules.Arguments(args.Where(x=>!x.StartsWith("--input-ipc-server=")).Take(args.Count-2)));
    var errors=new StringBuilder();var watch=Stopwatch.StartNew();
    using(var p=new Process{StartInfo=new ProcessStartInfo(Paths.Tool("mpv"),Rules.Arguments(args)){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true}})
@@ -130,8 +132,10 @@ namespace LowTube {
       if(!client.IsConnected)throw new TimeoutException("IPC startup timeout");
       using(var reader=new StreamReader(client,Encoding.UTF8,false,8192,true))
       using(var metrics=new BenchMetrics(p)){
-       log("COUNTERS "+metrics.Availability);Task<string> pending=null;var sampler=new BenchSampler(result,effectiveWarmup,watch.Elapsed.TotalSeconds);
-       while(watch.Elapsed.TotalSeconds<seconds+effectiveWarmup+35){
+       log("COUNTERS "+metrics.Availability);Task<string> pending=null;double begin=watch.Elapsed.TotalSeconds;var sampler=new BenchSampler(result,effectiveWarmup,begin);
+       // The clip is only a few seconds longer than the measurement. Finding the counters can take longer than that, so play it only now.
+       var resume=Encoding.UTF8.GetBytes("{\"command\":[\"set_property\",\"pause\",false]}\n");await client.WriteAsync(resume,0,resume.Length,ct);
+       while(watch.Elapsed.TotalSeconds<begin+seconds+effectiveWarmup+35){
         ct.ThrowIfCancellationRequested();if(p.HasExited){result.Status="PROCESS_EXIT";break;}
         if(pending==null)pending=reader.ReadLineAsync();
         if(await Task.WhenAny(pending,Task.Delay(100,ct))!=pending)continue;

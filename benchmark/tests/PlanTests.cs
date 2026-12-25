@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using LowTube;
@@ -83,8 +85,36 @@ public static class BenchPlanTests {
   }
  }
 
+ // Stands in for mpv when this test is copied to tools\mpv.exe. Every sample is one second of player time.
+ // The first ones are sent at once, like those queued while the runner looks for counters for that long.
+ static void FakePlayer(string[] args, int queued, int clip) {
+  string pipe = args.First(x => x.StartsWith("--input-ipc-server=")).Substring(@"--input-ipc-server=\\.\pipe\".Length);
+  bool paused = args.Contains("--pause=yes");
+  using (var server = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous)) {
+   server.WaitForConnection();
+   var command = new StreamReader(server).ReadLineAsync();
+   var writer = new StreamWriter(server, new UTF8Encoding(false)) { AutoFlush = true };
+   int position = 0;
+   for (int i = 0; i < 60; i++) {
+    if (i >= queued) {
+     Thread.Sleep(600);
+     if (command.IsCompleted && command.Result == "{\"command\":[\"set_property\",\"pause\",false]}") paused = false;
+    }
+    if (!paused) position = Math.Min(clip, position + 1);
+    var data = new Dictionary<string, object> { { "ready", true }, { "pause", paused }, { "sample-time", 1000 + i }, { "time-pos", position }, { "container-fps", 30 }, { "hwdec-current", "no" }, { "avsync", 0 } };
+    writer.WriteLine(Json.Serializer().Serialize(new { @event = "client-message", args = new[] { "lowtube-benchmark-sample", Json.Serializer().Serialize(data) } }));
+   }
+  }
+ }
+
  [STAThread]
- public static void Main() {
+ public static void Main(string[] args) {
+  if (args.Any(x => x.StartsWith("--input-ipc-server="))) { FakePlayer(args, 14, 12); return; }
+  RunTests();
+ }
+
+ [MethodImpl(MethodImplOptions.NoInlining)]
+ static void RunTests() {
   var original = new Settings { D3D11Flip = true, Equalizer = new EqualizerSettings { Enabled = true } };
   string before = Json.Serializer().Serialize(original);
   var cases = BenchPlan.Base(original);
@@ -159,6 +189,19 @@ public static class BenchPlanTests {
   Check(stalled.Status == "OK" && stalled.Elapsed == 10 && stalled.PeakCpu == 4, "a reader pause during measurement changes neither speed nor CPU load");
   var warm = Sampled(3, 1, true, Enumerable.Range(6, 20).Select(x => x + 0.0).ToArray(), new List<double>());
   Check(warm.Status == "OK" && warm.Samples == 11 && warm.ReadySeconds == 6, "samples read on time are measured after the warm-up");
+  foreach (int warmup in new[] { 0, 3 }) {
+   // Paused samples are queued for 20 s, then playback starts; the clip ends 9 s after the measurement.
+   var held = new BenchResult { Name = "held" };
+   var holder = new BenchSampler(held, warmup, 25);
+   int first = -1;
+   for (int i = 0; i < 60 && held.Elapsed < 10; i++) {
+    var data = new Dictionary<string, object> { { "ready", true }, { "pause", i < 20 }, { "sample-time", 1000.0 + i }, { "time-pos", Math.Min(10 + warmup + 9, Math.Max(0, i - 20)) }, { "container-fps", 30 } };
+    Dictionary<string, object> unused;
+    if (holder.Add(data, i < 20 ? 25.01 : 6 + i, delegate { return new Dictionary<string, object>(); }, out unused) && first < 0) first = i;
+   }
+   held.Classify();
+   Check(first == 20 + warmup && held.Status == "OK" && held.Advance == 10 && Math.Abs(held.ReadySeconds - 6) < 1.01, "paused samples are neither measured nor counted as warm-up " + warmup);
+  }
   var untimed = Sampled(0, 1, false, burst, new List<double>());
   Check(untimed.Status == "OK" && untimed.Elapsed == 10, "an older sample.lua without sender time falls back to read time");
 
@@ -405,6 +448,13 @@ public static class BenchPlanTests {
     code = ExitCodeOf(runArgs, out output);
    } finally { cancelField.SetValue(null, running); }
    Check(code == 1 && output.Contains("Stopped."), "cancelled run exits with 1");
+
+   // 10. A 3-second run gets a 12-second clip; the counters take 14 seconds to find.
+   string player = Path.Combine(exitRoot, "tools", "mpv.exe");
+   File.Copy(Assembly.GetExecutingAssembly().Location, player, true);
+   File.Copy(typeof(Paths).Assembly.Location, Path.Combine(exitRoot, "tools", "LowTube.exe"));
+   var played = BenchRunner.RunLocal(new BenchCase("slow counters", new Settings { Decoder = "no", Renderer = "opengl" }), "clip.mkv", 3, 0, delegate { }, CancellationToken.None).GetAwaiter().GetResult();
+   Check(played.Status == "OK" && played.Elapsed == 3 && played.Advance == 3, "smooth playback stays OK when finding counters takes longer than the clip: " + played);
   } finally {
    rootField.SetValue(null, realRoot);
    dataField.SetValue(null, realData);
