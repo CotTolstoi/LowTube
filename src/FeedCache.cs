@@ -62,6 +62,7 @@ namespace LowTube {
             for(int j=0;j<e.Rows.Count;j++){var near=e.Rows[j];int order=String.CompareOrdinal(near.SortTime??"",info.Published);if(String.IsNullOrEmpty(near.Published) && (j<i?order<0:order>0))near.SortTime=info.Published;}
         }if(changed)Save();}}
         public void Flush(){lock(gate)Save();}
+        public void Rescope(string from,string to){lock(gate)foreach(var e in entries.Where(x=>x.Scope==from).ToList())if(Find(to,e.Channel,e.Kind)==null)e.Scope=to;}
         void Save(){
             entries=entries.OrderByDescending(e=>e.Used==0?e.Checked:e.Used).Take(2000).ToList();int remaining=20000;
             foreach(var e in entries){int keep=Math.Min(5000,remaining);if(e.Rows.Count>keep){e.Rows=e.Rows.Take(keep).ToList();e.Depth=0;e.End=false;}remaining-=e.Rows.Count;}

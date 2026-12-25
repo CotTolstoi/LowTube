@@ -28,15 +28,16 @@ namespace LowTube {
         DateTime lastPlaybackSampleUtc=DateTime.MinValue;
         bool BufferNeedsNetwork(){return FeedQueuePolicy.PauseForBuffer(player.Running && resumeSession.Length>0 && player.Session==resumeSession,Json.Str(latestPlayback,"paused-for-cache").Equals("true",StringComparison.OrdinalIgnoreCase),lastPlaybackSampleUtc,DateTime.UtcNow);}
         void PauseAutomaticFeedsForBuffer(){if(feedActive!=null && feedRequest!=null && !FeedQueuePolicy.IsManual(activeFeedPriority) && !feedRequest.IsCancellationRequested){EventNote("background feed paused during buffering");feedRequest.Cancel();}}
-        string FeedScope(bool youtube){return youtube?"youtube:"+settings.Auth+":"+SavedSession.Stamp+":"+BrowserSessions.Profile(settings)+":"+settings.CookiesFile:"local";}
+        string FeedScope(bool youtube){return youtube?SessionScope(SavedSession.Stamp):"local";}
+        string SessionScope(string stamp){return "youtube:"+settings.Auth+":"+stamp+":"+BrowserSessions.Profile(settings)+":"+settings.CookiesFile;}
         Settings FeedSettings(){return Json.Serializer().Deserialize<Settings>(Json.Serializer().Serialize(settings));}
         async void StartFeeds(){
             ShowDataIssues();
             try{await Task.Run(()=>{feedCache.Load();ContentFeeds.RemoveLegacyRecommendations();});}
             catch(Exception e){if(!closing)Append(L.T("Background update failed: {0}",e.Message));}
             if(closing)return;feedsReady=true;
+            if(sessionRefreshNeedsSync){sessionRefreshNeedsSync=false;await QueueSessionRefreshSync();if(closing)return;}
             try{QueueFeedRefresh();}catch(Exception e){Append(L.T("Background update failed: {0}",e.Message));}
-            if(sessionRefreshNeedsSync){sessionRefreshNeedsSync=false;QueueSessionRefreshSync();}
             feedTimer=new System.Windows.Forms.Timer{Interval=1000};feedTimer.Tick+=async delegate{
                 if(closing || feedModal || operation!=null)return;
                 try{if(DateTime.UtcNow>=nextFeedRefresh && feedActive==null)QueueFeedRefresh();await RunFeedJob();}
@@ -59,9 +60,27 @@ namespace LowTube {
                 finally{if(catalogueWarmup==own)catalogueWarmup=null;}
             }
         }
-        void QueueSessionRefreshSync(){
+        // Renewed cookies change the session stamp, but the account is the same: keep its
+        // channels, saved rows and queued work until the lists have been downloaded again.
+        async Task AdoptRefreshedSession(){
+            string from=SessionScope(sessionBeforeRefresh),to=SessionScope(sessionAfterRefresh);
+            if(sessionBeforeRefresh.Length>0 && from!=to && await Task.Run(()=>ContentFeeds.Adopt(sessionBeforeRefresh,sessionAfterRefresh))){
+                foreach(var job in feedJobs.Concat(activeFeedBatch).Where(x=>x.Account && x.Scope==from)){
+                    bool running=runningFeedKeys.Remove(job.Key);job.Scope=to;job.Key=to+job.Key.Substring(from.Length);if(running)runningFeedKeys.Add(job.Key);
+                }
+                await Task.Run(()=>{feedCache.Rescope(from,to);feedCache.Flush();});
+            }
+        }
+        // Work queued for another session can only be thrown away, so it must not use the background allowance.
+        void RemoveStaleFeedJobs(){
+            string account=FeedScope(true);
+            feedJobs.RemoveAll(x=>(x.Account && x.Scope!=account) || (x.Key.StartsWith("date:youtube:",StringComparison.Ordinal) && !x.Key.StartsWith("date:"+account+":",StringComparison.Ordinal)));
+        }
+        async Task QueueSessionRefreshSync(){
+            try{await AdoptRefreshedSession();}catch(Exception e){Append(L.T("Background update failed: {0}",e.Message));}
+            if(closing)return;RemoveStaleFeedJobs();
             string stamp=SavedSession.Stamp;var config=FeedSettings();
-            QueueJob(new FeedJob{Key="session-refresh:"+stamp,Priority=2,Action=async ct=>{
+            QueueJob(new FeedJob{Key="session-refresh:"+stamp,Priority=0,Action=async ct=>{
                 var backend=new Backend(config);var channels=await backend.SessionChannels(ct,Append);
                 var subscriptions=await backend.Browse(":ytsubs",0,true,ct,Append);ct.ThrowIfCancellationRequested();
                 if(closing || closePending || settings.Auth!="saved" || SavedSession.Stamp!=stamp)return;
@@ -137,6 +156,8 @@ namespace LowTube {
         }
         async Task RunFeedJob(){
             if(feedActive!=null || operation!=null || recovering || preparingNext || feedModal || !feedsReady || closing || feedJobs.Count==0)return;
+            if(DateTime.UtcNow<nextFeedJob && !feedJobs.Any(x=>FeedQueuePolicy.IsManual(x.Priority)))return;
+            RemoveStaleFeedJobs();if(feedJobs.Count==0)return;
             var first=feedJobs.OrderBy(x=>x.Priority).First();
             if(first.Action==null && !FeedQueuePolicy.IsManual(first.Priority) && feedBudget.DateDue())first=feedJobs.Where(x=>x.Key.StartsWith("date:",StringComparison.Ordinal)).OrderBy(x=>x.Priority).FirstOrDefault()??first;
             bool demand=FeedQueuePolicy.IsManual(first.Priority);

@@ -1,0 +1,90 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using LowTube;
+
+// Hidden MainForm on a disposable profile with an offline catalogue transport.
+public static class FeedViewRegressionTests {
+    const BindingFlags Any=BindingFlags.Instance|BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic;
+    static string data;
+    static void Check(bool ok,string name){
+        if(!ok)throw new Exception("FAIL: "+name);
+        Console.WriteLine("PASS: "+name);
+    }
+    static object Field(object o,string name){return o.GetType().GetField(name,Any).GetValue(o);}
+    static void Set(object o,string name,object value){var f=o.GetType().GetField(name,Any);if(f!=null)f.SetValue(o,value);}
+    static object Call(object o,string name,params object[] args){return o.GetType().GetMethod(name,Any).Invoke(o,args);}
+    static Task Run(object o,string name,params object[] args){return Call(o,name,args) as Task??Task.FromResult(0);}
+    static string Channel(int i){return "UC"+i.ToString("0000000000000000000000");}
+    static Video Row(int i,int channel){string id="vid"+i.ToString("00000000");return new Video{Id=id,Url="https://www.youtube.com/watch?v="+id,Title="v"+i,Channel="c"+channel,ChannelId=Channel(channel)};}
+    static List<Video> Shown(object form){return (List<Video>)Field(form,"displayRows");}
+    static string Status(object form){return ((Label)Field(form,"status")).Text;}
+    static MainForm Form(Settings settings){
+        foreach(string file in Directory.GetFiles(data))File.Delete(file);
+        Json.Save(Path.Combine(data,"settings.json"),settings);
+        var form=new MainForm();var handle=form.Handle;Set(form,"initializing",false);Set(form,"feedsReady",true);return form;
+    }
+    // The stamp is the modification time of this file; its content is never read here.
+    static string Session(int day){
+        string path=Path.Combine(data,"youtube-session.bin");if(!File.Exists(path))File.WriteAllBytes(path,new byte[]{1});
+        File.SetLastWriteTimeUtc(path,new DateTime(2026,1,day,0,0,0,DateTimeKind.Utc));return SavedSession.Stamp;
+    }
+    static List<LocalChannel> Channels(int count){return Enumerable.Range(0,count).Select(i=>new LocalChannel{Id=Channel(i),Title="c"+i}).ToList();}
+
+    static async Task SessionRefresh(){
+        using(var form=Form(new Settings{Auth="saved"})){
+            string before=Session(1);
+            ContentFeeds.Save(new YouTubeSnapshot{SessionStamp=before,Channels=Channels(25),Subscriptions=Enumerable.Range(100,5).Select(i=>Row(i,1)).ToList()});
+            string old=(string)Call(form,"FeedScope",true);
+            var cache=(FeedCache)Field(form,"feedCache");cache.Add(old,Channel(0),"video",0,Enumerable.Range(0,20).Select(i=>Row(i,0)).ToList(),false);
+            Call(form,"QueueFeedRefresh");Call(form,"QueueMissingDates",new List<Video>{Row(0,0)},old,3);
+            var jobs=(IList)Field(form,"feedJobs");int queued=jobs.Count;
+            string after=Session(2);Set(form,"sessionBeforeRefresh",before);Set(form,"sessionAfterRefresh",after);
+            await Run(form,"QueueSessionRefreshSync");
+
+            Check(ContentFeeds.Load().Channels.Count==25,"renewed cookies keep the synchronized channel list");
+            var order=jobs.Cast<object>().OrderBy(j=>(int)Field(j,"Priority")).ToList();
+            Check(((string)Field(order[0],"Key")).StartsWith("session-refresh:",StringComparison.Ordinal),"the list download runs before queued channel work");
+            Check(order.All(j=>!((string)Field(j,"Key")).Contains(old)) && jobs.Count==queued,"no queued job is left for the replaced session, and channel jobs move to the new one");
+            Set(form,"currentTarget",":youtube-subscriptions");await Run(form,"DisplaySubscriptionCache",false);
+            Check(Shown(form).Count>=20,"saved videos stay visible after the refresh");
+            await Run(form,"SubscriptionView",true,0);
+            Check(!Status(form).StartsWith("Synchronize to import",StringComparison.Ordinal),"opening subscriptions does not ask to synchronize again");
+
+            while(Field(form,"feedActive")!=null)await Task.Delay(5);
+            string third=Session(3);Set(form,"sessionBeforeRefresh","another session");Set(form,"sessionAfterRefresh",third);
+            await Run(form,"QueueSessionRefreshSync");
+            Check(ContentFeeds.Load().Channels.Count==0 && !jobs.Cast<object>().Any(j=>(bool)Field(j,"Account")),"a list saved for a different session is not adopted");
+
+            Set(form,"currentTarget",":local-history");jobs.Clear();Call(form,"QueueChannels",Channels(25),true,"all",0,2,true);
+            Session(4);Set(form,"nextFeedJob",DateTime.MinValue);await Run(form,"RunFeedJob");
+            var budget=(FeedWorkBudget)Field(form,"feedBudget");
+            Check(jobs.Count==0 && (int)Field(budget,"starts")==0,"work of a replaced session does not use the background allowance");
+        }
+    }
+    static async Task Everything(){
+        await SessionRefresh();
+    }
+    [STAThread] public static int Main(){
+        data=Path.Combine(Path.GetTempPath(),"lowtube-views-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(data);
+        typeof(Paths).GetField("Data").SetValue(null,data);WebRequest.DefaultWebProxy=new WebProxy("http://127.0.0.1:9");
+        int code=1;
+        try{
+            if(Paths.Data!=data)throw new Exception("profile is not isolated");
+            L.Set("en");Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Exception failure=null;Application.ThreadException+=(sender,e)=>{failure=e.Exception;Application.ExitThread();};
+            var start=new System.Windows.Forms.Timer{Interval=1};
+            start.Tick+=async delegate{start.Stop();try{await Everything();}catch(Exception e){failure=e;}Application.ExitThread();};
+            start.Start();Application.Run();if(failure!=null)throw failure;code=0;
+        }catch(Exception e){Console.WriteLine(e);}
+        finally{Directory.Delete(data,true);}
+        return code;
+    }
+}

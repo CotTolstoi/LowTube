@@ -21,6 +21,7 @@ namespace LowTube {
         CancellationTokenSource startupSessionRefresh;
         Task startupRefreshTask=Task.FromResult(false);
         bool sessionRefreshNeedsSync;
+        string sessionBeforeRefresh="",sessionAfterRefresh="";
         TableLayoutPanel shell,mainLayout,top,brandHeader,statusBar;
         Label brand;
         PictureBox brandMark;
@@ -250,9 +251,10 @@ namespace LowTube {
             var own=new CancellationTokenSource();startupSessionRefresh=own;own.CancelAfter(15000);
             try{
                 string browser=BrowserSessions.Browser(settings),profile=BrowserSessions.Profile(settings);
-                bool changed=await Task.Run(()=>SavedSession.RefreshExistingBrowser(browser,profile,own.Token));
+                string before=SavedSession.Stamp,after="";
+                bool changed=await Task.Run(async ()=>{bool saved=await SavedSession.RefreshExistingBrowser(browser,profile,own.Token);after=SavedSession.Stamp;return saved;});
                 if(closing || closePending)return;
-                if(changed){if(feedsReady)QueueSessionRefreshSync();else sessionRefreshNeedsSync=true;}
+                if(changed){sessionBeforeRefresh=before;sessionAfterRefresh=after;if(feedsReady)await QueueSessionRefreshSync();else sessionRefreshNeedsSync=true;}
                 Append(L.T(changed?"Saved YouTube session refreshed from the selected browser.":"Saved YouTube session is already up to date."));
             }catch(OperationCanceledException){if(!closing && !closePending && !feedModal && operation==null)Append(L.T("Session refresh timed out; the previous session is unchanged."));}
             catch(Exception){if(!closing && !closePending)Append(L.T("Could not refresh the YouTube session. The previous session is unchanged; reconnect it in Account if needed."));}
