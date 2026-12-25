@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using LowTube;
@@ -12,6 +13,9 @@ using LowTube;
 // for the bundled python.exe, so tools/ and the network are never needed.
 static class WorkerRestartRegressionTests {
     const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+
+    const string JoinId = "AAAAAAAAAAA";
+    const string Formats = "{\"id\":\"AAAAAAAAAAA\",\"title\":\"T\",\"availability\":\"public\",\"formats\":[{\"format_id\":\"137\",\"vcodec\":\"avc1.640028\",\"acodec\":\"none\",\"width\":1920,\"height\":1080,\"fps\":30,\"protocol\":\"https\",\"url\":\"https://example.invalid/v\"},{\"format_id\":\"140\",\"vcodec\":\"none\",\"acodec\":\"mp4a.40.2\",\"ext\":\"m4a\",\"protocol\":\"https\",\"url\":\"https://example.invalid/a\"}]}";
 
     static void Check(bool condition, string label) {
         if (!condition) throw new Exception("FAIL: " + label);
@@ -24,6 +28,10 @@ static class WorkerRestartRegressionTests {
         string request = Console.ReadLine();
         if (request == null) return 0;
         if (request.Contains("crash")) return 3;
+        if (request.Contains(JoinId)) {
+            while (!File.Exists("answer")) Thread.Sleep(50);
+            Console.WriteLine("{\"id\":" + Regex.Match(request, "\"id\":(\\d+)").Groups[1].Value + ",\"code\":0,\"error\":\"\",\"output\":\"" + Formats.Replace("\"", "\\\"") + "\"}");
+        }
         Thread.Sleep(15000);
         return 0;
     }
@@ -63,7 +71,10 @@ static class WorkerRestartRegressionTests {
     sealed class Extractor {
         static readonly Type Kind = typeof(Backend).Assembly.GetType("LowTube.GuestExtractor", true);
         static readonly Type Use = Kind.GetNestedType("Use", Any);
-        readonly object target = Activator.CreateInstance(Kind, true);
+        readonly object target;
+        public Extractor() { target = Activator.CreateInstance(Kind, true); }
+        public Extractor(object target) { this.target = target; }
+        public static Extractor Shared { get { return new Extractor(Kind.GetField("Shared", Any).GetValue(null)); } }
         object Field(string name) { return Kind.GetField(name, Any).GetValue(target); }
         public bool HasWorker { get { return Field("current") != null; } }
         public int Failures { get { return ((Queue<DateTime>)Field("failures")).Count; } }
@@ -92,6 +103,12 @@ static class WorkerRestartRegressionTests {
         public Process OpenWorker() {
             object worker = Field("current");
             return Process.GetProcessById(((Process)worker.GetType().GetField("process", Any).GetValue(worker)).Id);
+        }
+        // The state of a worker that has served no foreground request yet.
+        public void MakeIdle(Process process) {
+            object worker = Field("current");
+            worker.GetType().GetField("foregroundRequested", Any).SetValue(worker, false);
+            process.PriorityClass = ProcessPriorityClass.BelowNormal;
         }
         public Task<RunResult> Extract(string use, string mode, bool node, int seconds, CancellationToken ct) {
             var args = new List<string>();
@@ -167,6 +184,38 @@ static class WorkerRestartRegressionTests {
         } finally { slow.Shutdown(); }
     }
 
+    static void PlayRaisesJoinedPrefetch() {
+        const string url = "https://www.youtube.com/watch?v=" + JoinId;
+        var settings = new Settings { Height = 1080 };
+        // An open Stage 0 breaker gives the same miss as a failed attempt, without the network.
+        typeof(Backend).GetField("stage0Failures", Any).SetValue(null, 2);
+        typeof(Backend).GetField("stage0CooldownUntil", Any).SetValue(null, DateTime.MaxValue);
+        var shared = Extractor.Shared;
+        try {
+            shared.Start();
+            using (var worker = shared.OpenWorker()) {
+                shared.MakeIdle(worker);
+                var prefetch = (Task)typeof(Backend).GetMethod("PrimePlayback", Any).Invoke(new Backend(settings), new object[] { url, CancellationToken.None, false });
+                Thread.Sleep(300);
+                worker.Refresh();
+                Check(worker.PriorityClass == ProcessPriorityClass.BelowNormal, "prefetch runs below normal priority while nobody waits for it");
+                var trace = typeof(Backend).Assembly.GetType("LowTube.StartupTrace").GetMethod("StartAttempt", Any).Invoke(null, new object[] { "play", settings, false });
+                var backend = Activator.CreateInstance(typeof(Backend), Any, null, new[] { settings, trace }, null);
+                var play = (Task<Dictionary<string, object>>)typeof(Backend).GetMethod("ResolvePlayback", Any).Invoke(backend, new object[] { url, false, CancellationToken.None, null, false, true, false });
+                bool raised = false;
+                for (int i = 0; i < 100 && !raised; i++) {
+                    Thread.Sleep(50);
+                    worker.Refresh();
+                    raised = worker.PriorityClass == ProcessPriorityClass.Normal;
+                }
+                Check(raised && !play.IsCompleted, "Play raises a ready worker to normal priority when it joins the running prefetch");
+                File.WriteAllText("answer", "");
+                Check(Settle(play) == null && Json.Str(play.Result, "format_id") == "137+140" && !worker.HasExited, "Play gets the joined worker result");
+                Settle(prefetch);
+            }
+        } finally { shared.Shutdown(); }
+    }
+
     static void Run() {
         string data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "profile");
         typeof(Paths).GetField("Data").SetValue(null, data);
@@ -204,6 +253,7 @@ static class WorkerRestartRegressionTests {
         } finally { browse.Shutdown(); }
 
         SlowExitIsNotACrash();
+        PlayRaisesJoinedPrefetch();
 
         foreach (string mode in new[] { "crash", "stall" }) {
             var broken = new Extractor();

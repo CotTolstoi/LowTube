@@ -845,6 +845,7 @@ namespace LowTube {
             return metadata.GetOrExtract(key,fresh,ct,token=>Extract(url,embedded,token,progress,noJs,clients,use,forceSavedAuth),source=>{
                 bool cached=source=="cache";
                 if(trace!=null)trace.Event(cached?"format cache HIT (no yt-dlp process)":source=="pending"?"joined active yt-dlp extraction":"format cache MISS (absent, expired or evicted)");
+                if(source=="pending" && use==GuestExtractor.Use.Foreground)GuestExtractor.Shared.PromoteJoined();
                 if(cached && progress!=null)progress(L.T("Using recent stream metadata (memory cache)."));
             });
         }

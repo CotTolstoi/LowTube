@@ -205,6 +205,12 @@ namespace LowTube {
                 trace.Event("extractor worker boosted for Play");
             }
         }
+        // Play now waits for a request that began as a prefetch, usually on an already warm worker.
+        internal void PromoteJoined() {
+            Session worker;
+            lock(gate)worker=current;
+            if(worker!=null)worker.Foreground();
+        }
         async Task<bool> Warm(Session worker,Settings settings) {
             try{
                 if(await worker.Start(Backend.GuestWorkerOptions(settings)).ConfigureAwait(false)){
