@@ -80,6 +80,7 @@ local function install_harness(cfg)
     local messages = {}
     local key_sections = {}
     local named_bindings = {}
+    local binding_info = {}
     local mouse_areas = {}
     local osd_overlay = nil
     local osd_updates = 0
@@ -189,7 +190,10 @@ local function install_harness(cfg)
         key_sections[name] = key_sections[name] or {}
         key_sections[name].enabled = false
     end
-    function mock_mp.add_key_binding(key, name, fn) named_bindings[name] = fn end
+    function mock_mp.add_key_binding(key, name, fn, flags)
+        named_bindings[name] = fn
+        binding_info[name] = { key = key, complex = flags and flags.complex }
+    end
     function mock_mp.register_script_message(name, fn) messages[name] = fn end
     function mock_mp.register_event(name, fn)
         local prev = events[name]
@@ -280,6 +284,7 @@ local function install_harness(cfg)
         messages = messages,
         key_sections = key_sections,
         named_bindings = named_bindings,
+        binding_info = binding_info,
         mouse_areas = mouse_areas,
         set_mouse = function(x, y) mouse_x, mouse_y = x, y end,
         advance_time = function(dt)
@@ -309,11 +314,11 @@ local function install_harness(cfg)
         end,
         canvas_down = function(x, y)
             mouse_x, mouse_y = x, y
-            key_sections['canvas'].map['mbtn_left'].down()
+            named_bindings['canvas-click']({ event = 'down', is_mouse = true })
         end,
-        canvas_up = function(x, y)
+        canvas_up = function(x, y, canceled)
             mouse_x, mouse_y = x, y
-            key_sections['canvas'].map['mbtn_left'].up()
+            named_bindings['canvas-click']({ event = 'up', is_mouse = true, canceled = canceled or false })
         end,
         canvas_dbl = function(x, y)
             mouse_x, mouse_y = x, y
@@ -461,6 +466,22 @@ do
     h.canvas_up(410, 200)
     h.advance_time(0.25)
     check(h.props['pause'] == false, 'release drag (>5px delta) suppresses pause toggle')
+
+    -- mpv's own window drag cancels the held button as soon as its deadzone is passed
+    check(h.binding_info['canvas-click'].key == 'mbtn_left' and h.binding_info['canvas-click'].complex == true
+          and h.key_sections['canvas'].map['mbtn_left'] == nil, 'canvas click binding is told about canceled presses')
+    h.canvas_down(400, 200)
+    h.advance_time(0.05)
+    h.canvas_up(403, 200, true)
+    h.advance_time(0.25)
+    check(h.props['pause'] == false, 'press canceled by the native window drag never toggles pause')
+    h.canvas_down(400, 200)
+    h.advance_time(0.05)
+    h.canvas_up(404, 200)
+    h.advance_time(0.25)
+    check(h.props['pause'] == true and h.props['input-dragging-deadzone'] == 6,
+          'click with up to 5px of jitter still pauses and stays below the native drag deadzone')
+    h.set_prop('pause', false)
 
     -- Long press (dx=0, dy=0, hold > 0.35s)
     h.canvas_down(400, 200)

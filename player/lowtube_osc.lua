@@ -3426,8 +3426,19 @@ end)
 mp.observe_property('osd-scale-by-window', 'native', request_init_resize)
 mp.observe_property('touch-pos', 'native', handle_touch)
 
+-- A window drag started by mpv itself cancels the held button, which is not a click. Only a complex
+-- binding can tell. The deadzone keeps mpv from canceling clicks within the 5 px drag threshold above.
+mp.set_property_native("input-dragging-deadzone", 6)
+mp.add_key_binding("mbtn_left", "canvas-click", function(e)
+    if e.event == "down" then
+        canvas_mbtn_left_down()
+    elseif e.event == "up" and e.canceled then
+        state.canvas_down = false
+    elseif e.event == "up" then
+        canvas_mbtn_left_up()
+    end
+end, {complex = true})
 mp.set_key_bindings({
-    {"mbtn_left",               canvas_mbtn_left_up, canvas_mbtn_left_down},
     {"mbtn_left_dbl",           canvas_mbtn_left_dbl},
     {"mouse_move",              canvas_check_drag},
 }, "canvas", "default")
