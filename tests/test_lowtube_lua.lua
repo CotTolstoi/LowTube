@@ -31,6 +31,11 @@ local function install_mocks(opts)
 
     local mock_mp = {}
     function mock_mp.get_property_native(k) return props[k] end
+    function mock_mp.get_property(k, d)
+        local v = props[k]
+        if type(v) == 'boolean' then return v and 'yes' or 'no' end
+        return v ~= nil and tostring(v) or d
+    end
     function mock_mp.observe_property(k, t, fn) observers[k] = fn end
     function mock_mp.set_property_native(k, v) props[k] = v end
     function mock_mp.get_property_number(k, d) return tonumber(props[k]) or d end
@@ -334,6 +339,24 @@ local function run_all()
     check(props['pause'] == true, 'forward seek engages temporary safe_seek pause')
     native_command = nil; props['time-pos'] = 1.0; events['seek']()
     check(native_command ~= nil and native_command['options']['pause'] == 'no', 'fMP4 backward seek during active safe_seek guard preserves playing intent (pause=no)')
+
+    -- Equalizer, always-on-top and borderless changed during playback survive a reload and a prepared transition
+    fixture()
+    props['file-format'] = 'mov,mp4,m4a,3gp,3g2,mj2'; props['duration'] = 242; props['pause'] = false
+    payload = { session = 'live-a', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-a', options = { start = '60', ontop = 'no', border = 'yes', af = '', hwdec = 'no' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    payload = { owner = 'live-a', session = 'live-b', audio = '', url = 'stream-b', cache_mib = 64, back_mib = 4, options = { ontop = 'no', border = 'yes', af = '' } }
+    messages['lowtube-stage']('{}')
+    props['ontop'] = true; props['border'] = false; props['af'] = '@lowtube_equalizer:lavfi=[volume=6dB]'
+    hooks['on_unload'](); events['end-file'](); props['path'] = 'stream-b'; hooks['on_load']()
+    check(props['file-local-options/ontop'] == true and props['file-local-options/border'] == false and props['file-local-options/af'] == '@lowtube_equalizer:lavfi=[volume=6dB]',
+        'prepared next video keeps the equalizer and window controls changed after staging')
+    payload = { session = 'live-c', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-c', options = { start = '60', ontop = 'no', border = 'yes', af = '', hwdec = 'no' } }
+    messages['lowtube-load']('{}'); props['path'] = 'stream-c'; hooks['on_load'](); events['file-loaded']()
+    native_command = nil; props['time-pos'] = 20; events['seek']()
+    check(native_command['options']['ontop'] == 'yes' and native_command['options']['border'] == 'no' and native_command['options']['af'] == '@lowtube_equalizer:lavfi=[volume=6dB]',
+        'fMP4 backward-seek reload keeps the current equalizer and window controls')
+    check(native_command['options']['hwdec'] == 'no', 'fMP4 backward-seek reload keeps the other load options')
 
     print('TOTAL: ' .. n .. ' Lua checks passed including fMP4 backward-seek reload guard')
 

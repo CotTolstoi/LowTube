@@ -136,6 +136,9 @@ mp.register_script_message('lowtube-status-visible',function(value) status_visib
 -- Exactly one upcoming entry. Native mpv prefetch opens its main stream; external
 -- audio is attached at on_load, before track selection. No second decoder/player.
 local pending_load, pending_next, restore_cache, transition_controls
+-- Per-file load options the user can change while playing. A reload or a prepared next video must
+-- carry the current values, not the ones captured when its options were built.
+local live_controls = {'ontop','border','af'}
 local function attach_audio(data)
  local audio=data.audio
  mp.set_property_native('file-local-options/audio-files',audio and audio~='' and {audio} or {})
@@ -183,6 +186,7 @@ reload_at = function(target)
  reload_opts['start'] = string.format('%.3f', target)
  reload_opts['pause'] = paused_intent and 'yes' or 'no'
  reload_opts['speed'] = tostring(speed)
+ for _, name in ipairs(live_controls) do reload_opts[name] = mp.get_property(name) or reload_opts[name] end
  min_parsed_pos = target
  seek_reload_active = true
  pending_load = {url = active_media.url, audio = active_media.audio, chapters_file = active_media.chapters_file, subtitle = active_media.subtitle}
@@ -217,6 +221,7 @@ mp.add_hook('on_unload',50,function()
  if not seek_reload_active then progress_sample(true,true) end
  if pending_next then
   transition_controls={pause=mp.get_property_native('pause'),speed=mp.get_property_native('speed')}
+  for _,name in ipairs(live_controls) do transition_controls[name]=mp.get_property_native(name) end
  end
 end)
 mp.add_hook('on_load',50,function()
