@@ -35,7 +35,7 @@ foreach ($name in $testNames) {
     }
 }
 $python = Get-Command python -ErrorAction SilentlyContinue
-$luaRan = $false
+$lupa = $false
 if ($python) {
     if ($WindowsMedia) {
         & $python.Source (Join-Path $root 'tests\test_http_ranges.py')
@@ -51,7 +51,7 @@ if ($python) {
         if ($LASTEXITCODE -ne 0) { throw 'Player Lua regression checks failed.' }
         & $python.Source (Join-Path $root 'benchmark\tests\test_sample.py')
         if ($LASTEXITCODE -ne 0) { throw 'Benchmark sample test failed.' }
-        $luaRan = $true
+        $lupa = $true
     }
 } else { Write-Host 'Python checks skipped: Python 3 not found.' }
 $bundledMpv = Join-Path $root 'tools\mpv\mpv.exe'
@@ -87,13 +87,14 @@ function Invoke-MpvLuaTest([string]$scriptPath, [string]$label) {
         Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue
     }
 }
-if (-not $luaRan) {
-    $luaTest = Join-Path $root 'tests\test_lowtube_lua.lua'
-    if ((Test-Path -LiteralPath $bundledMpv) -and (Test-Path -LiteralPath $luaTest)) {
-        Invoke-MpvLuaTest $luaTest 'Offline Lua regression checks'
-    } else {
-        Write-Host 'Lua sampler check skipped: install optional requirements-dev.txt dependencies or bundled tools/mpv/mpv.exe.'
-    }
+# test_seek_guard.py does not cover SponsorBlock, subtitles, chapters or menus, so this suite runs with or without lupa.
+if (Test-Path -LiteralPath $bundledMpv) {
+    Invoke-MpvLuaTest (Join-Path $root 'tests\test_lowtube_lua.lua') 'Offline Lua regression checks'
+} elseif ($lupa) {
+    & $python.Source (Join-Path $root 'tests\run_lowtube_lua.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Offline Lua regression checks failed.' }
+} else {
+    Write-Host 'Player Lua checks skipped: install optional requirements-dev.txt dependencies or bundled tools/mpv/mpv.exe.'
 }
 $oscLuaTest = Join-Path $root 'tests\test_osc_lua.lua'
 if ((Test-Path -LiteralPath $bundledMpv) -and (Test-Path -LiteralPath $oscLuaTest)) {
