@@ -247,6 +247,14 @@ local function run_all()
     props['time-pos'] = 0; events['file-loaded']()
     check(props['demuxer-max-bytes'] == 64 * 1024 * 1024 and props['demuxer-max-back-bytes'] == 4 * 1024 * 1024, 'new active video restores the user buffer limits')
     check(diagnostic_values['session'] == 'b', 'next video progress belongs to the new session')
+    start_cnt = #commands; props['playlist-count'] = 2; events['file-loaded']()
+    local cleared = 0
+    for i = start_cnt + 1, #commands do if commands[i][1] == 'playlist-clear' then cleared = cleared + 1 end end
+    check(cleared == 1, 'finished video leaves the native playlist, so nothing can reopen it under the new session')
+    start_cnt = #commands; props['playlist-count'] = 1; events['file-loaded']()
+    cleared = 0
+    for i = start_cnt + 1, #commands do if commands[i][1] == 'playlist-clear' then cleared = cleared + 1 end end
+    check(cleared == 0, 'a single playlist entry needs no cleanup')
     messages['lowtube-cancel-next']('b')
     check(commands[#commands][2] == 'lowtube-next-cancelled', 'late cancellation acknowledges without stopping current video')
     next_item['owner'] = 'wrong'; next_item['session'] = 'stale'; payload = next_item; messages['lowtube-stage']('{}')

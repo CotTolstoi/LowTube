@@ -84,7 +84,7 @@ local user_opts = {
     menu_mbtn_mid_command = "",
     menu_mbtn_right_command = "script-message lowtube-settings",
 
-    playlist_prev_mbtn_left_command = "playlist-prev",
+    playlist_prev_mbtn_left_command = "seek 0 absolute",
     playlist_prev_mbtn_mid_command = "show-text ${playlist} 3000",
     playlist_prev_mbtn_right_command = "script-message lowtube-settings",
 
@@ -97,7 +97,7 @@ local user_opts = {
     title_mbtn_right_command = "script-message lowtube-settings",
 
     play_pause_mbtn_left_command = "cycle pause",
-    play_pause_mbtn_mid_command = "cycle-values loop-playlist inf no",
+    play_pause_mbtn_mid_command = "",
     play_pause_mbtn_right_command = "script-message lowtube-settings",
 
     chapter_prev_mbtn_left_command = "osd-msg add chapter -1",
@@ -2318,7 +2318,10 @@ local function osc_init()
     ne = new_element("playlist_prev", "button")
 
     ne.content = icons.prev
-    ne.enabled = (pl_pos > 1) or (loop ~= "no")
+    -- LowTube: restart the current video. mpv's playlist never holds a previous one that can be opened.
+    ne.enabled = mp.get_property_number("duration", 0) > 0
+                 and mp.get_property_bool("seekable", true)
+                 and not mp.get_property_bool("partially-seekable", false)
     bind_mouse_buttons("playlist_prev")
 
     --next

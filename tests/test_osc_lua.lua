@@ -57,7 +57,9 @@ local function install_harness(cfg)
         ['options/osc'] = false,
         ['osd-level'] = 1,
         ['playlist-count'] = cfg.playlist_count or 2,
-        ['playlist-pos'] = 0,
+        ['playlist-pos'] = cfg.playlist_pos or 0,
+        ['seekable'] = (cfg.seekable == nil) and true or cfg.seekable,
+        ['partially-seekable'] = cfg.partially_seekable or false,
         ['chapters'] = cfg.chapters or 0,
         ['chapter-list'] = cfg.chapter_list or {},
         ['loop-playlist'] = 'no',
@@ -327,6 +329,13 @@ local function install_harness(cfg)
             mouse_x, mouse_y = x, y
             key_sections['input'].map['mbtn_right'].down()
             key_sections['input'].map['mbtn_right'].up()
+            pump_timers()
+        end,
+        input_press = function(x, y, button)
+            mouse_x, mouse_y = x, y
+            local binding = key_sections['input'].map[button]
+            if binding.down then binding.down() end
+            binding.up()
             pump_timers()
         end,
         wc_click = function(x, y)
@@ -707,6 +716,31 @@ do
     h.input_click(78, 702)
     check(h.string_commands[#h.string_commands] == 'script-message lowtube-next-request',
           'clicking playlist_next sends lowtube-next-request')
+end
+
+-- 9. Previous and play/pause never step or loop mpv's own playlist, which LowTube does not queue in
+do
+    local h = install_harness({ duration = 120, playback_time = 25, playlist_count = 2, playlist_pos = 1 })
+    h.move_mouse(500, 300)
+    h.input_click(54, 702) -- playlist_prev x = 44..64
+    check(#h.string_commands == 1 and h.string_commands[1] == 'seek 0 absolute',
+          'clicking playlist_prev restarts the current video instead of reopening the finished playlist entry')
+    h = install_harness({ duration = 120, playback_time = 25, playlist_count = 1 })
+    h.move_mouse(500, 300)
+    h.input_click(54, 702)
+    check(h.string_commands[1] == 'seek 0 absolute', 'playlist_prev restarts the only playlist entry')
+    h.input_press(25, 702, 'mbtn_mid')
+    check(#h.string_commands == 1, 'middle click on play_pause does not loop the native playlist')
+    for name, cfg in pairs({
+        ['no duration'] = { playback_time = 25 },
+        ['unseekable media'] = { duration = 120, playback_time = 25, seekable = false },
+        ['a live cache window'] = { duration = 120, playback_time = 25, partially_seekable = true },
+    }) do
+        h = install_harness(cfg)
+        h.move_mouse(500, 300)
+        h.input_click(54, 702)
+        check(#h.string_commands == 0, 'playlist_prev is disabled for ' .. name)
+    end
 end
 end
 

@@ -274,7 +274,10 @@ mp.register_event('file-loaded',function()
   mp.set_property_native('demuxer-max-back-bytes',restore_cache.back_mib*1024*1024)
   restore_cache=nil
  end
- progress_active=true;progress_sample(true)
+ progress_active=true
+ -- The finished video is still the previous playlist entry. mpv would reopen it without its audio and under this session.
+ if not pending_next and mp.get_property_number('playlist-count',0)>1 then mp.commandv('playlist-clear') end
+ progress_sample(true)
  if seek_reload_active then
   seek_reload_active=false
   if seek_reload_pending~=nil then
