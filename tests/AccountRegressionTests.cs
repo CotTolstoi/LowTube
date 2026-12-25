@@ -136,7 +136,8 @@ public static class AccountRegressionTests {
         using (var form = NewForm(new Settings { Auth = "saved", BrowserProfile = Path.Combine(Paths.Data, "removed-profile") })) {
             Set(form, "DetectProfilesOverride", detect); Set(form, "ChooseProfileOverride", cancel);
             Pump(Call(form, "Synchronize"));
-            Check(detected == 1 && asked == 1 && SessionIs("ACCOUNT_B") && Field<string>(form, "currentTarget") != ":youtube-subscriptions", "Synchronize asks before a detected profile replaces a saved session, and cancelling changes nothing");
+            // This used to expect no synchronization at all, which left a valid saved session unusable.
+            Check(detected == 1 && asked == 1 && SessionIs("ACCOUNT_B") && Field<string>(form, "currentTarget") == ":youtube-subscriptions", "Synchronize asks before a detected profile replaces a saved session, and cancelling synchronizes with the saved one");
         }
         SavedSession.Remove();
     }
@@ -203,6 +204,41 @@ public static class AccountRegressionTests {
         run("ACCOUNT_A", "FRESH", 0, "Synchronize refreshes the same account without a question");
         File.WriteAllText(Path.Combine(Paths.Data, "youtube-session.bin"), "damaged");
         run(null, "FRESH", 0, "Synchronize replaces a session that can no longer be opened");
+        SavedSession.Remove();
+    }
+
+    static void SynchronizeKeepsUnmarkedImports() {
+        // v1.3.0 stored an imported cookies.txt like a browser session: no marker and a blank profile.
+        string other = Path.Combine(Paths.Data, "account-a"), signedOut = Path.Combine(Paths.Data, "signed-out");
+        File.WriteAllText(Path.Combine(other, "cookies.txt"), Session("ACCOUNT_A"));
+        Directory.CreateDirectory(signedOut);
+        File.WriteAllText(Path.Combine(signedOut, "cookies.txt"), ".youtube.com\tTRUE\t/\tTRUE\t4000000000\tPREF\tGUEST\n");
+        string expired = Session("ACCOUNT_B").Replace("4000000000", "1000000000");
+        Action<string, string, string, string, bool, int, string, bool, string> run = (auth, saved, stored, picked, answer, questions, expected, synced, name) => {
+            if (saved == null) SavedSession.Remove(); else SavedSession.Save(saved);
+            int asked = 0;
+            using (var form = NewForm(new Settings { Auth = auth, BrowserProfile = stored })) {
+                Set(form, "DetectProfilesOverride", new Func<CancellationToken, BrowserDiscoveryResult>(ct => {
+                    var found = new BrowserDiscoveryResult();
+                    if (picked != null) found.Profiles.Add(new BrowserProfileChoice { Browser = "firefox", Profile = picked, Label = "Fixture" });
+                    return found;
+                }));
+                Set(form, "ChooseProfileOverride", new Func<BrowserDiscoveryResult, BrowserProfileChoice>(found => picked == "" ? null : found.Profiles[0]));
+                Set(form, "ReplaceSessionOverride", new Func<bool>(() => { asked++; return answer; }));
+                Pump(Call(form, "Synchronize"));
+                Check(asked == questions && (expected == null ? !SavedSession.Exists : SessionIs(expected)) && Field<Settings>(form, "settings").Auth == auth && (Field<string>(form, "currentTarget") == ":youtube-subscriptions") == synced, name);
+            }
+        };
+        string session = Session("ACCOUNT_B");
+        run("saved", session, "", null, false, 0, "ACCOUNT_B", true, "Synchronize uses the saved session when no browser profile is found");
+        run("saved", session, "", "", false, 0, "ACCOUNT_B", true, "Synchronize uses the saved session when the profile chooser is cancelled");
+        run("saved", session, signedOut, null, false, 0, "ACCOUNT_B", true, "Synchronize uses the saved session when its stored profile is signed out");
+        run("saved", session, "", other, false, 1, "ACCOUNT_B", true, "Synchronize asks before a chosen profile replaces another account");
+        run("saved", session, "", other, true, 1, "ACCOUNT_A", true, "Synchronize imports a chosen profile after the user confirms");
+        run("saved", session, "", signedOut, false, 0, "ACCOUNT_B", false, "Synchronize reports a chosen profile that cannot be imported");
+        run("saved", expired, "", null, false, 0, "ACCOUNT_B", false, "Synchronize still requires a profile when the saved session has expired");
+        run("saved", null, "", null, false, 0, null, false, "Synchronize still requires a profile without a saved session");
+        run("none", session, "", "", false, 0, "ACCOUNT_B", false, "Cancelling the profile chooser does not reconnect a disconnected account");
         SavedSession.Remove();
     }
 
@@ -283,6 +319,7 @@ public static class AccountRegressionTests {
             QuickSettingsKeepAccountChanges();
             UseFakeTools();
             SynchronizeAsksBeforeReplacingAnotherAccount();
+            SynchronizeKeepsUnmarkedImports();
             StartupRemovesInterruptedLeases();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
         Console.WriteLine("TOTAL: " + count + " account checks passed");

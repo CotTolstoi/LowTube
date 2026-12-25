@@ -115,6 +115,7 @@ namespace LowTube {
         // Kept as a comment inside the encrypted session, which Filter drops for every reader.
         const string importMark="# LowTube: imported from cookies.txt\n";
         internal static bool Imported {get{if(!Exists)return false;try{return Read().StartsWith(importMark,StringComparison.Ordinal);}catch(InvalidOperationException){return false;}}}
+        internal static bool Usable {get{if(!Exists)return false;try{return HasSignInCookies(ReadCookies());}catch(InvalidOperationException){return false;}catch(InvalidDataException){return false;}}}
         public static void Save(string text){Write(Filter(text));}
         static void Write(string text){
             byte[] bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes(text),entropy,DataProtectionScope.CurrentUser);
