@@ -39,6 +39,7 @@ namespace LowTube {
         internal static readonly GuestExtractor Shared=new GuestExtractor();
         internal enum Use { Cli, Foreground, Prefetch }
         const int StartupMs=4000, PrefetchGraceMs=1750, CancelledRestartMs=2000, RestartLimit=3;
+        internal const int PrefetchDeadlineMs=12000;
         const long PrivateLimit=225L*1024*1024;
         readonly object gate=new object();
         readonly Queue<DateTime> failures=new Queue<DateTime>();
@@ -50,7 +51,8 @@ namespace LowTube {
 
         sealed class Active {
             internal Session Session;
-            internal bool FastPrefetch;
+            internal bool FastPrefetch,Prefetch;
+            internal readonly Stopwatch Age=Stopwatch.StartNew();
             internal Task<RunResult> Result;
         }
 
@@ -208,7 +210,7 @@ namespace LowTube {
         // Play now waits for a request that began as a prefetch, usually on an already warm worker.
         internal void PromoteJoined() {
             Session worker;
-            lock(gate)worker=current;
+            lock(gate){worker=current;if(active!=null)active.Prefetch=false;}
             if(worker!=null)worker.Foreground();
         }
         async Task<bool> Warm(Session worker,Settings settings) {
@@ -288,7 +290,7 @@ namespace LowTube {
                     return null;
                 }
                 if(foreground)worker.Foreground();
-                request=new Active{Session=worker,FastPrefetch=!foreground && fast};
+                request=new Active{Session=worker,FastPrefetch=!foreground && fast,Prefetch=!foreground};
                 long id=++nextId;
                 if(foreground && trace!=null)trace.Event("yt-dlp transport: worker; "+(fast?"no-js":"node"));
                 active=request;
@@ -299,7 +301,10 @@ namespace LowTube {
         async Task<RunResult> Run(Active request,long id,IEnumerable<string> args,int timeoutSeconds,CancellationToken ct) {
             try{return await request.Session.Exchange(id,args,timeoutSeconds*1000,ct).ConfigureAwait(false);}
             catch(OperationCanceledException){
-                Retire(request.Session,"active request cancelled",false);
+                // The caller's deadline arrives as a plain cancellation, just ahead of our own timeout.
+                // A worker silent for nearly that long is stuck, not merely browsed past.
+                bool hung=request.Prefetch && request.Age.ElapsedMilliseconds>=PrefetchDeadlineMs-2000;
+                Retire(request.Session,hung?"prefetch deadline":"active request cancelled",hung);
                 throw;
             }
             catch(Exception){

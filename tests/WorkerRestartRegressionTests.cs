@@ -80,6 +80,7 @@ static class WorkerRestartRegressionTests {
         public int Failures { get { return ((Queue<DateTime>)Field("failures")).Count; } }
         public DateTime RetryAt { get { return (DateTime)Field("retryAt"); } }
         public void Maintain() { Kind.GetMethod("Maintain", Any).Invoke(target, new object[] { new Settings() }); }
+        public void PromoteJoined() { Kind.GetMethod("PromoteJoined", Any).Invoke(target, null); }
         public void Shutdown() { Kind.GetMethod("Shutdown", Any).Invoke(target, null); }
         // Skips the restart pause itself; only its length matters here. A busy machine can miss
         // the product's 4 s startup limit, so such a warm-up is repeated and not counted.
@@ -184,6 +185,27 @@ static class WorkerRestartRegressionTests {
         } finally { slow.Shutdown(); }
     }
 
+    // The caller's 12 s deadline looks like any other cancellation by the time it reaches the worker.
+    static void PrefetchDeadlineIsCounted() {
+        var fast = new Extractor();
+        var node = new Extractor();
+        var joined = new Extractor();
+        try {
+            fast.Start();
+            node.Start();
+            joined.Start();
+            using (var ct = new CancellationTokenSource()) {
+                ct.CancelAfter((int)typeof(Backend).Assembly.GetType("LowTube.GuestExtractor").GetField("PrefetchDeadlineMs", Any).GetValue(null));
+                var requests = new[] { fast.Extract("Prefetch", "stall", false, 240, ct.Token), node.Extract("Prefetch", "stall", true, 240, ct.Token), joined.Extract("Prefetch", "stall", true, 240, ct.Token) };
+                joined.PromoteJoined();
+                Task.WhenAny(Task.WhenAll(requests), Task.Delay(20000)).Wait();
+                Check(Settle(requests[0]) is OperationCanceledException && fast.Failures == 1, "no-JS prefetch that hangs until its deadline is counted once");
+                Check(Settle(requests[1]) is OperationCanceledException && node.Failures == 1, "Node prefetch that hangs until its deadline is counted once");
+                Check(Settle(requests[2]) is OperationCanceledException && joined.Failures == 0, "slow request that Play joined and the user then cancelled is not counted");
+            }
+        } finally { fast.Shutdown(); node.Shutdown(); joined.Shutdown(); }
+    }
+
     static void PlayRaisesJoinedPrefetch() {
         const string url = "https://www.youtube.com/watch?v=" + JoinId;
         var settings = new Settings { Height = 1080 };
@@ -253,6 +275,7 @@ static class WorkerRestartRegressionTests {
         } finally { browse.Shutdown(); }
 
         SlowExitIsNotACrash();
+        PrefetchDeadlineIsCounted();
         PlayRaisesJoinedPrefetch();
 
         foreach (string mode in new[] { "crash", "stall" }) {
