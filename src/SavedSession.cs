@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.AccessControl;
@@ -52,6 +53,13 @@ namespace LowTube {
         static string Store {get{return Path.Combine(Paths.Data,"youtube-session.bin");}}
         public static bool Exists {get{return File.Exists(Store);}}
         public static string Stamp {get{return Exists?File.GetLastWriteTimeUtc(Store).Ticks.ToString():"missing";}}
+        // yt-dlp copies Chromium's raw expires_utc (microseconds since 1601) into cookies.txt,
+        // and some exporters write Unix milliseconds. 0 stays a session cookie.
+        static long UnixExpiry(long expiry){
+            const long max=253402300799; // DateTime.MaxValue
+            if(expiry<=max)return expiry;
+            return Math.Min(max,expiry>=11644473600000000?Math.Max(1,expiry/1000000-11644473600):expiry/1000);
+        }
         public static string Filter(string text){
             if(text==null || text.Length>8*1024*1024)throw new InvalidDataException(L.T("Invalid cookies file."));
             var output=new StringBuilder("# Netscape HTTP Cookie File\n");int count=0;
@@ -61,6 +69,7 @@ namespace LowTube {
                 string host=parts[0].Replace("#HttpOnly_","").TrimStart('.').ToLowerInvariant();
                 if(host!="youtube.com" && !host.EndsWith(".youtube.com",StringComparison.Ordinal))continue;
                 long expiry;if(!Int64.TryParse(parts[4],out expiry) || (parts[1]!="TRUE" && parts[1]!="FALSE") || (parts[3]!="TRUE" && parts[3]!="FALSE"))continue;
+                long unix=UnixExpiry(expiry);if(unix!=expiry){parts[4]=unix.ToString(CultureInfo.InvariantCulture);line=String.Join("\t",parts);}
                 output.AppendLine(line);count++;
             }
             if(count==0)throw new InvalidDataException(L.T("No YouTube cookies found. Sign in to YouTube first."));return output.ToString();
