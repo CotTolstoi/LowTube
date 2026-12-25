@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -65,7 +66,7 @@ public static class AccountRegressionTests {
         target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(target, value);
     }
     static void Pump(Task task) {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var clock = Stopwatch.StartNew();
         while (!task.IsCompleted) { if (clock.Elapsed.TotalSeconds > 60) throw new TimeoutException("account operation timed out"); Application.DoEvents(); Thread.Sleep(5); }
         task.GetAwaiter().GetResult();
     }
@@ -140,8 +141,52 @@ public static class AccountRegressionTests {
         SavedSession.Remove();
     }
 
+    // Runs the real quick-setting path; the IPC command after the settings switch has no pipe and fails.
+    static void QuickSetting(MainForm form, string key, string value) {
+        Set(form, "latestPlayback", new Dictionary<string, object> { { "session", "fixture" }, { "speed", "1" }, { "hwdec-current", "no" } });
+        Set(form, "lastPlaybackSampleUtc", DateTime.UtcNow.AddMinutes(1));
+        try { Pump(Call(form, "VideoSettings", key, value)); } catch (Exception e) { if (e is TimeoutException) throw; }
+    }
+    static void QuickSettingsKeepAccountChanges() {
+        SavedSession.Save(Session("FAKE_A"));
+        // A child of this test stands in for the running player.
+        using (var process = Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--player") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true }))
+        try {
+            using (var form = NewForm(new Settings())) {
+                var player = Field<Player>(form, "player");
+                Set(player, "process", process); Set(player, "session", "fixture"); Set(player, "playing", true);
+                var original = Field<Settings>(form, "settings");
+                // Connect, then close with X while the player menu changes a setting in between.
+                Set(form, "AccountDialogOverride", new Action<AccountForm>(dialog => {
+                    QuickSetting(form, "ontop", "true");
+                    AccountForm.ApplySavedSession(original, "firefox", "fixture-profile");
+                    original.AuthMedia = true;
+                }));
+                typeof(MainForm).GetMethod("Account", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, null);
+                Application.DoEvents();
+                var live = Field<Settings>(form, "settings");
+                Check(!ReferenceEquals(live, original) && live.PlayerOnTop, "player quick setting applies while the Account dialog is open");
+                Check(live.Auth == "saved" && live.BrowserProfile == "fixture-profile" && live.FirefoxProfile == "fixture-profile" && live.AuthMedia, "account changes survive a player quick setting");
+                Check(Field<Label>(form, "accountLabel").Text == L.T("Saved YouTube session"), "account label shows the connected session after a quick setting");
+
+                // The account changes after the quick setting copied settings but before it replaces them.
+                using (var preload = new CancellationTokenSource()) {
+                    preload.Token.Register(delegate { live.Auth = "file"; live.CookiesFile = "fixture.txt"; });
+                    Set(form, "preloadCancel", preload);
+                    QuickSetting(form, "borderless", "true");
+                    Set(form, "preloadCancel", null);
+                }
+                var replaced = Field<Settings>(form, "settings");
+                Check(!ReferenceEquals(replaced, live) && replaced.PlayerBorderless && replaced.Auth == "file" && replaced.CookiesFile == "fixture.txt", "quick setting carries account changes made while it was being applied");
+                Set(player, "playing", false); Set(player, "process", null);
+            }
+        } finally { if (!process.HasExited) process.Kill(); process.WaitForExit(); }
+        SavedSession.Remove();
+    }
+
     [STAThread]
-    static void Main() {
+    static void Main(string[] args) {
+        if (args.Length == 1 && args[0] == "--player") { Console.In.ReadLine(); return; }
         string profile = Path.Combine(Path.GetTempPath(), "lowtube-account-" + Guid.NewGuid().ToString("N"));
         typeof(Paths).GetField("Data").SetValue(null, profile);
         if (Paths.Data != profile) throw new Exception("account tests require a disposable data folder");
@@ -156,6 +201,7 @@ public static class AccountRegressionTests {
             ImportForgetsTheBrowserProfile();
             DeleteDisconnectsTheAccount();
             SynchronizeKeepsImportedSessions();
+            QuickSettingsKeepAccountChanges();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
         Console.WriteLine("TOTAL: " + count + " account checks passed");
     }

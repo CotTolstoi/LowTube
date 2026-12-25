@@ -917,7 +917,7 @@ namespace LowTube {
                     bool sponsorChanged=settings.SponsorBlock!=dialog.Selection.SponsorBlock ||
                         SponsorBlock.NormalizeCategories(settings.SponsorBlockCategories)!=SponsorBlock.NormalizeCategories(dialog.Selection.SponsorBlockCategories);
                     bool windowOnly=!audioLangChanged && PlayerTuning.Signature(settings)==PlayerTuning.Signature(dialog.Selection) && settings.Height==dialog.Selection.Height && settings.H264==dialog.Selection.H264 && settings.Fps30==dialog.Selection.Fps30 && settings.Decoder==dialog.Selection.Decoder && settings.Renderer==dialog.Selection.Renderer && settings.SafeSeeking==dialog.Selection.SafeSeeking && Rules.CacheSeconds(settings)==Rules.CacheSeconds(dialog.Selection) && Rules.CacheMiB(settings)==Rules.CacheMiB(dialog.Selection) && Rules.BackCacheMiB(settings)==Rules.BackCacheMiB(dialog.Selection) && Rules.StartCacheSeconds(settings)==Rules.StartCacheSeconds(dialog.Selection);
-                    await InvalidatePrepared();preloadAttempt="";var previousSettings=settings;settings=dialog.Selection;SyncResourceProfile(previousSettings);if(miniPlayer!=null)miniPlayer.SetOnTop(settings.PlayerOnTop);quality.SelectedItem=settings.Height.ToString();avc.Checked=settings.H264;fps.Checked=settings.Fps30;decoder.SelectedItem=settings.Decoder;renderer.SelectedItem=settings.Renderer;SaveSettings();
+                    await InvalidatePrepared();preloadAttempt="";var previousSettings=settings;AccountForm.CopyAccount(settings,dialog.Selection);settings=dialog.Selection;SyncResourceProfile(previousSettings);if(miniPlayer!=null)miniPlayer.SetOnTop(settings.PlayerOnTop);quality.SelectedItem=settings.Height.ToString();avc.Checked=settings.H264;fps.Checked=settings.Fps30;decoder.SelectedItem=settings.Decoder;renderer.SelectedItem=settings.Renderer;SaveSettings();
                     if(windowOnly){
                         await player.Command("set_property","border",!settings.PlayerBorderless);
                         await player.Command("set_property","ontop",settings.PlayerOnTop);
@@ -1051,10 +1051,12 @@ namespace LowTube {
         }
         void OpenFolder(){Directory.CreateDirectory(settings.DownloadFolder);Process.Start(new ProcessStartInfo(settings.DownloadFolder){UseShellExecute=true});}
         void UpdateAccountLabel(){accountLabel.Text=L.T(settings.Auth=="saved" && SavedSession.Exists?"Saved YouTube session":"Account: disconnected");}
+        internal Action<AccountForm> AccountDialogOverride;
         async void Account(){
             feedModal=true;CancelSelectedPreload();await CancelStartupRefresh();
             string oldStamp=SavedSession.Stamp;await PauseFeeds();
-            try{using(var dialog=new AccountForm(settings)){dialog.ShowDialog(this);Backend.ClearMetadataCache();SaveSettings();UpdateAccountLabel();}}finally{feedModal=false;recommendationCache.Clear();QueueFeedRefresh();}
+            // A player quick setting may replace settings while the dialog is open.
+            try{var edited=settings;using(var dialog=new AccountForm(edited)){if(AccountDialogOverride!=null)AccountDialogOverride(dialog);else dialog.ShowDialog(this);AccountForm.CopyAccount(edited,settings);Backend.ClearMetadataCache();SaveSettings();UpdateAccountLabel();}}finally{feedModal=false;recommendationCache.Clear();QueueFeedRefresh();}
             if(SavedSession.Exists && oldStamp!=SavedSession.Stamp)await Work(L.T("Synchronizing..."),async ct=>{await SyncFeeds(ct);});
         }
         void OpenEqualizer(){
@@ -1125,6 +1127,9 @@ namespace LowTube {
         // An imported cookies.txt session has no browser profile to refresh it from.
         internal static bool UsesCookiesFile(Settings s){
             return s.Auth=="saved"?SavedSession.Exists && String.IsNullOrWhiteSpace(BrowserSessions.Profile(s)):s.Auth=="file" && File.Exists(s.CookiesFile);
+        }
+        internal static void CopyAccount(Settings from,Settings to){
+            to.Auth=from.Auth;to.BrowserName=from.BrowserName;to.BrowserProfile=from.BrowserProfile;to.FirefoxProfile=from.FirefoxProfile;to.CookiesFile=from.CookiesFile;to.AuthMedia=from.AuthMedia;
         }
         internal Func<string> SessionFileOverride;
         static string ChooseSessionFile(IWin32Window owner){using(var d=new OpenFileDialog{Filter=L.T("Cookies (*.txt)|*.txt|All files|*.*")})return d.ShowDialog(owner)==DialogResult.OK?d.FileName:null;}
