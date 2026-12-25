@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import types
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -708,10 +709,52 @@ def test_real_ytdlp_registration_if_present():
           f"real yt_dlp registers WarmNode above Node ({proc.stdout.strip()} {proc.stderr.strip()})")
 
 
+def test_extractor_session_follows_system_proxy():
+    _install_fake_ytdlp()
+    created = []
+
+    class FakeYoutubeDL:
+        def __init__(self, params):
+            self.closed = False
+            created.append(self)
+
+        def close(self):
+            self.closed = True
+
+    parsed = []
+    fake = sys.modules["yt_dlp"]
+    fake.YoutubeDL = FakeYoutubeDL
+    fake.parse_options = lambda args: parsed.append(list(args)) or types.SimpleNamespace(ydl_opts={})
+    w = _load_worker()
+    proxies = {"https": "http://127.0.0.1:18080", "http": "http://127.0.0.1:18080"}
+    original = urllib.request.getproxies
+    urllib.request.getproxies = lambda: dict(proxies)
+    fast_args = ["--no-playlist"]
+    node_args = ["--js-runtimes", "node:x", "--no-playlist"]
+    try:
+        fast = w.extractor(fast_args)
+        node = w.extractor(node_args)
+        check(fast is not node and w.sessions[False][1] is fast and w.sessions[True][1] is node,
+              "no-JS and Node.js requests keep separate extractor sessions")
+        check(w.extractor([*fast_args, "--verbose"]) is fast and w.extractor(node_args) is node and len(created) == 2,
+              "unchanged system proxy reuses warm extractor sessions")
+        proxies.clear()
+        fast2 = w.extractor(fast_args)
+        node2 = w.extractor(node_args)
+        check(fast2 is not fast and node2 is not node and fast.closed and node.closed,
+              "system proxy change rebuilds both extractor sessions")
+        check(w.sessions[False][1] is fast2 and w.sessions[True][1] is node2 and len(created) == 4,
+              "rebuilt sessions stay in their own no-JS and Node.js slots")
+        check(parsed[-1] == [*node_args, "--verbose"], "rebuilt session keeps plain extractor options")
+    finally:
+        urllib.request.getproxies = original
+
+
 def main():
     test_args_and_guards()
     test_manager_protocol_breaker_and_reinit()
     test_session_protocol_errors_and_shutdown()
+    test_extractor_session_follows_system_proxy()
     test_real_node_if_present()
     test_real_ytdlp_registration_if_present()
     print(f"Warm Node JSC offline checks complete: {PASS_COUNT} passed.")
