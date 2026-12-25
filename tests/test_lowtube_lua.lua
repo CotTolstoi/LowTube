@@ -319,6 +319,9 @@ local function run_all()
     messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
     props['time-pos'] = 80.0; events['seek']()
     native_command = nil
+    payload = { owner = 'fmp4-b', session = 'fmp4-next', audio = '', url = 'stream-b', cache_mib = 64, back_mib = 4, options = {} }
+    messages['lowtube-stage']('{}')
+    check(native_command == nil and commands[#commands][2] == 'lowtube-stage-error', 'nothing is staged while a reload that the host answers by dropping it is running')
     props['time-pos'] = 40.0; events['seek']()
     check(native_command == nil, 'rapid second seek during active reload does not spawn concurrent loadfile')
     check(diagnostic_values['time-pos'] == 40.0, 'coalesced target is reported before the reload that may fail')

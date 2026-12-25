@@ -222,7 +222,7 @@ mp.register_script_message('lowtube-play-next',function(owner,ticket)
 end)
 mp.register_script_message('lowtube-stage',function(payload)
  local data=require('mp.utils').parse_json(payload)
- if not data or data.owner~=progress_session or not progress_active then
+ if not data or data.owner~=progress_session or not progress_active or seek_reload_active then
   if data then mp.commandv('script-message','lowtube-stage-error',data.session) end
   return
  end

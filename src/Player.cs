@@ -152,6 +152,7 @@ namespace LowTube {
         public event Action<Dictionary<string,object>> Progress;
         public event Action<string,string> PlaybackFailed;
         public event Action<string> PreparedStarted;
+        public event Action<string> PreparedDropped;
         public event Action NextRequested;
         public event Action Stopped;
         string nextOwner,nextTicket;
@@ -475,6 +476,14 @@ namespace LowTube {
             var completion=manualNext;
             if(completion!=null)completion.TrySetResult(opened);
         }
+        // An in-place reload removes the appended entry inside mpv; nothing is prepared any more.
+        void DropPrepared(){
+            string ticket=nextTicket;if(ticket==null)return;
+            nextOwner=null;nextTicket=null;string staleChapters=nextChaptersFile;nextChaptersFile=null;Chapters.CleanupFile(staleChapters);
+            if(staged!=null)staged.TrySetException(new IOException("Prefetch unavailable."));
+            FinishManualNext(false);
+            if(PreparedDropped!=null)PreparedDropped(ticket);
+        }
         public async Task CancelNext(){
             FinishManualNext(false);
             if(nextTicket==null)return;
@@ -631,7 +640,7 @@ namespace LowTube {
                                         NativeStopped();
                                     }
                                 }
-                                if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-seek-reload") && Object.Equals(args[1],session))awaitingEntry=true;
+                                if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-seek-reload") && Object.Equals(args[1],session)){awaitingEntry=true;DropPrepared();}
                                 if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-load-error") && Object.Equals(args[1],session) && loaded!=null)loaded.TrySetException(new StreamOpenException("unknown"));
                                 if(args!=null && args.Length==3 && Object.Equals(args[0],"lowtube-quick") && QuickSettingRequested!=null)QuickSettingRequested(Convert.ToString(args[1]),Convert.ToString(args[2]));
                                 if(args!=null && args.Length==1 && Object.Equals(args[0],"lowtube-settings") && SettingsRequested!=null)SettingsRequested();

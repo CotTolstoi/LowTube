@@ -74,6 +74,8 @@ public static class PlaybackSessionRegressionTests {
 
         public void StartNext(string ticket) { Host("lowtube-next-start", ticket); Opened(); }
 
+        public void SeekReload(string session) { Host("lowtube-seek-reload", session); Opened(); }
+
         void Serve() {
             try {
                 pipe.WaitForConnection();
@@ -158,6 +160,18 @@ public static class PlaybackSessionRegressionTests {
         mpv.Properties["pause"] = false;
     }
 
+    static void DroppedPrefetchChecks(MainForm form, Player player, FakeMpv mpv) {
+        string owner = player.Session;
+        Get<List<WatchEntry>>(form, "watchQueue").Clear();
+        Stage(form, player, B, "dropped"); Set(form, "preloadAttempt", owner);
+        mpv.SeekReload("another-session"); Settle();
+        Check(player.HasPrepared(owner) && Get<object>(form, "prepared") != null, "a late reload notice of another session keeps the prepared video");
+        mpv.SeekReload(owner); Settle();
+        Check(!player.HasPrepared(owner) && player.Running && player.Session == owner, "a backward-seek reload drops the prepared video that mpv has removed");
+        Check(Get<object>(form, "prepared") == null && Get<string>(form, "preloadAttempt") == "", "the next video can be prepared again after a backward-seek reload");
+        Get<List<WatchEntry>>(form, "watchQueue").Clear();
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void Run(string root) {
         string data = Path.Combine(root, "data");
@@ -224,6 +238,7 @@ public static class PlaybackSessionRegressionTests {
                 Call(form, "OnPlaybackProgress", new Dictionary<string, object> { { "session", player.Session }, { "time-pos", 599.9 }, { "duration", 600 }, { "pause", false }, { "seeking", false }, { "paused-for-cache", false }, { "ending", true } });
                 Check(Get<string>(form, "preloadAttempt") == "" && !Get<bool>(form, "preparingNext"), "the final sample does not start a prefetch that the ending video can no longer use");
                 PauseIntentChecks(form, player, mpv);
+                DroppedPrefetchChecks(form, player, mpv);
             } finally {
                 Set(form, "closing", true);
                 player.Dispose(); job.Kill(); Settle();
