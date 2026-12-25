@@ -22,7 +22,8 @@ namespace LowTube {
     public static class TrackSelection {
         public const string Off = "off";
         public const string Auto = "auto";
-        public const int MaxSubtitleTracks = 120;
+        // Above YouTube's translation-language count (about 156), which yt-dlp lists in full.
+        public const int MaxSubtitleTracks = 256;
         public const int MaxAudioTracks = 60;
         public const int MaxLabelLength = 60;
         public const int MaxUrlLength = 4096;
