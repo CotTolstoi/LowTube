@@ -358,6 +358,28 @@ local function run_all()
         'fMP4 backward-seek reload keeps the current equalizer and window controls')
     check(native_command['options']['hwdec'] == 'no', 'fMP4 backward-seek reload keeps the other load options')
 
+    -- The seek guard's own pause is never reported or carried over as a user pause
+    for _, user_paused in ipairs({ false, true }) do
+        local kind = user_paused and 'user pause' or 'playing state'
+        fixture({ paused = user_paused })
+        props['time-pos'] = 100; props['duration'] = 600; props['path'] = 'stream-a'
+        payload = { session = 'hold-a', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-a', options = {} }
+        messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+        payload = { owner = 'hold-a', session = 'hold-b', audio = '', url = 'stream-b', cache_mib = 64, back_mib = 4, options = {} }
+        messages['lowtube-stage']('{}')
+        events['seek'](); messages['lowtube-status-visible']('yes')
+        check(diagnostic_values['pause'] == true and diagnostic_values['pause-intent'] == user_paused, 'progress during a seek keeps the raw pause and reports the ' .. kind)
+        check(props['user-data/lowtube-seek-hold'] == not user_paused, 'the host can tell a held seek from the ' .. kind)
+        hooks['on_unload'](); events['end-file']()
+        check(diagnostic_values['pause-intent'] == user_paused, 'a stream that fails during a seek ends with the ' .. kind)
+        check(props['user-data/lowtube-seek-hold'] == false, 'the end of the file releases the seek hold')
+        props['path'] = 'stream-b'; hooks['on_load']()
+        check(props['file-local-options/pause'] == user_paused, 'next video opened during a seek keeps the ' .. kind)
+    end
+    fixture()
+    events['seek'](); tick(31)
+    check(props['pause'] and props['user-data/lowtube-seek-hold'] == false, 'a seek that timed out is reported as paused')
+
     print('TOTAL: ' .. n .. ' Lua checks passed including fMP4 backward-seek reload guard')
 
     -- chapters-file isolation and cleanup on load / stage / reload / next entry without chapters

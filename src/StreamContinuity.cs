@@ -180,18 +180,19 @@ namespace LowTube {
             CancelSelectedPreload();
             recoveryTask=RecoverStream();
         }
+        static bool PausedByUser(Dictionary<string,object> sample){return Json.Str(sample,"pause-intent",Json.Str(sample,"pause"))=="True";}
         async Task RecoverStream(){
             recovering=true;string owner=resumeSession,url=mediaUrl;bool audio=mediaAudio,live=mediaLive;
             int generation=continuityGeneration;var own=new CancellationTokenSource();recoveryCancel=own;
             double position=Number(Json.Str(latestPlayback,"time-pos"),ResumeRules.Position(resumePoints,url,live));
-            bool paused=Json.Str(latestPlayback,"pause")=="True";
+            bool paused=PausedByUser(latestPlayback);
             double speed=Number(Json.Str(latestPlayback,"speed"),1);
             try{
                 await InvalidatePrepared();await PauseFeeds();
                 if(player.Running && player.Session==owner){
                     try{
                         position=Number(await player.Command("get_property","time-pos"),position);
-                        paused=Object.Equals(await player.Command("get_property","pause"),true);
+                        paused=await player.PausedByUser();
                         speed=Number(await player.Command("get_property","speed"),speed);
                     }catch(Exception){}
                 }

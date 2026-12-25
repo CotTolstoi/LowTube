@@ -50,6 +50,8 @@ public static class PlaybackSessionRegressionTests {
         readonly NamedPipeServerStream pipe;
         int entry;
         public readonly List<string> Segments = new List<string>();
+        public readonly List<Dictionary<string, object>> Payloads = new List<Dictionary<string, object>>();
+        public readonly Dictionary<string, object> Properties = new Dictionary<string, object> { { "time-pos", 100 }, { "speed", 1 }, { "pause", false } };
         public int Loads;
 
         public FakeMpv(string name) {
@@ -82,11 +84,11 @@ public static class PlaybackSessionRegressionTests {
                         var command = ((System.Collections.IEnumerable)message["command"]).Cast<object>().Select(Convert.ToString).ToArray();
                         string name = command.Length > 1 ? command[1] : "";
                         object data = null;
-                        if (command[0] == "get_property") data = name == "time-pos" ? 100 : name == "speed" ? 1 : name == "pause" ? (object)false : null;
+                        if (command[0] == "get_property") lock (Properties) Properties.TryGetValue(name, out data);
                         Write(new Dictionary<string, object> { { "request_id", message["request_id"] }, { "error", "success" }, { "data", data } });
                         if (command[0] != "script-message") continue;
                         if (name == "lowtube-sponsorblock") lock (Segments) Segments.Add(command[2]);
-                        else if (name == "lowtube-load") { Loads++; Opened(); }
+                        else if (name == "lowtube-load") { Loads++; lock (Payloads) Payloads.Add(Json.Object(command[2])); Opened(); }
                         else if (name == "lowtube-play-next") StartNext(command[3]);
                         else if (name == "lowtube-cancel-next") Host("lowtube-next-cancelled", command[2]);
                     }
@@ -114,6 +116,46 @@ public static class PlaybackSessionRegressionTests {
         var staged = new TaskCompletionSource<bool>(); staged.SetResult(true);
         Set(player, "nextOwner", player.Session); Set(player, "nextTicket", ticket); Set(player, "staged", staged);
         return entry;
+    }
+
+    // Runs from the message loop, where WinForms keeps its synchronization context installed for awaits.
+    static void OnUi(MainForm form, Action action) {
+        bool started = false;
+        form.BeginInvoke(new Action(delegate { action(); started = true; }));
+        Pump(() => started, "UI call");
+    }
+
+    static Dictionary<string, object> Sample(Player player, double position, params object[] extra) {
+        var sample = new Dictionary<string, object> { { "session", player.Session }, { "time-pos", position }, { "duration", 600 }, { "pause", false }, { "seeking", false }, { "paused-for-cache", false } };
+        for (int i = 0; i < extra.Length; i += 2) sample[(string)extra[i]] = extra[i + 1];
+        return sample;
+    }
+
+    static string LoadOption(FakeMpv mpv, string name) { return Json.Str((Dictionary<string, object>)mpv.Payloads.Last()["options"], name); }
+
+    static void Recover(MainForm form, string what) {
+        Get<RecoveryBudget>(form, "recoveryBudget").Reset();
+        OnUi(form, () => Call(form, "RequestRecovery", "test"));
+        Pump(() => !Get<bool>(form, "recovering"), what); Settle();
+    }
+
+    static void PauseIntentChecks(MainForm form, Player player, FakeMpv mpv) {
+        mpv.Properties["pause"] = true; mpv.Properties["user-data/lowtube-seek-hold"] = true;
+        Recover(form, "recovery during a seek");
+        Check(LoadOption(mpv, "pause") == "no", "recovery during a guarded seek resumes playing");
+        Set(player, "playing", false); // The stream already failed; only the last sample is left.
+        Set(form, "latestPlayback", Sample(player, 100, "pause", true, "pause-intent", false));
+        Recover(form, "recovery after a failed seek");
+        Check(LoadOption(mpv, "pause") == "no", "recovery after a seek that failed resumes playing");
+        int loads = mpv.Loads;
+        Set(form, "initializing", false); // Normally cleared once the window is shown.
+        OnUi(form, () => Call(form, "VideoSettings", "height", "480"));
+        Pump(() => !Get<bool>(form, "videoSettingsOpen"), "quality change during a seek"); Settle();
+        Check(Get<Settings>(form, "settings").Height == 480 && mpv.Loads == loads + 1 && LoadOption(mpv, "pause") == "no", "a quality change during a guarded seek keeps playing");
+        mpv.Properties["user-data/lowtube-seek-hold"] = false;
+        Recover(form, "recovery of a paused video");
+        Check(LoadOption(mpv, "pause") == "yes", "recovery keeps a pause the user asked for");
+        mpv.Properties["pause"] = false;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -181,6 +223,7 @@ public static class PlaybackSessionRegressionTests {
                 Get<List<WatchEntry>>(form, "watchQueue").Add(new WatchEntry { Video = new Video { Id = A, Url = Url(A), Title = "Video A" } });
                 Call(form, "OnPlaybackProgress", new Dictionary<string, object> { { "session", player.Session }, { "time-pos", 599.9 }, { "duration", 600 }, { "pause", false }, { "seeking", false }, { "paused-for-cache", false }, { "ending", true } });
                 Check(Get<string>(form, "preloadAttempt") == "" && !Get<bool>(form, "preparingNext"), "the final sample does not start a prefetch that the ending video can no longer use");
+                PauseIntentChecks(form, player, mpv);
             } finally {
                 Set(form, "closing", true);
                 player.Dispose(); job.Kill(); Settle();

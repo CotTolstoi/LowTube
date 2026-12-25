@@ -19,8 +19,15 @@ local sponsor_labels = {
  ru = { prefix = 'SponsorBlock: пропущено ', sponsor = 'спонсора', selfpromo = 'саморекламу', interaction = 'призыв к взаимодействию', intro = 'интро', outro = 'концовку' }
 }
 local copy_options, is_fmp4_vod, reload_at
+-- The seek guard pauses on its own. Everything that opens another stream needs the user's choice, so
+-- the host reads the held state from user-data/lowtube-seek-hold next to the raw pause property.
+local function paused_intent()
+ if guard and guard.resume then return false end
+ return mp.get_property_native('pause') == true
+end
 local function clear()
  if timer then timer:kill(); timer = nil end
+ if guard then mp.set_property_native('user-data/lowtube-seek-hold', false) end
  guard = nil
 end
 local function clear_sponsorblock()
@@ -66,6 +73,7 @@ mp.register_event('seek', function()
  if guard and not resume then resume = guard.resume end
  clear()
  guard = {resume = resume, started = mp.get_time(), ready = false}
+ mp.set_property_native('user-data/lowtube-seek-hold', resume)
  mp.set_property_native('pause', true)
  mp.osd_message(text[1], 2)
  timer = mp.add_periodic_timer(0.1, function()
@@ -121,7 +129,9 @@ local function progress_sample(send,ending)
  for _,name in ipairs({'time-pos','duration','pause','paused-for-cache','seeking','cache-buffering-state','demuxer-cache-duration','video-codec','audio-codec','hwdec-current','video-params/w','video-params/h','container-fps','estimated-vf-fps','frame-drop-count','decoder-frame-drop-count','avsync','speed','volume','current-vo','gpu-context'}) do
   p[name] = mp.get_property_native(name)
  end
- if p['time-pos'] ~= nil then last_progress=p end
+ p['pause-intent'] = paused_intent()
+ -- After the final sample the guard is gone; a late one would report its pause as the user's.
+ if p['time-pos'] ~= nil and not (last_progress and last_progress.ending) then last_progress=p end
  if ending and last_progress then
   last_progress.ending=true
   if guard then last_progress.pause=not guard.resume end -- the seek guard's own pause is not the user's
@@ -177,14 +187,13 @@ is_fmp4_vod = function()
 end
 reload_at = function(target)
  target = math.max(0, target)
- local paused_intent
- if guard then paused_intent = not guard.resume else paused_intent = (mp.get_property_native('pause') == true) end
+ local paused = paused_intent()
  local speed = mp.get_property_number('speed', 1)
  clear()
  cancel_next()
  local reload_opts = copy_options(active_media.options)
  reload_opts['start'] = string.format('%.3f', target)
- reload_opts['pause'] = paused_intent and 'yes' or 'no'
+ reload_opts['pause'] = paused and 'yes' or 'no'
  reload_opts['speed'] = tostring(speed)
  for _, name in ipairs(live_controls) do reload_opts[name] = mp.get_property(name) or reload_opts[name] end
  min_parsed_pos = target
@@ -220,7 +229,7 @@ mp.add_hook('on_unload',50,function()
  -- position while time-pos is still known, so a seek or skip to the end is not an early EOF.
  if not seek_reload_active then progress_sample(true,true) end
  if pending_next then
-  transition_controls={pause=mp.get_property_native('pause'),speed=mp.get_property_native('speed')}
+  transition_controls={pause=paused_intent(),speed=mp.get_property_native('speed')}
   for _,name in ipairs(live_controls) do transition_controls[name]=mp.get_property_native(name) end
  end
 end)

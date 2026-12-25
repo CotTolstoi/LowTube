@@ -930,11 +930,10 @@ namespace LowTube {
                         double position;bool paused;
                         if(TryPlaybackSnapshot(own,out snapshot) && new[]{"time-pos","pause"}.All(snapshot.ContainsKey)){
                             position=Number(Json.Str(snapshot,"time-pos"),0);
-                            paused=Json.Str(snapshot,"pause").Equals("true",StringComparison.OrdinalIgnoreCase);
+                            paused=PausedByUser(snapshot);
                         }else{
-                            var controls=await Task.WhenAll(player.Command("get_property","time-pos"),
-                                player.Command("get_property","pause"));
-                            position=Number(controls[0],0);paused=Object.Equals(controls[1],true);
+                            var currentPause=player.PausedByUser();
+                            position=Number(await player.Command("get_property","time-pos"),0);paused=await currentPause;
                         }
                         if(player.Session!=own){trace.Event("CANCELLED: player session changed");return;}ct.ThrowIfCancellationRequested();
                         resumeSession="";info=await StreamOpenRecovery.Open(info,settings.AutoRecover,current=>backend.AlternatePlayback(current,false),backend.CanRefreshPlayback?(Func<Dictionary<string,object>,Task<Dictionary<string,object>>>)(current=>backend.RefreshPlayback(mediaUrl,false,current,ct,Append)):null,async refreshed=>{var next=Media.From(refreshed,false,settings);await player.Start(settings,next,false,Append,next.IsLive?0:position,paused,dialog.Speed,trace,ct);if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}},()=>backend.InvalidateStreamCache(mediaUrl),ct,()=>{trace.Event("stream open failed after settings change; trying alternate playback");Append(L.T("Stream opening failed. Trying another stream…"));},Backend.IsGuestFast,Backend.RecordStreamOpenResult);resumeSession=player.Session;latestPlayback.Clear();statusVisibleSent=false;SyncStatusVisibility();

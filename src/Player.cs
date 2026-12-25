@@ -674,6 +674,14 @@ namespace LowTube {
             if(connection==null || !Alive)throw new InvalidOperationException(L.T("Player is not running."));
             return await connection.Send(command).ConfigureAwait(false);
         }
+        // Safe seeking pauses mpv until the frame is ready; only a pause the user asked for counts here.
+        public async Task<bool> PausedByUser(){
+            var held=Command("get_property","user-data/lowtube-seek-hold");
+            var paused=Command("get_property","pause");
+            try{if(Object.Equals(await held,true))return false;}
+            catch(InvalidOperationException){/* Not set until the first guarded seek. */}
+            return Object.Equals(await paused,true);
+        }
         public Task SetSubtitle(string ownerSession,SubtitleTrack track){
             string safeUrl=track!=null?TrackSelection.ValidateSubtitleUrl(track.Url,false,false):"";
             string safeLabel=track!=null && safeUrl.Length>0?TrackSelection.SanitizeLabel(track.Label,track.Language):"";
