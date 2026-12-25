@@ -118,6 +118,43 @@ static class MainFormUiRegressionTests {
         }
     }
 
+    static string StatusAfterWork(MainForm form, Action action) {
+        var task = (Task)Call(form, "Work", "Loading", (Func<CancellationToken, Task>)(ct => { action(); return Task.FromResult(0); }), false);
+        var limit = DateTime.UtcNow.AddSeconds(20);
+        while (!task.IsCompleted) {
+            if (DateTime.UtcNow > limit) throw new Exception("FAIL: Work did not finish");
+            Application.DoEvents();
+            Thread.Sleep(5);
+        }
+        task.GetAwaiter().GetResult();
+        return Field<Label>(form, "status").Text;
+    }
+
+    static void FinishedWorkKeepsItsNotice() {
+        Json.Save(Path.Combine(Paths.Data, "settings.json"), new Settings { Language = "en" });
+        L.Set("en");
+        using (var form = new MainForm()) {
+            Set(form, "initializing", false); // Cleared by Shown, which never fires here.
+            string noMatch = L.T("No matching content on this page. Try the next page or another filter.");
+            Field<ComboBox>(form, "contentType").SelectedIndex = Array.IndexOf(ContentFeeds.Kinds, "shorts");
+            var shorts = Videos(3);
+            foreach (var video in shorts) video.Kind = "shorts";
+
+            Check(StatusAfterWork(form, () => Call(form, "ShowVideos", Videos(3), "Search results")) == noMatch, "the empty-filter hint stays after the search finished");
+            Check(StatusAfterWork(form, () => Call(form, "ShowVideos", shorts, "Search results")) == L.T("Done"), "a list with matching rows still ends with Done");
+            Check(StatusAfterWork(form, delegate {
+                Call(form, "ShowVideos", Videos(3), "Search results");
+                Call(form, "ShowVideos", shorts, "Search results");
+            }) == L.T("Done"), "a hint from a partial list is dropped when the full list has matches");
+            Check(StatusAfterWork(form, delegate {
+                Field<Label>(form, "status").Text = "Starting mpv…";
+                Call(form, "SetFinalStatus", "Resumed at 1:00.");
+                Call(form, "Append", "log line");
+            }) == "Resumed at 1:00.", "a final notice replaces Done");
+            Check(StatusAfterWork(form, () => Field<Label>(form, "status").Text = "Starting mpv…") == L.T("Done"), "progress text and earlier notices do not stay after the work");
+        }
+    }
+
     [STAThread]
     static void Main(string[] args) {
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
@@ -129,7 +166,8 @@ static class MainFormUiRegressionTests {
             var cases = new Dictionary<string, Action> {
                 { "progress", ProgressRepaintsOnlyItsBar },
                 { "language", LanguageSwitchUpdatesOpenList },
-                { "columns", ColumnHeadersKeepTheirKey }
+                { "columns", ColumnHeadersKeepTheirKey },
+                { "status", FinishedWorkKeepsItsNotice }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }

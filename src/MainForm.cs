@@ -607,11 +607,14 @@ namespace LowTube {
             if(preloadCancel!=null)preloadCancel.Cancel();
             while(preparingNext)await Task.Delay(25);
         }
+        // A notice that the finished operation leaves in the status line instead of "Done".
+        string finalStatus;
+        void SetFinalStatus(string text){finalStatus=text;Notify(text);}
         async Task Work(string title,Func<CancellationToken,Task> action,bool playback=false) {
             if(operation!=null || initializing || closePending)return;
             operation=new CancellationTokenSource();var own=operation;
-            foreach(var c in locked)c.Enabled=false;cancel.Visible=true;cancel.Enabled=true;status.Text=title;
-            try{if(!playback){CancelCatalogueWarmup();CancelSelectedPreload();await WaitForPreload();await PauseFeeds();SaveSettings();}await action(own.Token);if(!closing){status.Text=L.T("Done");}}
+            foreach(var c in locked)c.Enabled=false;cancel.Visible=true;cancel.Enabled=true;status.Text=title;finalStatus=null;
+            try{if(!playback){CancelCatalogueWarmup();CancelSelectedPreload();await WaitForPreload();await PauseFeeds();SaveSettings();}await action(own.Token);if(!closing){status.Text=finalStatus??L.T("Done");}}
             catch(OperationCanceledException){if(!closing){status.Text=L.T("Cancelled");}}
             catch(Exception e){if(!closing){status.Text=L.T("Request failed");Error(e);}}
             finally{operation=null;own.Dispose();if(!closing){foreach(var c in locked)c.Enabled=true;cancel.Enabled=false;cancel.Visible=false;UpdatePageButtons();}}
@@ -666,7 +669,7 @@ namespace LowTube {
                 currentTarget=target;currentLabel=label;currentAccount=account;page=nextPage;pageHasMore=result.HasMore;
                 if(partialShown)ShowVideosPreserving(result.Items,label+L.T(" — page ")+(nextPage+1));
                 else ShowVideos(result.Items,label+L.T(" — page ")+(nextPage+1));
-                if(result.Items.Count==0){status.Text=L.T("No results on this page.");Append(status.Text);}
+                if(result.Items.Count==0){SetFinalStatus(L.T("No results on this page."));Append(status.Text);}
             });
         }
         Task Recommendations(int nextPage){return RecommendationView(false,nextPage);}
@@ -774,7 +777,9 @@ namespace LowTube {
             feedTitle.Text=displayedLabel;status.Text=displayedLabel;
             UpdatePageButtons();
             UpdateActiveNav();
-            if(filteredRows.Count==0 && displayRows.Count>0)status.Text=L.T("No matching content on this page. Try the next page or another filter.");
+            string noMatch=L.T("No matching content on this page. Try the next page or another filter.");
+            if(filteredRows.Count==0 && displayRows.Count>0)SetFinalStatus(noMatch);
+            else if(finalStatus==noMatch)finalStatus=null;
         }
         List<Video> filteredRows=new List<Video>();
         bool gridDirty,listDirty;
@@ -860,7 +865,7 @@ namespace LowTube {
                 backend.RememberOpenedPlayback(url,audio,info);
                 media=Media.From(info,audio,settings);playbackDetails=PlaybackDetails(info);Append(playbackDetails);
                 mediaId=Json.Str(info,"id");mediaChannel=Json.Str(info,"channel",Json.Str(info,"uploader"));mediaTitle=media.Title;mediaAudio=audio;mediaUrl=url;mediaLive=media.IsLive;mediaTracksUrl=url;mediaSubtitleTracks=media.SubtitleTracks;mediaAudioTracks=media.AudioTracks;latestPlayback.Clear();resumeSession=player.Session;
-                if(resume>0)Notify(L.T("Resumed at {0}. Use Start over to replay.",Ui.Time(resume)));
+                if(resume>0)SetFinalStatus(L.T("Resumed at {0}. Use Start over to replay.",Ui.Time(resume)));
                 if(!continuing)SeedPlaylist(url);
                 if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}
                 OpenCompactPlayer(info);RememberVideo(info,url);
@@ -1014,7 +1019,7 @@ namespace LowTube {
                     settings.AudioBitrate=selection.Bitrate;SaveSettings();status.Text=L.T("Downloading file…");
                     Append(L.T("Selected format: {0}; file type: {1}",selection.FormatId,selection.Kind));
                     downloads.Add(url,Json.Str(info,"title",url),settings.DownloadFolder,selection);
-                    Notify(L.T("Download queued. Open Downloads to manage it."));OpenDownloads();
+                    SetFinalStatus(L.T("Download queued. Open Downloads to manage it."));OpenDownloads();
                 }
             });
         }
