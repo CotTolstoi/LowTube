@@ -147,6 +147,17 @@ public static class BenchPlanTests {
   Check(BenchCli.Parse(new[] { "--url", "https://www.youtube.com/playlist?list=PL123" }).HasError, "CLI rejects playlist URL");
   Check(BenchCli.Parse(new[] { "--decoders", "nvdec", "--renderers", "d3d11", "--no-baseline" }).HasError, "CLI rejects zero compatible decoder/renderer pairs when baseline disabled");
 
+  string[] presetOverrides = new[] { "--url", "https://youtu.be/dQw4w9WgXcQ", "--codecs", "av1", "--heights", "480", "--fps", "60", "--decoders", "no", "--renderers", "opengl", "--seconds", "60", "--warmup", "0", "--repeats", "3", "--no-baseline", "--no-resume", "--import", "--preset" };
+  foreach (string name in new[] { "full", "quick", "legacy" }) {
+   var presetFirst = BenchCli.Parse(new[] { "--preset", name }.Concat(presetOverrides).ToArray());
+   var presetLast = BenchCli.Parse(presetOverrides.Concat(new[] { "--preset", name }).ToArray());
+   Check(!presetFirst.HasError && !presetLast.HasError && presetLast.Headless && presetLast.Options.Seconds == 60 && presetLast.Options.Repeats == 3 && presetLast.Options.Codecs.SequenceEqual(new[] { "av1" }), "CLI keeps explicit flags given before --preset " + name);
+   Check(Json.Serializer().Serialize(presetFirst.Options) == Json.Serializer().Serialize(presetLast.Options) && presetLast.Options.ImportReportPath == "--preset", "CLI result does not depend on where --preset " + name + " stands");
+  }
+  var twoPresets = BenchCli.Parse(new[] { "--preset", "legacy", "--seconds", "30", "--preset", "quick" });
+  Check(!twoPresets.HasError && twoPresets.Options.Seconds == 30 && twoPresets.Options.Heights.SequenceEqual(new[] { 720, 1080 }), "CLI last --preset wins under explicit flags");
+  Check(BenchCli.Parse(new[] { "--preset", "wrong" }).HasError && BenchCli.Parse(new[] { "--preset" }).HasError && BenchCli.Parse(new[] { "--preset", "quick", "--help" }).ShowHelp, "CLI still reports bad --preset values and --help");
+
   // 2. Codec & format filtering tests
   Check(BenchPlan.CodecFamily("avc1.640028") == "h264", "avc1 maps to h264 family");
   Check(BenchPlan.CodecFamily("vp09.00.41.08") == "vp9", "8-bit vp09 maps to vp9 family");
