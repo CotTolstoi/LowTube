@@ -461,6 +461,21 @@ local function run_all()
         'SponsorBlock deferred OSD displays after safe_seek guard finishes')
     mp.commandv = orig_commandv
 
+    -- Real mpv delivers the seek event after the time-pos observer has returned
+    fixture({ enabled = true })
+    props['path'] = 'stream-sb-late'; props['pause'] = false; props['seeking'] = false
+    payload = { session = 'sb-l', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-sb-late', options = { start = '0' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    payload = { { s = 10, e = 20, c = 'sponsor' } }
+    messages['lowtube-sponsorblock']('{}')
+    observers['time-pos']('time-pos', 11.0); events['seek']()
+    events['playback-restart'](); props['seeking'] = false; tick(0.1)
+    check(not props['pause'] and last_osd == 'SponsorBlock: skipped sponsor', 'SponsorBlock notice survives a seek guard that starts after the skip command')
+    -- Audio-only or unsafe seeking has no guard, so the notice is immediate
+    props['current-tracks/video'] = nil; last_osd = nil
+    messages['lowtube-sponsorblock']('{}'); observers['time-pos']('time-pos', 11.0)
+    check(last_osd == 'SponsorBlock: skipped sponsor', 'SponsorBlock notice is immediate when no seek guard will start')
+
     -- fMP4 backward-seek reload preserves sponsor_segments and sponsor_skipped while seek_reload_active == true
     fixture({ enabled = false })
     props['file-format'] = 'mov,mp4,m4a,3gp,3g2,mj2'; props['duration'] = 300; props['pause'] = false; props['seeking'] = false

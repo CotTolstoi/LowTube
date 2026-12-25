@@ -374,7 +374,9 @@ local function check_sponsorblock(_,pos)
    local msg=st.prefix..(st[seg.c] or seg.c)
    sponsor_pending_osd=msg
    mp.commandv('seek',string.format('%.3f',seg.e),'absolute+exact')
-   if guard==nil then
+   -- mpv delivers the seek event only after this handler returns. When that event will
+   -- engage the guard, leave the notice to it instead of letting its message replace it.
+   if guard==nil and not (opts.safe_seek and mp.get_property_native('current-tracks/video')) then
     sponsor_pending_osd=nil
     mp.osd_message(msg,3)
    end
