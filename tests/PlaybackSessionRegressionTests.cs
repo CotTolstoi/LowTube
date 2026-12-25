@@ -74,6 +74,15 @@ public static class PlaybackSessionRegressionTests {
 
         public void StartNext(string ticket) { Host("lowtube-next-start", ticket); Opened(); }
 
+        // The current file ends (optionally unannounced) and the prepared one cannot be opened.
+        public void FailNext(string ticket, bool announceEnd) {
+            if (announceEnd) Write(new Dictionary<string, object> { { "event", "end-file" }, { "playlist_entry_id", entry }, { "reason", "eof" } });
+            Host("lowtube-next-start", ticket);
+            int id = ++entry;
+            Write(new Dictionary<string, object> { { "event", "start-file" }, { "playlist_entry_id", id } });
+            Write(new Dictionary<string, object> { { "event", "end-file" }, { "playlist_entry_id", id }, { "reason", "error" }, { "file_error", "loading failed" } });
+        }
+
         public void SeekReload(string session) { Host("lowtube-seek-reload", session); Opened(); }
 
         void Serve() {
@@ -172,6 +181,38 @@ public static class PlaybackSessionRegressionTests {
         Get<List<WatchEntry>>(form, "watchQueue").Clear();
     }
 
+    static int Extractions(string id) {
+        string calls = Path.Combine(Paths.Root, "tools", "calls.txt");
+        return File.Exists(calls) ? File.ReadAllLines(calls).Count(x => x == id) : 0;
+    }
+
+    static void FailedPrefetchChecks(MainForm form, Player player, FakeMpv mpv) {
+        var queue = Get<List<WatchEntry>>(form, "watchQueue");
+        foreach (bool announced in new[] { true, false }) {
+            string kind = announced ? "after the end of the current video" : "before the host saw the end of the current video";
+            string id = announced ? B : A, previous = Get<string>(form, "mediaUrl");
+            var primed = (Task)Call(new Backend(Get<Settings>(form, "settings")), "ResolvePlayback", Url(id), false, CancellationToken.None, new Action<string>(delegate { }), false, true, false);
+            Pump(() => primed.IsCompleted, "stream preparation");
+            int loads = mpv.Loads, extractions = Extractions(id);
+            OnUi(form, () => Call(form, "OnPlaybackProgress", Sample(player, 585, "ending", true)));
+            Stage(form, player, id, "broken-" + id);
+            mpv.FailNext("broken-" + id, announced);
+            Pump(() => mpv.Loads > loads && Get<object>(form, "operation") == null && !Get<bool>(form, "advancingQueue"), "regular open after a failed prefetch"); Settle();
+            Check(player.Running && Get<string>(form, "mediaId") == id && queue.Count == 0, "a prepared video that fails to open " + kind + " is opened regularly");
+            Check(Extractions(id) > extractions, "the failed link is not reused " + kind);
+            Check(Get<string>(form, "waitingPrepared") == "" && Get<object>(form, "prepared") == null, "no transition stays pending " + kind);
+            Check(Get<Dictionary<string, WatchedVideo>>(form, "watched")[ResumeRules.Key(previous)].Complete, "the finished video is still marked watched " + kind);
+        }
+        // The failure notice was not handled (a request was running): the transition deadline does the same.
+        int before = mpv.Loads;
+        Stage(form, player, C, "broken-late");
+        Set(form, "waitingPrepared", player.Session); Set(form, "resumeSession", ""); Set(form, "preparedDeadline", DateTime.MinValue);
+        Set(player, "playing", false); Set(player, "nextTicket", null); Set(player, "session", "broken-late");
+        OnUi(form, () => Call(form, "CheckPreparedTransition"));
+        Pump(() => mpv.Loads > before && Get<object>(form, "operation") == null && !Get<bool>(form, "advancingQueue"), "transition deadline"); Settle();
+        Check(Get<string>(form, "mediaId") == C && queue.Count == 0, "the transition deadline reopens a prepared video that is not running");
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void Run(string root) {
         string data = Path.Combine(root, "data");
@@ -239,6 +280,7 @@ public static class PlaybackSessionRegressionTests {
                 Check(Get<string>(form, "preloadAttempt") == "" && !Get<bool>(form, "preparingNext"), "the final sample does not start a prefetch that the ending video can no longer use");
                 PauseIntentChecks(form, player, mpv);
                 DroppedPrefetchChecks(form, player, mpv);
+                FailedPrefetchChecks(form, player, mpv);
             } finally {
                 Set(form, "closing", true);
                 player.Dispose(); job.Kill(); Settle();
@@ -248,6 +290,7 @@ public static class PlaybackSessionRegressionTests {
 
     static int Extract(string[] args) {
         string url = args[args.Length - 1], id = url.Substring(url.LastIndexOf('=') + 1);
+        File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "calls.txt"), id + Environment.NewLine);
         Console.WriteLine("{\"id\":\"" + id + "\",\"title\":\"Video\",\"duration\":600,\"availability\":\"public\",\"formats\":[{\"format_id\":\"18\",\"ext\":\"mp4\",\"protocol\":\"https\",\"height\":360,\"width\":640,\"fps\":30,\"tbr\":500,\"vcodec\":\"avc1.42001E\",\"acodec\":\"mp4a.40.2\",\"url\":\"https://example.invalid/" + id + "\"}]}");
         return 0;
     }

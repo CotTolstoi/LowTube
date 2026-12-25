@@ -59,16 +59,26 @@ namespace LowTube {
             if(preloadCancel!=null)preloadCancel.Cancel();var previous=prepared;
             try{await player.CancelNext();}catch(Exception){EventNote("prefetch cancel failed");}
             if(previous!=null && Object.ReferenceEquals(prepared,previous)){
-                if(player.Session==previous.Ticket)AdoptPrepared(previous.Ticket);else prepared=null;
+                if(player.Session==previous.Ticket && player.Running)AdoptPrepared(previous.Ticket);else prepared=null;
             }
         }
         async void CheckPreparedTransition(){
             if(waitingPrepared.Length==0 || DateTime.UtcNow<preparedDeadline || closing || closePending)return;
             if(operation!=null || advancingQueue){preparedDeadline=DateTime.UtcNow.AddSeconds(1);return;}
             string owner=waitingPrepared;waitingPrepared="";
-            if(prepared!=null && player.Session==prepared.Ticket){AdoptPrepared(prepared.Ticket);return;}
+            if(prepared!=null && player.Session==prepared.Ticket){if(player.Running)AdoptPrepared(prepared.Ticket);else ReopenPrepared(prepared.Ticket);return;}
             await InvalidatePrepared();
             if(player.Session==owner && !player.Running && operation==null && settings.AutoNext)await AdvanceQueue(false);
+        }
+        // mpv moved on to the prepared video but could not open it. Resolve that queue item again, with a fresh link.
+        async void ReopenPrepared(string ticket){
+            var item=prepared;
+            // A manual Next falls back to a regular open by itself.
+            if(item==null || item.Ticket!=ticket || player.Session!=ticket || player.Running || advancingQueue || closing || closePending || stoppingPlayer)return;
+            waitingPrepared="";prepared=null;EventNote("prepared stream failed");
+            if(resumeSession==item.Owner)FinishCurrent(); // The transition was faster than OnEnded.
+            try{new Backend(settings).InvalidateStreamCache(item.Entry.Video.Url);await ContinueQueue(ticket);}
+            catch(Exception e){Error(e);}
         }
         async void QueueChanged(){
             var first=watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error));

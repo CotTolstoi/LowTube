@@ -63,7 +63,7 @@ namespace LowTube {
             player.PreparedStarted+=ticket=>{if(!closing && IsHandleCreated)BeginInvoke(new Action(delegate{AdoptPrepared(ticket);}));};
             player.PreparedDropped+=ticket=>{if(!closing && IsHandleCreated)BeginInvoke(new Action(delegate{if(prepared!=null && prepared.Ticket==ticket){prepared=null;preloadAttempt="";}}));};
             player.Stopped+=()=>{if(!closing && IsHandleCreated){if(InvokeRequired)BeginInvoke(new Action(delegate{if(player.Session==null)OnPlayerStopped();}));else OnPlayerStopped();}};
-            player.PlaybackFailed+=(failedSession,message)=>{if(!closing && IsHandleCreated)BeginInvoke(new Action(delegate{if(failedSession==resumeSession)RequestRecovery("mpv error");}));};
+            player.PlaybackFailed+=(failedSession,message)=>{if(!closing && IsHandleCreated)BeginInvoke(new Action(delegate{if(failedSession==resumeSession)RequestRecovery("mpv error");else ReopenPrepared(failedSession);}));};
             featureTimer.Tick+=async delegate{
                 if(closing)return;
                 if(settings.PlayerOnTop && settings.AboveFullscreen && player.Running && !mediaAudio)player.RaiseTopmost();
@@ -169,10 +169,16 @@ namespace LowTube {
         async Task OnEnded(string endedSession,bool preloaded){
             if(closing || closePending || stoppingPlayer || resumeSession.Length==0 || endedSession!=resumeSession || player.Session!=endedSession)return;
             if(!preloaded && RecoveryBudget.Premature(Number(Json.Str(latestPlayback,"time-pos"),-1),Number(Json.Str(latestPlayback,"duration"),0),mediaLive)) {RequestRecovery("early EOF");return;}
+            FinishCurrent();
+            if(preloaded){waitingPrepared=endedSession;preparedDeadline=DateTime.UtcNow.AddSeconds(8);return;}
+            await ContinueQueue(endedSession);
+        }
+        void FinishCurrent(){
             RecordWatched(Number(Json.Str(latestPlayback,"duration"),0),Number(Json.Str(latestPlayback,"duration"),0),true);
 
             ResumeRules.Record(resumePoints,mediaUrl,mediaTitle,0,0,false);SaveResume();resumeSession="";
-            if(preloaded){waitingPrepared=endedSession;preparedDeadline=DateTime.UtcNow.AddSeconds(8);return;}
+        }
+        async Task ContinueQueue(string endedSession){
             if(!settings.AutoNext){SetMiniPlayerVisible(false);return;}
             while(operation!=null && !closing && !closePending && player.Session==endedSession)await Task.Delay(150);
             if(!closing && !closePending && player.Session==endedSession)await AdvanceQueue(false);
