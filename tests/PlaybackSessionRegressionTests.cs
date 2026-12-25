@@ -1,0 +1,208 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Pipes;
+using System.Linq;
+using System.Net;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using LowTube;
+
+// Hidden MainForm and the real Player state machine against a scripted mpv IPC peer.
+// No network, no mpv, no window: the extractor is this executable copied as yt-dlp.exe.
+public static class PlaybackSessionRegressionTests {
+    const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+    const string A = "AAAAAAAAAAA", B = "BBBBBBBBBBB", C = "CCCCCCCCCCC";
+    static int count;
+
+    static void Check(bool ok, string name) {
+        if (!ok) throw new Exception("FAIL: " + name);
+        count++;
+        Console.WriteLine("PASS: " + name);
+    }
+
+    static string Url(string id) { return "https://www.youtube.com/watch?v=" + id; }
+    static T Get<T>(object owner, string name) { return (T)owner.GetType().GetField(name, Hidden).GetValue(owner); }
+    static void Set(object owner, string name, object value) { owner.GetType().GetField(name, Hidden).SetValue(owner, value); }
+    static object Call(object owner, string name, params object[] args) { return owner.GetType().GetMethod(name, Hidden).Invoke(owner, args); }
+
+    static void Pump(Func<bool> done, string what) {
+        var clock = Stopwatch.StartNew();
+        while (!done()) {
+            if (clock.Elapsed.TotalSeconds > 15) throw new TimeoutException("Fixture timed out: " + what);
+            Application.DoEvents();
+            Thread.Sleep(5);
+        }
+    }
+
+    static void Settle() {
+        var clock = Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < 400) { Application.DoEvents(); Thread.Sleep(5); }
+    }
+
+    // Replies like mpv and announces loads and staged transitions like lowtube.lua.
+    sealed class FakeMpv : IDisposable {
+        readonly NamedPipeServerStream pipe;
+        int entry;
+        public readonly List<string> Segments = new List<string>();
+        public int Loads;
+
+        public FakeMpv(string name) {
+            pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536);
+            new Thread(Serve) { IsBackground = true }.Start();
+        }
+
+        void Write(object message) {
+            var bytes = Encoding.UTF8.GetBytes(Json.Serializer().Serialize(message) + "\n");
+            lock (pipe) pipe.Write(bytes, 0, bytes.Length);
+        }
+
+        void Host(params string[] args) { Write(new Dictionary<string, object> { { "event", "client-message" }, { "args", args } }); }
+
+        void Opened() {
+            int id = ++entry;
+            foreach (string kind in new[] { "start-file", "file-loaded", "playback-restart" })
+                Write(new Dictionary<string, object> { { "event", kind }, { "playlist_entry_id", id } });
+        }
+
+        public void StartNext(string ticket) { Host("lowtube-next-start", ticket); Opened(); }
+
+        void Serve() {
+            try {
+                pipe.WaitForConnection();
+                using (var reader = new StreamReader(pipe, Encoding.UTF8)) {
+                    string line;
+                    while ((line = reader.ReadLine()) != null) {
+                        var message = Json.Object(line);
+                        var command = ((System.Collections.IEnumerable)message["command"]).Cast<object>().Select(Convert.ToString).ToArray();
+                        string name = command.Length > 1 ? command[1] : "";
+                        object data = null;
+                        if (command[0] == "get_property") data = name == "time-pos" ? 100 : name == "speed" ? 1 : name == "pause" ? (object)false : null;
+                        Write(new Dictionary<string, object> { { "request_id", message["request_id"] }, { "error", "success" }, { "data", data } });
+                        if (command[0] != "script-message") continue;
+                        if (name == "lowtube-sponsorblock") lock (Segments) Segments.Add(command[2]);
+                        else if (name == "lowtube-load") { Loads++; Opened(); }
+                        else if (name == "lowtube-play-next") StartNext(command[3]);
+                        else if (name == "lowtube-cancel-next") Host("lowtube-next-cancelled", command[2]);
+                    }
+                }
+            } catch (IOException) { } catch (ObjectDisposedException) { }
+        }
+
+        public void Dispose() { pipe.Dispose(); }
+    }
+
+    static Dictionary<string, object> Info(string id) {
+        return new Dictionary<string, object> { { "id", id }, { "title", "Video " + id[0] }, { "channel", "Channel" }, { "duration", 600 } };
+    }
+
+    static WatchEntry Stage(MainForm form, Player player, string id, string ticket) {
+        var entry = new WatchEntry { Video = new Video { Id = id, Url = Url(id), Title = "Video " + id[0] } };
+        Get<List<WatchEntry>>(form, "watchQueue").Add(entry);
+        var type = typeof(MainForm).GetNestedType("PreparedItem", BindingFlags.NonPublic);
+        var item = Activator.CreateInstance(type, true);
+        foreach (var pair in new Dictionary<string, object> {
+            { "Owner", player.Session }, { "Ticket", ticket }, { "Entry", entry }, { "Info", Info(id) }, { "Audio", false }, { "ExpiresAt", DateTime.UtcNow.AddHours(1) },
+            { "Media", new Media { Title = "Video " + id[0], VideoUrl = "https://example.invalid/" + id } } })
+            type.GetField(pair.Key).SetValue(item, pair.Value);
+        Set(form, "prepared", item);
+        var staged = new TaskCompletionSource<bool>(); staged.SetResult(true);
+        Set(player, "nextOwner", player.Session); Set(player, "nextTicket", ticket); Set(player, "staged", staged);
+        return entry;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void Run(string root) {
+        string data = Path.Combine(root, "data");
+        typeof(Paths).GetField("Data").SetValue(null, data);
+        typeof(Paths).GetField("Root").SetValue(null, root);
+        if (Paths.Data != data || Paths.Root != root) throw new Exception("fixture requires a disposable profile");
+        Directory.CreateDirectory(data);
+        Json.Save(Path.Combine(data, "settings.json"), new Settings { SponsorBlock = true, SponsorBlockCategories = "sponsor" });
+        foreach (string tool in new[] { JavaScriptRuntime.Executable, Path.Combine(root, "tools", "ffmpeg", "ffmpeg.exe"), Path.Combine(root, "tools", "yt-dlp.exe") })
+            Directory.CreateDirectory(Path.GetDirectoryName(tool));
+        File.WriteAllBytes(JavaScriptRuntime.Executable, new byte[0]);
+        File.WriteAllBytes(Path.Combine(root, "tools", "ffmpeg", "ffmpeg.exe"), new byte[0]);
+        File.Copy(Assembly.GetExecutingAssembly().Location, Path.Combine(root, "tools", "yt-dlp.exe"));
+        WebRequest.DefaultWebProxy = new WebProxy("http://127.0.0.1:9");
+
+        var starts = new Dictionary<string, int> { { A, 11 }, { B, 222 }, { C, 333 } };
+        var requested = new List<string>();
+        Func<SponsorBlockRequest, CancellationToken, Task<SponsorBlockResponse>> transport = (request, ct) => {
+            string id = starts.Keys.Single(x => request.Url.Contains("/" + SponsorBlock.HashPrefix(x) + "?"));
+            lock (requested) requested.Add(id);
+            return Task.FromResult(new SponsorBlockResponse { StatusCode = 200, Body = "[{\"videoID\":\"" + id + "\",\"segments\":[{\"segment\":[" + starts[id] + "," + (starts[id] + 9) + "],\"UUID\":\"u\",\"category\":\"sponsor\",\"actionType\":\"skip\"}]}]" });
+        };
+        Set(SponsorBlockClient.Shared, "transport", transport);
+
+        string pipe = "lowtube-session-" + Guid.NewGuid().ToString("N");
+        var idle = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/d /q /k") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true };
+        using (var job = new ProcessJob())
+        using (var form = new MainForm())
+        using (var mpv = new FakeMpv(pipe)) {
+            var handle = form.Handle;
+            if (form.Visible) throw new Exception("fixture must keep the form hidden");
+            var settings = Get<Settings>(form, "settings");
+            var player = Get<Player>(form, "player");
+            var process = Process.Start(idle); job.Attach(process);
+            try {
+                var ready = new TaskCompletionSource<bool>();
+                Set(player, "process", process); Set(player, "pipe", pipe); Set(player, "activeRenderer", PlayerTuning.ProcessKey(settings)); Set(player, "ready", ready);
+                // Listen started on the UI thread is the normal case: startup awaits player.Prepare there.
+                Call(player, "Listen", pipe, process, Stopwatch.StartNew(), new Action<string>(delegate { }));
+                Pump(() => ready.Task.IsCompleted, "IPC connection");
+                Set(player, "session", "session-a"); Set(player, "playing", true);
+                Set(form, "mediaId", A); Set(form, "mediaUrl", Url(A)); Set(form, "mediaTitle", "Video A"); Set(form, "resumeSession", "session-a");
+
+                Stage(form, player, B, "session-b");
+                Task.Run(() => mpv.StartNext("session-b")); // The UI thread reads the pipe, so it must not also write to it.
+                Pump(() => Get<string>(form, "mediaId") == B, "automatic transition"); Settle();
+                Check(String.Join(",", requested) == B, "automatic transition looks up SponsorBlock segments for the new video only");
+                Check(mpv.Segments.Count == 1 && mpv.Segments[0].Contains("222") && !mpv.Segments[0].Contains("11,"), "the new session never receives the previous video's segments");
+
+                var entry = Stage(form, player, C, "session-c");
+                requested.Clear(); mpv.Segments.Clear();
+                var advanced = (Task<bool>)Call(form, "AdvancePrepared", entry);
+                Pump(() => advanced.IsCompleted, "manual next"); Settle();
+                Check(advanced.Result && player.Session == "session-c", "manual next opens the prepared stream");
+                Check(String.Join(",", requested) == C && mpv.Segments.Count == 1 && mpv.Segments[0].Contains("333"), "manual next onto a prepared stream applies its SponsorBlock segments");
+
+                requested.Clear(); mpv.Segments.Clear();
+                Call(form, "RequestRecovery", "mpv error");
+                Pump(() => !Get<bool>(form, "recovering"), "stream recovery"); Settle();
+                Check(mpv.Loads == 1 && player.Session != "session-c" && Get<string>(form, "resumeSession") == player.Session, "a broken stream is still recovered in a new session");
+                Check(mpv.Segments.Count == 1 && mpv.Segments[0].Contains("333") && requested.Count == 0, "recovery re-applies the cached segments to the new session");
+
+                Get<List<WatchEntry>>(form, "watchQueue").Add(new WatchEntry { Video = new Video { Id = A, Url = Url(A), Title = "Video A" } });
+                Call(form, "OnPlaybackProgress", new Dictionary<string, object> { { "session", player.Session }, { "time-pos", 599.9 }, { "duration", 600 }, { "pause", false }, { "seeking", false }, { "paused-for-cache", false }, { "ending", true } });
+                Check(Get<string>(form, "preloadAttempt") == "" && !Get<bool>(form, "preparingNext"), "the final sample does not start a prefetch that the ending video can no longer use");
+            } finally {
+                Set(form, "closing", true);
+                player.Dispose(); job.Kill(); Settle();
+            }
+        }
+    }
+
+    static int Extract(string[] args) {
+        string url = args[args.Length - 1], id = url.Substring(url.LastIndexOf('=') + 1);
+        Console.WriteLine("{\"id\":\"" + id + "\",\"title\":\"Video\",\"duration\":600,\"availability\":\"public\",\"formats\":[{\"format_id\":\"18\",\"ext\":\"mp4\",\"protocol\":\"https\",\"height\":360,\"width\":640,\"fps\":30,\"tbr\":500,\"vcodec\":\"avc1.42001E\",\"acodec\":\"mp4a.40.2\",\"url\":\"https://example.invalid/" + id + "\"}]}");
+        return 0;
+    }
+
+    [STAThread]
+    static int Main(string[] args) {
+        if (AppDomain.CurrentDomain.FriendlyName == "yt-dlp.exe") return Extract(args);
+        string root = Path.Combine(Path.GetTempPath(), "lowtube-session-fixture-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        // Chapter files and other temporary output stay inside the fixture as well.
+        Environment.SetEnvironmentVariable("TEMP", root); Environment.SetEnvironmentVariable("TMP", root);
+        try { Run(root); Console.WriteLine("TOTAL: " + count + " playback session checks passed"); return 0; }
+        catch (Exception e) { Console.Error.WriteLine(e); return 1; }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
+}

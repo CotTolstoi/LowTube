@@ -154,6 +154,8 @@ namespace LowTube {
             FlushWatched();
             waitingPrepared="";prepared=null;mediaId=Json.Str(item.Info,"id");mediaChannel=Json.Str(item.Info,"channel",Json.Str(item.Info,"uploader"));mediaTitle=item.Media.Title;mediaUrl=item.Entry.Video.Url;mediaAudio=item.Audio;mediaLive=item.Media.IsLive;
             latestPlayback.Clear();resumeSession=ticket;preloadAttempt="";recoveryBudget.Reset();stalledSince=DateTime.MinValue;
+            // Only here does the media identity match the new session, for automatic and manual transitions alike.
+            CancelSponsorBlock();StartSponsorBlockForCurrent(ticket);
             watchQueue.Remove(item.Entry);SaveQueue();
             OpenCompactPlayer(item.Info);RememberVideo(item.Info,mediaUrl);
             EventNote("prepared stream started");SyncPlayerMenu();
@@ -210,6 +212,7 @@ namespace LowTube {
                         if(own.IsCancellationRequested || generation!=continuityGeneration || owner!=resumeSession){player.Stop();own.Token.ThrowIfCancellationRequested();return;}
                         resumeSession=player.Session;mediaTitle=media.Title;mediaLive=media.IsLive;latestPlayback.Clear();preloadAttempt="";stalledSince=DateTime.MinValue;
                         OpenCompactPlayer(info);
+                        StartSponsorBlockForCurrent(player.Session); // The new load cleared the segments in mpv.
                         EventNote("recovery succeeded");Notify(L.T("Stream restored."));return;
                     }catch(OperationCanceledException){if(own.IsCancellationRequested)throw;EventNote("recovery request timed out");}
                     catch(Exception e){EventNote("recovery failed "+e.GetType().Name);}

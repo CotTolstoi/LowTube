@@ -219,7 +219,6 @@ namespace LowTube {
             player.QuickSettingRequested+=delegate(string key,string value){if(!closing && !IsDisposed)BeginInvoke(new Action(async delegate{await VideoSettings(key,value);}));};
             player.SettingsRequested+=delegate{if(!closing && !IsDisposed)BeginInvoke(new Action(async delegate{await VideoSettings();}));};
             player.Stopped+=delegate{CancelSponsorBlock();};
-            player.PreparedStarted+=ticket=>{if(!closing && !IsDisposed)ui.Post(delegate{StartSponsorBlockForCurrent(ticket);});};
             FormClosing+=delegate{CancelSponsorBlock();};
             Disposed+=delegate{CancelSponsorBlock();};
             Action languageChanged=delegate{
