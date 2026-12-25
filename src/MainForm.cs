@@ -1222,6 +1222,12 @@ namespace LowTube {
             Environment.ExitCode=1;
             try{MessageBox.Show(error.Message,L.T("LowTube — startup error"));}catch(Exception){}
         }
+        // The idle mpv and extractor pipe readers block three pool threads for good. On a
+        // 2-CPU PC that exceeds the default minimum, so other work would wait for slow injection.
+        internal static void ReserveWorkerThreads(){
+            int workers,io;ThreadPool.GetMinThreads(out workers,out io);
+            ThreadPool.SetMinThreads(Math.Max(workers,16),io);
+        }
         [STAThread] public static void Main(string[] args) {
             try{
                 AppDomain.CurrentDomain.UnhandledException+=delegate(object sender,UnhandledExceptionEventArgs e){LogFatal(e.ExceptionObject as Exception);};
@@ -1232,6 +1238,7 @@ namespace LowTube {
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 NodeFirst=args.Contains("--node-first",StringComparer.Ordinal);
                 StartupTrace.Begin();
+                ReserveWorkerThreads();
                 InnerTubeClient.ConfigureHttpDefaults();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
