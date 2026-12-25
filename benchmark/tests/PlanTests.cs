@@ -215,6 +215,16 @@ public static class BenchPlanTests {
    AssertNoSiblingOverlap(form, "100%");
 
    Check(form.SelectedPreset == BenchPreset.Full, "dialog opens with Full preset");
+   var urlBoxes = new List<TextBox>();
+   var queue = new Queue<Control>(new Control[] { form });
+   while (queue.Count > 0) {
+    foreach (Control child in queue.Dequeue().Controls) {
+     queue.Enqueue(child);
+     var box = child as TextBox;
+     if (box != null && box.Multiline) urlBoxes.Add(box);
+    }
+   }
+   Check(urlBoxes.Count == 1 && urlBoxes[0].AcceptsReturn, "Enter in the one-per-line URL box adds a line instead of pressing Start");
    form.SelectedPreset = BenchPreset.Legacy;
    var legacyBuilt = form.BuildOptions();
    Check(form.SelectedPreset == BenchPreset.Legacy && legacyBuilt.FpsMode == BenchFpsMode.Max30 && !legacyBuilt.AdvancedSweep, "switching dialog preset to Legacy updates controls");

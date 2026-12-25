@@ -110,6 +110,7 @@ namespace LowTube {
    urlsBox = new TextBox {
     Multiline = true,
     ScrollBars = ScrollBars.Vertical,
+    AcceptsReturn = true,
     Width = 580,
     Height = 68,
     Dock = DockStyle.Fill,
