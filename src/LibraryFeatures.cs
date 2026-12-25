@@ -35,11 +35,12 @@ namespace LowTube {
             videos.MouseUp+=(sender,e)=>{if(e.Button!=MouseButtons.Right)return;var hit=videos.GetItemAt(e.X,e.Y);if(hit==null)return;videos.SelectedItems.Clear();hit.Selected=true;ShowVideoContext(hit.Tag as Video,videos,e.Location);};
         }
         void RecordWatched(double pos,double duration,bool complete=false){
+            WatchedVideo previous;watched.TryGetValue(ResumeRules.Key(mediaUrl),out previous);
             var change=WatchedRules.Update(watched,mediaUrl,pos,duration,mediaLive,complete);
             if(change==WatchedUpdate.Unchanged)return;
             checkpoints.MarkWatchedDirty();
             if(change==WatchedUpdate.Completed)FlushWatched();
-            cards.Invalidate();
+            cards.ProgressChanged(mediaUrl,WatchedRules.Fraction(previous));
         }
         void ClearWatched(Video video){
             var key=ResumeRules.Key(video.Url);

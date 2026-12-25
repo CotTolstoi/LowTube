@@ -483,7 +483,7 @@ namespace LowTube {
                     e.Graphics.FillRectangle(Brushes.Black,badge);TextRenderer.DrawText(e.Graphics,badgeText,Font,badge,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
                 }
                 double progress=WatchProgress==null?0:WatchProgress(video);
-                if(progress>0){var bar=new Rectangle(picture.X,picture.Bottom-4,picture.Width,4);e.Graphics.FillRectangle(Brushes.DimGray,bar);bar.Width=(int)Math.Round(bar.Width*Math.Min(1,progress));e.Graphics.FillRectangle(Brushes.Red,bar);}
+                if(progress>0){var bar=new Rectangle(picture.X,picture.Bottom-4,picture.Width,4);e.Graphics.FillRectangle(Brushes.DimGray,bar);bar.Width=ProgressWidth(bar.Width,progress);e.Graphics.FillRectangle(Brushes.Red,bar);}
                 int avatarSize,titleH,chH,dateH;
                 CardFooterMetrics(out avatarSize,out titleH,out chH,out dateH);
                 bool showChannel=HasChannelVisual(video);
@@ -525,6 +525,20 @@ namespace LowTube {
                 }
                 if(i==hoverCard)PaintQuickActions(e.Graphics,i);
                 if(i==selected)using(var pen=new Pen(Color.FromArgb(220,30,40),2)){var outline=card;outline.Inflate(3,3);e.Graphics.DrawRectangle(pen,outline);}
+            }
+        }
+        static int ProgressWidth(int width,double progress){return (int)Math.Round(width*Math.Min(1,progress));}
+        // Playback reports progress every second: repaint only a bar whose drawn pixels change.
+        internal void ProgressChanged(string url,double before){
+            string key=ResumeRules.Key(url);
+            if(key.Length==0 || WatchProgress==null)return;
+            int first,end;CardRange(ClientRectangle,out first,out end);
+            for(int i=first;i<end;i++){
+                if(ResumeRules.Key(items[i].Url)!=key)continue;
+                double after=WatchProgress(items[i]);
+                var card=Card(i);
+                if(before>0==after>0 && ProgressWidth(card.Width,before)==ProgressWidth(card.Width,after))continue;
+                Invalidate(new Rectangle(card.X,card.Y+card.Width*9/16-4,card.Width,4));
             }
         }
         void CardRange(Rectangle area,out int first,out int end){
