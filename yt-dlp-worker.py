@@ -868,7 +868,8 @@ def extract(args):
 
 
 def main():
-    sys.stdin.reconfigure(encoding="utf-8")
+    # .NET Framework may prefix redirected stdin with a BOM (UTF-8 console code page).
+    sys.stdin.reconfigure(encoding="utf-8-sig")
     sys.stdout.reconfigure(encoding="utf-8")
     try:
         line = sys.stdin.readline()

@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -750,11 +751,32 @@ def test_extractor_session_follows_system_proxy():
         urllib.request.getproxies = original
 
 
+def test_worker_process_accepts_bom():
+    # A console with a UTF-8 input code page makes .NET Framework write a BOM first.
+    with tempfile.TemporaryDirectory() as folder:
+        package = Path(folder) / "yt_dlp"
+        package.mkdir()
+        (package / "__init__.py").write_text(
+            "import types\n"
+            "class YoutubeDL:\n"
+            "    def __init__(self, params): pass\n"
+            "    def close(self): pass\n"
+            "def parse_options(args): return types.SimpleNamespace(ydl_opts={})\n", encoding="utf-8")
+        env = dict(os.environ, PYTHONPATH=folder)
+        for name, prefix in (("without a BOM", b""), ("with a UTF-8 BOM", b"\xef\xbb\xbf")):
+            proc = subprocess.run([sys.executable, "-B", str(WORKER_PATH)],
+                                  input=prefix + b'{"fast":[],"node":[]}\n',
+                                  capture_output=True, env=env, timeout=30)
+            check(proc.returncode == 0 and proc.stdout.strip() == b"ready 1",
+                  f"worker process starts when stdin begins {name}")
+
+
 def main():
     test_args_and_guards()
     test_manager_protocol_breaker_and_reinit()
     test_session_protocol_errors_and_shutdown()
     test_extractor_session_follows_system_proxy()
+    test_worker_process_accepts_bom()
     test_real_node_if_present()
     test_real_ytdlp_registration_if_present()
     print(f"Warm Node JSC offline checks complete: {PASS_COUNT} passed.")
