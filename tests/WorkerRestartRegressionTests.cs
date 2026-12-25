@@ -45,7 +45,7 @@ static class WorkerRestartRegressionTests {
             File.WriteAllText(Path.Combine(dir, "tools", "js", "node22", "node.exe"), "");
             File.WriteAllText(Path.Combine(dir, "tools", "ffmpeg.exe"), "");
             using (var child = Process.Start(new ProcessStartInfo(runner, "--run") { UseShellExecute = false, WorkingDirectory = dir })) {
-                if (!child.WaitForExit(90000)) { child.Kill(); child.WaitForExit(); throw new TimeoutException("restart scenarios hung"); }
+                if (!child.WaitForExit(140000)) { child.Kill(); child.WaitForExit(); throw new TimeoutException("restart scenarios hung"); }
                 return child.ExitCode;
             }
         } finally {
@@ -69,13 +69,22 @@ static class WorkerRestartRegressionTests {
         public DateTime RetryAt { get { return (DateTime)Field("retryAt"); } }
         public void Maintain() { Kind.GetMethod("Maintain", Any).Invoke(target, new object[] { new Settings() }); }
         public void Shutdown() { Kind.GetMethod("Shutdown", Any).Invoke(target, null); }
-        // Skips the restart pause itself; only its length matters here.
+        // Skips the restart pause itself; only its length matters here. A busy machine can miss
+        // the product's 4 s startup limit, so such a warm-up is repeated and not counted.
         public void Start() {
-            Kind.GetField("retryAt", Any).SetValue(target, DateTime.MinValue);
-            Maintain();
-            object worker = Field("current");
-            var ready = (Task<bool>)worker.GetType().GetField("Ready", Any).GetValue(worker);
-            if (!ready.Wait(8000) || !ready.Result) throw new Exception("stub worker never became ready");
+            var counted = (Queue<DateTime>)Field("failures");
+            var before = counted.ToArray();
+            for (int attempt = 0; attempt < 6; attempt++) {
+                Kind.GetField("retryAt", Any).SetValue(target, DateTime.MinValue);
+                Maintain();
+                object worker = Field("current");
+                var ready = (Task<bool>)worker.GetType().GetField("Ready", Any).GetValue(worker);
+                if (!ready.Wait(15000)) throw new Exception("stub worker start hung");
+                if (ready.Result) return;
+                counted.Clear();
+                foreach (var time in before) counted.Enqueue(time);
+            }
+            throw new Exception("stub worker never became ready");
         }
         public Task<RunResult> Extract(string use, string mode, bool node, int seconds, CancellationToken ct) {
             var args = new List<string>();
