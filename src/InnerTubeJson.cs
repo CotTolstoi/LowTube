@@ -73,10 +73,11 @@ namespace LowTube {
             foreach(var pair in map){
                 string key=pair.Key;var r=pair.Value as Dictionary<string,object>;
                 if(containers.Contains(key))page.Recognized=true;
-                if(key=="continuationItemRenderer"){
+                if(key=="continuationItemRenderer" || key=="continuationItemViewModel"){
                     page.Recognized=true;
-                    string token=StringAt(r,"continuationEndpoint","continuationCommand","token");
-                    if(token.Length==0)token=StringAt(r,"button","buttonRenderer","command","continuationCommand","token");
+                    string token=CommandToken(At(r,"continuationEndpoint"));
+                    if(token.Length==0)token=CommandToken(At(r,"button","buttonRenderer","command"));
+                    if(token.Length==0)token=CommandToken(At(r,"continuationCommand","innertubeCommand"));
                     if(token.Length==0)throw InnerTubeException.InvalidResponse();page.Continuation=token;continue;
                 }
                 if(key=="nextContinuationData"){string token=Json.Str(r,"continuation");if(token.Length==0)throw InnerTubeException.InvalidResponse();page.Continuation=token;continue;}
@@ -114,6 +115,12 @@ namespace LowTube {
                 if(key=="menu" || key=="navigationEndpoint" || key=="header" || key=="sidebar" || key=="secondaryContents" || key=="engagementPanels" || key=="frameworkUpdates" || key.IndexOf("promoted",StringComparison.OrdinalIgnoreCase)>=0 || key.IndexOf("adSlot",StringComparison.OrdinalIgnoreCase)>=0)continue;
                 Scan(pair.Value,page,depth+1);
             }
+        }
+        // The token is either in the command itself or in one of the commands of an executor.
+        static string CommandToken(object command){
+            string token=StringAt(command,"continuationCommand","token");if(token.Length>0)return token;
+            foreach(var item in Json.Items(Map(At(command,"commandExecutorCommand")),"commands")){token=StringAt(item,"continuationCommand","token");if(token.Length>0)return token;}
+            return "";
         }
         static bool ValidVideo(string id){return Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{11}$");}
         static bool ValidPlaylist(string id){return Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{1,256}$");}
