@@ -803,6 +803,16 @@ namespace LowTube {
             var chosen=SelectedVideo();if(chosen!=null)return chosen.Url;
             return Rules.YouTubeUrl(search.Text);
         }
+        // Stage 0 runs before Play joins the format cache, so this item's prefetch must keep
+        // its waiter until resolution settles. Audio uses another cache key and never joins.
+        async Task ReleaseSelectedPreload(string url,bool audio,Task resolution){
+            var held=selectionPreload;
+            if(!audio && held!=null && selectionPreloadId==ResumeRules.Key(url)){
+                await Task.WhenAny(resolution);
+                if(selectionPreload!=held)return;
+            }
+            CancelSelectedPreload();
+        }
         async Task Play(bool audio,Video requested=null,bool continuing=false) {
             if(stoppingPlayer || closing || closePending || initializing || (operation!=null && (activePlay==null || !playbackStarting)))return;
             var selected=requested??SelectedVideo();string selectedUrl=selected==null?search.Text:selected.Url;
@@ -829,12 +839,12 @@ namespace LowTube {
                 CancelCatalogueWarmup();
                 bool knownLive=selected!=null && selected.IsKnownLive;
                 var resolution=backend.ResolvePlayback(url,audio,ct,Append,false,!knownLive,knownLive);
-                CancelSelectedPreload();
+                var prefetch=ReleaseSelectedPreload(url,audio,resolution);
                 CancelSponsorBlock();
                 var cleanup=ResetContinuity();
                 var preload=WaitForPreload();
                 var feeds=PauseFeeds();
-                await Task.WhenAll(cleanup,preload,feeds,resolution);
+                await Task.WhenAll(cleanup,preload,feeds,resolution,prefetch);
                 ct.ThrowIfCancellationRequested();
                 trace.Event("stream resolution and background cleanup complete");
                 var info=await resolution;
