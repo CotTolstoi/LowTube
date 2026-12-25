@@ -200,19 +200,24 @@ namespace LowTube {
         async Task DisplaySubscriptionCache(bool requestMissing=false){
             if(!feedsReady || (currentTarget!=":local-subscriptions" && currentTarget!=":youtube-subscriptions"))return;
             int version=++feedViewVersion,wantedPage=page,size=PageSize;bool youtube=currentTarget==":youtube-subscriptions";string scope=FeedScope(youtube),kind=ContentKind,filter=ChannelFilterId;
-            var channels=youtube?ContentFeeds.Load().Channels:LocalFeeds.Load();var chosen=channels.Where(c=>filter.Length==0 || c.Id==filter).ToList();
+            var synced=youtube?ContentFeeds.Load():null;
+            var channels=youtube?synced.Channels:LocalFeeds.Load();var chosen=channels.Where(c=>filter.Length==0 || c.Id==filter).ToList();
             var snapshot=await Task.Run(()=>{
                 var cachedRows=feedCache.Read(scope,chosen.Select(c=>c.Id),kind);var missing=new List<Tuple<LocalChannel,string,int>>();
                 if(requestMissing && cachedRows.Count<(wantedPage+1)*size)foreach(string type in kind=="all"?ContentFeeds.Kinds.Skip(1):new[]{kind})foreach(var channel in chosen){int depth=feedCache.Depth(scope,channel.Id,type);if(depth*25<(wantedPage+1)*size && !feedCache.End(scope,channel.Id,type))missing.Add(Tuple.Create(channel,type,depth));}
+                // The synchronized list fills the view until channel batches arrive. It does not count
+                // as channel depth above, or those batches would never be requested.
+                var saved=new HashSet<string>(cachedRows.Select(FeedCache.Key));
+                if(youtube){var known=new HashSet<string>(channels.Select(c=>c.Id));cachedRows=FeedCache.Merge(cachedRows,ContentFeeds.Filter(synced.Subscriptions,kind,filter).Where(v=>known.Count==0 || String.IsNullOrEmpty(v.ChannelId) || known.Contains(v.ChannelId)));}
                 bool more=cachedRows.Count>(wantedPage+1)*size || chosen.Any(c=>(kind=="all"?ContentFeeds.Kinds.Skip(1):new[]{kind}).Any(type=>!feedCache.End(scope,c.Id,type)));
-                return Tuple.Create(cachedRows,missing,more);
+                return Tuple.Create(cachedRows,missing,more,saved);
             });var rows=snapshot.Item1;
             if(closing || version!=feedViewVersion || currentTarget!=(youtube?":youtube-subscriptions":":local-subscriptions") || page!=wantedPage || PageSize!=size || ContentKind!=kind || ChannelFilterId!=filter || FeedScope(youtube)!=scope)return;
             FeedDates.RefreshText(rows.Skip(wantedPage*size).Take(size),DateTime.UtcNow);
             subscriptionFeed=rows;pageHasMore=snapshot.Item3;ShowVideosPreserving(rows.Skip(wantedPage*size).Take(size),L.T(youtube?"YouTube subscriptions":"Subscription videos")+L.T(" — page ")+(wantedPage+1));
             // Expand depth only when the requested global page cannot be filled from saved rows.
             foreach(var missing in snapshot.Item2)QueueChannels(new[]{missing.Item1},youtube,missing.Item2,missing.Item3,0,false);
-            QueueMissingDates(rows.Skip(wantedPage*size).Take(size),scope,3);
+            QueueMissingDates(rows.Skip(wantedPage*size).Take(size).Where(v=>snapshot.Item4.Contains(FeedCache.Key(v))),scope,3);
         }
         void ShowVideosPreserving(IEnumerable<Video> rows,string label){
             var selected=SelectedVideo();string url=selected==null?null:selected.Url;

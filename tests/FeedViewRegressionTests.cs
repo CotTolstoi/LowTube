@@ -98,8 +98,31 @@ public static class FeedViewRegressionTests {
         Check(ContentFeeds.QueryTarget("https://a b","live")=="https://www.youtube.com/results?search_query=https%3A%2F%2Fa%20b&sp=EgJAAQ%3D%3D" && ContentFeeds.QueryTarget("cats","shorts")=="ytsearch100:cats","playlist and live topics stay a search on youtube.com");
         Check(ContentFeeds.SearchTarget(" cats ","playlist")=="https://www.youtube.com/results?search_query=cats&sp=EgIQAw%3D%3D" && ContentFeeds.SearchTarget("https://youtu.be/abcdefghijk","all").StartsWith("https://youtu.be/",StringComparison.Ordinal),"links typed into the search box still open as links");
     }
+    static async Task Synchronized(){
+        using(var form=Form(new Settings{Auth="saved",PageSize=25})){
+            string stamp=Session(1),scope=(string)Call(form,"FeedScope",true);
+            var rows=Enumerable.Range(0,30).Select(i=>Row(i,i%5)).ToList();
+            for(int i=0;i<30;i++)rows[i].Date=(i+1)+" hours ago";
+            rows[3].ChannelId="";rows[4].Kind="shorts";rows[5].ChannelId=Channel(77);
+            ContentFeeds.Save(new YouTubeSnapshot{SessionStamp=stamp,Channels=Channels(5),Subscriptions=rows});
+            Set(form,"currentTarget",":youtube-subscriptions");Call(form,"ConfigureChannels",Channels(5));
+            await Run(form,"DisplaySubscriptionCache",false);
+            Check(Shown(form).Count==25 && (bool)Field(form,"pageHasMore"),"the synchronized list survives a finished background batch");
+            Check(Shown(form).Any(v=>v.Id==rows[3].Id) && Shown(form).All(v=>v.Id!=rows[5].Id),"rows of removed channels are left out, rows without a channel stay");
+            await Run(form,"DisplaySubscriptionCache",true);
+            Check(((IList)Field(form,"feedJobs")).Cast<object>().Count(j=>(bool)Field(j,"Account"))==20,"synchronized rows do not suppress loading of the channels");
+            var fresh=Row(500,2);fresh.Date="5 minutes ago";
+            ((FeedCache)Field(form,"feedCache")).Add(scope,Channel(2),"video",0,new List<Video>{fresh,Row(2,2)},false);
+            await Run(form,"DisplaySubscriptionCache",false);
+            Check(Shown(form)[0].Id==fresh.Id && Shown(form).Count(v=>v.Id==rows[2].Id)==1,"channel results are merged into the synchronized list without duplicates");
+            var type=(ComboBox)Field(form,"contentType");Set(form,"changingFilters",true);type.SelectedIndex=2;Set(form,"changingFilters",false);
+            await Run(form,"DisplaySubscriptionCache",false);
+            Check(Shown(form).Count==1 && Shown(form)[0].Id==rows[4].Id,"the content filter applies to synchronized rows");
+        }
+    }
     static async Task Everything(){
         await SessionRefresh();
+        await Synchronized();
         await Topics();
     }
     [STAThread] public static int Main(){
