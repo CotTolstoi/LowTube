@@ -281,6 +281,15 @@ public static class BenchPlanTests {
   var onlyHls = BenchPlan.SelectRepresentative(new[] { hls720 });
   Check(Json.Str(onlyHls, "format_id") == "232", "SelectRepresentative keeps m3u8_native when no direct https candidate exists");
 
+  // 8. Launcher tests
+  foreach (string folder in new[] { "benchmark", "hybrid" }) {
+   foreach (string launcher in Directory.GetFiles(Path.Combine(Paths.Root, folder), "*.cmd")) {
+    foreach (string line in File.ReadAllLines(launcher).Where(x => x.TrimStart().StartsWith("\".\\LowTube.", StringComparison.OrdinalIgnoreCase))) {
+     Check(line.TrimEnd().EndsWith("%*"), Path.GetFileName(launcher) + " forwards its command line arguments");
+    }
+   }
+  }
+
   Console.WriteLine("TOTAL " + checks + " benchmark planning checks passed");
  }
 }
