@@ -206,6 +206,18 @@ public static class AccountRegressionTests {
         SavedSession.Remove();
     }
 
+    // Raises the real Shown handler without showing the window. No account, so nothing else creates a lease.
+    static void StartupRemovesInterruptedLeases() {
+        string orphan = Orphan();
+        using (var form = NewForm(new Settings())) {
+            typeof(Form).GetMethod("OnShown", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, new object[] { EventArgs.Empty });
+            var clock = Stopwatch.StartNew();
+            while (Directory.Exists(orphan) && clock.Elapsed.TotalSeconds < 30) { Application.DoEvents(); Thread.Sleep(5); }
+            Set(form, "closing", true);
+        }
+        Check(!Directory.Exists(orphan), "startup removes plaintext cookies of an interrupted run");
+    }
+
     // Runs the real quick-setting path; the IPC command after the settings switch has no pipe and fails.
     static void QuickSetting(MainForm form, string key, string value) {
         Set(form, "latestPlayback", new Dictionary<string, object> { { "session", "fixture" }, { "speed", "1" }, { "hwdec-current", "no" } });
@@ -271,6 +283,7 @@ public static class AccountRegressionTests {
             QuickSettingsKeepAccountChanges();
             UseFakeTools();
             SynchronizeAsksBeforeReplacingAnotherAccount();
+            StartupRemovesInterruptedLeases();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
         Console.WriteLine("TOTAL: " + count + " account checks passed");
         return 0;
