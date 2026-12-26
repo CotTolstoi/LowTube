@@ -182,6 +182,23 @@ public static class TrackSelectionTests {
         Check(TrackSelection.SelectSubtitle(namedSubs, "uk").Url.Contains("name=Named"), "a named human track wins over the automatic one");
         Check(!TrackSelection.SelectSubtitle(namedSubs, "en").Url.Contains("name="), "a named track does not replace the plain track of its language");
 
+        // 6b. A human track with a region code wins over speech recognition of the same language
+        foreach (bool ytDlp in new[] { false, true }) {
+            string from = ytDlp ? " (yt-dlp)" : " (Stage 0)";
+            var automatic = new Dictionary<string, object> { { "en", Caption("lang=en&kind=asr") }, { "de", Caption("lang=de&kind=asr") } };
+            if (ytDlp) automatic["en-orig"] = Caption("lang=en&kind=asr&orig=1");
+            var regional = TrackSelection.ExtractSubtitles(new Dictionary<string, object> {
+                { "subtitles", new Dictionary<string, object> { { "en-GB", Caption("lang=en-GB") }, { "da", Caption("lang=da") } } }, { "automatic_captions", automatic }
+            });
+            Check(TrackSelection.SelectSubtitle(regional, "en").Language == "en-gb", "setting en selects the human en-GB track" + from);
+            Check(TrackSelection.SelectSubtitle(regional, "de").IsAuto, "a language without a human track still gets the automatic one" + from);
+            var menu = TrackSelection.ToMenuSubtitleList(regional, "en-gb", "en").Cast<Dictionary<string, object>>().ToList();
+            Check(menu.Count == 4 && menu.Count(t => Json.Str(t, "lang").StartsWith("en")) == 2 &&
+                menu.All(t => TrackSelection.SelectSubtitle(regional, Json.Str(t, "lang")).Label == Json.Str(t, "label")), "every subtitle menu entry selects its own track, the automatic one included" + from);
+        }
+        var automaticOnly = TrackSelection.ExtractSubtitles(new Dictionary<string, object> { { "automatic_captions", new Dictionary<string, object> { { "en", Caption("lang=en&kind=asr") } } } });
+        Check(automaticOnly.Single().Language == "en" && TrackSelection.SelectSubtitle(automaticOnly, "en-orig") == automaticOnly[0], "a saved choice of automatic subtitles works for videos without human ones");
+
         // 7. Stage0Extractor.MapPlayerResponse extracts captionTracks + audioTrack metadata
         string vid = "rMW2sfAWIJU";
         string stage0Json = "{"

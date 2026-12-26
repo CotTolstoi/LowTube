@@ -187,7 +187,18 @@ namespace LowTube {
             var seen = new HashSet<string>(StringComparer.Ordinal);
             ReadSubtitleBucket(root, "subtitles", false, seen, result);
             ReadSubtitleBucket(root, "automatic_captions", true, seen, result);
+            SeparateAutomaticTracks(result);
             return result;
+        }
+
+        // "en" must select a human en-GB track, not the automatic "en" one. The latter stays selectable under yt-dlp's name, en-orig.
+        static void SeparateAutomaticTracks(List<SubtitleTrack> tracks) {
+            var human = new HashSet<string>(tracks.Where(t => !t.IsAuto).Select(t => BaseLanguage(t.Language)), StringComparer.Ordinal);
+            foreach (var track in tracks.Where(t => t.IsAuto && human.Contains(t.Language)).ToList()) {
+                string original = track.Language + "-orig";
+                if (tracks.Any(t => t.Language == original)) tracks.Remove(track);
+                else track.Language = original;
+            }
         }
 
         static void ReadSubtitleBucket(Dictionary<string, object> root, string bucketKey, bool isAuto, HashSet<string> seen, List<SubtitleTrack> target) {
