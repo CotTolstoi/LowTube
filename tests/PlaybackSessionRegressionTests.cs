@@ -49,7 +49,7 @@ public static class PlaybackSessionRegressionTests {
     sealed class FakeMpv : IDisposable {
         readonly NamedPipeServerStream pipe;
         int entry;
-        public readonly List<string> Segments = new List<string>();
+        public readonly List<string> Segments = new List<string>(), Commands = new List<string>();
         public readonly List<Dictionary<string, object>> Payloads = new List<Dictionary<string, object>>();
         public readonly Dictionary<string, object> Properties = new Dictionary<string, object> { { "time-pos", 100 }, { "speed", 1 }, { "pause", false } };
         public int Loads, MenuStates;
@@ -100,6 +100,7 @@ public static class PlaybackSessionRegressionTests {
                         var command = ((System.Collections.IEnumerable)message["command"]).Cast<object>().Select(Convert.ToString).ToArray();
                         string name = command.Length > 1 ? command[1] : "";
                         object data = null;
+                        lock (Commands) Commands.Add(String.Join(" ", command.Take(command[0] == "script-message" ? 2 : 3)));
                         if (command[0] == "get_property") lock (Properties) Properties.TryGetValue(name, out data);
                         Write(new Dictionary<string, object> { { "request_id", message["request_id"] }, { "error", "success" }, { "data", data } });
                         if (command[0] != "script-message") continue;
@@ -154,6 +155,31 @@ public static class PlaybackSessionRegressionTests {
         Get<RecoveryBudget>(form, "recoveryBudget").Reset();
         OnUi(form, () => Call(form, "RequestRecovery", "test"));
         Pump(() => !Get<bool>(form, "recovering"), what);
+    }
+
+    static void QueueListChecks(MainForm form) {
+        var queue = Get<List<WatchEntry>>(form, "watchQueue");
+        Func<int, List<WatchEntry>> entries = n => Enumerable.Range(0, n).Select(i => new WatchEntry { Video = new Video { Id = "q" + i, Url = Url(A), Title = "Title " + i } }).ToList();
+        queue.Clear(); queue.AddRange(entries(5000));
+        using (var host = new Form { ShowInTaskbar = false }) {
+            var list = (ListView)Call(form, "QueueList"); Set(form, "queueList", list); host.Controls.Add(list);
+            var handles = new[] { host.Handle, list.Handle };
+            Action refresh = () => Call(form, "RefreshQueueRows"); Func<WatchEntry> chosen = () => (WatchEntry)Call(form, "ChosenQueueEntry");
+            try {
+                refresh();
+                Check(list.VirtualMode && list.VirtualListSize == 5000 && list.Items[4999].Text == "Title 4999" && chosen() == null, "a long queue is shown without creating its rows");
+                var item = queue[2500]; Call(form, "SelectQueue", item);
+                QueueRules.Move(queue, 2500, 2501); refresh();
+                Check(chosen() == item && list.SelectedIndices.Count == 1 && list.SelectedIndices[0] == 2501, "the selection follows an entry that was moved");
+                queue.RemoveAt(0); Check(chosen() == item, "a queue change does not change the chosen entry before the refresh");
+                refresh(); Check(chosen() == item && list.SelectedIndices[0] == 2500, "the selection stays on its entry when another one is removed");
+                item.Error = "failed"; refresh(); Check(list.Items[2500].SubItems[1].Text == "failed", "the state of an entry is updated");
+                queue.Remove(item); refresh(); Check(chosen() == null && list.SelectedIndices.Count == 0, "removing the chosen entry selects nothing");
+                Call(form, "SelectQueue", queue[4000]); queue.RemoveRange(3, queue.Count - 3); refresh();
+                Check(list.VirtualListSize == 3 && chosen() == null, "a shorter queue keeps no row beyond its end");
+                queue.Clear(); refresh(); Check(list.VirtualListSize == 0 && chosen() == null, "an empty queue has no rows");
+            } finally { Set(form, "queueList", null); }
+        }
     }
 
     static void PauseIntentChecks(MainForm form, Player player, FakeMpv mpv) {
@@ -389,6 +415,9 @@ public static class PlaybackSessionRegressionTests {
                 Call(form, "RequestRecovery", "mpv error");
                 Pump(() => !Get<bool>(form, "recovering"), "stream recovery"); Settle();
                 Check(mpv.Loads == 1 && player.Session != "session-c" && Get<string>(form, "resumeSession") == player.Session, "a broken stream is still recovered in a new session");
+                string sent; lock (mpv.Commands) sent = String.Join("|", mpv.Commands);
+                Check(sent.Contains("set_property border True") && sent.Contains("set_property ontop False") && sent.IndexOf("set_property ontop", StringComparison.Ordinal) < sent.IndexOf("lowtube-load", StringComparison.Ordinal)
+                    && LoadOption(mpv, "ontop") == "" && LoadOption(mpv, "border") == "", "window controls are set for the player before the load, not as options of one file");
                 Check(mpv.Segments.Count == 1 && mpv.Segments[0].Contains("333") && requested.Count == 0, "recovery re-applies the cached segments to the new session");
 
                 Get<List<WatchEntry>>(form, "watchQueue").Add(new WatchEntry { Video = new Video { Id = A, Url = Url(A), Title = "Video A" } });
@@ -401,6 +430,7 @@ public static class PlaybackSessionRegressionTests {
                 FailedStartChecks(form, player, mpv);
                 ModeSwitchChecks(form, player, mpv);
                 StopChecks(form, player, mpv);
+                QueueListChecks(form);
             } finally {
                 Set(form, "closing", true);
                 player.Dispose(); job.Kill(); Settle();

@@ -13,6 +13,7 @@ namespace LowTube {
         DownloadManager downloads;
         Form queueWindow,downloadsWindow,playbackWindow;
         ListView queueList,downloadList;
+        List<WatchEntry> queueRows=new List<WatchEntry>(); // what queueList shows; watchQueue changes first
         TextBox playbackText;
         string resumeSession="";bool mediaLive,advancingQueue,queueCancelled,closePending,stoppingPlayer;
         PlaybackWrites playbackWrites;
@@ -244,9 +245,9 @@ namespace LowTube {
         void OpenQueue(){
             if(queueWindow!=null){queueWindow.Activate();return;}
             queueWindow=FeatureWindow("Watch queue",new Size(850,480));var f=queueWindow;
-            queueList=FeatureList(new[]{"Video","State"},new[]{510,280});f.Controls.Add(queueList);
+            queueList=QueueList();f.Controls.Add(queueList);
             var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=85,AutoScroll=true};f.Controls.Add(buttons);
-            Func<WatchEntry> chosen=()=>queueList.SelectedItems.Count==0?null:queueList.SelectedItems[0].Tag as WatchEntry;
+            Func<WatchEntry> chosen=ChosenQueueEntry;
             buttons.Controls.Add(Ui.Button("Play selected",async delegate{var item=chosen();if(item==null || advancingQueue || operation!=null)return;item.Error="";watchQueue.Remove(item);watchQueue.Insert(0,item);SaveQueue();await AdvanceQueue(true);}));
             foreach(int direction in new[]{-1,1}){int d=direction;buttons.Controls.Add(Ui.Button(d<0?"Move up":"Move down",delegate{if(advancingQueue)return;var item=chosen();int i=watchQueue.IndexOf(item);QueueRules.Move(watchQueue,i,i+d);SaveQueue();SelectQueue(item);}));}
             buttons.Controls.Add(Ui.Button("Remove",delegate{if(advancingQueue)return;var item=chosen();if(item!=null){watchQueue.Remove(item);SaveQueue();}}));
@@ -255,10 +256,24 @@ namespace LowTube {
             buttons.Controls.Add(Ui.Label("Playlists load in pages. Failed items stay here for retry. Stopping playback keeps the queue.",760));
             f.FormClosed+=delegate{queueWindow=null;queueList=null;};RefreshQueueRows();f.Show(this);
         }
-        void SelectQueue(WatchEntry value){if(queueList!=null)foreach(ListViewItem item in queueList.Items)if(Object.ReferenceEquals(item.Tag,value)){item.Selected=true;item.EnsureVisible();}}
+        // Virtual: a queue holds up to 5000 rows, and adding them all again after every change is slow.
+        ListView QueueList(){
+            var list=FeatureList(new[]{"Video","State"},new[]{510,280});list.VirtualMode=true;
+            list.RetrieveVirtualItem+=(sender,e)=>{
+                var item=queueRows[e.ItemIndex];
+                e.Item=new ListViewItem(new[]{item.Video.Title,item.Error.Length>0?item.Error:item.Playlist?L.T("Playlist — page {0}",item.Page+1):L.T("Queued")});
+            };
+            list.SearchForVirtualItem+=(sender,e)=>{
+                if(!e.IsTextSearch)return;
+                for(int i=0;i<queueRows.Count;i++){int at=(e.StartIndex+i)%queueRows.Count;if((queueRows[at].Video.Title??"").StartsWith(e.Text,StringComparison.CurrentCultureIgnoreCase)){e.Index=at;return;}}
+            };
+            return list;
+        }
+        WatchEntry ChosenQueueEntry(){return queueList==null || queueList.SelectedIndices.Count==0?null:queueRows[queueList.SelectedIndices[0]];}
+        void SelectQueue(WatchEntry value){int i=queueList==null || value==null?-1:queueRows.IndexOf(value);if(i>=0){queueList.SelectedIndices.Add(i);queueList.EnsureVisible(i);}}
         void RefreshQueueRows(){
-            if(queueList==null || queueList.IsDisposed)return;var selected=queueList.SelectedItems.Count==0?null:queueList.SelectedItems[0].Tag as WatchEntry;
-            queueList.BeginUpdate();queueList.Items.Clear();foreach(var item in watchQueue)queueList.Items.Add(new ListViewItem(new[]{item.Video.Title,item.Error.Length>0?item.Error:item.Playlist?L.T("Playlist — page {0}",item.Page+1):L.T("Queued")}){Tag=item});queueList.EndUpdate();SelectQueue(selected);
+            if(queueList==null || queueList.IsDisposed)return;var selected=ChosenQueueEntry();
+            queueList.BeginUpdate();queueList.SelectedIndices.Clear();queueRows=watchQueue.ToList();queueList.VirtualListSize=queueRows.Count;SelectQueue(selected);queueList.EndUpdate();queueList.Invalidate();
         }
         void OpenDownloads(){
             if(downloadsWindow!=null){downloadsWindow.Activate();return;}
