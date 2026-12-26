@@ -10,4 +10,4 @@ if not exist "LowTube.Benchmark.exe" (
   pause
   exit /b 1
 )
-".\LowTube.Benchmark.exe"
+".\LowTube.Benchmark.exe" %*

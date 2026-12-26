@@ -69,11 +69,13 @@ namespace LowTube {
     Console.WriteLine("Stopping; saving partial results...");
    };
    try {
-    RunAll(options, cancellation.Token).GetAwaiter().GetResult();
+    if (!RunAll(options, cancellation.Token).GetAwaiter().GetResult()) Environment.ExitCode = 1;
    } catch (OperationCanceledException) {
     Console.WriteLine("Stopped. Partial reports retained.");
+    Environment.ExitCode = 1;
    } catch (Exception e) {
     Console.WriteLine("ERROR: " + Rules.Redact(e.Message));
+    Environment.ExitCode = 1;
    }
    Console.WriteLine("Finished. Reports: " + Path.Combine(Paths.Data, "Benchmarks"));
    if (!options.NoPause) {
@@ -133,20 +135,23 @@ namespace LowTube {
    return median;
   }
 
-  static async Task RunAll(BenchOptions options, CancellationToken ct) {
+  // Returns false when a video or format failed, or when nothing was measured for a video.
+  static async Task<bool> RunAll(BenchOptions options, CancellationToken ct) {
    var settings = Json.Load(Path.Combine(Paths.Data, "settings.json"), new Settings());
    string directory = Path.Combine(Paths.Data, "Benchmarks");
    Directory.CreateDirectory(directory);
    string fingerprint = options.Fingerprint();
    double clipSpan = options.Seconds + options.WarmupSeconds + 9;
 
+   bool success = true;
    foreach (string url in options.Urls) {
+    bool measured = false;
     ct.ThrowIfCancellationRequested();
     string id = BenchCheckpoint.VideoId(url);
     string checkpointPath = Path.Combine(directory, BenchCheckpoint.ProgressFileName(id, options));
     string runtimeKey = BenchCheckpoint.Runtime();
     var state = options.Resume ? Json.Load<BenchCheckpoint>(checkpointPath, null) : null;
-    if (state == null || state.Version != 12 || state.Seconds != options.Seconds || state.Url != id || state.RuntimeKey != runtimeKey || state.OptionsFingerprint != fingerprint) {
+    if (state == null || !state.Matches(id, options.Seconds, runtimeKey, fingerprint)) {
      state = new BenchCheckpoint {
       Url = id,
       Seconds = options.Seconds,
@@ -242,6 +247,8 @@ namespace LowTube {
        string formatKey = BenchPlan.FormatKey(f);
        if (state.CompletedFormats.Contains(formatKey)) {
         log("SKIP COMPLETED FORMAT " + formatKey);
+        if (state.GroupMeasured(formatKey)) measured = true;
+        else success = false;
         continue;
        }
        string fid = Json.Str(f, "format_id"), selector = fid;
@@ -300,11 +307,14 @@ namespace LowTube {
         log("No automatic recommendation is applied; OK requires media speed 95–110%, A/V error <=100 ms, dropped frames <=1%. Drop counters are estimates and may overlap.");
         state.CompletedFormats.Add(formatKey);
         Json.Save(checkpointPath, state);
+        if (state.GroupMeasured(formatKey)) measured = true;
+        else success = false;
        } catch (OperationCanceledException) {
         throw;
        } catch (Exception e) {
         log("FORMAT FAILED " + fid + ": " + Rules.Redact(e.Message));
         Console.WriteLine("  Failed; continuing to next format.");
+        success = false;
        } finally {
         foreach (string file in Directory.GetFiles(work)) try { File.Delete(file); } catch (IOException) { }
        }
@@ -316,12 +326,15 @@ namespace LowTube {
      } catch (Exception e) {
       log("VIDEO FAILED: " + Rules.Redact(e.Message));
       Console.WriteLine("Video failed: " + Rules.Redact(e.Message));
+      success = false;
      } finally {
+      if (!measured) success = false;
       try { Directory.Delete(work, true); } catch (Exception) { }
       log("REPORT CLOSED");
      }
     }
    }
+   return success;
   }
  }
 }

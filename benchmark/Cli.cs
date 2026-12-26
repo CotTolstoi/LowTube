@@ -14,9 +14,16 @@ namespace LowTube {
 
  public static class BenchCli {
   public static BenchCliResult Parse(string[] args) {
+   // The first pass only finds --preset; the second applies every explicit flag over it, whatever the order.
+   var preset = BenchPreset.Full;
+   Parse(args, ref preset);
+   return Parse(args, ref preset);
+  }
+
+  static BenchCliResult Parse(string[] args, ref BenchPreset preset) {
    var result = new BenchCliResult();
    var list = args ?? new string[0];
-   var options = BenchOptions.FromPreset(BenchPreset.Full);
+   var options = BenchOptions.FromPreset(preset);
    bool headless = false;
 
    for (int i = 0; i < list.Length; i++) {
@@ -38,21 +45,10 @@ namespace LowTube {
       options.NoPause = true;
      } else if (flag == "--preset") {
       string val = NextValue(list, ref i, raw).ToLowerInvariant();
-      BenchPreset preset;
       if (val == "full") preset = BenchPreset.Full;
       else if (val == "quick") preset = BenchPreset.Quick;
       else if (val == "legacy") preset = BenchPreset.Legacy;
       else throw new ArgumentException("Invalid --preset value '" + val + "'. Use full, quick, or legacy.");
-
-      var urls = new List<string>(options.Urls);
-      bool resume = options.Resume;
-      string importPath = options.ImportReportPath;
-      bool noPause = options.NoPause;
-      options = BenchOptions.FromPreset(preset);
-      options.Urls = urls;
-      options.Resume = resume;
-      options.ImportReportPath = importPath;
-      options.NoPause = noPause;
      } else if (flag == "--codecs") {
       string val = NextValue(list, ref i, raw).ToLowerInvariant();
       if (val == "all") {

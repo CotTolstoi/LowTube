@@ -6,9 +6,14 @@ using System.Security.Cryptography;
 using System.Text;
 namespace LowTube {
  public sealed class BenchCheckpoint {
-  public int Version=12,Seconds;public string Url="",Report="",Pending="",RuntimeKey="",OptionsFingerprint="";
+  // Bump when the measuring method changes, so results of the old method are not reused.
+  public const int CurrentVersion=13;
+  public int Version=CurrentVersion,Seconds;public string Url="",Report="",Pending="",RuntimeKey="",OptionsFingerprint="";
   public Settings Baseline;public List<string> CompletedFormats=new List<string>();public List<BenchSavedResult> Results=new List<BenchSavedResult>();
+  public bool Matches(string id,int seconds,string runtime,string fingerprint){return Version==CurrentVersion && Seconds==seconds && Url==id && RuntimeKey==runtime && OptionsFingerprint==fingerprint;}
   public BenchResult Find(string key){var row=Results.FirstOrDefault(x=>x.Key==key);return row==null?null:row.Value;}
+  // Groups imported from a legacy report have no saved cases and are taken as measured.
+  public bool GroupMeasured(string formatKey){var rows=Results.Where(x=>x.Key.StartsWith(formatKey+"::",StringComparison.Ordinal) && x.Value!=null).ToList();return rows.Count==0 || rows.Any(x=>x.Value.Measured);}
   public void Put(string key,BenchResult value){Results.RemoveAll(x=>x.Key==key);Results.Add(new BenchSavedResult{Key=key,Value=value});}
   public static string Key(string text){using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-","").Substring(0,24);}
   public static string CheckpointHash(string videoId,BenchOptions options){return Key(videoId+"|"+(options??BenchOptions.FromPreset(BenchPreset.Full)).Fingerprint());}
