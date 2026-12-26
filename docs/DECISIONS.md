@@ -10,7 +10,7 @@ Concise log of key decisions shipped in LowTube `v1.3.1`.
 ## ADR-002: Flat-ASS OSC (`player/lowtube_osc.lua`) with click-to-pause debounce
 - **Decision:** Replace `mpv`'s built-in OSC with a customized flat-ASS fork of `mpv` `v0.41.0` `osc.lua` (`player/lowtube_osc.lua`, GPLv2+) featuring YouTube-style progress bar styling, a vector settings gear, and click-to-pause on the video canvas.
 - **Why:** Keeps controls GPU-rendered inside the `mpv` window with zero WinForms overlay windows or IPC polling. To separate single-click pause from double-click fullscreen and borderless window dragging:
-  - Drag threshold: `5` px; max click duration: `0.35` s. `mpv` starts its own window drag only after `6` px (`input-dragging-deadzone`), and a press canceled by that drag is not a click.
+  - Drag threshold: `5` px; max click duration: `0.35` s. `mpv` starts its own window drag only after `6` px (`input-dragging-deadzone`), and a press canceled by that drag is not a click. The script never sends `begin-vo-dragging` itself: a second request interrupts the drag of a borderless window.
   - Single-click pause debounce: `0.20` s timeout (`mp.add_timeout`).
   - Double-click suppress window: `0.30` s; if a pause already fired within `0.40` s, it is toggled back before toggling fullscreen.
 - **Consequences:** `player/lowtube_osc.lua` is excluded from the MIT license (remains GPLv2+ per `player/OSC-SOURCE.txt`). Built-in OSC stays disabled to avoid duplicate controls. `mpv`'s playlist never holds a previous video that can be reopened and holds the next one only shortly before the end, so Previous restarts the current video (disabled for live and unseekable streams) and Next always asks the host (`lowtube-next-request`).

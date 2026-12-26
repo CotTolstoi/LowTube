@@ -27,7 +27,8 @@ guidance is in docs/README_UK.txt and the account documentation.
     downloads. The subtitle limit is 256 languages instead of 120.
   - OSC Previous restarts the current video, Next stays available before the
     next video is prepared, and next chapter in the last chapter acts as Next.
-  - Dragging the player window by the video no longer pauses it.
+  - Dragging the player window by the video no longer pauses it, and a
+    borderless window no longer starts the same drag twice.
   - The mini-player hides when nothing can be opened, collapses controls that
     do not fit and keeps its seek bar in place during long seeks.
 - Feeds and lists:
