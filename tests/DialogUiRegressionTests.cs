@@ -287,6 +287,23 @@ static class DialogUiRegressionTests {
         }
     }
 
+    static void NamePromptButtonsDoNotOverlap() {
+        foreach (string language in new[] { "en", "uk", "ru" }) using (var form = Create(new Settings { Language = language }))
+        using (var font = new Font("Segoe UI", 13.5F)) {
+            form.Font = font; // The text size of a 150% screen.
+            foreach (string caption in new[] { "New playlist", "Rename" }) Modal(() => Call(form, "AskText", caption, "Mix"), delegate(Form dialog) {
+                Func<Control, Rectangle> place = c => dialog.RectangleToClient(c.RectangleToScreen(c.ClientRectangle));
+                var text = place(All(dialog).OfType<TextBox>().Single());
+                var save = place(Button(dialog, "Save"));
+                var cancel = place(Button(dialog, "Cancel"));
+                Check(!save.IntersectsWith(cancel) && !text.IntersectsWith(save) && !text.IntersectsWith(cancel) && save.Right < cancel.Left &&
+                    dialog.ClientRectangle.Contains(save) && dialog.ClientRectangle.Contains(cancel), language + ": " + caption + " shows both buttons");
+                Check(dialog.GetNextControl(Button(dialog, "Save"), true) == Button(dialog, "Cancel") && dialog.AcceptButton == Button(dialog, "Save") && dialog.CancelButton == Button(dialog, "Cancel"),
+                    language + ": " + caption + " keeps the Tab order, Enter and Esc");
+            });
+        }
+    }
+
     static void Run(string[] args) {
         // Otherwise the first DoEvents drops the context and the form's continuations run on pool threads.
         WindowsFormsSynchronizationContext.AutoInstall = false;
@@ -303,7 +320,8 @@ static class DialogUiRegressionTests {
                 { "wheel", WheelKeepsOptions },
                 { "fit", WindowsFitTheWorkingArea },
                 { "enter", EnterPlaysTheSelectedRow },
-                { "downloads", DownloadsWindow }
+                { "downloads", DownloadsWindow },
+                { "prompt", NamePromptButtonsDoNotOverlap }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }

@@ -78,9 +78,14 @@ namespace LowTube {
         }
         string AskText(string caption,string value){
             using(var f=new Form{Text=L.T(caption),ClientSize=new Size(440,115),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,Font=Font}){
+                f.SuspendLayout();
                 var text=new TextBox{Left=15,Top=15,Width=410,Text=value,MaxLength=100};f.Controls.Add(text);
-                var ok=Ui.Button("Save",delegate{f.DialogResult=DialogResult.OK;});ok.Location=new Point(240,60);f.Controls.Add(ok);
-                var cancel=Ui.Button("Cancel",delegate{f.DialogResult=DialogResult.Cancel;});cancel.Location=new Point(335,60);f.Controls.Add(cancel);f.AcceptButton=ok;f.CancelButton=cancel;Ui.Attach(f);
+                var ok=Ui.Button("Save",delegate{f.DialogResult=DialogResult.OK;});
+                var cancel=Ui.Button("Cancel",delegate{f.DialogResult=DialogResult.Cancel;});ok.TabIndex=0;cancel.TabIndex=1;ok.AutoSizeMode=cancel.AutoSizeMode=AutoSizeMode.GrowAndShrink;
+                // Captions differ in width, so the panel places the buttons.
+                var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=55,FlowDirection=FlowDirection.RightToLeft,Padding=new Padding(0,0,7,0)};buttons.Controls.Add(cancel);buttons.Controls.Add(ok);f.Controls.Add(buttons);
+                f.AcceptButton=ok;f.CancelButton=cancel;Ui.Attach(f);
+                f.AutoScaleDimensions=new SizeF(96F,96F);f.AutoScaleMode=AutoScaleMode.Dpi;f.ResumeLayout(false);f.PerformLayout();
                 return f.ShowDialog(this)==DialogResult.OK?text.Text:null;
             }
         }
