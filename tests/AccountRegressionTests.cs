@@ -330,6 +330,59 @@ public static class AccountRegressionTests {
         SavedSession.Remove();
     }
 
+    static void SynchronizeRemembersTheDecision() {
+        string stored = Path.Combine(Paths.Data, "account-kept"), second = Path.Combine(Paths.Data, "account-second");
+        foreach (string folder in new[] { stored, second }) { Directory.CreateDirectory(folder); File.WriteAllText(Path.Combine(folder, "cookies.txt"), Session("ACCOUNT_A")); }
+        int asked = 0, chosen = 0; string picked = null;
+        Func<Settings, MainForm> open = settings => {
+            var form = NewForm(settings);
+            Set(form, "ReplaceSessionOverride", new Func<bool>(() => { asked++; return false; }));
+            Set(form, "DetectProfilesOverride", new Func<CancellationToken, BrowserDiscoveryResult>(ct => { var found = new BrowserDiscoveryResult(); found.Profiles.Add(new BrowserProfileChoice { Browser = "firefox", Profile = second, Label = "Fixture" }); return found; }));
+            Set(form, "ChooseProfileOverride", new Func<BrowserDiscoveryResult, BrowserProfileChoice>(found => { chosen++; return picked == null ? null : found.Profiles[0]; }));
+            return form;
+        };
+        // What the next start reads from settings.json.
+        Func<MainForm, Settings> restart = form => Json.Serializer().Deserialize<Settings>(Json.Serializer().Serialize(Field<Settings>(form, "settings")));
+        Action<MainForm, int, int, string> run = (form, questions, choosers, name) => {
+            asked = chosen = 0; Pump(Call(form, "Synchronize")); Pump(Call(form, "Synchronize"));
+            Check(asked == questions && chosen == choosers && SessionIs("ACCOUNT_B") && Status(form) == L.T("Done"), name);
+        };
+        PauseCatalogue(false);
+        try {
+            SavedSession.Save(Session("ACCOUNT_B")); Settings next;
+            using (var form = open(new Settings { Auth = "browser", BrowserName = "firefox", BrowserProfile = stored })) {
+                run(form, 1, 0, "Synchronize does not ask again after No");
+                next = restart(form);
+                Field<Settings>(form, "settings").BrowserProfile = second;
+                run(form, 1, 0, "Synchronize asks again after another profile was selected");
+            }
+            using (var form = open(next)) {
+                run(form, 0, 0, "Synchronize does not ask again after a restart");
+                InnerTubeClient.ClearCache(); PauseCatalogue(true); Pump(Call(form, "Synchronize")); PauseCatalogue(false);
+                run(form, 1, 0, "Synchronize offers the import again after the kept session could not load any list");
+                SavedSession.Save(Session("ACCOUNT_B").Replace("4000000000", "4000000001"));
+                run(form, 1, 0, "Synchronize asks again after the saved session was replaced");
+            }
+            using (var form = open(new Settings { Auth = "saved" })) {
+                picked = second; run(form, 1, 1, "No for a chosen profile is remembered without a stored profile");
+                Check(Field<Settings>(form, "settings").BrowserProfile == "", "a declined profile is not stored");
+            }
+            using (var form = open(new Settings { Auth = "saved" })) {
+                picked = null; run(form, 0, 1, "Synchronize does not open the profile list again after Cancel");
+                next = restart(form);
+            }
+            using (var form = open(next)) {
+                run(form, 0, 1, "a cancelled profile list is offered again after a restart");
+                // Time passes: the same session file, but its cookies have expired.
+                string store = Path.Combine(Paths.Data, "youtube-session.bin"); var written = File.GetLastWriteTimeUtc(store);
+                SavedSession.Save(Session("ACCOUNT_B").Replace("4000000000", "1000000000")); File.SetLastWriteTimeUtc(store, written);
+                asked = chosen = 0; Pump(Call(form, "Synchronize"));
+                Check(chosen == 1 && Status(form) == L.T("Cancelled"), "Synchronize offers an import once the kept session has expired");
+            }
+        } finally { PauseCatalogue(true); }
+        SavedSession.Remove();
+    }
+
     static void RenewedSessionsKeepTheirLists() {
         string profile = Path.Combine(Paths.Data, "account-renewed"), renewed = "PREF_RENEWED";
         Directory.CreateDirectory(profile);
@@ -460,13 +513,13 @@ public static class AccountRegressionTests {
 
                 // The account changes after the quick setting copied settings but before it replaces them.
                 using (var preload = new CancellationTokenSource()) {
-                    preload.Token.Register(delegate { live.Auth = "file"; live.CookiesFile = "fixture.txt"; });
+                    preload.Token.Register(delegate { live.Auth = "file"; live.CookiesFile = "fixture.txt"; live.KeptSession = "fixture"; });
                     Set(form, "preloadCancel", preload);
                     QuickSetting(form, "borderless", "true");
                     Set(form, "preloadCancel", null);
                 }
                 var replaced = Field<Settings>(form, "settings");
-                Check(!ReferenceEquals(replaced, live) && replaced.PlayerBorderless && replaced.Auth == "file" && replaced.CookiesFile == "fixture.txt", "quick setting carries account changes made while it was being applied");
+                Check(!ReferenceEquals(replaced, live) && replaced.PlayerBorderless && replaced.Auth == "file" && replaced.CookiesFile == "fixture.txt" && replaced.KeptSession == "fixture", "quick setting carries account changes made while it was being applied");
                 Set(player, "playing", false); Set(player, "process", null);
             }
         } finally { if (!process.HasExited) process.Kill(); process.WaitForExit(); }
@@ -499,6 +552,7 @@ public static class AccountRegressionTests {
             UseFakeTools();
             SynchronizeAsksBeforeReplacingAnotherAccount();
             SynchronizeKeepsUnmarkedImports();
+            SynchronizeRemembersTheDecision();
             RenewedSessionsKeepTheirLists();
             StartupRemovesInterruptedLeases();
         } finally { catalogue.Dispose(); try { Directory.Delete(profile, true); } catch (IOException) { } }

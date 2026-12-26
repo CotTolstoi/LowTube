@@ -698,13 +698,22 @@ namespace LowTube {
         internal Func<CancellationToken,BrowserDiscoveryResult> DetectProfilesOverride;
         internal Func<BrowserDiscoveryResult,BrowserProfileChoice> ChooseProfileOverride;
         internal Func<bool> ReplaceSessionOverride;
-        bool ConfirmReplaceSession(){return MessageBox.Show(this,L.T("The selected browser profile has a different YouTube sign-in than the saved session. Signing in again to the same account can also look different.\n\nReplace the saved session? Choose Yes if it no longer works. Choose No to keep it and synchronize with it."),L.T("YouTube account — local browser session"),MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
+        bool ConfirmReplaceSession(){return MessageBox.Show(this,L.T("The selected browser profile has a different YouTube sign-in than the saved session. Signing in again to the same account can also look different.\n\nReplace the saved session? Choose Yes if it no longer works. Choose No to keep it and synchronize with it. You can change the account later in Account."),L.T("YouTube account — local browser session"),MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
+        // The user kept the saved session instead of importing another one. "No" is remembered in the settings, a
+        // cancelled profile list only until LowTube closes. A new session or another browser profile needs a new decision.
+        string cancelledImport="";
+        string SessionChoice(){return SavedSession.Stamp+"|"+BrowserSessions.Browser(settings)+"|"+BrowserSessions.Profile(settings);}
+        bool KeepsSavedSession(){
+            string choice=SessionChoice();
+            return settings.Auth=="saved" && (settings.KeptSession==choice || cancelledImport==choice) && SavedSession.Usable;
+        }
         async Task Synchronize(){
             await Work(L.T("Synchronizing..."),async delegate(CancellationToken ct){
                 await CancelStartupRefresh();
                 ct.ThrowIfCancellationRequested();
                 Exception importError=null;
-                if(!AccountForm.UsesCookiesFile(settings)){
+                if(KeepsSavedSession())Append(L.T("Synchronizing with the saved session."));
+                else if(!AccountForm.UsesCookiesFile(settings)){
                 string browser=BrowserSessions.Browser(settings),profile=BrowserSessions.Profile(settings);
                 // A stored profile can be older than the saved session and belong to another account.
                 Func<bool> confirmReplace=ReplaceSessionOverride??ConfirmReplaceSession;
@@ -718,6 +727,7 @@ namespace LowTube {
                     if(choice==null){
                         if(importError==null)Append(L.T("Import cancelled. Your saved session was not changed."));
                         if(!keepSaved)throw importError??new OperationCanceledException();
+                        if(importError==null)cancelledImport=SessionChoice();
                         import=false;
                     }else{browser=choice.Browser;profile=choice.Profile;stored=false;Append(L.T("Importing from: {0}",choice.Label));}
                 }
@@ -728,10 +738,12 @@ namespace LowTube {
                 ct.ThrowIfCancellationRequested();
                 if(replaced){AccountForm.ApplySavedSession(settings,browser,profile);await keepLists();}
                 else if(!import){if(importError!=null)Append(importError.Message);Append(L.T("Synchronizing with the saved session."));}
-                else{settings.Auth="saved";Append(L.T("Import cancelled. Your saved session was not changed."));}
+                else{settings.Auth="saved";settings.KeptSession=SessionChoice();Append(L.T("Import cancelled. Your saved session was not changed."));}
                 SaveSettings();UpdateAccountLabel();
                 }
                 int failed=await SyncFeeds(ct);currentTarget=":youtube-subscriptions";page=0;var lists=ContentFeeds.Load(settings);ConfigureChannels(lists.Channels);ShowVideos(lists.Subscriptions,L.T("YouTube subscriptions"));
+                // The kept session may no longer work, so the next Synchronize offers an import again.
+                if(failed==2 && KeepsSavedSession()){settings.KeptSession=cancelledImport="";SaveSettings();}
                 // The kept session did not work either, so the import problem needs attention.
                 if(importError!=null && failed==2)throw importError;
                 ReportLists(failed);
@@ -1192,7 +1204,7 @@ namespace LowTube {
             return s.Auth=="saved"?String.IsNullOrWhiteSpace(BrowserSessions.Profile(s)) && SavedSession.Imported && SavedSession.Usable:s.Auth=="file" && File.Exists(s.CookiesFile);
         }
         internal static void CopyAccount(Settings from,Settings to){
-            to.Auth=from.Auth;to.BrowserName=from.BrowserName;to.BrowserProfile=from.BrowserProfile;to.FirefoxProfile=from.FirefoxProfile;to.CookiesFile=from.CookiesFile;to.AuthMedia=from.AuthMedia;
+            to.Auth=from.Auth;to.BrowserName=from.BrowserName;to.BrowserProfile=from.BrowserProfile;to.FirefoxProfile=from.FirefoxProfile;to.CookiesFile=from.CookiesFile;to.KeptSession=from.KeptSession;to.AuthMedia=from.AuthMedia;
         }
         internal Func<string> SessionFileOverride;
         static string ChooseSessionFile(IWin32Window owner){using(var d=new OpenFileDialog{Filter=L.T("Cookies (*.txt)|*.txt|All files|*.*")})return d.ShowDialog(owner)==DialogResult.OK?d.FileName:null;}

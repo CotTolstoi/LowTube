@@ -18,7 +18,7 @@ namespace LowTube {
   public static string Key(string text){using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-","").Substring(0,24);}
   public static string CheckpointHash(string videoId,BenchOptions options){return Key(videoId+"|"+(options??BenchOptions.FromPreset(BenchPreset.Full)).Fingerprint());}
   public static string ProgressFileName(string videoId,BenchOptions options){return "progress_"+CheckpointHash(videoId,options)+".json";}
-  public static Settings Clean(Settings value){var s=BenchPlan.Clone(value);s.Auth="none";s.AuthMedia=false;s.CookiesFile=s.FirefoxProfile=s.BrowserProfile="";return s;}
+  public static Settings Clean(Settings value){var s=BenchPlan.Clone(value);s.Auth="none";s.AuthMedia=false;s.CookiesFile=s.FirefoxProfile=s.BrowserProfile=s.KeptSession="";return s;}
   public static string Runtime(){
    var parts=new List<string>{typeof(Player).Assembly.FullName};
    foreach(string name in new[]{"mpv","ffmpeg","ffprobe"}){var file=new FileInfo(Paths.Tool(name));parts.Add(name+":"+file.Length+":"+file.LastWriteTimeUtc.Ticks);}
