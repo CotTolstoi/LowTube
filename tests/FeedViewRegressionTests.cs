@@ -173,7 +173,42 @@ public static class FeedViewRegressionTests {
             }
         }finally{beforePage=(number,ct)=>Task.FromResult(0);}
     }
+    // Every tab of the offline channel lists its own kind; the requested tabs are recorded.
+    static void ChannelCatalogue(){
+        var client=new InnerTubeClient(new Settings(),false,"en",(request,ct)=>{
+            if(request.Body==null)return Task.FromResult("ytcfg.set({\"INNERTUBE_CLIENT_VERSION\":\"x\",\"LOGGED_IN\":false});");
+            var body=Json.Object(request.Body);string url=Json.Str(body,"url"),tab=Json.Str(body,"browseId");
+            if(url.Length>0)return Task.FromResult("{\"endpoint\":{\"browseEndpoint\":{\"browseId\":\""+url.Substring(url.LastIndexOf('/')+1)+"\"}}}");
+            requests.Add(tab);
+            string row=tab=="shorts"?"{\"shortsLockupViewModel\":{\"onTap\":{\"innertubeCommand\":{\"reelWatchEndpoint\":{\"videoId\":\"vid00000001\"}}}}}":
+                tab=="playlists"?"{\"playlistRenderer\":{\"playlistId\":\"PLfixture\"}}":"{\"videoRenderer\":{\"videoId\":\"vid00000002\""+(tab=="streams"?",\"publishedTimeText\":{\"simpleText\":\"Streamed 2 days ago\"}":"")+"}}";
+            return Task.FromResult("{\"contents\":{\"richGridRenderer\":{\"contents\":["+row+"]}}}");
+        });
+        requests.Clear();InnerTubeClient.ClearCache();((IDictionary)typeof(InnerTubeClient).GetField("clients",Any).GetValue(null))["en|guest"]=client;
+    }
+    static async Task ChannelFilter(){
+        using(var form=Form(new Settings{PageSize=10})){
+            var type=(ComboBox)Field(form,"contentType");
+            Func<string,Task<List<Video>>> choose=async kind=>{
+                requests.Clear();type.SelectedIndex=Array.IndexOf(ContentFeeds.Kinds,kind);while(Field(form,"operation")!=null)await Task.Delay(5);
+                return (List<Video>)Field(form,"filteredRows");
+            };
+            ChannelCatalogue();await Run(form,"OpenChannel",Row(1,1));
+            foreach(string kind in new[]{"shorts","live","playlist"}){
+                var rows=await choose(kind);
+                Check(rows.Count==1 && rows[0].Kind==kind && (string)Field(form,"currentTarget")==ContentFeeds.ChannelTarget(Channel(1),kind) && requests.Count==1,"the "+kind+" filter opens that tab of the channel");
+                Check(((Label)Field(form,"feedTitle")).Text=="c1 — page 1","the channel name stays in the title, filter "+kind);
+            }
+            Check((await choose("video")).Count==1 && requests.Single()=="videos" && (await choose("all")).Count==1 && requests.Count==0,"videos and all content share the Videos tab");
+            await Run(form,"Browse","https://www.youtube.com/@fixture",L.T("Search results"),false,0);
+            Check((await choose("playlist")).Count==1 && requests.Single()=="playlists" && (string)Field(form,"currentTarget")=="https://www.youtube.com/@fixture/playlists","a channel link from the search box is filtered in the same way");
+        }
+        foreach(string page in new[]{"https://www.youtube.com/@Назва","https://www.youtube.com/c/name","https://www.youtube.com/user/name"})
+            Check(ContentFeeds.ChannelTab(page,"live")==page+"/streams" && ContentFeeds.ChannelTab(page+"/featured?view=0","shorts")==page+"/shorts","channel tabs of "+page);
+        Check(new[]{null,"","ytsearch100:https://www.youtube.com/@name",":ytrec","https://www.youtube.com/playlist?list=PLx","https://www.youtube.com/results?search_query=x","https://www.youtube.com/@name/search?query=x"}.All(x=>ContentFeeds.ChannelTab(x,"shorts")==""),"searches, playlists and feeds are not channel pages");
+    }
     static async Task Everything(){
+        await ChannelFilter();
         await RenewedRecommendations();
         await InterruptedNext();
         await SessionRefresh();

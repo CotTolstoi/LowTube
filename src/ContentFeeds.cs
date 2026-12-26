@@ -59,7 +59,13 @@ namespace LowTube {
         public static IEnumerable<Video> Filter(IEnumerable<Video> rows,string kind,string channel){return rows.Where(x=>x!=null && (kind=="all" || x.Kind==kind) && (String.IsNullOrEmpty(channel) || x.ChannelId==channel));}
         public static string ChannelTarget(string id,string kind){
             if(!LocalFeeds.ValidChannelId(id))throw new ArgumentException(L.T("Invalid channel ID."));
-            return "https://www.youtube.com/channel/"+id+"/"+(kind=="shorts"?"shorts":kind=="live"?"streams":kind=="playlist"?"playlists":"videos");
+            return "https://www.youtube.com/channel/"+id+"/"+Tab(kind);
+        }
+        static string Tab(string kind){return kind=="shorts"?"shorts":kind=="live"?"streams":kind=="playlist"?"playlists":"videos";}
+        // The tab of an opened channel that lists this kind, or "" when the target is not a channel page.
+        public static string ChannelTab(string target,string kind){
+            var page=Regex.Match(target??"",@"^(https://(?:(?:www|m)\.)?youtube\.com/(?:@[^/?#]+|(?:channel|c|user)/[^/?#]+))(?:/(?:featured|videos|shorts|streams|playlists))?/?(?:[?#].*)?$",RegexOptions.IgnoreCase);
+            return page.Success?page.Groups[1].Value+"/"+Tab(kind):"";
         }
         public static List<LocalChannel> Channels(Dictionary<string,object> root){return Json.Items(root,"entries").Select(x=>new LocalChannel{Id=Json.Str(x,"channel_id",Json.Str(x,"id")),Title=Json.Str(x,"channel",Json.Str(x,"title"))}).Where(x=>LocalFeeds.ValidChannelId(x.Id)).GroupBy(x=>x.Id).Select(x=>x.First()).ToList();}
     }
