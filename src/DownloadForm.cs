@@ -78,7 +78,7 @@ namespace LowTube {
             int tier=new[]{0,720,1080,1440,2160}[Math.Max(0,resolution.SelectedIndex)];
             var list=formats.Where(f=>(Audio || tier==0 || Rules.DownloadTier(f)==tier) && Rules.Downloadable(f,Kind,fps.Checked,h264.Checked) &&
                 (Audio || Json.Str(f,"acodec")!="none" || matchingAudio))
-                .OrderBy(f=>Audio?Rules.Number(f,"abr"):Rules.Number(f,"height"))
+                .OrderBy(f=>Audio && Rules.IsDrc(f)?0:1).ThenBy(f=>Audio?Rules.Number(f,"abr"):Rules.Number(f,"height"))
                 .ThenBy(f=>Rules.Number(f,"fps")).ThenBy(f=>Rules.Number(f,"tbr")).ToList();
             foreach(var f in list) {
                 string caption=Audio?Json.Str(f,"acodec")+" / "+L.T("{0} kbps",Json.Str(f,"abr",Json.Str(f,"tbr","?"))):

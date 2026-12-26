@@ -79,6 +79,10 @@ public static class DownloadAudioDefaultRegressionTests {
         var plain = Info(Audio("139", null, "low", 0, 48.8), Audio("140", null, "medium", 0, 129.5));
         Check(Default(plain, "M4A", "auto") == "140", "single-language video keeps the highest bitrate default");
 
+        var drc = Info(Audio("139-drc", null, "low, DRC", 0, 49), Audio("251-drc", null, "medium, DRC", 0, 111.17, true), Audio("251", null, "medium", 0, 110.66, true));
+        Check(Default(drc, "Opus", "auto") == "251", "Opus download preselects the normal track over its higher-bitrate DRC copy");
+        Check(Default(drc, "M4A", "auto") == "139-drc", "a DRC track stays available when it is the only one");
+
         using (var form = new DownloadForm(new Settings { AudioDownloadFormat = "M4A" }, flagged)) {
             Check(Selected(form) == "136", "video mode default is unchanged");
             Combo(form, "mode").SelectedIndex = 1;

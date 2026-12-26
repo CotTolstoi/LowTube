@@ -20,6 +20,15 @@ public static class AudioTrackRankRegressionTests {
             bitrate.ToString(CultureInfo.InvariantCulture) + ",\"audioTrack\":{\"id\":\"" + lang + ".1\",\"displayName\":\"" + name + "\",\"audioIsDefault\":" + (isDefault ? "true" : "false") + "}}";
     }
 
+    static string Plain(int itag, string mime, string codec, int bitrate, bool drc) {
+        return "{\"itag\":" + itag + ",\"url\":\"https://rr1.googlevideo.com/videoplayback?itag=" + itag + (drc ? "&xtags=drc%3D1" : "") + "\",\"mimeType\":\"audio/" + mime + "; codecs=\\\"" + codec +
+            "\\\"\",\"bitrate\":" + bitrate.ToString(CultureInfo.InvariantCulture) + ",\"audioQuality\":\"AUDIO_QUALITY_MEDIUM\"" + (drc ? ",\"isDrc\":true" : "") + "}";
+    }
+
+    static string PickedUrl(Dictionary<string, object> root, bool audioOnly) {
+        return Json.Str(Json.Items(FormatPicker.Select(root, new Settings { Height = 720 }, audioOnly), "requested_formats").Last(), "url");
+    }
+
     static Dictionary<string, object> Stage0Root(params string[] tracks) {
         string json = "{\"playabilityStatus\":{\"status\":\"OK\"},\"videoDetails\":{\"videoId\":\"" + Vid + "\",\"title\":\"Multi\",\"author\":\"Chan\",\"lengthSeconds\":\"120\"}," +
             "\"streamingData\":{\"adaptiveFormats\":[" +
@@ -76,6 +85,17 @@ public static class AudioTrackRankRegressionTests {
         Check(Json.Str(sound, "audio_track_name") == "English", "Stage 0 auto never prefers an audio description track");
         sound = Json.Items(FormatPicker.Select(described, new Settings { Height = 720, AudioLanguage = "en" }, true), "requested_formats").Last();
         Check(Json.Str(sound, "audio_track_name") == "English", "Stage 0 explicit language never prefers an audio description track");
+
+        // YouTube lists its "stable volume" copy under the same itag, with an equal or slightly different bitrate.
+        foreach (int extra in new[] { -10, 0, 10 }) {
+            string normal = Plain(140, "mp4", "mp4a.40.2", 131462, false), drc = Plain(140, "mp4", "mp4a.40.2", 131462 + extra, true);
+            foreach (var order in new[] { new[] { normal, drc }, new[] { drc, normal } }) {
+                var root = Stage0Root(order);
+                Check(!PickedUrl(root, false).Contains("drc") && !PickedUrl(root, true).Contains("drc"), "Stage 0 plays the normal track, not its DRC copy (bitrate " + extra.ToString("+0;-0;0", CultureInfo.InvariantCulture) + ", listed " + (order[0] == drc ? "first" : "last") + ")");
+            }
+        }
+        var onlyDrc = Stage0Root(Plain(140, "mp4", "mp4a.40.2", 131462, true));
+        Check(PickedUrl(onlyDrc, false).Contains("drc") && PickedUrl(onlyDrc, true).Contains("drc"), "Stage 0 still plays a DRC track when it is the only one");
 
         var candidates = TrackSelection.MatchAudioCandidates(new List<Dictionary<string, object>> {
             Audio("140-0", "de", "German (default)", 5, "m4a"), Audio("251-1", "en", "English (original)", 10, "webm")

@@ -426,8 +426,10 @@ namespace LowTube {
 
             // FormatPicker.Select reverses the formats list before calling PreferredAudio,
             // so sort audio ascending by bitrate (and language preference) to put the highest-bitrate default track last (picked first).
+            // DRC copies differ by a few bit/s, so they go first whatever their bitrate.
             var orderedAudio=audioFormats
-                .OrderBy(f=>Rules.Number(f,"tbr"))
+                .OrderBy(f=>Rules.IsDrc(f)?0:1)
+                .ThenBy(f=>Rules.Number(f,"tbr"))
                 .ThenBy(f=>(int)Rules.Number(f,"language_preference"))
                 .ThenBy(f=>ParseItagOrder(Json.Str(f,"format_id")))
                 .ToList();
@@ -516,6 +518,7 @@ namespace LowTube {
             if(fps>0)mapped["fps"]=fps;
 
             string note=Json.Str(raw,"qualityLabel",Json.Str(raw,"audioQuality"));
+            if(IsTrue(raw,"isDrc"))note+=note.Length>0?", DRC":"DRC";
             if(note.Length>0)mapped["format_note"]=note;
 
             double bitrate=Rules.Number(raw,"bitrate");

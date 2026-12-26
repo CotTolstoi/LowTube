@@ -195,6 +195,8 @@ namespace LowTube {
             if(decoder=="nvdec")return "opengl";
             return renderer;
         }
+        // YouTube's "stable volume" copy of an audio track, marked the way yt-dlp does.
+        public static bool IsDrc(Dictionary<string,object> f) { return Regex.IsMatch(Json.Str(f,"format_note"),@"\bDRC\b"); }
         public static int DownloadTier(Dictionary<string,object> f) {
             var note=Regex.Match(Json.Str(f,"format_note"),@"(?:^|\s)(144|240|360|480|720|1080|1440|2160|4320)p");
             int value;if(note.Success && Int32.TryParse(note.Groups[1].Value,out value))return value;
