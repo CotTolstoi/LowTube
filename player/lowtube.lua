@@ -18,9 +18,16 @@ local sponsor_labels = {
  uk = { prefix = 'SponsorBlock: пропущено ', sponsor = 'спонсора', selfpromo = 'саморекламу', interaction = 'заклик до взаємодії', intro = 'інтро', outro = 'аутро' },
  ru = { prefix = 'SponsorBlock: пропущено ', sponsor = 'спонсора', selfpromo = 'саморекламу', interaction = 'призыв к взаимодействию', intro = 'интро', outro = 'концовку' }
 }
-local copy_options, is_fmp4_vod, reload_at
+local copy_options, is_fmp4_vod, reload_at, report_target
+-- The seek guard pauses on its own. Everything that opens another stream needs the user's choice, so
+-- the host reads the held state from user-data/lowtube-seek-hold next to the raw pause property.
+local function paused_intent()
+ if guard and guard.resume then return false end
+ return mp.get_property_native('pause') == true
+end
 local function clear()
  if timer then timer:kill(); timer = nil end
+ if guard then mp.set_property_native('user-data/lowtube-seek-hold', false) end
  guard = nil
 end
 local function clear_sponsorblock()
@@ -34,13 +41,26 @@ end
 mp.add_forced_key_binding('F4', 'lowtube-settings-key', settings)
 mp.add_forced_key_binding('MBTN_RIGHT', 'lowtube-settings-mouse', settings)
 mp.add_forced_key_binding('N', 'lowtube-next-video', function() mp.commandv('script-message', 'lowtube-next-request') end)
+-- In the last chapter mpv's own 'add chapter 1' stops the file, which the host cannot tell from a
+-- replacement load. Ask the host for the next video instead, like N, and keep playing until it opens.
+local function next_chapter(osd)
+ local current = mp.get_property_number('chapter')
+ if current and current + 1 >= mp.get_property_number('chapters', 0) then
+  mp.commandv('script-message', 'lowtube-next-request')
+ else
+  mp.commandv(osd, 'add', 'chapter', '1')
+ end
+end
+mp.add_key_binding('PGUP', 'lowtube-next-chapter', function() next_chapter('osd-auto') end)
+mp.add_key_binding('@', 'lowtube-next-chapter-alt', function() next_chapter('osd-auto') end)
+mp.register_script_message('lowtube-next-chapter', function() next_chapter('osd-msg') end)
 -- mpv handles both streams and audio-clock synchronization. Hold user pause
 -- during a seek so already buffered audio cannot run ahead of a blocked frame.
 mp.register_event('seek', function()
  if seek_reload_active then
   if progress_active then
    local target = mp.get_property_number('time-pos', -1)
-   if target >= 0 and math.abs(target - min_parsed_pos) > 0.5 then seek_reload_pending = target end
+   if target >= 0 and math.abs(target - min_parsed_pos) > 0.5 then seek_reload_pending = target; report_target(target) end
   end
   return
  end
@@ -53,6 +73,7 @@ mp.register_event('seek', function()
  if guard and not resume then resume = guard.resume end
  clear()
  guard = {resume = resume, started = mp.get_time(), ready = false}
+ mp.set_property_native('user-data/lowtube-seek-hold', resume)
  mp.set_property_native('pause', true)
  mp.osd_message(text[1], 2)
  timer = mp.add_periodic_timer(0.1, function()
@@ -102,13 +123,19 @@ end)
 -- Session IDs prevent late samples from the previous file changing the new resume point.
 local progress_session, status_visible = '', false
 local last_progress, progress_ticks = nil, 0
-local function progress_sample(send)
+local function progress_sample(send,ending)
  if not progress_active or progress_session == '' then return end
  local p = {session=progress_session}
  for _,name in ipairs({'time-pos','duration','pause','paused-for-cache','seeking','cache-buffering-state','demuxer-cache-duration','video-codec','audio-codec','hwdec-current','video-params/w','video-params/h','container-fps','estimated-vf-fps','frame-drop-count','decoder-frame-drop-count','avsync','speed','volume','current-vo','gpu-context'}) do
   p[name] = mp.get_property_native(name)
  end
- if p['time-pos'] ~= nil then last_progress=p end
+ p['pause-intent'] = paused_intent()
+ -- After the final sample the guard is gone; a late one would report its pause as the user's.
+ if p['time-pos'] ~= nil and not (last_progress and last_progress.ending) then last_progress=p end
+ if ending and last_progress then
+  last_progress.ending=true
+  if guard then last_progress.pause=not guard.resume end -- the seek guard's own pause is not the user's
+ end
  if send and last_progress then mp.commandv('script-message','lowtube-progress',require('mp.utils').format_json(last_progress)) end
 end
 mp.add_periodic_timer(1,function()
@@ -119,6 +146,9 @@ mp.register_script_message('lowtube-status-visible',function(value) status_visib
 -- Exactly one upcoming entry. Native mpv prefetch opens its main stream; external
 -- audio is attached at on_load, before track selection. No second decoder/player.
 local pending_load, pending_next, restore_cache, transition_controls
+-- Per-file load options the user can change while playing. A reload or a prepared next video must
+-- carry the current values, not the ones captured when its options were built.
+local live_controls = {'ontop','border','af'}
 local function attach_audio(data)
  local audio=data.audio
  mp.set_property_native('file-local-options/audio-files',audio and audio~='' and {audio} or {})
@@ -155,17 +185,26 @@ is_fmp4_vod = function()
  local fmt = mp.get_property_native('file-format') or ''
  return fmt:find('mov', 1, true) ~= nil or fmt:find('mp4', 1, true) ~= nil
 end
+-- A reload in place can fail to open. Tell the host where the user went first, so that recovery
+-- continues there and not at the position before the seek.
+report_target = function(target)
+ progress_sample(false)
+ if not last_progress then return end
+ last_progress['time-pos'] = target
+ mp.commandv('script-message', 'lowtube-progress', require('mp.utils').format_json(last_progress))
+end
 reload_at = function(target)
  target = math.max(0, target)
- local paused_intent
- if guard then paused_intent = not guard.resume else paused_intent = (mp.get_property_native('pause') == true) end
+ report_target(target)
+ local paused = paused_intent()
  local speed = mp.get_property_number('speed', 1)
  clear()
  cancel_next()
  local reload_opts = copy_options(active_media.options)
  reload_opts['start'] = string.format('%.3f', target)
- reload_opts['pause'] = paused_intent and 'yes' or 'no'
+ reload_opts['pause'] = paused and 'yes' or 'no'
  reload_opts['speed'] = tostring(speed)
+ for _, name in ipairs(live_controls) do reload_opts[name] = mp.get_property(name) or reload_opts[name] end
  min_parsed_pos = target
  seek_reload_active = true
  pending_load = {url = active_media.url, audio = active_media.audio, chapters_file = active_media.chapters_file, subtitle = active_media.subtitle}
@@ -183,7 +222,7 @@ mp.register_script_message('lowtube-play-next',function(owner,ticket)
 end)
 mp.register_script_message('lowtube-stage',function(payload)
  local data=require('mp.utils').parse_json(payload)
- if not data or data.owner~=progress_session or not progress_active then
+ if not data or data.owner~=progress_session or not progress_active or seek_reload_active then
   if data then mp.commandv('script-message','lowtube-stage-error',data.session) end
   return
  end
@@ -195,8 +234,12 @@ mp.register_script_message('lowtube-stage',function(payload)
  mp.commandv('script-message','lowtube-stage-ready',data.session)
 end)
 mp.add_hook('on_unload',50,function()
+ -- mpv delivers end-file to the host before a sample sent from that event. Send the final
+ -- position while time-pos is still known, so a seek or skip to the end is not an early EOF.
+ if not seek_reload_active then progress_sample(true,true) end
  if pending_next then
-  transition_controls={pause=mp.get_property_native('pause'),speed=mp.get_property_native('speed')}
+  transition_controls={pause=paused_intent(),speed=mp.get_property_native('speed')}
+  for _,name in ipairs(live_controls) do transition_controls[name]=mp.get_property_native(name) end
  end
 end)
 mp.add_hook('on_load',50,function()
@@ -231,7 +274,10 @@ mp.register_event('file-loaded',function()
   mp.set_property_native('demuxer-max-back-bytes',restore_cache.back_mib*1024*1024)
   restore_cache=nil
  end
- progress_active=true;progress_sample(true)
+ progress_active=true
+ -- The finished video is still the previous playlist entry. mpv would reopen it without its audio and under this session.
+ if not pending_next and mp.get_property_number('playlist-count',0)>1 then mp.commandv('playlist-clear') end
+ progress_sample(true)
  if seek_reload_active then
   seek_reload_active=false
   if seek_reload_pending~=nil then
@@ -367,7 +413,9 @@ local function check_sponsorblock(_,pos)
    local msg=st.prefix..(st[seg.c] or seg.c)
    sponsor_pending_osd=msg
    mp.commandv('seek',string.format('%.3f',seg.e),'absolute+exact')
-   if guard==nil then
+   -- mpv delivers the seek event only after this handler returns. When that event will
+   -- engage the guard, leave the notice to it instead of letting its message replace it.
+   if guard==nil and not (opts.safe_seek and mp.get_property_native('current-tracks/video')) then
     sponsor_pending_osd=nil
     mp.osd_message(msg,3)
    end
@@ -501,11 +549,12 @@ local function draw_menu()
  menu_overlay.res_x=width;menu_overlay.res_y=720;menu_overlay.data=a.text;menu_overlay:update()
 end
 local function close_menu()
+ if not menu_open then return end
  menu_open=false
  if menu_timer then menu_timer:kill();menu_timer=nil end
  if menu_overlay then menu_overlay:remove() end
  for _,k in ipairs({'click','esc','up','down','enter','right','f4','move','double'}) do mp.remove_key_binding('lowtube-menu-'..k) end
- mp.commandv('script-message-to','lowtube_osc','osc-visibility','auto')
+ mp.commandv('script-message-to','lowtube_osc','osc-visibility','auto','no-osd')
 end
 local function activate_menu(index)
  if menu_state.busy then return end
@@ -527,7 +576,7 @@ end
 mp.register_script_message('lowtube-menu-toggle',function()
  if menu_open then close_menu();return end
  menu_open=true;menu_page='main';menu_list_page=1;menu_index=1
- mp.commandv('script-message-to','lowtube_osc','osc-visibility','never')
+ mp.commandv('script-message-to','lowtube_osc','osc-visibility','never','no-osd')
  mp.add_forced_key_binding('MBTN_LEFT','lowtube-menu-click',function() local i=mouse_row();if i then activate_menu(i) else close_menu() end end)
  mp.add_forced_key_binding('MBTN_LEFT_DBL','lowtube-menu-double',function() end)
  mp.add_forced_key_binding('ESC','lowtube-menu-esc',close_menu)

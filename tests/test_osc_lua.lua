@@ -56,8 +56,10 @@ local function install_harness(cfg)
         ['options/osd-font'] = 'sans-serif',
         ['options/osc'] = false,
         ['osd-level'] = 1,
-        ['playlist-count'] = cfg.playlist_count or 2,
-        ['playlist-pos'] = 0,
+        ['playlist-count'] = cfg.playlist_count or 1, -- LowTube stages the second entry only near the end
+        ['playlist-pos'] = cfg.playlist_pos or 0,
+        ['seekable'] = (cfg.seekable == nil) and true or cfg.seekable,
+        ['partially-seekable'] = cfg.partially_seekable or false,
         ['chapters'] = cfg.chapters or 0,
         ['chapter-list'] = cfg.chapter_list or {},
         ['loop-playlist'] = 'no',
@@ -78,6 +80,7 @@ local function install_harness(cfg)
     local messages = {}
     local key_sections = {}
     local named_bindings = {}
+    local binding_info = {}
     local mouse_areas = {}
     local osd_overlay = nil
     local osd_updates = 0
@@ -187,7 +190,10 @@ local function install_harness(cfg)
         key_sections[name] = key_sections[name] or {}
         key_sections[name].enabled = false
     end
-    function mock_mp.add_key_binding(key, name, fn) named_bindings[name] = fn end
+    function mock_mp.add_key_binding(key, name, fn, flags)
+        named_bindings[name] = fn
+        binding_info[name] = { key = key, complex = flags and flags.complex }
+    end
     function mock_mp.register_script_message(name, fn) messages[name] = fn end
     function mock_mp.register_event(name, fn)
         local prev = events[name]
@@ -278,6 +284,7 @@ local function install_harness(cfg)
         messages = messages,
         key_sections = key_sections,
         named_bindings = named_bindings,
+        binding_info = binding_info,
         mouse_areas = mouse_areas,
         set_mouse = function(x, y) mouse_x, mouse_y = x, y end,
         advance_time = function(dt)
@@ -307,11 +314,11 @@ local function install_harness(cfg)
         end,
         canvas_down = function(x, y)
             mouse_x, mouse_y = x, y
-            key_sections['canvas'].map['mbtn_left'].down()
+            named_bindings['canvas-click']({ event = 'down', is_mouse = true })
         end,
-        canvas_up = function(x, y)
+        canvas_up = function(x, y, canceled)
             mouse_x, mouse_y = x, y
-            key_sections['canvas'].map['mbtn_left'].up()
+            named_bindings['canvas-click']({ event = 'up', is_mouse = true, canceled = canceled or false })
         end,
         canvas_dbl = function(x, y)
             mouse_x, mouse_y = x, y
@@ -327,6 +334,13 @@ local function install_harness(cfg)
             mouse_x, mouse_y = x, y
             key_sections['input'].map['mbtn_right'].down()
             key_sections['input'].map['mbtn_right'].up()
+            pump_timers()
+        end,
+        input_press = function(x, y, button)
+            mouse_x, mouse_y = x, y
+            local binding = key_sections['input'].map[button]
+            if binding.down then binding.down() end
+            binding.up()
             pump_timers()
         end,
         wc_click = function(x, y)
@@ -453,6 +467,22 @@ do
     h.advance_time(0.25)
     check(h.props['pause'] == false, 'release drag (>5px delta) suppresses pause toggle')
 
+    -- mpv's own window drag cancels the held button as soon as its deadzone is passed
+    check(h.binding_info['canvas-click'].key == 'mbtn_left' and h.binding_info['canvas-click'].complex == true
+          and h.key_sections['canvas'].map['mbtn_left'] == nil, 'canvas click binding is told about canceled presses')
+    h.canvas_down(400, 200)
+    h.advance_time(0.05)
+    h.canvas_up(403, 200, true)
+    h.advance_time(0.25)
+    check(h.props['pause'] == false, 'press canceled by the native window drag never toggles pause')
+    h.canvas_down(400, 200)
+    h.advance_time(0.05)
+    h.canvas_up(404, 200)
+    h.advance_time(0.25)
+    check(h.props['pause'] == true and h.props['input-dragging-deadzone'] == 6,
+          'click with up to 5px of jitter still pauses and stays below the native drag deadzone')
+    h.set_prop('pause', false)
+
     -- Long press (dx=0, dy=0, hold > 0.35s)
     h.canvas_down(400, 200)
     h.advance_time(0.40)
@@ -559,8 +589,8 @@ do
             if math.abs(y - row_y) <= 2 then
                 local w, label = 22, 'btn'
                 if rest:find('fs22', 1, true) then w, label = 26, 'play_pause'
-                elseif rest:find('00:30', 1, true) or rest:find('00:25', 1, true) then w, label = 58, 'tc_left'
-                elseif rest:find('02:00', 1, true) or rest:find('-01:', 1, true) then w, label = 64, 'tc_right'
+                elseif rest:find('00:30', 1, true) or rest:find('00:25', 1, true) then w, label = rest:find('.000', 1, true) and 92 or 58, 'tc_left'
+                elseif rest:find('02:00', 1, true) or rest:find('-01:', 1, true) then w, label = rest:find('.000', 1, true) and 96 or 64, 'tc_right'
                 elseif rest:find('Cache:', 1, true) then w, label = 92, 'cache'
                 elseif has_title_text and rest:find(has_title_text, 1, true) then
                     local cx1, cx2 = rest:match('\\clip%(([%d%.]+),[^,]+,([%d%.]+),')
@@ -624,6 +654,32 @@ do
           '480x270 with chapters+ms progressively hides volume_slider while retaining volume button')
     check(squeezed_osd:find('{\\p4}', 1, true) ~= nil and squeezed_osd:find('{\\p0}', 1, true) ~= nil,
           '480x270 keeps vector settings gear button accessible')
+
+    -- Tall portrait windows: the time label, then the chapter buttons, give way before they cover the gear
+    for _, case in ipairs({
+        { w = 324, chapters = 0, ms = false, time = true },
+        { w = 324, chapters = 3, ms = false, time = false },
+        { w = 324, chapters = 3, ms = true, time = false, no_chapters = true },
+        { w = 405, chapters = 3, ms = false, time = true },
+        { w = 405, chapters = 3, ms = true, time = false },
+    }) do
+        local name = case.w .. 'x720 with ' .. case.chapters .. ' chapters' .. (case.ms and ' and milliseconds' or '')
+        local h_tall = install_harness({ w = case.w, h = 720, duration = 120, playback_time = 25, chapters = case.chapters, user_opts = { timems = case.ms } })
+        h_tall.move_mouse(100, 400)
+        local scale = math.max(340, case.w) / case.w
+        local ok_tall, err_tall, list = extract_row2_intervals(h_tall.osd(), 720 * scale - 18, nil)
+        check(ok_tall, name .. ' keeps Row 2 controls apart' .. (err_tall and (': ' .. err_tall) or ''))
+        local shown, buttons, gear = false, 0, nil
+        for _, item in ipairs(list) do
+            if item.name == 'tc_right' then shown = true end
+            if item.name == 'sym' then buttons = buttons + 1 end
+            if item.name == 'audio_track' then gear = (item.x1 + item.x2) / 2 end
+        end
+        -- previous, next, volume and fullscreen, plus both chapter buttons when they fit
+        check(shown == case.time and buttons == ((case.chapters > 0 and not case.no_chapters) and 6 or 4), name .. ' hides only what does not fit')
+        h_tall.input_click(gear / scale, 720 - 18 / scale)
+        check(h_tall.commands[#h_tall.commands] ~= nil and h_tall.commands[#h_tall.commands][2] == 'lowtube-menu-toggle', name .. ' keeps the settings gear clickable')
+    end
 end
 
 -- 8. Merged ASS event integrity + vector gear icon hover & IPC hooks
@@ -690,10 +746,60 @@ do
     check(h.string_commands[#h.string_commands] == 'script-message lowtube-settings',
           'right-clicking OSC button sends lowtube-settings')
 
+    -- The old audio-track selector's wheel and middle-click actions would switch the only audio track off
+    local before_gear, before_host = #h.string_commands, #h.commands
+    for _, button in ipairs({ 'wheel_down', 'wheel_up', 'mbtn_mid', 'shift+mbtn_left' }) do h.input_press(1222, 702, button) end
+    check(#h.string_commands == before_gear and #h.commands == before_host, 'wheel and middle click on the settings gear never change the audio track')
+
+    -- chapter_next must go through the host script, which knows about the last chapter
+    local h_chapters = install_harness({ w = 1280, h = 720, duration = 120, playback_time = 25, chapters = 2 })
+    h_chapters.move_mouse(500, 300)
+    local chapter_command
+    for x = 60, 400, 4 do
+        h_chapters.input_click(x, 702)
+        local last = h_chapters.string_commands[#h_chapters.string_commands] or ''
+        if last:find('chapter', 1, true) and not last:find('-1', 1, true) then chapter_command = last end
+    end
+    check(chapter_command == 'script-message lowtube-next-chapter', 'clicking chapter_next never sends a raw chapter step')
+
+    h = install_harness({ border = false, title_bar = false, duration = 120, playback_time = 25 })
+    h.move_mouse(500, 300)
     -- playlist_next (x = 12 + 26 + 6 + 20 + 4 = 68..90, row_y=702)
     h.input_click(78, 702)
     check(h.string_commands[#h.string_commands] == 'script-message lowtube-next-request',
           'clicking playlist_next sends lowtube-next-request')
+    for _, case in ipairs({ { 2, 0 }, { 2, 1 } }) do
+        h = install_harness({ duration = 120, playback_time = 25, playlist_count = case[1], playlist_pos = case[2] })
+        h.move_mouse(500, 300)
+        h.input_click(78, 702)
+        check(h.string_commands[#h.string_commands] == 'script-message lowtube-next-request',
+              'playlist_next works at native playlist entry ' .. (case[2] + 1) .. ' of ' .. case[1])
+    end
+end
+
+-- 9. Previous and play/pause never step or loop mpv's own playlist, which LowTube does not queue in
+do
+    local h = install_harness({ duration = 120, playback_time = 25, playlist_count = 2, playlist_pos = 1 })
+    h.move_mouse(500, 300)
+    h.input_click(54, 702) -- playlist_prev x = 44..64
+    check(#h.string_commands == 1 and h.string_commands[1] == 'seek 0 absolute',
+          'clicking playlist_prev restarts the current video instead of reopening the finished playlist entry')
+    h = install_harness({ duration = 120, playback_time = 25, playlist_count = 1 })
+    h.move_mouse(500, 300)
+    h.input_click(54, 702)
+    check(h.string_commands[1] == 'seek 0 absolute', 'playlist_prev restarts the only playlist entry')
+    h.input_press(25, 702, 'mbtn_mid')
+    check(#h.string_commands == 1, 'middle click on play_pause does not loop the native playlist')
+    for name, cfg in pairs({
+        ['no duration'] = { playback_time = 25 },
+        ['unseekable media'] = { duration = 120, playback_time = 25, seekable = false },
+        ['a live cache window'] = { duration = 120, playback_time = 25, partially_seekable = true },
+    }) do
+        h = install_harness(cfg)
+        h.move_mouse(500, 300)
+        h.input_click(54, 702)
+        check(#h.string_commands == 0, 'playlist_prev is disabled for ' .. name)
+    end
 end
 end
 

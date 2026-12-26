@@ -219,7 +219,6 @@ namespace LowTube {
             player.QuickSettingRequested+=delegate(string key,string value){if(!closing && !IsDisposed)BeginInvoke(new Action(async delegate{await VideoSettings(key,value);}));};
             player.SettingsRequested+=delegate{if(!closing && !IsDisposed)BeginInvoke(new Action(async delegate{await VideoSettings();}));};
             player.Stopped+=delegate{CancelSponsorBlock();};
-            player.PreparedStarted+=ticket=>{if(!closing && !IsDisposed)ui.Post(delegate{StartSponsorBlockForCurrent(ticket);});};
             FormClosing+=delegate{CancelSponsorBlock();};
             Disposed+=delegate{CancelSponsorBlock();};
             Action languageChanged=delegate{
@@ -402,6 +401,8 @@ namespace LowTube {
             }
             SyncStatusVisibility();
         }
+        // A replacement that failed or was cancelled after the previous video was closed raises no Stopped event.
+        void HideIdleMiniPlayer(){if(!closing && !player.Running && resumeSession.Length==0)SetMiniPlayerVisible(false);}
         async void SyncStatusVisibility(){
             bool want=player.Alive && ((miniPlayerVisible && WindowState!=FormWindowState.Minimized) || playbackWindow!=null);
             if(want==statusVisibleSent)return;
@@ -839,8 +840,10 @@ namespace LowTube {
                 trace.Event("stream resolution and background cleanup complete");
                 var info=await resolution;
                 if(!audio && settings.Fps30) Append(L.T("The 30 FPS limit can select 480p when higher quality is only available at 50/60 FPS. See Available formats."));
+                // Switching the running item between audio and video is not a new start: always continue.
+                bool switching=player.Running && player.Session==resumeSession && url==mediaUrl && audio!=mediaAudio;
                 var media=Media.From(info,audio,settings);await CapturePosition();FlushWatched();
-                double resume=settings.ResumePlayback?ResumeRules.Position(resumePoints,url,media.IsLive):0;
+                double resume=settings.ResumePlayback || switching?ResumeRules.Position(resumePoints,url,media.IsLive):0;
                 resumeSession="";status.Text=L.T("Starting mpv…");
                 info=await StreamOpenRecovery.Open(info,settings.AutoRecover,current=>backend.AlternatePlayback(current,audio),backend.CanRefreshPlayback?(Func<Dictionary<string,object>,Task<Dictionary<string,object>>>)(current=>backend.RefreshPlayback(url,audio,current,ct,Append)):null,async refreshed=>{var next=Media.From(refreshed,audio,settings);await player.Start(settings,next,audio,Append,next.IsLive?0:resume,false,1,trace,ct);if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}},()=>backend.InvalidateStreamCache(url),ct,()=>{trace.Event("stream open failed; trying alternate playback");Append(L.T("Stream opening failed. Trying another stream…"));},Backend.IsGuestFast,Backend.RecordStreamOpenResult);
                 backend.RememberOpenedPlayback(url,audio,info);
@@ -852,7 +855,7 @@ namespace LowTube {
                 OpenCompactPlayer(info);RememberVideo(info,url);
                 if(!audio && !media.IsLive && settings.SponsorBlock)StartSponsorBlockForCurrent(player.Session);
                 Append(L.T(audio?"Audio is playing in the mini-player.":"Video is playing in mpv. N: next video; F4 / right-click: settings; Space: pause; F: fullscreen; I: statistics."));
-                }catch(OperationCanceledException){queuePlaybackCancelled=true;throw;}catch(Exception e){trace.Failure(e);throw;}finally{playbackStarting=false;StartupTrace.Flush();}
+                }catch(OperationCanceledException){queuePlaybackCancelled=true;throw;}catch(Exception e){trace.Failure(e);throw;}finally{playbackStarting=false;HideIdleMiniPlayer();StartupTrace.Flush();}
             },true);
             activePlay=work;
             try{await work;}finally{if(activePlay==work)activePlay=null;}
@@ -885,7 +888,7 @@ namespace LowTube {
         }
         async Task VideoSettings(string quickKey=null,string quickValue=null){
             if(videoSettingsOpen || recovering || operation!=null || initializing){if(quickKey!=null && player.Running)await SyncPlayerMenuAsync(false);return;}
-            if(!player.Running || mediaAudio){Append(L.T("Start video playback first."));return;}
+            if(!player.Running || mediaAudio){Append(L.T("Start video playback first."));if(quickKey!=null && player.Running)await SyncPlayerMenuAsync(false);return;}
             videoSettingsOpen=true;string own=player.Session;
             try{
                 RefreshCachedTracksForCurrentMedia();
@@ -931,11 +934,10 @@ namespace LowTube {
                         double position;bool paused;
                         if(TryPlaybackSnapshot(own,out snapshot) && new[]{"time-pos","pause"}.All(snapshot.ContainsKey)){
                             position=Number(Json.Str(snapshot,"time-pos"),0);
-                            paused=Json.Str(snapshot,"pause").Equals("true",StringComparison.OrdinalIgnoreCase);
+                            paused=PausedByUser(snapshot);
                         }else{
-                            var controls=await Task.WhenAll(player.Command("get_property","time-pos"),
-                                player.Command("get_property","pause"));
-                            position=Number(controls[0],0);paused=Object.Equals(controls[1],true);
+                            var currentPause=player.PausedByUser();
+                            position=Number(await player.Command("get_property","time-pos"),0);paused=await currentPause;
                         }
                         if(player.Session!=own){trace.Event("CANCELLED: player session changed");return;}ct.ThrowIfCancellationRequested();
                         resumeSession="";info=await StreamOpenRecovery.Open(info,settings.AutoRecover,current=>backend.AlternatePlayback(current,false),backend.CanRefreshPlayback?(Func<Dictionary<string,object>,Task<Dictionary<string,object>>>)(current=>backend.RefreshPlayback(mediaUrl,false,current,ct,Append)):null,async refreshed=>{var next=Media.From(refreshed,false,settings);await player.Start(settings,next,false,Append,next.IsLive?0:position,paused,dialog.Speed,trace,ct);if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}},()=>backend.InvalidateStreamCache(mediaUrl),ct,()=>{trace.Event("stream open failed after settings change; trying alternate playback");Append(L.T("Stream opening failed. Trying another stream…"));},Backend.IsGuestFast,Backend.RecordStreamOpenResult);resumeSession=player.Session;latestPlayback.Clear();statusVisibleSent=false;SyncStatusVisibility();
@@ -946,7 +948,7 @@ namespace LowTube {
                         if(!mediaLive && settings.SponsorBlock)StartSponsorBlockForCurrent(player.Session);
                         playbackDetails=PlaybackDetails(info);Append(playbackDetails);
                         Append(L.T("Video settings applied at {0}.",Ui.Time(position)));
-                        }catch(Exception e){trace.Failure(e);throw;}finally{StartupTrace.Flush();}
+                        }catch(Exception e){trace.Failure(e);throw;}finally{HideIdleMiniPlayer();StartupTrace.Flush();}
                     });
                 }
             }catch(Exception e){Error(e);}finally{videoSettingsOpen=false;SyncPlayerMenu();if(!mediaAudio)player.FocusWindow();}

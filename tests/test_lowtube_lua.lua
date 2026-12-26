@@ -31,6 +31,11 @@ local function install_mocks(opts)
 
     local mock_mp = {}
     function mock_mp.get_property_native(k) return props[k] end
+    function mock_mp.get_property(k, d)
+        local v = props[k]
+        if type(v) == 'boolean' then return v and 'yes' or 'no' end
+        return v ~= nil and tostring(v) or d
+    end
     function mock_mp.observe_property(k, t, fn) observers[k] = fn end
     function mock_mp.set_property_native(k, v) props[k] = v end
     function mock_mp.get_property_number(k, d) return tonumber(props[k]) or d end
@@ -171,6 +176,20 @@ local function run_all()
     bindings['F8'](); check(commands[#commands - 1][2] == 'lowtube-debug-mark', 'F8 emits distinct user marker')
     events['end-file'](); local cnt = #commands; tick(2); check(#commands == cnt, 'diagnostic sampling stops while idle')
 
+    -- Hiding the OSC under the quick menu stays silent, and a file that ends without the menu leaves the OSC alone
+    local function visibility_commands()
+        local found = {}
+        for _, c in ipairs(commands) do if c[3] == 'osc-visibility' then found[#found + 1] = table.concat(c, ' ', 4) end end
+        return table.concat(found, ',')
+    end
+    fixture()
+    events['end-file'](); events['shutdown']()
+    check(visibility_commands() == '', 'end of a file with the menu closed does not touch OSC visibility')
+    messages['lowtube-menu-toggle'](); messages['lowtube-menu-toggle']()
+    check(visibility_commands() == 'never no-osd,auto no-osd', 'opening and closing the menu switches the OSC without an on-screen message')
+    messages['lowtube-menu-toggle'](); events['end-file']()
+    check(visibility_commands() == 'never no-osd,auto no-osd,never no-osd,auto no-osd' and overlay_text == nil, 'end of a file closes an open menu and restores the OSC')
+
     -- Quick menu checks
     fixture()
     messages['lowtube-menu-toggle']()
@@ -183,6 +202,21 @@ local function run_all()
     messages['lowtube-menu-toggle'](); bindings['MBTN_RIGHT'](); check(commands[#commands][2] == 'lowtube-settings', 'right click opens advanced settings from menu')
     messages['lowtube-menu-toggle'](); bindings['ESC'](); check(overlay_text == nil and not timers[#timers].active, 'closing menu removes overlay and stops redraw timer')
     bindings['N'](); check(commands[#commands][2] == 'lowtube-next-request', 'N requests the next queued video through the host')
+
+    -- Next chapter never stops the file from the last chapter
+    fixture()
+    props['chapters'] = 3; props['chapter'] = 1
+    for _, key in ipairs({ 'PGUP', '@' }) do
+        bindings[key]()
+        check(table.concat(commands[#commands], ' ') == 'osd-auto add chapter 1', key .. ' moves to the next chapter')
+    end
+    messages['lowtube-next-chapter']()
+    check(table.concat(commands[#commands], ' ') == 'osd-msg add chapter 1', 'OSC next chapter moves to the next chapter')
+    props['chapter'] = 2
+    for _, press in ipairs({ bindings['PGUP'], bindings['@'], messages['lowtube-next-chapter'] }) do
+        cnt = #commands; press()
+        check(#commands == cnt + 1 and commands[#commands][2] == 'lowtube-next-request', 'next chapter in the last chapter requests the next video')
+    end
 
     -- Resume telemetry & external audio hook checks
     fixture()
@@ -227,6 +261,14 @@ local function run_all()
     props['time-pos'] = 0; events['file-loaded']()
     check(props['demuxer-max-bytes'] == 64 * 1024 * 1024 and props['demuxer-max-back-bytes'] == 4 * 1024 * 1024, 'new active video restores the user buffer limits')
     check(diagnostic_values['session'] == 'b', 'next video progress belongs to the new session')
+    start_cnt = #commands; props['playlist-count'] = 2; events['file-loaded']()
+    local cleared = 0
+    for i = start_cnt + 1, #commands do if commands[i][1] == 'playlist-clear' then cleared = cleared + 1 end end
+    check(cleared == 1, 'finished video leaves the native playlist, so nothing can reopen it under the new session')
+    start_cnt = #commands; props['playlist-count'] = 1; events['file-loaded']()
+    cleared = 0
+    for i = start_cnt + 1, #commands do if commands[i][1] == 'playlist-clear' then cleared = cleared + 1 end end
+    check(cleared == 0, 'a single playlist entry needs no cleanup')
     messages['lowtube-cancel-next']('b')
     check(commands[#commands][2] == 'lowtube-next-cancelled', 'late cancellation acknowledges without stopping current video')
     next_item['owner'] = 'wrong'; next_item['session'] = 'stale'; payload = next_item; messages['lowtube-stage']('{}')
@@ -239,6 +281,19 @@ local function run_all()
     start_cnt = #commands; props['path'] = 'stream-c'; hooks['on_load'](); check(#commands == start_cnt, 'cancelled entry cannot adopt a new host session')
     next_item['session'] = 'd'; payload = next_item; messages['lowtube-stage']('{}'); bindings['q']()
     check(props['prefetch-playlist'] == false, 'user Stop cancels native prefetch')
+
+    -- The final position leaves before mpv reports end-file, so a seek to the end is not an early EOF
+    fixture()
+    props['time-pos'] = 59; props['duration'] = 120; props['path'] = 'stream-end'; props['pause'] = false
+    payload = { session = 'end-a', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-end', options = {} }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    start_cnt = #commands
+    events['seek'](); props['time-pos'] = 120; hooks['on_unload']()
+    check(#commands == start_cnt + 1 and commands[#commands][2] == 'lowtube-progress' and diagnostic_values['time-pos'] == 120,
+        'final position after a seek to the end is sent before end-file')
+    check(diagnostic_values['ending'] == true and diagnostic_values['pause'] == false, 'final sample is marked and does not report the seek guard as a user pause')
+    props['time-pos'] = nil; events['end-file']()
+    check(diagnostic_values['time-pos'] == 120, 'end-file repeats the final position instead of the one before the seek')
 
     -- Sub-pixel rounding edge correction
     fixture()
@@ -260,6 +315,7 @@ local function run_all()
     native_command = nil; local cmd_before = #commands
     props['time-pos'] = 1.0; events['seek']()
     check(native_command ~= nil and native_command['flags'] == 'replace' and native_command['url'] == 'stream-a', 'fMP4 backward seek before start triggers in-place loadfile replace')
+    start_cnt = #commands; hooks['on_unload'](); check(#commands == start_cnt, 'in-place seek reload is not reported as the end of playback')
     check(native_command['options']['start'] == '1.000' and native_command['options']['pause'] == 'no' and native_command['options']['speed'] == '1.25', 'reload preserves target, pause and speed')
     local notified = false
     for i = cmd_before + 1, #commands do
@@ -268,6 +324,8 @@ local function run_all()
         end
     end
     check(notified, 'reload notifies host before loadfile')
+    check(commands[cmd_before + 1][2] == 'lowtube-progress' and diagnostic_values['time-pos'] == 1.0 and diagnostic_values['session'] == 'fmp4-a',
+        'reload reports the target position first, so a failed reload is recovered there')
     events['end-file'](); props['path'] = 'stream-a'; hooks['on_load']()
     check(props['file-local-options/audio-files'][1] == 'audio-a', 'reload re-attaches external audio on load hook')
     native_command = nil; props['time-pos'] = 0.0; events['seek']()
@@ -283,9 +341,14 @@ local function run_all()
     messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
     props['time-pos'] = 80.0; events['seek']()
     native_command = nil
+    payload = { owner = 'fmp4-b', session = 'fmp4-next', audio = '', url = 'stream-b', cache_mib = 64, back_mib = 4, options = {} }
+    messages['lowtube-stage']('{}')
+    check(native_command == nil and commands[#commands][2] == 'lowtube-stage-error', 'nothing is staged while a reload that the host answers by dropping it is running')
     props['time-pos'] = 40.0; events['seek']()
     check(native_command == nil, 'rapid second seek during active reload does not spawn concurrent loadfile')
-    events['end-file'](); hooks['on_load'](); events['file-loaded']()
+    check(diagnostic_values['time-pos'] == 40.0, 'coalesced target is reported before the reload that may fail')
+    events['end-file'](); hooks['on_load'](); props['time-pos'] = 80.0; events['file-loaded']()
+    check(diagnostic_values['time-pos'] == 40.0, 'second reload reports its own target, not the position of the first one')
     check(native_command ~= nil and native_command['options']['start'] == '40.000', 'coalesced earlier target executes cleanly after file-loaded')
 
     -- WebM container never triggers reload guard
@@ -305,6 +368,46 @@ local function run_all()
     check(props['pause'] == true, 'forward seek engages temporary safe_seek pause')
     native_command = nil; props['time-pos'] = 1.0; events['seek']()
     check(native_command ~= nil and native_command['options']['pause'] == 'no', 'fMP4 backward seek during active safe_seek guard preserves playing intent (pause=no)')
+
+    -- Equalizer, always-on-top and borderless changed during playback survive a reload and a prepared transition
+    fixture()
+    props['file-format'] = 'mov,mp4,m4a,3gp,3g2,mj2'; props['duration'] = 242; props['pause'] = false
+    payload = { session = 'live-a', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-a', options = { start = '60', ontop = 'no', border = 'yes', af = '', hwdec = 'no' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    payload = { owner = 'live-a', session = 'live-b', audio = '', url = 'stream-b', cache_mib = 64, back_mib = 4, options = { ontop = 'no', border = 'yes', af = '' } }
+    messages['lowtube-stage']('{}')
+    props['ontop'] = true; props['border'] = false; props['af'] = '@lowtube_equalizer:lavfi=[volume=6dB]'
+    hooks['on_unload'](); events['end-file'](); props['path'] = 'stream-b'; hooks['on_load']()
+    check(props['file-local-options/ontop'] == true and props['file-local-options/border'] == false and props['file-local-options/af'] == '@lowtube_equalizer:lavfi=[volume=6dB]',
+        'prepared next video keeps the equalizer and window controls changed after staging')
+    payload = { session = 'live-c', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-c', options = { start = '60', ontop = 'no', border = 'yes', af = '', hwdec = 'no' } }
+    messages['lowtube-load']('{}'); props['path'] = 'stream-c'; hooks['on_load'](); events['file-loaded']()
+    native_command = nil; props['time-pos'] = 20; events['seek']()
+    check(native_command['options']['ontop'] == 'yes' and native_command['options']['border'] == 'no' and native_command['options']['af'] == '@lowtube_equalizer:lavfi=[volume=6dB]',
+        'fMP4 backward-seek reload keeps the current equalizer and window controls')
+    check(native_command['options']['hwdec'] == 'no', 'fMP4 backward-seek reload keeps the other load options')
+
+    -- The seek guard's own pause is never reported or carried over as a user pause
+    for _, user_paused in ipairs({ false, true }) do
+        local kind = user_paused and 'user pause' or 'playing state'
+        fixture({ paused = user_paused })
+        props['time-pos'] = 100; props['duration'] = 600; props['path'] = 'stream-a'
+        payload = { session = 'hold-a', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-a', options = {} }
+        messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+        payload = { owner = 'hold-a', session = 'hold-b', audio = '', url = 'stream-b', cache_mib = 64, back_mib = 4, options = {} }
+        messages['lowtube-stage']('{}')
+        events['seek'](); messages['lowtube-status-visible']('yes')
+        check(diagnostic_values['pause'] == true and diagnostic_values['pause-intent'] == user_paused, 'progress during a seek keeps the raw pause and reports the ' .. kind)
+        check(props['user-data/lowtube-seek-hold'] == not user_paused, 'the host can tell a held seek from the ' .. kind)
+        hooks['on_unload'](); events['end-file']()
+        check(diagnostic_values['pause-intent'] == user_paused, 'a stream that fails during a seek ends with the ' .. kind)
+        check(props['user-data/lowtube-seek-hold'] == false, 'the end of the file releases the seek hold')
+        props['path'] = 'stream-b'; hooks['on_load']()
+        check(props['file-local-options/pause'] == user_paused, 'next video opened during a seek keeps the ' .. kind)
+    end
+    fixture()
+    events['seek'](); tick(31)
+    check(props['pause'] and props['user-data/lowtube-seek-hold'] == false, 'a seek that timed out is reported as paused')
 
     print('TOTAL: ' .. n .. ' Lua checks passed including fMP4 backward-seek reload guard')
 
@@ -446,6 +549,21 @@ local function run_all()
     check(not props['pause'] and last_osd == 'SponsorBlock: skipped intro',
         'SponsorBlock deferred OSD displays after safe_seek guard finishes')
     mp.commandv = orig_commandv
+
+    -- Real mpv delivers the seek event after the time-pos observer has returned
+    fixture({ enabled = true })
+    props['path'] = 'stream-sb-late'; props['pause'] = false; props['seeking'] = false
+    payload = { session = 'sb-l', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-sb-late', options = { start = '0' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    payload = { { s = 10, e = 20, c = 'sponsor' } }
+    messages['lowtube-sponsorblock']('{}')
+    observers['time-pos']('time-pos', 11.0); events['seek']()
+    events['playback-restart'](); props['seeking'] = false; tick(0.1)
+    check(not props['pause'] and last_osd == 'SponsorBlock: skipped sponsor', 'SponsorBlock notice survives a seek guard that starts after the skip command')
+    -- Audio-only or unsafe seeking has no guard, so the notice is immediate
+    props['current-tracks/video'] = nil; last_osd = nil
+    messages['lowtube-sponsorblock']('{}'); observers['time-pos']('time-pos', 11.0)
+    check(last_osd == 'SponsorBlock: skipped sponsor', 'SponsorBlock notice is immediate when no seek guard will start')
 
     -- fMP4 backward-seek reload preserves sponsor_segments and sponsor_skipped while seek_reload_active == true
     fixture({ enabled = false })

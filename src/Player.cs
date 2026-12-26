@@ -152,6 +152,7 @@ namespace LowTube {
         public event Action<Dictionary<string,object>> Progress;
         public event Action<string,string> PlaybackFailed;
         public event Action<string> PreparedStarted;
+        public event Action<string> PreparedDropped;
         public event Action NextRequested;
         public event Action Stopped;
         string nextOwner,nextTicket;
@@ -192,8 +193,9 @@ namespace LowTube {
         public static List<string> BuildArgs(Settings s,Media m,bool audio,string pipe,double position=0,bool paused=false,double volume=100,double speed=1) {
             if(!Rules.Decoders.Contains(s.Decoder) || !Rules.Renderers.Contains(s.Renderer)) throw new ArgumentException(L.T("Unsupported decoder or renderer."));
             string effectiveRenderer=Rules.CompatibleRenderer(s.Decoder,s.Renderer);
+            // mpv expands ${...} and $$ in --title, but not in the media title: untrusted text goes only there.
             var a=new List<string>{"--no-config","--load-scripts=no","--ytdl=no","--force-window="+(audio?"no":"yes"),"--keep-open=no","--input-ipc-server="+pipe,
-                "--title=LowTube — "+m.Title,"--force-media-title="+m.Title,"--cache=yes","--cache-secs="+Rules.CacheSeconds(s),"--demuxer-max-bytes="+Rules.CacheMiB(s)+"MiB","--demuxer-max-back-bytes="+Rules.BackCacheMiB(s)+"MiB","--demuxer-donate-buffer=no","--cache-on-disk=no",
+                "--title=LowTube — ${media-title}","--force-media-title="+m.Title,"--cache=yes","--cache-secs="+Rules.CacheSeconds(s),"--demuxer-max-bytes="+Rules.CacheMiB(s)+"MiB","--demuxer-max-back-bytes="+Rules.BackCacheMiB(s)+"MiB","--demuxer-donate-buffer=no","--cache-on-disk=no",
                 "--cache-pause=yes","--cache-pause-initial=yes","--cache-pause-wait="+Rules.StartCacheSeconds(s),"--initial-audio-sync=yes","--stream-lavf-o=request_size=8388608,short_seek_size=8388608",
                 "--hwdec="+(audio?"no":s.Decoder),"--msg-level=all=warn"};
             a.AddRange(PlayerTuning.Arguments(s));
@@ -475,6 +477,14 @@ namespace LowTube {
             var completion=manualNext;
             if(completion!=null)completion.TrySetResult(opened);
         }
+        // An in-place reload removes the appended entry inside mpv; nothing is prepared any more.
+        void DropPrepared(){
+            string ticket=nextTicket;if(ticket==null)return;
+            nextOwner=null;nextTicket=null;string staleChapters=nextChaptersFile;nextChaptersFile=null;Chapters.CleanupFile(staleChapters);
+            if(staged!=null)staged.TrySetException(new IOException("Prefetch unavailable."));
+            FinishManualNext(false);
+            if(PreparedDropped!=null)PreparedDropped(ticket);
+        }
         public async Task CancelNext(){
             FinishManualNext(false);
             if(nextTicket==null)return;
@@ -631,7 +641,7 @@ namespace LowTube {
                                         NativeStopped();
                                     }
                                 }
-                                if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-seek-reload") && Object.Equals(args[1],session))awaitingEntry=true;
+                                if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-seek-reload") && Object.Equals(args[1],session)){awaitingEntry=true;DropPrepared();}
                                 if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-load-error") && Object.Equals(args[1],session) && loaded!=null)loaded.TrySetException(new StreamOpenException("unknown"));
                                 if(args!=null && args.Length==3 && Object.Equals(args[0],"lowtube-quick") && QuickSettingRequested!=null)QuickSettingRequested(Convert.ToString(args[1]),Convert.ToString(args[2]));
                                 if(args!=null && args.Length==1 && Object.Equals(args[0],"lowtube-settings") && SettingsRequested!=null)SettingsRequested();
@@ -673,6 +683,14 @@ namespace LowTube {
             var connection=ipc;
             if(connection==null || !Alive)throw new InvalidOperationException(L.T("Player is not running."));
             return await connection.Send(command).ConfigureAwait(false);
+        }
+        // Safe seeking pauses mpv until the frame is ready; only a pause the user asked for counts here.
+        public async Task<bool> PausedByUser(){
+            var held=Command("get_property","user-data/lowtube-seek-hold");
+            var paused=Command("get_property","pause");
+            try{if(Object.Equals(await held,true))return false;}
+            catch(InvalidOperationException){/* Not set until the first guarded seek. */}
+            return Object.Equals(await paused,true);
         }
         public Task SetSubtitle(string ownerSession,SubtitleTrack track){
             string safeUrl=track!=null?TrackSelection.ValidateSubtitleUrl(track.Url,false,false):"";

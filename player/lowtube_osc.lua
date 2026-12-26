@@ -84,7 +84,7 @@ local user_opts = {
     menu_mbtn_mid_command = "",
     menu_mbtn_right_command = "script-message lowtube-settings",
 
-    playlist_prev_mbtn_left_command = "playlist-prev",
+    playlist_prev_mbtn_left_command = "seek 0 absolute",
     playlist_prev_mbtn_mid_command = "show-text ${playlist} 3000",
     playlist_prev_mbtn_right_command = "script-message lowtube-settings",
 
@@ -97,22 +97,22 @@ local user_opts = {
     title_mbtn_right_command = "script-message lowtube-settings",
 
     play_pause_mbtn_left_command = "cycle pause",
-    play_pause_mbtn_mid_command = "cycle-values loop-playlist inf no",
+    play_pause_mbtn_mid_command = "",
     play_pause_mbtn_right_command = "script-message lowtube-settings",
 
     chapter_prev_mbtn_left_command = "osd-msg add chapter -1",
     chapter_prev_mbtn_mid_command = "show-text ${chapter-list} 3000",
     chapter_prev_mbtn_right_command = "script-message lowtube-settings",
 
-    chapter_next_mbtn_left_command = "osd-msg add chapter 1",
+    chapter_next_mbtn_left_command = "script-message lowtube-next-chapter",
     chapter_next_mbtn_mid_command = "show-text ${chapter-list} 3000",
     chapter_next_mbtn_right_command = "script-message lowtube-settings",
 
-    audio_track_mbtn_left_command = "cycle audio",
-    audio_track_mbtn_mid_command = "cycle audio down",
+    audio_track_mbtn_left_command = "",
+    audio_track_mbtn_mid_command = "",
     audio_track_mbtn_right_command = "script-message lowtube-settings",
-    audio_track_wheel_down_command = "cycle audio",
-    audio_track_wheel_up_command = "cycle audio down",
+    audio_track_wheel_down_command = "",
+    audio_track_wheel_up_command = "",
 
     sub_track_mbtn_left_command = "cycle sub",
     sub_track_mbtn_mid_command = "cycle sub down",
@@ -1805,8 +1805,8 @@ local function yt_bottombar_layout()
 
     local row_y = osc_geo.y + 36
     local row_h = 26
-    local have_ch = (mp.get_property_number("chapters", 0) or 0) > 0
-    local have_duration = (mp.get_property_number("duration", 0) or 0) > 0
+    local show_chapters = (mp.get_property_number("chapters", 0) or 0) > 0
+    local show_tc_right = (mp.get_property_number("duration", 0) or 0) > 0
     local cache_avail = cache_enabled()
 
     local tcL_w = state.tc_ms and 92 or 58
@@ -1817,7 +1817,7 @@ local function yt_bottombar_layout()
     local function compute_left_w(with_vol_slider)
         -- play_pause(26) + gap(6) + prev(20) + gap(4) + next(22)
         local w = 26 + 6 + 20 + 4 + 22
-        if have_ch then
+        if show_chapters then
             -- gap(6) + ch_prev(20) + gap(4) + ch_next(20)
             w = w + 6 + 20 + 4 + 20
         end
@@ -1828,7 +1828,7 @@ local function yt_bottombar_layout()
         end
         -- gap(8) + tc_left
         w = w + 8 + tcL_w
-        if have_duration then
+        if show_tc_right then
             w = w + 4 + tcR_w
         end
         return w
@@ -1850,7 +1850,7 @@ local function yt_bottombar_layout()
     local xR0 = osc_geo.x + osc_geo.w - marginX
     local min_gap = 8
 
-    -- Progressive narrow-window hiding: title -> cache -> volume_slider
+    -- Progressive narrow-window hiding: title -> cache -> volume_slider -> tc_right -> chapter buttons
     local show_vol_slider = true
     local show_cache = cache_avail
     local show_title = true
@@ -1864,6 +1864,15 @@ local function yt_bottombar_layout()
     end
     if show_vol_slider and (xL0 + compute_left_w(true) + min_gap > xR0 - compute_right_w(show_cache)) then
         show_vol_slider = false
+    end
+    local function row_overflows()
+        return xL0 + compute_left_w(show_vol_slider) + min_gap > xR0 - compute_right_w(show_cache)
+    end
+    if row_overflows() then
+        show_tc_right = false
+    end
+    if row_overflows() then
+        show_chapters = false
     end
 
     -- Place left controls cleanly left-to-right
@@ -1882,7 +1891,7 @@ local function yt_bottombar_layout()
     place_left("playlist_prev", 20, osc_styles.ytSmallButtonsBar, 6)
     place_left("playlist_next", 22, osc_styles.ytSmallButtonsBar, 4)
 
-    if have_ch then
+    if show_chapters then
         place_left("chapter_prev", 20, osc_styles.ytSmallButtonsBar, 6)
         place_left("chapter_next", 20, osc_styles.ytSmallButtonsBar, 4)
     else
@@ -1910,7 +1919,7 @@ local function yt_bottombar_layout()
     end
 
     place_left("tc_left", tcL_w, osc_styles.ytTimecodesBar, 8)
-    if have_duration then
+    if show_tc_right then
         place_left("tc_right", tcR_w, osc_styles.ytTimecodesBar, 4)
     elseif elements["tc_right"] then
         elements["tc_right"].visible = false
@@ -2288,11 +2297,7 @@ local function osc_init()
     elements = {}
 
     -- some often needed stuff
-    local pl_count = mp.get_property_number("playlist-count", 0)
-    local have_pl = (pl_count > 1)
-    local pl_pos = mp.get_property_number("playlist-pos", 0) + 1
     local have_ch = (mp.get_property_number("chapters", 0) > 0)
-    local loop = mp.get_property("loop-playlist", "no")
 
     local ne
 
@@ -2318,14 +2323,18 @@ local function osc_init()
     ne = new_element("playlist_prev", "button")
 
     ne.content = icons.prev
-    ne.enabled = (pl_pos > 1) or (loop ~= "no")
+    -- LowTube: restart the current video. mpv's playlist never holds a previous one that can be opened.
+    ne.enabled = mp.get_property_number("duration", 0) > 0
+                 and mp.get_property_bool("seekable", true)
+                 and not mp.get_property_bool("partially-seekable", false)
     bind_mouse_buttons("playlist_prev")
 
     --next
     ne = new_element("playlist_next", "button")
 
     ne.content = icons.next
-    ne.enabled = (have_pl and (pl_pos < pl_count)) or (loop ~= "no")
+    -- LowTube: the host owns the queue. mpv's playlist has a second entry only shortly before the end.
+    ne.enabled = true
     bind_mouse_buttons("playlist_next")
 
 
@@ -3426,8 +3435,19 @@ end)
 mp.observe_property('osd-scale-by-window', 'native', request_init_resize)
 mp.observe_property('touch-pos', 'native', handle_touch)
 
+-- A window drag started by mpv itself cancels the held button, which is not a click. Only a complex
+-- binding can tell. The deadzone keeps mpv from canceling clicks within the 5 px drag threshold above.
+mp.set_property_native("input-dragging-deadzone", 6)
+mp.add_key_binding("mbtn_left", "canvas-click", function(e)
+    if e.event == "down" then
+        canvas_mbtn_left_down()
+    elseif e.event == "up" and e.canceled then
+        state.canvas_down = false
+    elseif e.event == "up" then
+        canvas_mbtn_left_up()
+    end
+end, {complex = true})
 mp.set_key_bindings({
-    {"mbtn_left",               canvas_mbtn_left_up, canvas_mbtn_left_down},
     {"mbtn_left_dbl",           canvas_mbtn_left_dbl},
     {"mouse_move",              canvas_check_drag},
 }, "canvas", "default")

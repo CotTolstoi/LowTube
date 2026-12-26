@@ -59,16 +59,26 @@ namespace LowTube {
             if(preloadCancel!=null)preloadCancel.Cancel();var previous=prepared;
             try{await player.CancelNext();}catch(Exception){EventNote("prefetch cancel failed");}
             if(previous!=null && Object.ReferenceEquals(prepared,previous)){
-                if(player.Session==previous.Ticket)AdoptPrepared(previous.Ticket);else prepared=null;
+                if(player.Session==previous.Ticket && player.Running)AdoptPrepared(previous.Ticket);else prepared=null;
             }
         }
         async void CheckPreparedTransition(){
             if(waitingPrepared.Length==0 || DateTime.UtcNow<preparedDeadline || closing || closePending)return;
             if(operation!=null || advancingQueue){preparedDeadline=DateTime.UtcNow.AddSeconds(1);return;}
             string owner=waitingPrepared;waitingPrepared="";
-            if(prepared!=null && player.Session==prepared.Ticket){AdoptPrepared(prepared.Ticket);return;}
+            if(prepared!=null && player.Session==prepared.Ticket){if(player.Running)AdoptPrepared(prepared.Ticket);else ReopenPrepared(prepared.Ticket);return;}
             await InvalidatePrepared();
             if(player.Session==owner && !player.Running && operation==null && settings.AutoNext)await AdvanceQueue(false);
+        }
+        // mpv moved on to the prepared video but could not open it. Resolve that queue item again, with a fresh link.
+        async void ReopenPrepared(string ticket){
+            var item=prepared;
+            // A manual Next falls back to a regular open by itself.
+            if(item==null || item.Ticket!=ticket || player.Session!=ticket || player.Running || advancingQueue || closing || closePending || stoppingPlayer)return;
+            waitingPrepared="";prepared=null;EventNote("prepared stream failed");
+            if(resumeSession==item.Owner)FinishCurrent(); // The transition was faster than OnEnded.
+            try{new Backend(settings).InvalidateStreamCache(item.Entry.Video.Url);await ContinueQueue(ticket);}
+            catch(Exception e){Error(e);}
         }
         async void QueueChanged(){
             var first=watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error));
@@ -76,6 +86,7 @@ namespace LowTube {
         }
         void ObserveContinuity(Dictionary<string,object> sample){
             if(closing || closePending || playbackStarting || recovering || videoSettingsOpen || stoppingPlayer || resumeSession.Length==0)return;
+            if(Json.Str(sample,"ending")=="True")return; // OnEnded decides what follows; nothing left to prefetch or recover here.
             double pos=Number(Json.Str(sample,"time-pos"),-1),duration=Number(Json.Str(sample,"duration"),0);
             bool paused=Json.Str(sample,"pause")=="True",seeking=Json.Str(sample,"seeking")=="True",buffering=Json.Str(sample,"paused-for-cache")=="True";
             if(buffering && !paused && !seeking){CancelSelectedPreload();PauseAutomaticFeedsForBuffer();}
@@ -153,6 +164,8 @@ namespace LowTube {
             FlushWatched();
             waitingPrepared="";prepared=null;mediaId=Json.Str(item.Info,"id");mediaChannel=Json.Str(item.Info,"channel",Json.Str(item.Info,"uploader"));mediaTitle=item.Media.Title;mediaUrl=item.Entry.Video.Url;mediaAudio=item.Audio;mediaLive=item.Media.IsLive;
             latestPlayback.Clear();resumeSession=ticket;preloadAttempt="";recoveryBudget.Reset();stalledSince=DateTime.MinValue;
+            // Only here does the media identity match the new session, for automatic and manual transitions alike.
+            CancelSponsorBlock();StartSponsorBlockForCurrent(ticket);
             watchQueue.Remove(item.Entry);SaveQueue();
             OpenCompactPlayer(item.Info);RememberVideo(item.Info,mediaUrl);
             EventNote("prepared stream started");SyncPlayerMenu();
@@ -177,18 +190,19 @@ namespace LowTube {
             CancelSelectedPreload();
             recoveryTask=RecoverStream();
         }
+        static bool PausedByUser(Dictionary<string,object> sample){return Json.Str(sample,"pause-intent",Json.Str(sample,"pause"))=="True";}
         async Task RecoverStream(){
             recovering=true;string owner=resumeSession,url=mediaUrl;bool audio=mediaAudio,live=mediaLive;
             int generation=continuityGeneration;var own=new CancellationTokenSource();recoveryCancel=own;
             double position=Number(Json.Str(latestPlayback,"time-pos"),ResumeRules.Position(resumePoints,url,live));
-            bool paused=Json.Str(latestPlayback,"pause")=="True";
+            bool paused=PausedByUser(latestPlayback);
             double speed=Number(Json.Str(latestPlayback,"speed"),1);
             try{
                 await InvalidatePrepared();await PauseFeeds();
                 if(player.Running && player.Session==owner){
                     try{
                         position=Number(await player.Command("get_property","time-pos"),position);
-                        paused=Object.Equals(await player.Command("get_property","pause"),true);
+                        paused=await player.PausedByUser();
                         speed=Number(await player.Command("get_property","speed"),speed);
                     }catch(Exception){}
                 }
@@ -209,6 +223,7 @@ namespace LowTube {
                         if(own.IsCancellationRequested || generation!=continuityGeneration || owner!=resumeSession){player.Stop();own.Token.ThrowIfCancellationRequested();return;}
                         resumeSession=player.Session;mediaTitle=media.Title;mediaLive=media.IsLive;latestPlayback.Clear();preloadAttempt="";stalledSince=DateTime.MinValue;
                         OpenCompactPlayer(info);
+                        StartSponsorBlockForCurrent(player.Session); // The new load cleared the segments in mpv.
                         EventNote("recovery succeeded");Notify(L.T("Stream restored."));return;
                     }catch(OperationCanceledException){if(own.IsCancellationRequested)throw;EventNote("recovery request timed out");}
                     catch(Exception e){EventNote("recovery failed "+e.GetType().Name);}

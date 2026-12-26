@@ -12,6 +12,7 @@ def fixture(paused=False,video=True,enabled=True):
  now=0
  local mp={}
  function mp.get_property_native(k) return props[k] end
+ function mp.get_property(k,d) local v=props[k];if type(v)=='boolean' then return v and 'yes' or 'no' end;return v~=nil and tostring(v) or d end
  observers={};function mp.observe_property(k,t,fn) observers[k]=fn end
  function mp.set_property_native(k,v) props[k]=v end
  function mp.get_property_number(k,d) return tonumber(props[k]) or d end

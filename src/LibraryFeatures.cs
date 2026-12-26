@@ -125,7 +125,7 @@ namespace LowTube {
             bottom.Controls.Add(Ui.Button("Play playlist",async delegate{
                 var p=SelectedLocalPlaylist();if(p==null || p.Items.Count==0 || operation!=null || advancingQueue)return;
                 if(watchQueue.Count+p.Items.Count>5000){Notify(L.T("Watch queue is full."));return;}
-                await ResetContinuity();watchQueue.InsertRange(0,p.Items.Select(v=>new WatchEntry{Video=v}));SaveQueue();mediaAudio=false;await AdvanceQueue(true);
+                await ResetContinuity();watchQueue.InsertRange(0,p.Items.Select(v=>new WatchEntry{Video=v}));SaveQueue();await AdvanceQueue(true,false);
             }));
             bottom.Controls.Add(Ui.Button("Add to queue",delegate{var p=SelectedLocalPlaylist();if(p!=null)EnqueueVideos(p.Items);}));
             foreach(int dir in new[]{-1,1}){int d=dir;bottom.Controls.Add(Ui.Button(d<0?"Move up":"Move down",delegate{var p=SelectedLocalPlaylist();int i=localPlaylistItems.SelectedIndices.Count==0?-1:localPlaylistItems.SelectedIndices[0];if(p==null || i<0 || i+d<0 || i+d>=p.Items.Count)return;QueueRules.Move(p.Items,i,i+d);SaveLocalPlaylists();RefreshLocalPlaylistRows(i+d);}));}
