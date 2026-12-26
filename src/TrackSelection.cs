@@ -33,6 +33,9 @@ namespace LowTube {
             @"^[a-z]{2,3}(?:-[a-z0-9]{1,8}){0,3}$",
             RegexOptions.Compiled);
 
+        // yt-dlp appends YouTube's 11-character track ID to the language of a named subtitle track.
+        static readonly Regex NamedTrackPattern = new Regex(@"^(.+)-[A-Za-z0-9_-]{11}$", RegexOptions.Compiled);
+
         static bool IsInvisibleOrBidi(char c) {
             int code = (int)c;
             if (code == 0x200E || code == 0x200F) return true;
@@ -194,9 +197,11 @@ namespace LowTube {
             var bucket = rawBucket as Dictionary<string, object>;
             if (bucket == null) return;
 
-            foreach (var pair in bucket) {
+            // Named tracks come last, so they never replace the plain track of the same language.
+            foreach (var pair in bucket.OrderBy(p => NormalizeLanguageTag(p.Key).Length > 0 ? 0 : 1)) {
                 if (target.Count >= MaxSubtitleTracks) break;
                 string lang = NormalizeLanguageTag(pair.Key);
+                if (lang.Length == 0 && !isAuto) lang = NormalizeLanguageTag(NamedTrackPattern.Replace(pair.Key, "$1"));
                 if (lang.Length == 0 || seen.Contains(lang)) continue;
                 var items = pair.Value as System.Collections.IEnumerable;
                 if (items == null || pair.Value is string || pair.Value is IDictionary<string, object>) continue;

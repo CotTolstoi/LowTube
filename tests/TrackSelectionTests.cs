@@ -46,6 +46,10 @@ public static class TrackSelectionTests {
         };
     }
 
+    static object[] Caption(string query) {
+        return new object[] { new Dictionary<string, object> { { "ext", "vtt" }, { "url", "https://www.youtube.com/api/timedtext?" + query }, { "name", query } } };
+    }
+
     static MethodInfo FindMapPlayer() {
         var t = typeof(Backend).Assembly.GetType("LowTube.Stage0Extractor");
         foreach (var m in t.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)) {
@@ -165,6 +169,18 @@ public static class TrackSelectionTests {
         Check(TrackSelection.SelectSubtitle(extractedSubs, "en") == enSub, "SelectSubtitle matches exact language");
         Check(TrackSelection.SelectSubtitle(extractedSubs, "uk-UA") == ukSub, "SelectSubtitle matches base language uk-UA -> uk");
         Check(TrackSelection.SelectSubtitle(extractedSubs, "fr") == null, "SelectSubtitle returns null for unavailable language");
+
+        // 6a. yt-dlp keys a named human track by language plus YouTube's 11-character track ID
+        var namedSubs = TrackSelection.ExtractSubtitles(new Dictionary<string, object> {
+            { "subtitles", new Dictionary<string, object> {
+                { "en-1JJtFDtHuZg", Caption("lang=en&name=Commentary") }, { "en", Caption("lang=en") }, { "uk-a_JtFDtHuZg", Caption("lang=uk&name=Named") },
+                { "pt-BR-1JJtFDtHu_g", Caption("lang=pt-BR&name=Named") }, { "live_chat", Caption("live") }, { "en-tooLongForAnyKnownKey", Caption("lang=xx") }
+            } },
+            { "automatic_captions", new Dictionary<string, object> { { "uk", Caption("lang=uk&kind=asr") }, { "de-1JJtFDtHuZg", Caption("lang=de&kind=asr") } } }
+        });
+        Check(String.Join(",", namedSubs.Select(s => s.Language)) == "en,uk,pt-br" && namedSubs.All(s => !s.IsAuto), "ExtractSubtitles keeps named human tracks from yt-dlp");
+        Check(TrackSelection.SelectSubtitle(namedSubs, "uk").Url.Contains("name=Named"), "a named human track wins over the automatic one");
+        Check(!TrackSelection.SelectSubtitle(namedSubs, "en").Url.Contains("name="), "a named track does not replace the plain track of its language");
 
         // 7. Stage0Extractor.MapPlayerResponse extracts captionTracks + audioTrack metadata
         string vid = "rMW2sfAWIJU";
