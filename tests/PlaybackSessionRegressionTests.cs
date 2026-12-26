@@ -333,6 +333,16 @@ public static class PlaybackSessionRegressionTests {
         Check(!breaks(200) && Get<string>(form, "resumeSession") == player.Session, "a stream that keeps breaking is still given up");
     }
 
+    static void IdleVolumeChecks(MainForm form, Player player, FakeMpv mpv) {
+        OnUi(form, delegate { Set(player, "playing", false); Call(form, "QueueVolumeUpdate", 20); });
+        Settle();
+        lock (mpv.Commands) Check(mpv.Commands.Contains("set_property volume 20"), "a volume changed while nothing is playing reaches the idle mpv");
+        lock (mpv.Commands) mpv.Commands.Clear();
+        OnUi(form, delegate { Set(player, "playing", true); Call(form, "QueueVolumeUpdate", 60); });
+        Settle();
+        lock (mpv.Commands) Check(mpv.Commands.Contains("set_property volume 60"), "the volume of a running video still changes");
+    }
+
     // A disk that needs seconds to confirm a write must not keep the video playing after Stop.
     static void StopChecks(MainForm form, Player player, FakeMpv mpv) {
         var writes = Get<object>(form, "playbackWrites");
@@ -443,6 +453,7 @@ public static class PlaybackSessionRegressionTests {
                 PlaylistModeChecks(form, player, mpv);
                 FailedStartChecks(form, player, mpv);
                 ModeSwitchChecks(form, player, mpv);
+                IdleVolumeChecks(form, player, mpv);
                 RecoveryBudgetChecks(form, player, mpv);
                 OnUi(form, () => Call(form, "Play", false, new Video { Id = C, Url = Url(C), Title = "Video C" }, true)); Pump(() => Get<object>(form, "operation") == null, "playback");
                 StopChecks(form, player, mpv);

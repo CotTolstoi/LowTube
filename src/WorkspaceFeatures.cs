@@ -82,10 +82,10 @@ namespace LowTube {
             pendingVolume=volume;
             settings.PlayerVolume=volume;
             SchedulePlayerSettings();
-            if(adjustingVolume || !player.Running)return;
+            if(adjustingVolume || !player.Alive)return; // An idle mpv keeps its volume for the next video.
             adjustingVolume=true;
             try{
-                while(pendingVolume>=0 && player.Running && !closing){
+                while(pendingVolume>=0 && player.Alive && !closing){
                     int send=pendingVolume;
                     pendingVolume=-1;
                     await player.Command("set_property","volume",send);
