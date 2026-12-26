@@ -197,6 +197,39 @@ public static class FeedOrderRegressionTests {
         check(upgraded,"after the next refresh");
         upgraded=new FeedCache(path);upgraded.Load();check(upgraded,"after a restart");
     }
+    // v1.3.0 refreshed only the first page: the text of older rows still counts from the day they were fetched.
+    static void OldTexts(){
+        string path=Path.Combine(data,"v130-texts.json");var seen=DateTime.UtcNow.AddMinutes(-5);
+        File.WriteAllText(path,"["+String.Join(",",new[]{
+            Saved130(A,"video",seen,seen,"Aexact|"+seen.AddDays(-9).ToString("yyyy-MM-ddTHH:mm:ssZ"),"Anew|3 hours ago","Aday|2 days ago","Aweek|3 weeks ago","Astale|2 hours ago","Anone|","Aold|2 months ago","Astale2|1 day ago"),
+            Saved130(B,"video",seen,seen,"Bnew|1 hour ago","Bday|1 day ago","Bweek|1 week ago")})+"]");
+        const string order="Bnew Anew Bday Aday Bweek Aexact Aweek Astale Anone Aold Astale2";
+        var cache=new FeedCache(path);cache.Load();
+        Check(Read(cache,"video")==order,"old rows with an outdated text stay below the newer rows of their channel");
+        Check(Shown(cache).Where(v=>v.Id.StartsWith("Astale",StringComparison.Ordinal)).All(v=>v.Date=="3 weeks ago" || v.Date=="2 months ago"),"an outdated text is not shown as a recent date");
+        cache.Flush();cache=new FeedCache(path);cache.Load();
+        Check(Read(cache,"video")==order,"the corrected order survives a restart");
+    }
+    // v1.3.0 wrote the session, downloaded the list, and rewrote the list file at every later start.
+    static void Snapshot130(){
+        var synced=DateTime.UtcNow.AddDays(-3);string session=Path.Combine(data,"youtube-session.bin"),list=ContentFeeds.Store;
+        File.WriteAllBytes(session,new byte[]{1});File.SetLastWriteTimeUtc(session,synced);
+        Action<string,DateTime> write=(stamp,time)=>{
+            File.WriteAllText(list,"{\"SessionStamp\":\""+stamp+"\",\"Channels\":[],\"Subscriptions\":[{\"Id\":\"Shour\",\"Url\":\"https://www.youtube.com/watch?v=Shour\",\"Kind\":\"video\",\"Date\":\"2 hours ago\"}]}");
+            File.SetLastWriteTimeUtc(list,time);
+        };
+        Func<DateTime,bool> dated=time=>{var rows=ContentFeeds.Load().Subscriptions;return rows.Count==1 && Math.Abs((DateTime.Parse(rows[0].SortTime).ToUniversalTime()-time.AddHours(-2)).TotalMinutes)<1;};
+        try{
+            write(SavedSession.Stamp,DateTime.UtcNow.AddMinutes(-10));
+            Check(dated(synced),"a list from v1.3.0 is dated from its download, not from the last start");
+            ContentFeeds.RemoveLegacyRecommendations();
+            Check(dated(synced),"the date stays after the list is saved again");
+            var written=DateTime.UtcNow.AddDays(-5);write(SavedSession.Stamp,written);
+            Check(dated(written),"a list file older than the session keeps its own time");
+            File.Delete(session);write("missing",written);
+            Check(dated(written),"a list without a session is dated from its file");
+        }finally{File.Delete(session);File.Delete(list);}
+    }
     static object Field(object o,string name){return o.GetType().GetField(name,Any).GetValue(o);}
     static void Set(object o,string name,object value){o.GetType().GetField(name,Any).SetValue(o,value);}
     static object Call(object o,string name,params object[] args){return o.GetType().GetMethod(name,Any).Invoke(o,args);}
@@ -243,7 +276,7 @@ public static class FeedOrderRegressionTests {
         int code=1;
         try{
             if(Paths.Data!=data)throw new Exception("profile is not isolated");
-            L.Set("en");Sorting();Broadcasts();LongStreams();ShortsOnly();OldCache();Playlists();Upgrade();
+            L.Set("en");Sorting();Broadcasts();LongStreams();ShortsOnly();OldCache();Playlists();Upgrade();OldTexts();Snapshot130();
             Exception failure=null;var start=new System.Windows.Forms.Timer{Interval=1};
             start.Tick+=async delegate{start.Stop();try{await Schedule();}catch(Exception e){failure=e;}Application.ExitThread();};
             start.Start();Application.Run();if(failure!=null)throw failure;code=0;

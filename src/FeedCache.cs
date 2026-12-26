@@ -41,7 +41,7 @@ namespace LowTube {
         readonly object gate=new object();readonly string path;
         List<ChannelCacheEntry> entries=new List<ChannelCacheEntry>();
         public FeedCache(string file){path=file;}
-        public void Load(){lock(gate){entries=(Json.Load(path,new List<ChannelCacheEntry>())??new List<ChannelCacheEntry>()).Where(x=>x!=null && x.Rows!=null && LocalFeeds.ValidChannelId(x.Channel)).Take(2000).ToList();var seen=entries.ToDictionary(e=>e,Seen);foreach(var e in entries)Repair(e);foreach(var e in entries.OrderBy(x=>x.Kind=="video"?0:1)){FeedDates.Estimate(e.Rows,seen[e],0,null,VideoRows(e));e.Rows=Merge(new Video[0],e.Rows).Take(5000).ToList();}}}
+        public void Load(){lock(gate){entries=(Json.Load(path,new List<ChannelCacheEntry>())??new List<ChannelCacheEntry>()).Where(x=>x!=null && x.Rows!=null && LocalFeeds.ValidChannelId(x.Channel)).Take(2000).ToList();var seen=entries.ToDictionary(e=>e,Seen);var old=new HashSet<ChannelCacheEntry>(entries.Where(e=>e.Format<1));foreach(var e in entries)Repair(e);foreach(var e in entries.OrderBy(x=>x.Kind=="video"?0:1)){FeedDates.Estimate(e.Rows,seen[e],0,null,VideoRows(e));if(old.Contains(e))FeedDates.Descend(e.Rows);e.Rows=Merge(new Video[0],e.Rows).Take(5000).ToList();}}}
         List<Video> VideoRows(ChannelCacheEntry e){var videos=e.Kind=="video"?null:Find(e.Scope,e.Channel,"video");return videos==null?null:videos.Rows;}
         // Saved relative dates count from the last check. Repair clears it, and a list that was only
         // loaded from a later page never had one.
@@ -154,6 +154,11 @@ namespace LowTube {
                 if(String.IsNullOrEmpty(v.Published) && String.IsNullOrEmpty(v.SortTime))v.SortTime=times[i];
                 last=times[i];
             }
+        }
+        // v1.3.0 refreshed only the first page, so a row further down can still say "2 hours ago" weeks later.
+        // Its rows without an exact date are newest first: none is newer than the one above it.
+        public static void Descend(List<Video> rows){
+            string above="";foreach(var v in rows)if(String.IsNullOrEmpty(v.Published) && !String.IsNullOrEmpty(v.SortTime))above=v.SortTime=Earlier(above,v.SortTime);
         }
         // A saved "2 hours ago" would otherwise stay on screen for weeks.
         public static void RefreshText(IEnumerable<Video> rows,DateTime now){

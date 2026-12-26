@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -19,10 +20,15 @@ namespace LowTube {
         public static YouTubeSnapshot Load(Settings s){return Load(Account(s));}
         public static YouTubeSnapshot Load(){return Load(SavedSession.Stamp);}
         static YouTubeSnapshot Load(string account){lock(storeGate){var data=Read();return data.SessionStamp==account?data:new YouTubeSnapshot{SessionStamp=account};}}
-        // Relative dates count from the download, so rows without a sort time get one from the file time.
+        // Relative dates count from the download, so rows without a sort time get one from its time. v1.3.0
+        // rewrote the file at every start, but saved the session right before each download.
+        static DateTime Downloaded(YouTubeSnapshot data){
+            var written=File.Exists(Store)?File.GetLastWriteTimeUtc(Store):DateTime.UtcNow;long ticks;
+            return Int64.TryParse(data.SessionStamp,NumberStyles.None,CultureInfo.InvariantCulture,out ticks) && ticks>0 && ticks<written.Ticks?new DateTime(ticks,DateTimeKind.Utc):written;
+        }
         static YouTubeSnapshot Read(){
             var data=Json.Load(Store,new YouTubeSnapshot())??new YouTubeSnapshot();
-            data.Subscriptions=(data.Subscriptions??new List<Video>()).Where(x=>x!=null).ToList();FeedDates.Estimate(data.Subscriptions,File.Exists(Store)?File.GetLastWriteTimeUtc(Store):DateTime.UtcNow);
+            data.Subscriptions=(data.Subscriptions??new List<Video>()).Where(x=>x!=null).ToList();FeedDates.Estimate(data.Subscriptions,Downloaded(data));
             data.Channels=data.Channels??new List<LocalChannel>();return data;
         }
         public static void Save(YouTubeSnapshot data){lock(storeGate){FeedDates.Estimate(data.Subscriptions,DateTime.UtcNow);Json.Save(Store,data);}}
