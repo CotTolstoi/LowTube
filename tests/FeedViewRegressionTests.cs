@@ -72,19 +72,21 @@ public static class FeedViewRegressionTests {
     // Offline catalogue: ten results per page. Requests are recorded.
     static readonly List<string> requests=new List<string>();
     static Func<int,CancellationToken,Task> beforePage=(number,ct)=>Task.FromResult(0);
-    static void Catalogue(){
+    static void Catalogue(Settings account=null){
         Func<int,string> rows=page=>String.Join(",",Enumerable.Range(page*10,10).Select(i=>"{\"videoRenderer\":{\"videoId\":\"vid"+i.ToString("00000000")+"\",\"title\":{\"simpleText\":\"t\"}}}"))+
             ",{\"continuationItemRenderer\":{\"continuationEndpoint\":{\"continuationCommand\":{\"token\":\""+(page+1)+"\"}}}}";
-        var client=new InnerTubeClient(new Settings(),false,"en",async (request,ct)=>{
-            if(request.Body==null)return "ytcfg.set({\"INNERTUBE_CLIENT_VERSION\":\"x\",\"LOGGED_IN\":false});";
+        var client=new InnerTubeClient(account??new Settings(),account!=null,"en",async (request,ct)=>{
+            if(request.Body==null)return "ytcfg.set({\"INNERTUBE_CLIENT_VERSION\":\"x\",\"LOGGED_IN\":"+(account==null?"false":"true")+"});";
             requests.Add(request.Body);
             var body=Json.Object(request.Body);string token=Json.Str(body,"continuation");
+            if(token.Length==0 && account!=null){await beforePage(0,ct);return "{\"contents\":{\"richGridRenderer\":{\"contents\":["+rows(0)+"]}}}";}
             if(token.Length==0)return "{\"contents\":{\"twoColumnSearchResultsRenderer\":{\"primaryContents\":{\"sectionListRenderer\":{\"contents\":["+rows(0)+"]}}}}}";
             await beforePage(Int32.Parse(token),ct);
             return "{\"onResponseReceivedActions\":[{\"appendContinuationItemsAction\":{\"continuationItems\":["+rows(Int32.Parse(token))+"]}}]}";
         });
         requests.Clear();InnerTubeClient.ClearCache();var clients=(IDictionary)typeof(InnerTubeClient).GetField("clients",Any).GetValue(null);
         clients["en|guest"]=clients["any|guest"]=client;
+        if(account!=null)clients["en|"+String.Join("|",new[]{account.Auth,SavedSession.Stamp,BrowserSessions.Browser(account),BrowserSessions.Profile(account),account.CookiesFile,""})]=client;
     }
     static async Task Idle(object form){for(int i=0;i<3;i++){await Task.Delay(20);while(Field(form,"feedActive")!=null)await Task.Delay(5);}}
     static async Task Topics(){
@@ -141,7 +143,38 @@ public static class FeedViewRegressionTests {
             }finally{beforePage=(number,ct)=>Task.FromResult(0);}
         }
     }
+    // The startup refresh saves renewed cookies while a recommendation page is still loading.
+    static async Task RenewedRecommendations(){
+        var gate=new TaskCompletionSource<bool>();bool block=false;
+        beforePage=async (number,ct)=>{gate.TrySetResult(true);while(block)await Task.Delay(5,ct);};
+        try{
+            foreach(bool next in new[]{false,true})using(var form=Form(new Settings{Auth="saved",PageSize=10})){
+                string name=next?"the page requested with Next":"the first recommendation page";
+                SavedSession.Save(".youtube.com\tTRUE\t/\tTRUE\t4102444800\tSID\tx\n");string before=Session(1);Catalogue((Settings)Field(form,"settings"));
+                Set(form,"nextFeedRefresh",DateTime.MaxValue);
+                if(next){await Run(form,"RecommendationView",true,0);await Idle(form);((IList)Field(form,"feedJobs")).Clear();if(Shown(form).Count!=10)throw new Exception("fixture page was not loaded: "+Status(form));}
+                gate=new TaskCompletionSource<bool>();block=true;
+                if(next)await Run(form,"ChangePage",1);else await Run(form,"RecommendationView",true,0);
+                await gate.Task;int asked=requests.Count;
+                string after=Session(2);Set(form,"sessionBeforeRefresh",before);Set(form,"sessionAfterRefresh",after);
+                var sync=Run(form,"QueueSessionRefreshSync");block=false;await sync;await Idle(form);
+                Check((int)Field(form,"page")==(next?1:0) && Shown(form).Count==10 && Shown(form)[0].Id==(next?"vid00000010":"vid00000000"),name+" opens although the session was renewed meanwhile");
+                Check(!Status(form).StartsWith("Loading",StringComparison.Ordinal) && (int)Field(form,"pendingRecommendationPage")==-1,name+" does not stay marked as loading");
+                Check(requests.Count==asked && ((HashSet<string>)Field(form,"runningFeedKeys")).Count==0,name+" is not requested twice");
+                Check(((IList)Field(form,"feedJobs")).Cast<object>().Select(j=>(string)Field(j,"Key")).Where(k=>k.StartsWith("rec:",StringComparison.Ordinal)).All(k=>k.StartsWith("rec:"+(string)Call(form,"FeedScope",true)+"|",StringComparison.Ordinal)),name+" leaves no work for the replaced session");
+            }
+            // Another session is not a renewal: its result must still be dropped.
+            using(var form=Form(new Settings{Auth="saved",PageSize=10})){
+                SavedSession.Save(".youtube.com\tTRUE\t/\tTRUE\t4102444800\tSID\tx\n");Session(1);Catalogue((Settings)Field(form,"settings"));
+                gate=new TaskCompletionSource<bool>();block=true;await Run(form,"RecommendationView",true,0);await gate.Task;
+                string after=Session(2);Set(form,"sessionBeforeRefresh","another session");Set(form,"sessionAfterRefresh",after);
+                var sync=Run(form,"QueueSessionRefreshSync");block=false;await sync;await Idle(form);
+                Check(Shown(form).Count==0,"recommendations of a different session are not shown");
+            }
+        }finally{beforePage=(number,ct)=>Task.FromResult(0);}
+    }
     static async Task Everything(){
+        await RenewedRecommendations();
         await InterruptedNext();
         await SessionRefresh();
         await Synchronized();
