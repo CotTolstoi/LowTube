@@ -2818,6 +2818,8 @@ local function is_in_osc_hitbox()
     return false
 end
 
+-- Only drops the click: mpv drags the window itself, also without a border. A second
+-- begin-vo-dragging during that drag interrupts it.
 local function canvas_check_drag()
     if not state.canvas_down or state.canvas_down_x == nil or state.canvas_down_y == nil then
         return
@@ -2830,9 +2832,6 @@ local function canvas_check_drag()
         state.canvas_down_x = nil
         state.canvas_down_y = nil
         state.canvas_down_time = nil
-        if not mp.get_property_bool("border", state.border) and not state.fullscreen and not state.idle then
-            mp.commandv("begin-vo-dragging")
-        end
     end
 end
 

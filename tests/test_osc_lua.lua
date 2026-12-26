@@ -445,7 +445,7 @@ do
     check(h.props['pause'] == false, 'orphan canvas mbtn_left up without prior down does not toggle pause')
 end
 
--- 4. Guardrail #2: Borderless drag (>5px) + begin-vo-dragging + long-press (>0.35s) suppression
+-- 4. Guardrail #2: Borderless drag (>5px) is left to mpv + long-press (>0.35s) suppression
 do
     local h = install_harness({ border = false, title_bar = false, duration = 120, playback_time = 30 })
     h.move_mouse(400, 200)
@@ -457,8 +457,8 @@ do
     end
     h.canvas_up(415, 212)
     h.advance_time(0.25)
-    check(saw_vo_drag and h.props['pause'] == false,
-          'borderless canvas drag (>5px) invokes begin-vo-dragging and suppresses pause toggle')
+    check(not saw_vo_drag and h.props['pause'] == false,
+          'borderless canvas drag (>5px) leaves the window drag to mpv and suppresses pause toggle')
 
     -- Drag in mouse up delta even without intermediate mouse_move
     h.canvas_down(400, 200)
