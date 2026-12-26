@@ -152,7 +152,7 @@ namespace LowTube {
             if(!feedsReady || closing)return;
             nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);attemptedFeedKeys.Clear();
             QueueChannels(LocalFeeds.Load(),false,"all",0,2,true);
-            if(settings.Auth!="none")QueueChannels(ContentFeeds.Load().Channels,true,"all",0,2,true);
+            if(settings.Auth!="none")QueueChannels(ContentFeeds.Load(settings).Channels,true,"all",0,2,true);
         }
         async Task RunFeedJob(){
             if(feedActive!=null || operation!=null || recovering || preparingNext || feedModal || !feedsReady || closing || feedJobs.Count==0)return;
@@ -200,7 +200,7 @@ namespace LowTube {
         async Task DisplaySubscriptionCache(bool requestMissing=false){
             if(!feedsReady || (currentTarget!=":local-subscriptions" && currentTarget!=":youtube-subscriptions"))return;
             int version=++feedViewVersion,wantedPage=page,size=PageSize;bool youtube=currentTarget==":youtube-subscriptions";string scope=FeedScope(youtube),kind=ContentKind,filter=ChannelFilterId;
-            var synced=youtube?ContentFeeds.Load():null;
+            var synced=youtube?ContentFeeds.Load(settings):null;
             var channels=youtube?synced.Channels:LocalFeeds.Load();var chosen=channels.Where(c=>filter.Length==0 || c.Id==filter).ToList();
             var snapshot=await Task.Run(()=>{
                 var cachedRows=feedCache.Read(scope,chosen.Select(c=>c.Id),kind);var missing=new List<Tuple<LocalChannel,string,int>>();

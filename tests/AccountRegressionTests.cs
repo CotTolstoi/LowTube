@@ -252,6 +252,33 @@ public static class AccountRegressionTests {
         SavedSession.Remove();
     }
 
+    static void ListsStayWithTheirAccount() {
+        string fileA = Path.Combine(Paths.Data, "file-a.txt"), fileC = Path.Combine(Paths.Data, "file-c.txt");
+        foreach (string file in new[] { fileA, fileC }) File.WriteAllText(file, Session("ACCOUNT_A"));
+        SavedSession.Import(ImportFile("ACCOUNT_B"));
+        using (var form = NewForm(new Settings { Auth = "saved" })) {
+            Func<string, string, string> open = (auth, file) => {
+                Field<Settings>(form, "settings").Auth = auth; Field<Settings>(form, "settings").CookiesFile = file;
+                Pump(Call(form, "SubscriptionView", true, 0));
+                return String.Join(",", Field<ComboBox>(form, "channelFilter").Items.Cast<LocalChannel>().Skip(1).Select(x => x.Title));
+            };
+            PauseCatalogue(false);
+            try {
+                catalogue.Letter = "B"; Pump(Call(form, "Synchronize"));
+                Check(open("saved", "") == "B" && open("file", fileA) == "", "a cookies.txt account does not show the channels of the saved session");
+                var jobs = (System.Collections.IList)Field<object>(form, "feedJobs");
+                Set(form, "feedsReady", true); typeof(MainForm).GetMethod("QueueFeedRefresh", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, null); Set(form, "feedsReady", false);
+                Check(jobs.Count == 0, "background updates do not request the channels of another account");
+                catalogue.Letter = "A"; Pump(Call(form, "Synchronize"));
+                File.SetLastWriteTimeUtc(fileA, DateTime.UtcNow.AddMinutes(1));
+                Check(open("file", fileA) == "A", "channels of a cookies.txt account stay when yt-dlp updates the file");
+                Check(open("saved", "") == "" && Status(form) == L.T("Synchronize to import the subscribed channel list."), "the saved session does not show the channels of a cookies.txt account");
+                Check(open("file", fileC) == "", "another cookies.txt file does not show the channels of the first one");
+            } finally { PauseCatalogue(true); }
+        }
+        SavedSession.Remove();
+    }
+
     // Points LowTube at a folder where a copy of this test plays yt-dlp and no other tool exists.
     static void UseFakeTools() {
         string root = Path.Combine(Paths.Data, "root"), tools = Path.Combine(root, "tools", "yt-dlp");
@@ -412,6 +439,7 @@ public static class AccountRegressionTests {
             SynchronizeKeepsImportedSessions();
             SynchronizeReimportsAutomaticProfiles();
             SynchronizeNeverReportsDoneAfterAFailure();
+            ListsStayWithTheirAccount();
             QuickSettingsKeepAccountChanges();
             UseFakeTools();
             SynchronizeAsksBeforeReplacingAnotherAccount();

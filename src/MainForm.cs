@@ -679,7 +679,7 @@ namespace LowTube {
         async Task Recommendations(int nextPage){try{await RecommendationView(false,nextPage);}catch(Exception e){Error(e);}}
         // Returns how many of the two lists could not be refreshed.
         async Task<int> SyncFeeds(CancellationToken ct){
-            var data=ContentFeeds.Load();data.SessionStamp=SavedSession.Stamp;var backend=new Backend(settings);int failed=0;
+            var data=ContentFeeds.Load(settings);var backend=new Backend(settings);int failed=0;
             try{data.Channels=await backend.SessionChannels(ct,Append);}catch(OperationCanceledException){throw;}catch(Exception e){failed++;Append(L.T("YouTube channels could not be synchronized: {0}",e.Message));}
             ct.ThrowIfCancellationRequested();ContentFeeds.Save(data);
             try{data.Subscriptions=await backend.Browse(":ytsubs",0,true,ct,Append);}catch(OperationCanceledException){throw;}catch(Exception e){failed++;Append(L.T("YouTube subscriptions could not be synchronized: {0}",e.Message));}
@@ -729,7 +729,7 @@ namespace LowTube {
                 else{settings.Auth="saved";Append(L.T("Import cancelled. Your saved session was not changed."));}
                 SaveSettings();UpdateAccountLabel();
                 }
-                int failed=await SyncFeeds(ct);currentTarget=":youtube-subscriptions";page=0;ConfigureChannels(ContentFeeds.Load().Channels);ShowVideos(ContentFeeds.Load().Subscriptions,L.T("YouTube subscriptions"));
+                int failed=await SyncFeeds(ct);currentTarget=":youtube-subscriptions";page=0;var lists=ContentFeeds.Load(settings);ConfigureChannels(lists.Channels);ShowVideos(lists.Subscriptions,L.T("YouTube subscriptions"));
                 // The kept session did not work either, so the import problem needs attention.
                 if(importError!=null && failed==2)throw importError;
                 ReportLists(failed);
@@ -743,7 +743,7 @@ namespace LowTube {
         async Task Subscriptions(){await SubscriptionView(false);}
         async Task SubscriptionView(bool youtube,int nextPage=0){
             BeginFeedView(L.T(youtube?"YouTube subscriptions":"Subscription videos"));
-            var channels=youtube?ContentFeeds.Load().Channels:LocalFeeds.Load();
+            var channels=youtube?ContentFeeds.Load(settings).Channels:LocalFeeds.Load();
             if(!youtube && channels.Count==0){await ManageChannels();return;}
             if(youtube && settings.Auth=="none"){Error(new InvalidOperationException(L.T("Connect a browser session in Account first.")));return;}
             currentTarget=youtube?":youtube-subscriptions":":local-subscriptions";currentAccount=youtube;page=nextPage;pageHasMore=false;ConfigureChannels(channels);
