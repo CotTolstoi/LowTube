@@ -919,7 +919,8 @@ namespace LowTube {
             }
             if(extraction.ChallengeFailed && !FormatPicker.HasMedia(root,!formatsOnly && audio))
                 throw new InvalidOperationException(L.T("yt-dlp could not solve YouTube's JavaScript challenge or retrieve a stream. Close LowTube, run SETUP.cmd, then try again."));
-            if(extraction.UnavailableReason.Length>0 && FormatPicker.StreamFormats(root).Count==0)
+            // The embedded client gives its own reasons, such as disabled playback on other websites. They do not explain a failed stream.
+            if(!embedded && extraction.UnavailableReason.Length>0 && FormatPicker.StreamFormats(root).Count==0)
                 throw new InvalidOperationException(extraction.UnavailableReason);
             bool preferHls=playback && !FormatPicker.IsLive(root) && (embedded || authenticatedMedia);
             try{

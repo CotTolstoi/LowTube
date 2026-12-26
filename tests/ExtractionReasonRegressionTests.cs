@@ -47,6 +47,8 @@ public static class ExtractionReasonRegressionTests {
         Override(backend, "Stage0Override", typeof(SkipBridge<>), assembly.GetType("LowTube.Stage0Result"), result);
         try {
             if (action == "download") backend.Resolve(Url, false, CancellationToken.None, null, true).GetAwaiter().GetResult();
+            else if (action == "refresh") ((Task<Dictionary<string, object>>)typeof(Backend).GetMethod("RefreshPlayback", Hidden).Invoke(backend,
+                new object[] { Url, false, new Dictionary<string, object> { { "availability", "public" } }, CancellationToken.None, null })).GetAwaiter().GetResult();
             else ((Task<Dictionary<string, object>>)typeof(Backend).GetMethod("ResolvePlayback", Hidden).Invoke(backend,
                 new object[] { Url, action == "audio", CancellationToken.None, null, false, true, false })).GetAwaiter().GetResult();
             return "";
@@ -80,6 +82,8 @@ public static class ExtractionReasonRegressionTests {
         Check(Failure("download", 0, empty, "WARNING: [youtube] aaaaaaaaaaa: Some web client https formats have been skipped", "WARNING: " + none) == "", "extraction notes alone are not shown as a reason");
         Check(Failure("play", 0, empty, "WARNING: " + none).StartsWith("yt-dlp returned no usable video stream"), "without a reason the general explanation stays");
         Check(Failure("download", 0, empty, "WARNING: [youtube] Sign in to confirm your age. This video may be inappropriate for some users", "WARNING: " + none) == "Connect a browser session in Account first.", "sign-in advice still comes first");
+        Check(Failure("refresh", 0, empty, "WARNING: [youtube] Video unavailable. Playback on other websites has been disabled by the video owner", "WARNING: " + none).StartsWith("yt-dlp returned no usable video stream"),
+            "the embedded retry after a failed stream does not blame the video owner");
         string audioOnly = empty.Replace("[]", "[{\"format_id\":\"140\",\"vcodec\":\"none\",\"acodec\":\"mp4a.40.2\",\"ext\":\"m4a\",\"protocol\":\"https\",\"url\":\"https://example.invalid/a\"}]");
         Check(Failure("download", 0, audioOnly, "WARNING: [youtube] This video is unavailable") == "" && Failure("audio", 0, audioOnly, "WARNING: [youtube] This video is unavailable") == "", "a video that has only sound can still be opened");
     }
