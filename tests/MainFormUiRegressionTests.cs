@@ -113,6 +113,7 @@ static class MainFormUiRegressionTests {
             var channels = Field<ComboBox>(form, "channelFilter");
             var types = Field<ComboBox>(form, "contentType");
             channels.Items.Add(new LocalChannel { Id = "UC0000000000000000000000", Title = "All channels" });
+            Check(channels.Items.Cast<object>().All(x => channels.GetItemText(x) == "All channels"), "the channel filter shows titles without channel IDs");
             foreach (int selected in new[] { 0, 1 }) foreach (string language in new[] { "ru", "uk", "en" }) {
                 channels.SelectedIndex = selected;
                 L.Set(language);
