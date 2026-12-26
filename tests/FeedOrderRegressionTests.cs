@@ -201,14 +201,23 @@ public static class FeedOrderRegressionTests {
     static void OldTexts(){
         string path=Path.Combine(data,"v130-texts.json");var seen=DateTime.UtcNow.AddMinutes(-5);
         File.WriteAllText(path,"["+String.Join(",",new[]{
-            Saved130(A,"video",seen,seen,"Aexact|"+seen.AddDays(-9).ToString("yyyy-MM-ddTHH:mm:ssZ"),"Anew|3 hours ago","Aday|2 days ago","Aweek|3 weeks ago","Astale|2 hours ago","Anone|","Aold|2 months ago","Astale2|1 day ago"),
+            Saved130(A,"video",seen,seen,"Aexact|"+seen.AddDays(-9).ToString("yyyy-MM-ddTHH:mm:ssZ"),"Anew|3 hours ago","Aday|2 days ago","Aweek|3 weeks ago","Astale|2 hours ago","Aold|2 months ago","Astale2|1 day ago"),
             Saved130(B,"video",seen,seen,"Bnew|1 hour ago","Bday|1 day ago","Bweek|1 week ago")})+"]");
-        const string order="Bnew Anew Bday Aday Bweek Aexact Aweek Astale Anone Aold Astale2";
+        const string order="Bnew Anew Bday Aday Bweek Aexact Aweek Astale Astale2 Aold";
         var cache=new FeedCache(path);cache.Load();
         Check(Read(cache,"video")==order,"old rows with an outdated text stay below the newer rows of their channel");
-        Check(Shown(cache).Where(v=>v.Id.StartsWith("Astale",StringComparison.Ordinal)).All(v=>v.Date=="3 weeks ago" || v.Date=="2 months ago"),"an outdated text is not shown as a recent date");
+        Check(Shown(cache).Where(v=>v.Id.StartsWith("Astale",StringComparison.Ordinal)).All(v=>v.Date=="3 weeks ago"),"an outdated text is not shown as a recent date");
         cache.Flush();cache=new FeedCache(path);cache.Load();
         Check(Read(cache,"video")==order,"the corrected order survives a restart");
+        // More than one page of new uploads: v1.3.0 appended the second page below the rows it already had.
+        // The rows without an exact date can continue straight from the first page to those old rows.
+        foreach(int dated in new[]{0,3}){
+            path=Path.Combine(data,"v130-gap"+dated+".json");
+            var rows=Enumerable.Range(0,dated).Select(i=>"Ae"+i+"|"+seen.AddMinutes(-i-1).ToString("yyyy-MM-ddTHH:mm:ssZ")).Concat(Enumerable.Range(1,25-dated).Select(i=>"An"+i+"|"+(i+20)+" hours ago"));
+            File.WriteAllText(path,"["+Saved130(A,"video",seen,seen,rows.Concat(new[]{"Aold|5 months ago","Aolder|7 months ago","Agap|3 days ago","Agap2|1 week ago","Astale|1 hour ago"}).ToArray())+"]");
+            cache=new FeedCache(path);cache.Load();string read=Read(cache,"video");
+            Check(read.EndsWith("Astale Agap Agap2 Aold Aolder",StringComparison.Ordinal) && Shown(cache).First(v=>v.Id.StartsWith("Agap2",StringComparison.Ordinal)).Date=="1 week ago","new rows below old ones keep their own dates, "+dated+" exact dates");
+        }
     }
     // v1.3.0 wrote the session, downloaded the list, and rewrote the list file at every later start.
     static void Snapshot130(){
