@@ -74,6 +74,40 @@ try {
     $rolledBack = $false
     try { CommitToolsDirectory $missing $toolDir } catch { $rolledBack = $true }
     Assert ($rolledBack -and ([IO.File]::ReadAllText($tool) -eq 'original tools')) 'setup install restores tools when replacement fails'
+
+    # A running executable can be moved with its directory but not deleted.
+    [void][IO.Directory]::CreateDirectory((Join-Path $toolDir 'mpv'))
+    $busy = Join-Path $toolDir 'mpv\mpv.exe'
+    Copy-Item -LiteralPath (Join-Path $env:WINDIR 'System32\PING.EXE') -Destination $busy
+    $replacement = Join-Path $sandbox 'replacement'
+    [void][IO.Directory]::CreateDirectory($replacement)
+    [IO.File]::WriteAllText((Join-Path $replacement 'marker.txt'),'new tools')
+    $info = New-Object Diagnostics.ProcessStartInfo $busy,'-n 60 127.0.0.1'
+    $info.WorkingDirectory = $sandbox
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $running = [Diagnostics.Process]::Start($info)
+    try {
+        # An antivirus scan of the fresh EXE can briefly hold the directory; that refusal changes nothing and is retried.
+        for ($attempt = 1; $attempt -le 40; $attempt++) {
+            $failure = ''
+            $shown = try { CommitToolsDirectory $replacement $toolDir 6>&1 | Out-String -Width 4096 } catch { $failure = $_.Exception.Message }
+            if (-not $failure -or -not [IO.Directory]::Exists($replacement)) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        if ($running.HasExited) { throw 'Running tool fixture exited early.' }
+        Assert ((-not $failure) -and ([IO.File]::ReadAllText($tool) -eq 'new tools')) "setup install succeeds while an old tool is still running $failure".TrimEnd()
+        $left = @(Get-ChildItem -LiteralPath $sandbox -Directory -Filter 'tools.previous-*')
+        Assert ($left.Count -eq 1 -and $shown.Contains($left[0].FullName)) 'setup install names the leftover folder it could not delete'
+    } finally {
+        if (-not $running.HasExited) { $running.Kill(); $running.WaitForExit() }
+        $running.Dispose()
+    }
+    [void][IO.Directory]::CreateDirectory($replacement)
+    [IO.File]::WriteAllText((Join-Path $replacement 'marker.txt'),'newer tools')
+    CommitToolsDirectory $replacement $toolDir
+    Assert (([IO.File]::ReadAllText($tool) -eq 'newer tools') -and @(Get-ChildItem -LiteralPath $sandbox -Directory -Filter 'tools.previous-*').Count -eq 1) 'setup install removes only the backup of the tools it replaced'
 } finally {
     $tempParent = [IO.Path]::GetTempPath().TrimEnd('\')
     if ((Split-Path -Parent ([IO.Path]::GetFullPath($sandbox))) -eq $tempParent -and [IO.Directory]::Exists($sandbox)) {

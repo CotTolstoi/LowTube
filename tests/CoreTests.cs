@@ -18,6 +18,36 @@ public static class CoreTests {
                 foreach(string id in AudioEqualizer.Ids){var setting=new EqualizerSettings{Enabled=true};AudioEqualizer.Preset(setting,id);graphs[id]=AudioEqualizer.Graph(setting);}
                 graphs["maximum"]=AudioEqualizer.Graph(new EqualizerSettings{Enabled=true,Bands=Enumerable.Repeat(12,10).ToArray()});Console.WriteLine(Json.Serializer().Serialize(graphs));return 0;
             }
+            if(arguments.Length>0 && arguments[0]=="--monitor-worker"){
+                var burn=Stopwatch.StartNew();while(burn.ElapsedMilliseconds<1000)Thread.SpinWait(5000);Thread.Sleep(750);return 0;
+            }
+            if(arguments.Length==2 && arguments[0]=="--monitor-parent"){
+                Console.ReadLine();using(var child=Process.Start(new ProcessStartInfo(arguments[1],"--monitor-worker"){UseShellExecute=false,CreateNoWindow=true})){child.WaitForExit();return child.ExitCode;}
+            }
+            if(arguments.Length==1 && arguments[0]=="--process-monitor"){
+                if(Environment.OSVersion.Platform!=PlatformID.Win32NT){Console.WriteLine("SKIP: native process monitor integration needs Windows");return 0;}
+                string monitorTemp=Path.Combine(Path.GetTempPath(),"lowtube-monitor-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(monitorTemp);
+                // The trace saves itself after 500 ms: keep it out of the real user profile.
+                string monitorData=Path.Combine(monitorTemp,"data");typeof(Paths).GetField("Data").SetValue(null,monitorData);
+                if(Paths.Data!=monitorData)throw new Exception("process monitor check requires a disposable profile");
+                string exe=System.Reflection.Assembly.GetExecutingAssembly().Location,qjs=Path.Combine(monitorTemp,"node.exe");File.Copy(exe,qjs);
+                string app=typeof(Settings).Assembly.Location;File.Copy(app,Path.Combine(monitorTemp,Path.GetFileName(app)));
+                try{
+                    StartupTrace.Begin();var monitorAttempt=StartupTrace.StartAttempt("synthetic monitor test",new Settings(),false);
+                    using(var parent=new Process{StartInfo=new ProcessStartInfo(exe,Rules.Arguments(new[]{"--monitor-parent",qjs})){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true}})
+                    using(var job=new ProcessJob()){
+                        parent.Start();job.Attach(parent);
+                        using(var monitor=new StartupTrace.ProcessMonitor(job,parent.Id,monitorAttempt)){
+                            parent.StandardInput.WriteLine("go");parent.StandardInput.Flush();
+                            if(!parent.WaitForExit(15000)){job.Kill();throw new Exception("Synthetic process timed out");}
+                        }
+                    }
+                    string report=StartupTrace.Report();Check(report.Contains("Node.js observed;") && report.Contains("Node.js exited; code=0"),"Windows job monitor detects synthetic Node.js start and exit");
+                    Check(report.Contains("CPU-total=") && report.Contains("peak-RAM-observed="),"Windows monitor returns resource metrics");
+                    Check(!report.Contains(monitorTemp),"native process monitor excludes executable paths");
+                    StartupTrace.Save().Wait();Check(File.Exists(Path.Combine(monitorData,"startup.txt")),"native process monitor trace stays in the disposable profile");Console.WriteLine("Native Windows monitor checks passed");return 0;
+                }finally{Directory.Delete(monitorTemp,true);}
+            }
             Check(AudioEqualizer.Graph(new EqualizerSettings())=="","disabled equalizer has no audio filter overhead");
             Check(AudioEqualizer.Graph(new EqualizerSettings{Enabled=true})=="","flat unity equalizer bypasses processing");
             var bassEq=new EqualizerSettings{Enabled=true};AudioEqualizer.Preset(bassEq,"bass");
@@ -192,31 +222,6 @@ public static class CoreTests {
             Check(!SavedSession.HasSignInCookies(cookiePrefix+"VISITOR_INFO1_LIVE\tTEST"),"automatic import does not mistake guest cookies for sign-in");
             Check(!SavedSession.HasSignInCookies(".youtube.com\tTRUE\t/\tTRUE\t1\tSID\tTEST"),"expired sign-in cookie is rejected");
 
-            if(arguments.Length>0 && arguments[0]=="--monitor-worker"){
-                var burn=Stopwatch.StartNew();while(burn.ElapsedMilliseconds<1000)Thread.SpinWait(5000);Thread.Sleep(750);return 0;
-            }
-            if(arguments.Length==2 && arguments[0]=="--monitor-parent"){
-                Console.ReadLine();using(var child=Process.Start(new ProcessStartInfo(arguments[1],"--monitor-worker"){UseShellExecute=false,CreateNoWindow=true})){child.WaitForExit();return child.ExitCode;}
-            }
-            if(arguments.Length==1 && arguments[0]=="--process-monitor"){
-                if(Environment.OSVersion.Platform!=PlatformID.Win32NT){Console.WriteLine("SKIP: native process monitor integration needs Windows");return 0;}
-                string monitorTemp=Path.Combine(Path.GetTempPath(),"lowtube-monitor-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(monitorTemp);
-                string exe=System.Reflection.Assembly.GetExecutingAssembly().Location,qjs=Path.Combine(monitorTemp,"node.exe");File.Copy(exe,qjs);
-                try{
-                    StartupTrace.Begin();var monitorAttempt=StartupTrace.StartAttempt("synthetic monitor test",new Settings(),false);
-                    using(var parent=new Process{StartInfo=new ProcessStartInfo(exe,Rules.Arguments(new[]{"--monitor-parent",qjs})){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true}})
-                    using(var job=new ProcessJob()){
-                        parent.Start();job.Attach(parent);
-                        using(var monitor=new StartupTrace.ProcessMonitor(job,parent.Id,monitorAttempt)){
-                            parent.StandardInput.WriteLine("go");parent.StandardInput.Flush();
-                            if(!parent.WaitForExit(15000)){job.Kill();throw new Exception("Synthetic process timed out");}
-                        }
-                    }
-                    string report=StartupTrace.Report();Check(report.Contains("Node.js observed;") && report.Contains("Node.js exited; code=0"),"Windows job monitor detects synthetic Node.js start and exit");
-                    Check(report.Contains("CPU-total=") && report.Contains("peak-RAM-observed="),"Windows monitor returns resource metrics");
-                    Check(!report.Contains(monitorTemp),"native process monitor excludes executable paths");Console.WriteLine("Native Windows monitor checks passed");return 0;
-                }finally{Directory.Delete(monitorTemp,true);}
-            }
             Check(PlaybackTrace.Filter("{\"time-pos\":12.5,\"path\":\"secret\"}").Contains("time-pos=12.5"),"playback numeric diagnostics retained");
             Check(!PlaybackTrace.Filter("{\"path\":\"secret\",\"video-codec\":\"https://private.example\"}").Contains("private"),"playback diagnostics discard paths and URLs");
 
