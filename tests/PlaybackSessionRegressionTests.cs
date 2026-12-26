@@ -283,6 +283,28 @@ public static class PlaybackSessionRegressionTests {
         Set(player, "playing", false); // The next checks start with nothing playing.
     }
 
+    // A disk that needs seconds to confirm a write must not keep the video playing after Stop.
+    static void StopChecks(MainForm form, Player player, FakeMpv mpv) {
+        var writes = Get<object>(form, "playbackWrites");
+        string resume = Path.Combine(Paths.Data, "resume.json"), settingsFile = Path.Combine(Paths.Data, "settings.json");
+        Pump(() => ((Task)writes.GetType().GetMethod("Flush").Invoke(writes, null)).IsCompleted, "earlier writes");
+        File.Delete(settingsFile);
+        mpv.Properties["time-pos"] = 250;
+        using (var disk = new ManualResetEvent(false)) {
+            try {
+                writes.GetType().GetMethod("Queue").Invoke(writes, new object[] { "slow-disk", new Action(() => disk.WaitOne(10000)) });
+                OnUi(form, () => Call(form, "StopPlayer"));
+                Settle();
+                Check(!player.Running && player.Session == null, "Stop reaches the player while earlier writes still wait for the disk");
+                Check(!Get<bool>(form, "miniPlayerVisible") && Get<string>(form, "resumeSession") == "", "the mini-player closes without waiting for the disk");
+                Check(Get<bool>(form, "stoppingPlayer") && !File.Exists(settingsFile), "Stop still waits for its own writes");
+            } finally { disk.Set(); }
+            Pump(() => !Get<bool>(form, "stoppingPlayer"), "stop");
+        }
+        Check(File.Exists(settingsFile) && Json.Load(resume, new List<ResumePoint>()).Any(x => x.Key == C && x.Position == 250), "the settings and the position at Stop are saved");
+        mpv.Properties["time-pos"] = 100;
+    }
+
     static void ModeSwitchChecks(MainForm form, Player player, FakeMpv mpv) {
         Func<bool> idle = () => Get<object>(form, "operation") == null;
         Get<Settings>(form, "settings").ResumePlayback = false;
@@ -368,6 +390,7 @@ public static class PlaybackSessionRegressionTests {
                 PlaylistModeChecks(form, player, mpv);
                 FailedStartChecks(form, player, mpv);
                 ModeSwitchChecks(form, player, mpv);
+                StopChecks(form, player, mpv);
             } finally {
                 Set(form, "closing", true);
                 player.Dispose(); job.Kill(); Settle();
