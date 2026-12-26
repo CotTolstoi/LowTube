@@ -14,7 +14,7 @@ namespace LowTube {
         Form queueWindow,downloadsWindow,playbackWindow;
         ListView queueList,downloadList;
         List<WatchEntry> queueRows=new List<WatchEntry>(); // what queueList shows; watchQueue changes first
-        TextBox playbackText;
+        TextBox playbackText,downloadDetail;
         string resumeSession="";bool mediaLive,advancingQueue,queueCancelled,closePending,stoppingPlayer;
         PlaybackWrites playbackWrites;
         PlaybackCheckpoints checkpoints;
@@ -298,20 +298,25 @@ namespace LowTube {
             if(downloadsWindow!=null){downloadsWindow.Activate();return;}
             downloadsWindow=FeatureWindow("Downloads",new Size(970,520));var f=downloadsWindow;
             downloadList=FeatureList(new[]{"Video","Format","State","Progress / details"},new[]{310,90,120,400});f.Controls.Add(downloadList);
-            var detail=new TextBox{Dock=DockStyle.Bottom,Height=70,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical};f.Controls.Add(detail);
+            downloadDetail=new TextBox{Dock=DockStyle.Bottom,Height=70,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical};f.Controls.Add(downloadDetail);
             var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=115,AutoScroll=true};f.Controls.Add(buttons);
-            Func<DownloadJob> chosen=()=>downloadList.SelectedItems.Count==0?null:downloadList.SelectedItems[0].Tag as DownloadJob;
-            downloadList.SelectedIndexChanged+=delegate{var j=chosen();detail.Text=j==null?"":j.Title+Environment.NewLine+j.Folder+Environment.NewLine+j.Detail;};
+            Func<DownloadJob> chosen=ChosenDownload;
+            downloadList.SelectedIndexChanged+=delegate{RefreshDownloadDetail();};
             buttons.Controls.Add(Ui.Button("Cancel",delegate{downloads.Cancel(chosen());RefreshDownloadRows();}));
             buttons.Controls.Add(Ui.Button("Retry / resume",delegate{downloads.Retry(chosen());RefreshDownloadRows();}));
-            buttons.Controls.Add(Ui.Button("Resume pending",delegate{foreach(var j in downloads.Jobs.Where(x=>x.State=="Interrupted" || x.State=="Cancelled").ToList())downloads.Retry(j);RefreshDownloadRows();}));
+            buttons.Controls.Add(Ui.Button("Resume pending",delegate{foreach(var j in downloads.Jobs.Where(x=>x.State=="Interrupted").ToList())downloads.Retry(j);RefreshDownloadRows();}));
             buttons.Controls.Add(Ui.Button("Remove",delegate{downloads.Remove(chosen());RefreshDownloadRows();}));
             buttons.Controls.Add(Ui.Button("Folder",delegate{try{var j=chosen();string path=j==null?settings.DownloadFolder:j.Folder;Directory.CreateDirectory(path);System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path){UseShellExecute=true});}catch(Exception e){Error(e);}}));
             buttons.Controls.Add(Ui.Label("Download limit (KiB/s; 0 = unlimited)",300));var rate=DownloadRateInput();buttons.Controls.Add(rate);
             rate.ValueChanged+=delegate{settings.DownloadLimitKiB=(int)rate.Value;SaveSettings();};
             buttons.Controls.Add(Ui.Label("Applies to new or retried jobs. Cancel and retry an active download to apply the limit.",890));
             buttons.Controls.Add(Ui.Label("One download at a time. Interrupted jobs wait for Resume. Partial files are kept; conversion may restart.",890));
-            f.FormClosed+=delegate{downloadsWindow=null;downloadList=null;};RefreshDownloadRows();Ui.Attach(f);f.Show(this);
+            f.FormClosed+=delegate{downloadsWindow=null;downloadList=null;downloadDetail=null;};RefreshDownloadRows();Ui.Attach(f);f.Show(this);
+        }
+        DownloadJob ChosenDownload(){return downloadList==null || downloadList.SelectedItems.Count==0?null:downloadList.SelectedItems[0].Tag as DownloadJob;}
+        void RefreshDownloadDetail(){
+            if(downloadDetail==null)return;var j=ChosenDownload();
+            string text=j==null?"":j.Title+Environment.NewLine+j.Folder+Environment.NewLine+j.Detail;if(downloadDetail.Text!=text)downloadDetail.Text=text;
         }
         void RefreshDownloadRows(){
             if(downloadList==null || downloadList.IsDisposed)return;
@@ -323,7 +328,7 @@ namespace LowTube {
                 if(row==null){row=new ListViewItem(new[]{j.Title,j.Selection.Kind,"",""}){Tag=j};downloadList.Items.Add(row);}
                 string state=L.T(j.State),text=j.State=="Downloading"?j.LastOutput:j.Detail;
                 if(row.SubItems[2].Text!=state)row.SubItems[2].Text=state;if(row.SubItems[3].Text!=text)row.SubItems[3].Text=text;
-            }downloadList.EndUpdate();
+            }downloadList.EndUpdate();RefreshDownloadDetail();
         }
         void OpenPlaybackStatus(){
             if(playbackWindow!=null){playbackWindow.Activate();return;}

@@ -242,6 +242,51 @@ static class DialogUiRegressionTests {
         }
     }
 
+    static void DownloadsWindow() {
+        using (var form = Create(new Settings { Language = "en" })) {
+            var gate = new TaskCompletionSource<bool>();
+            var started = new List<string>();
+            Json.Save(Path.Combine(Paths.Data, "jobs.json"), new List<DownloadJob> {
+                new DownloadJob { Title = "Cancelled one", Folder = "D:\\Video", State = "Cancelled" },
+                new DownloadJob { Title = "Interrupted one", Folder = "D:\\Video", State = "Interrupted" }
+            });
+            var manager = new DownloadManager(Path.Combine(Paths.Data, "jobs.json"), () => new Settings(), e => { throw e; },
+                async (settings, job, cancel, progress) => { started.Add(job.Title); progress("10%"); await gate.Task; });
+            Set(form, "downloads", manager);
+            Call(form, "OpenDownloads");
+            var window = Field<Form>(form, "downloadsWindow");
+            var list = Field<ListView>(form, "downloadList");
+            var detail = All(window).OfType<TextBox>().Single(b => b.Multiline);
+
+            Button(window, "Resume pending").PerformClick();
+            WaitFor(() => started.Count > 0, "the interrupted job starts");
+            Check(started.SequenceEqual(new[] { "Interrupted one" }) && manager.Jobs[0].State == "Cancelled", "Resume pending leaves a cancelled download alone");
+
+            list.Items[1].Selected = true;
+            string running = "Interrupted one\r\nD:\\Video\r\n";
+            Check(detail.Text == running, "the details of a running job show its title and folder");
+            detail.Select(3, 4);
+            Call(form, "RefreshDownloadRows");
+            Check(detail.SelectionStart == 3 && detail.SelectionLength == 4, "an unchanged refresh keeps the selected text");
+            gate.SetException(new IOException("No space left on device"));
+            WaitFor(() => !manager.Busy, "the job fails");
+            Call(form, "RefreshDownloadRows");
+            Check(manager.Jobs[1].State == "Failed" && detail.Text == running + "No space left on device", "the details show the error when the selected job fails");
+
+            gate = new TaskCompletionSource<bool>();
+            gate.SetResult(true);
+            list.Items[0].Selected = true;
+            Button(window, "Retry / resume").PerformClick();
+            WaitFor(() => manager.Jobs[0].State == "Completed", "a cancelled job can be retried");
+            Call(form, "RefreshDownloadRows");
+            Check(detail.Text == "Cancelled one\r\nD:\\Video\r\n" + L.T("Saved to: {0}", "D:\\Video"), "Retry / resume restarts a cancelled job and the details show where it was saved");
+            Button(window, "Remove").PerformClick();
+            Check(detail.Text == "" && list.Items.Count == 1, "removing the selected job clears its details");
+            window.Close();
+            Call(form, "RefreshDownloadRows");
+        }
+    }
+
     static void Run(string[] args) {
         // Otherwise the first DoEvents drops the context and the form's continuations run on pool threads.
         WindowsFormsSynchronizationContext.AutoInstall = false;
@@ -257,7 +302,8 @@ static class DialogUiRegressionTests {
                 { "theme", FeatureWindowsFollowTheTheme },
                 { "wheel", WheelKeepsOptions },
                 { "fit", WindowsFitTheWorkingArea },
-                { "enter", EnterPlaysTheSelectedRow }
+                { "enter", EnterPlaysTheSelectedRow },
+                { "downloads", DownloadsWindow }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
