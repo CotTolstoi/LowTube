@@ -125,7 +125,7 @@ static class PrefetchJoinRegressionTests {
     }
 
     static void PlayUsesRelease() {
-        string source = File.ReadAllText(Path.Combine(Paths.Root, "src", "MainForm.cs"), Encoding.UTF8);
+        string source = File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "src", "MainForm.cs"), Encoding.UTF8);
         int play = source.IndexOf("async Task Play(", StringComparison.Ordinal), end = source.IndexOf("string PlaybackDetails(", play, StringComparison.Ordinal);
         string body = source.Substring(play, end - play);
         Check(body.Contains("ReleaseSelectedPreload(url,audio,resolution)") && !body.Contains("CancelSelectedPreload("), "Play releases the prefetch through the joining helper only");
@@ -134,10 +134,16 @@ static class PrefetchJoinRegressionTests {
     static void Main() {
         string data = Path.Combine(Path.GetTempPath(), "LowTube prefetch test " + Guid.NewGuid().ToString("N"));
         typeof(Paths).GetField("Data").SetValue(null, data);
-        if (Paths.Data != data) throw new Exception("test requires a disposable profile");
+        typeof(Paths).GetField("Root").SetValue(null, data);
+        if (Paths.Data != data || Paths.Root != data) throw new Exception("test requires a disposable profile");
         form = (MainForm)FormatterServices.GetUninitializedObject(typeof(MainForm));
         GC.SuppressFinalize(form);
         try {
+            // Building the extractor arguments needs these files to exist; a fresh checkout has no tools/.
+            foreach (string tool in new[] { Path.Combine(data, "tools", "ffmpeg.exe"), JavaScriptRuntime.Executable }) {
+                Directory.CreateDirectory(Path.GetDirectoryName(tool));
+                File.WriteAllText(tool, "");
+            }
             PlayJoinsPrefetchAfterStage0Miss();
             PrefetchIsReleasedOtherwise();
             PlayUsesRelease();
