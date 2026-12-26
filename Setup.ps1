@@ -12,6 +12,7 @@ $cache = Join-Path $root 'download-cache'
 $diagnostic = Join-Path $root 'setup-diagnostics.txt'
 $keepStage = $false
 $installLock = $null
+$done = $false
 
 function Latest([string]$repo) {
     return Invoke-RestMethod -Uri ('https://api.github.com/repos/' + $repo + '/releases/latest') -Headers $headers -TimeoutSec 60
@@ -319,6 +320,7 @@ try {
         $tools = Join-Path $root 'tools'
         New-Item -ItemType Directory -Force -Path $tools | Out-Null
         CommitToolsDirectory (Join-Path $toolStage 'yt-dlp') (Join-Path $tools 'yt-dlp')
+        $done = $true
         Write-Host 'Ready. Portable yt-dlp installed. mpv, FFmpeg and Node.js were not changed.' -ForegroundColor Green
         return
     }
@@ -371,6 +373,7 @@ try {
     } elseif ($canBuild) { Write-Host 'Keeping the packaged LowTube.exe. Pass -Rebuild to compile from source.' }
     else { Write-Host 'Keeping the packaged LowTube.exe.' }
     CommitToolsDirectory $toolStage (Join-Path $root 'tools')
+    $done = $true
     Write-Host 'Ready. Start LowTube.exe or START.cmd.' -ForegroundColor Green
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
@@ -386,4 +389,6 @@ try {
     } finally {
         if ($installLock) { $installLock.Dispose() }
     }
+    # Ctrl+C skips the catch block and would otherwise return 0, which SETUP.cmd reports as success.
+    if (-not $done) { exit 1 }
 }

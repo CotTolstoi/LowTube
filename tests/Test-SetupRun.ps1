@@ -122,6 +122,37 @@ try {
     Assert ($run.code -eq 0 -and $run.text -match 'Pass -Rebuild' -and (Read-Fixture "$app\LowTube.exe") -eq 'packaged client') 'setup run shows the -Rebuild hint in a source copy'
     $run = Run-Setup $app '-Rebuild'
     Assert ($run.code -eq 0 -and (Read-Fixture "$app\LowTube.exe") -eq 'built client') 'setup run rebuilds LowTube.exe in a source copy'
+
+    $app = New-Install 'cancelled' @{ InstallExtractor='function InstallExtractor([string]$destination) {
+        [IO.File]::WriteAllText((Join-Path $root "waiting.txt"),"")
+        Start-Sleep -Seconds 60
+    }' }
+    # Ctrl+C reaches every process of a console, so Setup and its sender get a hidden console of their own.
+    Write-Fixture "$sandbox\cancel.ps1" @'
+param([string]$app)
+Add-Type -Namespace LowTubeTest -Name Ctrl -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr handler,bool add);
+[DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint type,uint group);'
+[void][LowTubeTest.Ctrl]::SetConsoleCtrlHandler([IntPtr]::Zero,$false)
+$info = New-Object Diagnostics.ProcessStartInfo "$PSHOME\powershell.exe",('-NoProfile -ExecutionPolicy Bypass -File "' + $app + '\Setup.ps1" -YtDlpOnly')
+$info.UseShellExecute = $false
+$setup = [Diagnostics.Process]::Start($info)
+try {
+    for ($i = 0; $i -lt 300 -and -not $setup.HasExited -and -not [IO.File]::Exists("$app\waiting.txt"); $i++) { Start-Sleep -Milliseconds 100 }
+    Start-Sleep -Milliseconds 300
+    [void][LowTubeTest.Ctrl]::SetConsoleCtrlHandler([IntPtr]::Zero,$true)
+    [void][LowTubeTest.Ctrl]::GenerateConsoleCtrlEvent(0,0)
+    $code = if ($setup.WaitForExit(20000)) { $setup.ExitCode } else { 'timeout' }
+    [IO.File]::WriteAllText("$app\exit.txt","$code")
+} finally { if (-not $setup.HasExited) { $setup.Kill() } }
+'@
+    $info = New-Object Diagnostics.ProcessStartInfo $shell,"-NoProfile -ExecutionPolicy Bypass -File `"$sandbox\cancel.ps1`" `"$app`""
+    $info.UseShellExecute = $true
+    $info.WindowStyle = 'Hidden'
+    $sender = [Diagnostics.Process]::Start($info)
+    try { if (-not $sender.WaitForExit(90000)) { $sender.Kill(); throw 'Ctrl+C fixture timed out.' } } finally { $sender.Dispose() }
+    $last = 'Exit ' + (Read-Fixture "$app\exit.txt")
+    Assert ([IO.File]::Exists("$app\waiting.txt") -and (Read-Fixture "$app\exit.txt") -eq '1') 'setup run stopped by Ctrl+C does not report success'
+    Assert (-not @(Get-ChildItem -LiteralPath $app -Force | Where-Object { $_.Name -like '.setup*' -or $_.Name -eq 'tools' })) 'setup run stopped by Ctrl+C removes its stage and lock'
 } finally {
     $tempParent = [IO.Path]::GetTempPath().TrimEnd('\')
     if ((Split-Path -Parent ([IO.Path]::GetFullPath($sandbox))) -eq $tempParent -and [IO.Directory]::Exists($sandbox)) {
