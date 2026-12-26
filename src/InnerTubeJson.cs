@@ -92,7 +92,8 @@ namespace LowTube {
                 if(page.Playlist && key=="itemSectionRenderer"){
                     int before=page.Items.Count;string outer=page.Continuation;page.Continuation="";
                     Scan(r,page,depth+1);if(page.Complete)return;
-                    if(page.Items.Count>before && page.Continuation.Length>0){page.Complete=true;return;}
+                    // Without a token beside its rows the playlist is complete.
+                    if(page.Items.Count>before){page.Complete=true;return;}
                     if(page.Continuation.Length==0)page.Continuation=outer;continue;
                 }
                 if(key=="continuationItemRenderer" || key=="continuationItemViewModel"){

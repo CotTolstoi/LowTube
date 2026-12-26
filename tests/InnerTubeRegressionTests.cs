@@ -71,6 +71,15 @@ public static class InnerTubeRegressionTests {
         client=Client(asked,token=>token==""?Page(Tab(null,Section(card(Id("p",0)),Token("INNER")),Token("OUTER"))):Next(card(Id(token=="INNER"?"p":"r",1))));
         batch=await Playlist(client,50);
         Check(batch.Items.Count==2 && batch.Items[1].Id==Id("p",1) && asked[1]=="INNER","playlist of lockup cards prefers the token beside its rows");
+        asked.Clear();
+        var suggestions=Obj("continuationItemViewModel",Obj("continuationCommand",Obj("innertubeCommand",Command("OUTER"))));
+        client=Client(asked,token=>token==""?Page(Tab(null,Section(card(Id("p",0)),card(Id("p",1))),suggestions)):"{\"responseContext\":{}}");
+        batch=await Playlist(client,25);
+        Check(batch.Items.Count==2 && !batch.HasMore && asked.Count==1,"short playlist of lockup cards opens without requesting the suggestions token");
+        asked.Clear();
+        client=Client(asked,token=>token==""?Page(Tab(null,Section(card(Id("p",0)),Token("INNER")),suggestions)):token=="INNER"?Next(card(Id("p",1))):Next(Obj("lockupViewModel",Obj("contentType","LOCKUP_CONTENT_TYPE_PLAYLIST","contentId","PLstranger"))));
+        batch=await Playlist(client,25);
+        Check(batch.Items.Count==2 && !batch.HasMore && String.Join(",",asked)=="VLPLfixture,INNER","last page of a lockup playlist adds no suggested playlists");
         var feed=InnerTubeJson.Parse(Json.Object(Page(Tab(null,Section(card(Id("p",0)),Token("INNER")),Section(card(Id("p",1))),Token("OUTER")))));
         Check(feed.Items.Count==2 && feed.Continuation=="OUTER","ordinary feeds keep every section and the outer token");
     }
