@@ -151,7 +151,7 @@ mp.register_script_message('lowtube-status-visible',function(value) status_visib
 local pending_load, pending_next, restore_cache, transition_controls
 -- Per-file load options the user can change while playing. A reload or a prepared next video must
 -- carry the current values, not the ones captured when its options were built.
-local live_controls = {'ontop','border','af'}
+local live_controls = {'af'}
 local function attach_audio(data)
  local audio=data.audio
  mp.set_property_native('file-local-options/audio-files',audio and audio~='' and {audio} or {})

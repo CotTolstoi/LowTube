@@ -406,22 +406,22 @@ local function run_all()
     props['pause'] = true; messages['lowtube-status-visible']('yes')
     check(diagnostic_values['pause-intent'] == true, 'a reload that mpv refuses does not hide a later user pause')
 
-    -- Equalizer, always-on-top and borderless changed during playback survive a reload and a prepared transition
+    -- The equalizer changed during playback survives a reload and a prepared transition
     fixture()
     props['file-format'] = 'mov,mp4,m4a,3gp,3g2,mj2'; props['duration'] = 242; props['pause'] = false
-    payload = { session = 'live-a', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-a', options = { start = '60', ontop = 'no', border = 'yes', af = '', hwdec = 'no' } }
+    payload = { session = 'live-a', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-a', options = { start = '60', af = '', hwdec = 'no' } }
     messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
-    payload = { owner = 'live-a', session = 'live-b', audio = '', url = 'stream-b', cache_mib = 64, back_mib = 4, options = { ontop = 'no', border = 'yes', af = '' } }
+    payload = { owner = 'live-a', session = 'live-b', audio = '', url = 'stream-b', cache_mib = 64, back_mib = 4, options = { af = '' } }
     messages['lowtube-stage']('{}')
     props['ontop'] = true; props['border'] = false; props['af'] = '@lowtube_equalizer:lavfi=[volume=6dB]'
     hooks['on_unload'](); events['end-file'](); props['path'] = 'stream-b'; hooks['on_load']()
-    check(props['file-local-options/ontop'] == true and props['file-local-options/border'] == false and props['file-local-options/af'] == '@lowtube_equalizer:lavfi=[volume=6dB]',
-        'prepared next video keeps the equalizer and window controls changed after staging')
-    payload = { session = 'live-c', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-c', options = { start = '60', ontop = 'no', border = 'yes', af = '', hwdec = 'no' } }
+    check(props['file-local-options/af'] == '@lowtube_equalizer:lavfi=[volume=6dB]', 'prepared next video keeps the equalizer changed after staging')
+    check(props['file-local-options/ontop'] == nil and props['file-local-options/border'] == nil, 'a prepared transition leaves the window controls to mpv')
+    payload = { session = 'live-c', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-c', options = { start = '60', af = '', hwdec = 'no' } }
     messages['lowtube-load']('{}'); props['path'] = 'stream-c'; hooks['on_load'](); events['file-loaded']()
     native_command = nil; props['time-pos'] = 20; events['seek']()
-    check(native_command['options']['ontop'] == 'yes' and native_command['options']['border'] == 'no' and native_command['options']['af'] == '@lowtube_equalizer:lavfi=[volume=6dB]',
-        'fMP4 backward-seek reload keeps the current equalizer and window controls')
+    check(native_command['options']['af'] == '@lowtube_equalizer:lavfi=[volume=6dB]', 'fMP4 backward-seek reload keeps the current equalizer')
+    check(native_command['options']['ontop'] == nil and native_command['options']['border'] == nil, 'a backward-seek reload leaves the window controls to mpv')
     check(native_command['options']['hwdec'] == 'no', 'fMP4 backward-seek reload keeps the other load options')
 
     -- The seek guard's own pause is never reported or carried over as a user pause

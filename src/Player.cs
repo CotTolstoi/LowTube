@@ -138,6 +138,22 @@ namespace LowTube {
             return m;
         }
     }
+    // mpv centres a window of another shape on the previous one and keeps it on the screen, so a portrait
+    // video moves the window for good. This finds the place to return to when the shape comes back.
+    public sealed class WindowPlace {
+        System.Drawing.Rectangle home,last;
+        // Before a file changes the window. Empty: not a normal window, so its place is unknown.
+        public void Leaving(System.Drawing.Rectangle now){if(now.IsEmpty || home.IsEmpty || now!=last)home=now;last=now;}
+        // The user can drag the window while the file opens.
+        public void Loading(System.Drawing.Rectangle now){if(now!=last && now.Size==last.Size)home=last=now;}
+        // Returns the place to move to, or an empty rectangle.
+        public System.Drawing.Rectangle Shown(System.Drawing.Rectangle now){
+            if(now.IsEmpty){home=last=now;return now;}
+            bool back=!home.IsEmpty && now.Size!=last.Size && Math.Abs(now.Width-home.Width)<=2 && Math.Abs(now.Height-home.Height)<=2 && now.Location!=home.Location;
+            if(back)now.Location=home.Location;
+            last=now;return back?now:System.Drawing.Rectangle.Empty;
+        }
+    }
     public sealed class Player : IDisposable {
         readonly object lifecycle=new object();
         readonly PlaybackTrace playbackLog=new PlaybackTrace();
@@ -184,6 +200,7 @@ namespace LowTube {
         System.Drawing.Size observedClientSize;
         string appliedAutofit;
         bool windowSizeReady,applyingAutofit;
+        readonly WindowPlace place=new WindowPlace();
         int diagnosticLines;
         TaskCompletionSource<bool> ready,loaded;
         public string Session { get { return session; } }
@@ -423,7 +440,7 @@ namespace LowTube {
             foreach(string arg in BuildArgs(s,media,audio,"unused",position,paused,speed:speed)){
                 if(!arg.StartsWith("--") || arg.IndexOf('=')<0)continue;
                 int eq=arg.IndexOf('=');string key=arg.Substring(2,eq-2);
-                if(new[]{"title","force-media-title","cache-secs","demuxer-max-bytes","demuxer-max-back-bytes","cache-pause-wait","hwdec","hr-seek","ontop","border","user-agent","referrer","tls-ca-file","tls-verify","start","pause","speed","af","vd-lavc-threads","scale","cscale","dscale","video-sync","framedrop","deband","interpolation","deinterlace","audio-pitch-correction","d3d11va-zero-copy"}.Contains(key))opts[key]=arg.Substring(eq+1);
+                if(new[]{"title","force-media-title","cache-secs","demuxer-max-bytes","demuxer-max-back-bytes","cache-pause-wait","hwdec","hr-seek","user-agent","referrer","tls-ca-file","tls-verify","start","pause","speed","af","vd-lavc-threads","scale","cscale","dscale","video-sync","framedrop","deband","interpolation","deinterlace","audio-pitch-correction","d3d11va-zero-copy"}.Contains(key))opts[key]=arg.Substring(eq+1);
             }
             opts["vid"]=audio?"no":"auto";if(!media.IsLive || position>0)opts["start"]=Math.Max(0,position).ToString("0.###",CultureInfo.InvariantCulture);
             return opts;
@@ -511,7 +528,13 @@ namespace LowTube {
                 CaptureWindowSize(s);
                 NormalizeSavedWindowSize(s);
                 await RunPrepare(s,onError??delegate{},ct);
-                if(!audio)await ApplyAutofit(s);
+                if(!audio){
+                    await ApplyAutofit(s);
+                    // Not options of the file: mpv resets those between files, and a window that is on top
+                    // for a moment then stays above the other windows.
+                    await Command("set_property","border",!s.PlayerBorderless);
+                    await Command("set_property","ontop",s.PlayerOnTop);
+                }
                 if(trace!=null){trace.Event("mpv IPC ready for this attempt; PID="+process.Id);trace.Event("buffer configuration: target="+Rules.CacheSeconds(s)+" s; initial="+Rules.StartCacheSeconds(s)+" s; cap="+Rules.CacheMiB(s)+" MiB per demuxer");}
                 ct.ThrowIfCancellationRequested();
                 if(generation!=stopGeneration)throw new OperationCanceledException();
@@ -589,13 +612,13 @@ namespace LowTube {
                                 if(activeTrace!=null)activeTrace.Event("mpv orderly exit; playback cancelled");
                                 NativeStopped();continue;
                             }
-                            if(kind=="start-file" && session!=null){windowSizeReady=false;activeEntry=Json.Str(message,"playlist_entry_id");awaitingEntry=false;}
+                            if(kind=="start-file" && session!=null){windowSizeReady=false;place.Leaving(WindowBounds());activeEntry=Json.Str(message,"playlist_entry_id");awaitingEntry=false;}
                             // Replacement/Stop events from the previous playlist entry cannot finish a new load.
                             if((kind=="file-loaded" || kind=="playback-restart" || kind=="end-file") && (session==null || awaitingEntry))continue;
                             if(kind=="end-file" && !String.IsNullOrEmpty(activeEntry) && Json.Str(message,"playlist_entry_id").Length>0 && Json.Str(message,"playlist_entry_id")!=activeEntry)continue;
                             if(new[]{"file-loaded","seek","playback-restart","end-file","video-reconfig","audio-reconfig"}.Contains(kind))playbackLog.Event(kind);
                             if(kind=="file-loaded"){
-                                loadObserved=true;if(activeTrace!=null)activeTrace.Event("mpv file-loaded (streams opened)");
+                                loadObserved=true;place.Loading(WindowBounds());if(activeTrace!=null)activeTrace.Event("mpv file-loaded (streams opened)");
                                 if(loadPaused && !preparedOpening && loaded!=null)RememberClientSize();
                                 if(loadPaused && loaded!=null)loaded.TrySetResult(true);
                                 if(preparedOpening){preparedOpening=false;CompletePreparedOpen(session,preparedNeedsAudio);}
@@ -806,6 +829,14 @@ namespace LowTube {
             WindowRect rect;
             return window!=IntPtr.Zero && GetClientRect(window,out rect)?new System.Drawing.Size(rect.Right,rect.Bottom):System.Drawing.Size.Empty;
         }
+        System.Drawing.Rectangle WindowBounds(){
+            WindowRect r;var window=NormalWindow();
+            return window!=IntPtr.Zero && GetWindowRect(window,out r)?System.Drawing.Rectangle.FromLTRB(r.Left,r.Top,r.Right,r.Bottom):System.Drawing.Rectangle.Empty;
+        }
+        void RestorePlace(){
+            var to=place.Shown(WindowBounds());
+            if(!to.IsEmpty && System.Windows.Forms.Screen.AllScreens.Any(x=>x.WorkingArea.IntersectsWith(to)))SetWindowPos(NormalWindow(),IntPtr.Zero,to.X,to.Y,0,0,0x15);
+        }
         void RememberClientSize(){
             var size=ClientSize(NormalWindow());
             observedClientSize=HasUsableWindowSize(size.Width,size.Height)?size:System.Drawing.Size.Empty;
@@ -837,7 +868,7 @@ namespace LowTube {
                     (w!=size.Width || h!=size.Height) && GetWindowRect(window,out outer))
                     SetWindowPos(window,IntPtr.Zero,0,0,outer.Right-outer.Left+w-size.Width,outer.Bottom-outer.Top+h-size.Height,0x16);
             }catch(InvalidOperationException){}catch(IOException){}catch(TimeoutException){}catch(OperationCanceledException){}
-            finally{if(session==owner)RememberClientSize();}
+            finally{if(session==owner){RestorePlace();RememberClientSize();}}
         }
         async void FitPreparedWindow(string owner){await FitVideoRounding(owner);}
         public const int MinWindowWidth=480,MinWindowHeight=270;

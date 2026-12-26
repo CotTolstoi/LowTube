@@ -449,6 +449,16 @@ public static class CoreTests {
             Check(Player.ResolveAutofit(960,540,new System.Drawing.Size(1920,1040),16,39)=="960x540",
                 "ResolveAutofit keeps valid saved bounds on 1080p working area");
 
+            var place=new WindowPlace();var none=System.Drawing.Rectangle.Empty;
+            System.Drawing.Rectangle flat=new System.Drawing.Rectangle(100,100,814,458),portrait=new System.Drawing.Rectangle(267,0,480,855),pushed=new System.Drawing.Rectangle(100,199,814,457);
+            Func<System.Drawing.Rectangle,System.Drawing.Rectangle,System.Drawing.Rectangle> file=(before,after)=>{place.Leaving(before);place.Loading(before);return place.Shown(after);};
+            Check(file(none,flat)==none && file(flat,flat)==none && file(flat,portrait)==none,"the window place is left alone for a first video, the same shape, and a new shape");
+            Check(file(portrait,portrait)==none && file(portrait,pushed).Location==flat.Location,"the window returns to its place after portrait videos");
+            file(flat,portrait);portrait.X=600;
+            Check(file(portrait,pushed)==none,"a window that the user moved during the portrait video is not moved back");
+            place.Leaving(pushed);var dragged=pushed;dragged.X=400;place.Loading(dragged);
+            Check(place.Shown(dragged)==none && file(dragged,portrait)==none && file(portrait,pushed).Location==dragged.Location,"a window dragged while a video opens keeps its new place");
+            place.Leaving(none);place.Loading(portrait);Check(place.Shown(pushed)==none,"no place is restored after full screen");
             Check(!Player.ShouldCaptureWindowSize(new System.Drawing.Size(160,28),new System.Drawing.Size(960,540),960,540),
                 "CaptureWindowSize rejects tiny transient Win32 rects");
             Check(!Player.ShouldCaptureWindowSize(new System.Drawing.Size(405,720),new System.Drawing.Size(960,540),960,540),
