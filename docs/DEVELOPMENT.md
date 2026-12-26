@@ -70,6 +70,18 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\script
 # Common flags: -Mode Standard|Full|All  -OutputDir <path>  -IncludeBenchmark  -SkipSmoke
 ```
 
+### Publishing
+
+1. Set the version in `src\AppVersion.cs`, add a `## X.Y.Z` section to `Change_log.txt`, and merge into `lowtube-main`.
+2. Push an annotated tag. Its first line becomes the release title:
+
+```powershell
+git tag -a vX.Y.Z -m "LowTube vX.Y.Z — Short summary"
+git push origin vX.Y.Z
+```
+
+`.github/workflows/release.yml` then runs `Run-Checks.ps1`, builds both packages and publishes the GitHub Release with the notes from `Change_log.txt`. The Full package reuses the components of the previous release after a SHA-256 check; to ship newer ones, publish a local build by hand. A published release is never changed. If a run failed, use **Re-run jobs**, or **Run workflow** with the tag.
+
 ## Notes
 
 - To run anything that touches user data, set `USERPROFILE` to a scratch folder that contains `AppData\Local`. Setting `LOCALAPPDATA` does not redirect `Paths.Data`.
