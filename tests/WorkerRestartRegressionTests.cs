@@ -29,6 +29,9 @@ static class WorkerRestartRegressionTests {
         if (request == null) return 0;
         if (request.Contains("crash")) return 3;
         if (request.Contains(JoinId)) {
+            // Like the warm Node.js process, this child inherits the worker's current priority.
+            using (var node = Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--node") { UseShellExecute = false }))
+                File.WriteAllText("node.pid", node.Id.ToString());
             while (!File.Exists("answer")) Thread.Sleep(50);
             Console.WriteLine("{\"id\":" + Regex.Match(request, "\"id\":(\\d+)").Groups[1].Value + ",\"code\":0,\"error\":\"\",\"output\":\"" + Formats.Replace("\"", "\\\"") + "\"}");
         }
@@ -38,6 +41,7 @@ static class WorkerRestartRegressionTests {
 
     static int Main(string[] args) {
         if (args.Length > 0 && args[0] == "-I") return StubWorker();
+        if (args.Length == 1 && args[0] == "--node") { Thread.Sleep(30000); return 0; }
         if (args.Length == 1 && args[0] == "--run") { Run(); return 0; }
         string dir = Path.Combine(Path.GetTempPath(), "LowTube restart test " + Guid.NewGuid().ToString("N"));
         string self = Assembly.GetExecutingAssembly().Location;
@@ -206,6 +210,16 @@ static class WorkerRestartRegressionTests {
         } finally { fast.Shutdown(); node.Shutdown(); joined.Shutdown(); }
     }
 
+    static Process OpenNode() {
+        for (int i = 0; i < 100; i++) {
+            try { return Process.GetProcessById(int.Parse(File.ReadAllText("node.pid"))); }
+            catch (IOException) { }
+            catch (FormatException) { } // created, but not written yet
+            Thread.Sleep(50);
+        }
+        throw new TimeoutException("stub worker did not start its child");
+    }
+
     static void PlayRaisesJoinedPrefetch() {
         const string url = "https://www.youtube.com/watch?v=" + JoinId;
         var settings = new Settings { Height = 1080 };
@@ -218,9 +232,11 @@ static class WorkerRestartRegressionTests {
             using (var worker = shared.OpenWorker()) {
                 shared.MakeIdle(worker);
                 var prefetch = (Task)typeof(Backend).GetMethod("PrimePlayback", Any).Invoke(new Backend(settings), new object[] { url, CancellationToken.None, false });
+                var node = OpenNode();
                 Thread.Sleep(300);
                 worker.Refresh();
                 Check(worker.PriorityClass == ProcessPriorityClass.BelowNormal, "prefetch runs below normal priority while nobody waits for it");
+                Check(node.PriorityClass == ProcessPriorityClass.BelowNormal, "Node started by a prefetch runs below normal priority too");
                 var trace = typeof(Backend).Assembly.GetType("LowTube.StartupTrace").GetMethod("StartAttempt", Any).Invoke(null, new object[] { "play", settings, false });
                 var backend = Activator.CreateInstance(typeof(Backend), Any, null, new[] { settings, trace }, null);
                 var play = (Task<Dictionary<string, object>>)typeof(Backend).GetMethod("ResolvePlayback", Any).Invoke(backend, new object[] { url, false, CancellationToken.None, null, false, true, false });
@@ -231,6 +247,14 @@ static class WorkerRestartRegressionTests {
                     raised = worker.PriorityClass == ProcessPriorityClass.Normal;
                 }
                 Check(raised && !play.IsCompleted, "Play raises a ready worker to normal priority when it joins the running prefetch");
+                // The worker is raised just before its children.
+                raised = false;
+                for (int i = 0; i < 40 && !raised; i++) {
+                    Thread.Sleep(50);
+                    node.Refresh();
+                    raised = node.PriorityClass == ProcessPriorityClass.Normal;
+                }
+                Check(raised, "Play also raises the Node process that the prefetch already started");
                 File.WriteAllText("answer", "");
                 Check(Settle(play) == null && Json.Str(play.Result, "format_id") == "137+140" && !worker.HasExited, "Play gets the joined worker result");
                 Settle(prefetch);

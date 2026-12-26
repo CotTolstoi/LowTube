@@ -100,6 +100,16 @@ namespace LowTube {
                 lock(gate){
                     if(stopped || foregroundRequested)return;
                     foregroundRequested=true;SetPriority(ProcessPriorityClass.Normal);
+                    RaiseChildren();
+                }
+            }
+            // Node.js inherited the priority the worker had when it started it, and keeps it for its lifetime.
+            void RaiseChildren() {
+                foreach(int id in job.MemberProcessIds()??new int[0]){
+                    try{
+                        using(var child=Process.GetProcessById(id))
+                            if(child.PriorityClass==ProcessPriorityClass.BelowNormal)child.PriorityClass=ProcessPriorityClass.Normal;
+                    }catch(ArgumentException){}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
                 }
             }
             internal bool OverMemory() {
