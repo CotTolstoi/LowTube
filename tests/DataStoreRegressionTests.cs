@@ -153,6 +153,9 @@ public static class DataStoreRegressionTests {
         typeof(Paths).GetField("Data").SetValue(null,data);
         try{
             if(Paths.Data!=data)throw new Exception("profile is not isolated");
+            // Otherwise the first DoEvents drops the context and the form's continuations run on pool threads.
+            WindowsFormsSynchronizationContext.AutoInstall = false;
+            SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
             L.Set("en");Damaged();Locked();Subscriptions();Workspace();PlaylistsDoNotWaitForTheDisk();return 0;
         }catch(Exception e){Console.WriteLine(e);return 1;}
         finally{Directory.Delete(data,true);}

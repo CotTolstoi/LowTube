@@ -12,13 +12,8 @@ for key, translations in catalog.items():
     for value in translations:
         assert value.strip(), key
         assert sorted(re.findall(r'\{\d+(?:[^}]*)\}', key)) == sorted(re.findall(r'\{\d+(?:[^}]*)\}', value)), key
-def pairs(name):
-    """Literal pairs of a string-to-string table in I18n.cs."""
-    body = re.search(name + r'=new Dictionary<string,string>\{([\s\S]*?)\n        \};', source).group(1)
-    return {json.loads(a): json.loads(b) for a, b in re.findall(r'\{(' + s + r'),\s*(' + s + r')\}', body)}
-
-
-compact, reworded = pairs('compactLabels'), pairs('reworded')
+compact_source = re.search(r'compactLabels=new Dictionary<string,string>\{([\s\S]*?)\};', source).group(1)
+compact = {json.loads(a): json.loads(b) for a, b in re.findall(r'\{('+s+r'),('+s+r')\}', compact_source)}
 # Captions that reach L.T through a helper or a data table, not as its literal argument.
 # Each rule captures the C# text whose literals are captions: (file or None for all, pattern).
 rules = [
@@ -89,8 +84,6 @@ for path in (root / 'src').glob('*.cs'):
 used.discard('')
 used.update(compact)
 used.update(label for label in compact.values() if re.search('[A-Za-z]', label))
-assert reworded.keys().isdisjoint(catalog) and reworded.keys() <= used, 'Remove unused rewordings'
-used = {reworded.get(key, key) for key in used}
 assert used <= catalog.keys(), sorted(used - catalog.keys())
 # Keep the rules above in step with the code: a renamed helper or a new one must not escape the audit.
 assert all(matched), ('Rules without a match', [rule for rule, count in zip(rules, matched) if not count])

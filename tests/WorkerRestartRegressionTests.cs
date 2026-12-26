@@ -23,6 +23,8 @@ static class WorkerRestartRegressionTests {
     }
 
     static int StubWorker() {
+        // Keeps a below-normal stub level with other programs, or two busy CPUs starve it. The process class stays as set.
+        Thread.CurrentThread.Priority = ThreadPriority.Highest;
         Console.ReadLine();
         Console.WriteLine("ready 1");
         string request = Console.ReadLine();
@@ -266,6 +268,8 @@ static class WorkerRestartRegressionTests {
         string data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "profile");
         typeof(Paths).GetField("Data").SetValue(null, data);
         if (Paths.Data != data) throw new Exception("test requires a disposable profile");
+        // Worker pipe readers block pool threads; without the app's reserve, timers fire seconds late on 2 CPUs.
+        typeof(Program).GetMethod("ReserveWorkerThreads", Any).Invoke(null, null);
 
         var browse = new Extractor();
         try {

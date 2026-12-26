@@ -1255,7 +1255,7 @@ namespace LowTube {
             var cookie=new TextBox{Text=s.CookiesFile,Width=630};p.Controls.Add(cookie);
             var pick=new Button{Text=L.T("Choose cookies.txt"),AutoSize=true};pick.Click+=delegate{using(var d=new OpenFileDialog{Filter=L.T("Cookies (*.txt)|*.txt|All files|*.*")})if(d.ShowDialog(this)==DialogResult.OK)cookie.Text=d.FileName;};p.Controls.Add(pick);
             var media=new CheckBox{Text=L.T("Use this session for search, playback and downloads too"),Checked=s.AuthMedia,AutoSize=true};p.Controls.Add(media);
-            p.Controls.Add(new Label{Text=L.T("By default, the session is used only for YouTube history.\nDo not share cookies.txt. No account disconnects LowTube only.\nRecommendations and local subscriptions never use this session."),AutoSize=true,MaximumSize=new Size(640,0)});
+            p.Controls.Add(new Label{Text=L.T("By default, the session is used for YouTube history, recommendations and subscriptions. A saved session is also used to play a video when YouTube requires sign-in.\nDo not share cookies.txt. No account disconnects LowTube only.\nLocal recommendations and local subscriptions never use this session."),AutoSize=true,MaximumSize=new Size(640,0)});
             var sessionButtons=new FlowLayoutPanel{AutoSize=true,Width=630};p.Controls.Add(sessionButtons);
             var copySession=new Button{Text=L.T("Save browser session"),AutoSize=true};
             var importSession=new Button{Text=L.T("Import saved session"),AutoSize=true};

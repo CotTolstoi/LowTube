@@ -16,6 +16,8 @@ static class WorkerTransportTests {
         var info=new ProcessStartInfo(typeof(WorkerTransportTests).Assembly.Location,Rules.Arguments(new[]{"--stall",pidFile}));
         var worker=new GuestExtractor.Session(delegate{},info);
         try {
+            // Below normal priority, a busy 2-core machine starves the fixture past the startup limit.
+            worker.Foreground();
             var ready=worker.Start(new {mode="fixture"});
             if(!ready.Wait(5000) || !ready.Result)throw new Exception("Mock worker never became ready");
             using(var child=Process.GetProcessById(Int32.Parse(File.ReadAllText(pidFile))))
@@ -110,6 +112,7 @@ static class WorkerTransportTests {
         var guestOpts=typeof(Backend).GetMethod("GuestWorkerOptions",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static).Invoke(null,new object[]{new Settings()});
         var liveSession=new GuestExtractor.Session(delegate{},new ProcessStartInfo(py,Rules.Arguments(new[]{"-I","-B",script})){WorkingDirectory=Paths.Root});
         try{
+            liveSession.Foreground();
             var sw=Stopwatch.StartNew();
             bool ok=liveSession.Start(guestOpts).GetAwaiter().GetResult();
             Check(ok,"real yt-dlp-worker.py reaches ready 1 with lazy node session ("+sw.ElapsedMilliseconds+" ms)");

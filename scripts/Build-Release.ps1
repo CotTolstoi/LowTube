@@ -22,7 +22,7 @@ if ('LowTube.exe' -cnotin $baseWhitelist -or @($baseWhitelist | Sort-Object -Uni
     throw 'Invalid standalone whitelist.'
 }
 foreach ($path in $baseWhitelist) {
-    if ($path -cnotmatch '^(?:player/)?[A-Za-z0-9_-][A-Za-z0-9_.-]*$') { throw "Invalid standalone path: $path" }
+    if ($path -cnotmatch '^(?:(?:player|docs)/)?[A-Za-z0-9_-][A-Za-z0-9_.-]*$') { throw "Invalid standalone path: $path" }
 }
 $whitelist = @($baseWhitelist)
 if ($IncludeBenchmark) {
@@ -184,6 +184,7 @@ function Get-StageFiles([string]$Directory, [string]$Relative, [bool]$IncludeToo
         }
         if ($item.PSIsContainer) {
             $allowedDir = ($path -ceq 'player') -or
+                ($path -ceq 'docs') -or
                 ($IncludeBenchmark -and $path -ceq 'benchmark') -or
                 ($IncludeTools -and ($path -ceq 'tools' -or $path -cmatch '^tools/(?:mpv|ffmpeg|yt-dlp|js)(?:/|$)'))
             if (-not $allowedDir) { throw "Unexpected package directory: $path" }

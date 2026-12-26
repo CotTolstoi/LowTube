@@ -98,6 +98,7 @@ static class VideoGridRegressionTests {
             Application.DoEvents();
             Thread.Sleep(5);
         }
+        if (!(SynchronizationContext.Current is WindowsFormsSynchronizationContext)) throw new Exception("FAIL: grid downloads must complete on the UI thread");
     }
 
     static int RequestsAfterRepaint(VideoGrid grid) {
@@ -317,6 +318,10 @@ static class VideoGridRegressionTests {
 
     [STAThread]
     static void Main(string[] args) {
+        // The grid's downloads and ImageServer share the pool; reserve threads as the app does.
+        typeof(Program).GetMethod("ReserveWorkerThreads", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+        // Otherwise the first DoEvents drops the context and the grid's continuations run on pool threads.
+        WindowsFormsSynchronizationContext.AutoInstall = false;
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         L.Set("en");
         using (server = new ImageServer()) {

@@ -417,6 +417,9 @@ public static class PlaybackSessionRegressionTests {
         Directory.CreateDirectory(root);
         // Chapter files and other temporary output stay inside the fixture as well.
         Environment.SetEnvironmentVariable("TEMP", root); Environment.SetEnvironmentVariable("TMP", root);
+        // Otherwise the first DoEvents drops the context and the form's continuations run on pool threads.
+        WindowsFormsSynchronizationContext.AutoInstall = false;
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         try { Run(root); Console.WriteLine("TOTAL: " + count + " playback session checks passed"); return 0; }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
