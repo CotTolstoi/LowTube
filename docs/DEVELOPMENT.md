@@ -80,7 +80,7 @@ git tag -a vX.Y.Z -m "LowTube vX.Y.Z — Short summary"
 git push origin vX.Y.Z
 ```
 
-`.github/workflows/release.yml` then runs `Run-Checks.ps1`, builds both packages and publishes the GitHub Release with the notes from `Change_log.txt`. The Full package reuses the components of the previous release after a SHA-256 check; to ship newer ones, publish a local build by hand. A published release is never changed. If a run failed, use **Re-run jobs**, or **Run workflow** with the tag.
+`.github/workflows/release.yml` then unpacks the components of the previous Full package after a SHA-256 check, updates `yt-dlp` with `Setup.ps1 -YtDlpOnly`, runs `Run-Checks.ps1` with them, builds both packages and publishes the GitHub Release with the notes from `Change_log.txt`. To ship newer `mpv`, FFmpeg or Node.js, publish a local build by hand. A published release is never changed. If a run failed, use **Re-run jobs**, or **Run workflow** with the tag.
 
 ## Notes
 
