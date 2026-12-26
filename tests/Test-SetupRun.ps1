@@ -97,6 +97,12 @@ try {
     $run = Run-Setup $app '-YtDlpOnly'
     Assert ($run.code -eq 0 -and (Read-Fixture "$app\tools\mpv\mpv.exe") -eq 'new mpv') 'setup run updates only yt-dlp and exits with 0'
 
+    $app = New-Install 'success [1.3.2]'
+    foreach ($pass in 'first','second') {
+        $run = Run-Setup $app
+        Assert ($run.code -eq 0 -and (Read-Fixture "$app\tools\mpv\mpv.exe") -eq 'new mpv' -and (Read-Fixture "$app\tools\yt-dlp\marker.txt") -eq 'new yt-dlp') "setup run works in a folder with square brackets, $pass run"
+    }
+
     $app = New-Install 'running' @{} 'function Get-Process {
         [pscustomobject]@{ Id=4242; Path="D:\Another copy\LowTube.exe" }
         [pscustomobject]@{ Id=4343; Path=$null }

@@ -161,7 +161,8 @@ function InstallExtractor([string]$destination) {
         browser_download_url="https://www.python.org/ftp/python/3.14.10/$name"
         digest='sha256:90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'
     } $archive
-    Expand-Archive -LiteralPath $archive -DestinationPath $python
+    # Expand-Archive cannot see an existing destination folder when its path contains square brackets.
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive,$python)
     if ((PeMachine (Join-Path $python 'python.exe')) -ne 0x8664) { throw 'CPython is not x64.' }
     Add-Content -LiteralPath (Join-Path $python 'python314._pth') -Value '..\packages' -Encoding ascii
     $yt = WheelMetadata 'yt-dlp' ''

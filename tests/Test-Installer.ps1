@@ -6,7 +6,7 @@ $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($setup, [ref]$tokens, [ref]$errors)
 if ($errors.Count -gt 0) { throw ($errors | Out-String) }
 # Load only these pure local helpers; never run the installer's network/main block.
-foreach ($name in @('Asset','FindOne','FfmpegBin')) {
+foreach ($name in @('Asset','FindOne','FfmpegBin','InstallExtractor')) {
     $function = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false) | Where-Object Name -eq $name
     . ([scriptblock]::Create($function.Extent.Text))
 }
@@ -38,6 +38,31 @@ try {
         @{name='ffmpeg-master-latest-win64-v3-gpl-shared.zip'}
     ) }
     Assert ((Asset $release '^ffmpeg-master-latest-win64-gpl-shared\.zip$').name -eq 'ffmpeg-master-latest-win64-gpl-shared.zip') 'Correct complete win64 asset selected, not v3'
+    # InstallExtractor with a small local ZIP: no download and no component is started.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $embed = Join-Path $tempRoot 'embed'
+    New-Item -ItemType Directory -Path $embed | Out-Null
+    [IO.File]::WriteAllText((Join-Path $embed 'python.exe'),'fixture')
+    [IO.File]::WriteAllText((Join-Path $embed 'python314._pth'),"python314.zip`r`n")
+    $embedZip = Join-Path $tempRoot 'embed.zip'
+    [IO.Compression.ZipFile]::CreateFromDirectory($embed,$embedZip)
+    function Fetch($asset,[string]$destination) { Copy-Item -LiteralPath $embedZip -Destination $destination }
+    function PeMachine([string]$path) { if ([IO.File]::Exists($path)) { return 0x8664 } }
+    function WheelMetadata { }
+    function WheelPin { }
+    function InstallWheel { }
+    function CheckComponent { }
+    foreach ($name in 'LowTube','LowTube [1.3.2]') {
+        $root = Join-Path $tempRoot $name
+        $stage = Join-Path $root 'stage'
+        [void][IO.Directory]::CreateDirectory($stage)
+        [IO.File]::WriteAllText((Join-Path $root 'yt-dlp-worker.py'),'worker')
+        $target = Join-Path $stage 'tools\yt-dlp'
+        $failure = ''
+        try { InstallExtractor $target } catch { $failure = $_.Exception.Message }
+        Assert (-not $failure -and [IO.File]::Exists("$target\python\python.exe") -and [IO.File]::ReadAllText("$target\python\python314._pth").Contains('..\packages') -and
+            [IO.File]::Exists("$target\worker.py")) "Python is unpacked in the folder '$name' $failure".TrimEnd()
+    }
     if ($PackageZip) {
         $extract = Join-Path $tempRoot 'extracted'
         Expand-Archive -LiteralPath $PackageZip -DestinationPath $extract
