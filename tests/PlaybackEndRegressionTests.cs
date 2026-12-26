@@ -191,6 +191,10 @@ public static class PlaybackEndRegressionTests {
             Console.WriteLine("TOTAL: " + count + " playback end checks passed");
             return 0;
         } catch (Exception e) { Console.Error.WriteLine(e); return 1; }
-        finally { SynchronizationContext.SetSynchronizationContext(null); Directory.Delete(dir, true); }
+        finally {
+            SynchronizationContext.SetSynchronizationContext(null);
+            // The chapter folder marker stays locked until this process exits.
+            try { Directory.Delete(dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 }
