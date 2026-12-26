@@ -267,6 +267,21 @@ function PrepareVulkan {
     Expand-Archive -LiteralPath $zip -DestinationPath $extract
     return VulkanDll $extract
 }
+function CarryVulkan([string]$installed,[string]$destination) {
+    # This PC has a system loader, but a portable folder may move to one without it.
+    $dll = Join-Path $installed 'mpv\vulkan-1.dll'
+    if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { return }
+    $machine = try { PeMachine $dll } catch { 0 }
+    if ($machine -ne 0x8664) { return }
+    Copy-Item -LiteralPath $dll -Destination (Join-Path $destination 'mpv\vulkan-1.dll') -Force
+    $docs = Join-Path $installed 'mpv\vulkan-runtime-docs'
+    if (Test-Path -LiteralPath $docs) { Copy-Item -LiteralPath $docs -Destination (Join-Path $destination 'mpv') -Recurse -Force }
+    try {
+        $recorded = Get-Content -LiteralPath (Join-Path $installed 'versions.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+        $script:versions += @($recorded | Where-Object { $_.asset -like 'VulkanRT-*' })
+    } catch { Write-Host "The origin of the bundled Vulkan loader is not recorded: $($_.Exception.Message)" }
+    Write-Host 'Vulkan loader: keeping the copy bundled with mpv.'
+}
 function CheckComponent([string]$exe, [string]$argument) {
     $info = New-Object Diagnostics.ProcessStartInfo
     $info.FileName = $exe
@@ -374,6 +389,7 @@ try {
         New-Item -ItemType Directory -Path $runtimeLicense -Force | Out-Null
         Get-ChildItem -LiteralPath (Join-Path $stage 'vulkan-runtime') -File -Recurse | Where-Object { $_.Name -match '(?i)license|copyright|notice|readme' } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $runtimeLicense -Force }
     }
+    else { CarryVulkan $tools $toolStage }
     Copy-Item -LiteralPath $ffDir -Destination (Join-Path $toolStage 'ffmpeg') -Recurse
     # Keep the distribution's license and documentation alongside the binaries.
     $ffPackage = Split-Path -Parent $ffDir

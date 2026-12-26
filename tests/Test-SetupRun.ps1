@@ -203,6 +203,33 @@ try {
         $run = Run-Setup $app
         Assert ($run.code -eq 0 -and (Read-Fixture "$app\tools\mpv\mpv.exe") -eq 'new mpv' -and $run.text.Contains("Could not delete $($locked[0])") -and $run.text.Contains("Could not delete $($locked[1])")) 'setup run only warns about leftovers that are in use'
     } finally { $holds | ForEach-Object { $_.Dispose() } }
+
+    $app = New-Install 'portable' @{ PrepareVulkan=$null }
+    [void][IO.Directory]::CreateDirectory("$app\tools\mpv\vulkan-runtime-docs")
+    # Trailing bytes tell the bundled loader from the system one.
+    [IO.File]::WriteAllBytes("$app\tools\mpv\vulkan-1.dll",[byte[]]([IO.File]::ReadAllBytes($x64) + 1,2,3))
+    $loader = (Get-FileHash -LiteralPath "$app\tools\mpv\vulkan-1.dll").Hash
+    Write-Fixture "$app\tools\mpv\vulkan-runtime-docs\LICENSE.txt" 'loader license'
+    Write-Fixture "$app\tools\versions.json" '[{"asset":"old mpv","url":"https://example.invalid/old","sha256":"old"},{"asset":"VulkanRT-X64-1.4.363.0-Components.zip","url":"https://example.invalid/vulkan","sha256":"pinned"}]'
+    foreach ($pass in 'first','second') {
+        $run = Run-Setup $app
+        $mpv = "$app\tools\mpv"
+        Assert ($run.code -eq 0 -and (Read-Fixture "$mpv\mpv.exe") -eq 'new mpv' -and (Test-Path "$mpv\vulkan-1.dll") -and (Get-FileHash -LiteralPath "$mpv\vulkan-1.dll").Hash -eq $loader -and
+            (Read-Fixture "$mpv\vulkan-runtime-docs\LICENSE.txt") -eq 'loader license') "setup run keeps the bundled Vulkan loader and its license, $pass update"
+        $recorded = Read-Fixture "$app\tools\versions.json" | ConvertFrom-Json
+        $vulkan = @($recorded | Where-Object { $_.asset -eq 'VulkanRT-X64-1.4.363.0-Components.zip' })
+        Assert ($vulkan.Count -eq 1 -and $vulkan[0].sha256 -eq 'pinned' -and -not @($recorded | Where-Object { $_.asset -eq 'old mpv' })) "setup run keeps only the Vulkan entry of versions.json, $pass update"
+    }
+    Assert ($run.work -notmatch 'vulkan|Hashtable') 'setup run downloads no Vulkan runtime when Windows has one'
+    foreach ($bad in 'x86','damaged') {
+        $bytes = [IO.File]::ReadAllBytes($x64)
+        $offset = [BitConverter]::ToUInt32($bytes,0x3C)
+        if ($bad -eq 'x86') { $bytes[$offset+4] = 0x4C; $bytes[$offset+5] = 0x01 } else { $bytes = [byte[]](1,2,3) }
+        [IO.File]::WriteAllBytes("$app\tools\mpv\vulkan-1.dll",$bytes)
+        $run = Run-Setup $app
+        Assert ($run.code -eq 0 -and -not (Test-Path "$app\tools\mpv\vulkan-1.dll") -and (Read-Fixture "$app\tools\versions.json") -notmatch 'VulkanRT') "setup run does not carry over a loader that is $bad"
+        Write-Fixture "$app\tools\versions.json" '[{"asset":"VulkanRT-X64-1.4.363.0-Components.zip"}]'
+    }
 } finally {
     $tempParent = [IO.Path]::GetTempPath().TrimEnd('\')
     if ((Split-Path -Parent ([IO.Path]::GetFullPath($sandbox))) -eq $tempParent -and [IO.Directory]::Exists($sandbox)) {
