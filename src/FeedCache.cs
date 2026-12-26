@@ -57,9 +57,11 @@ namespace LowTube {
             if(page<=e.Depth)e.Depth=Math.Max(e.Depth,page+1);if(rows.Count<25)e.End=true;
             if(save)Save();return continueHead;
         }}
-        public void Enrich(string id,Video info){lock(gate){bool changed=false;foreach(var e in entries)for(int i=0;i<e.Rows.Count;i++){var v=e.Rows[i];if(v.Id!=id || !String.IsNullOrEmpty(v.Published))continue;v.Published=info.Published;v.Date=info.Date;changed=true;
+        public void Enrich(string id,Video info){lock(gate){bool changed=false;foreach(var e in entries)for(int i=0;i<e.Rows.Count;i++){var v=e.Rows[i];if(v.Id!=id || !String.IsNullOrEmpty(v.Published))continue;
+            // A stream is published when it starts but listed by its end, which can be years later.
+            bool placed=v.LiveStatus!="is_live" && info.LiveStatus!="is_live" && FeedDates.Fits(v,info.Published);v.Published=info.Published;v.Date=info.Date;changed=true;
             // The channel list is newest first: an exact date also limits the estimates on both sides of it.
-            for(int j=0;j<e.Rows.Count;j++){var near=e.Rows[j];int order=String.CompareOrdinal(near.SortTime??"",info.Published);if(String.IsNullOrEmpty(near.Published) && (j<i?order<0:order>0))near.SortTime=info.Published;}
+            if(placed)for(int j=0;j<e.Rows.Count;j++){var near=e.Rows[j];int order=String.CompareOrdinal(near.SortTime??"",info.Published);if(String.IsNullOrEmpty(near.Published) && (j<i?order<0:order>0) && FeedDates.Fits(near,info.Published))near.SortTime=info.Published;}
         }if(changed)Save();}}
         public void Flush(){lock(gate)Save();}
         public void Rescope(string from,string to){lock(gate)foreach(var e in entries.Where(x=>x.Scope==from).ToList())if(Find(to,e.Channel,e.Kind)==null)e.Scope=to;}
@@ -104,6 +106,12 @@ namespace LowTube {
             amount=0;unit=0;var match=relative.Match(text??"");if(!match.Success)return false;
             amount=Int64.Parse(match.Groups[1].Value,CultureInfo.InvariantCulture);unit=Array.IndexOf(units,match.Groups[2].Value.ToLowerInvariant());return true;
         }
+        static bool Exact(string text,out DateTime time){return DateTime.TryParseExact(text??"","yyyy-MM-ddTHH:mm:ssZ",CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal|DateTimeStyles.AdjustToUniversal,out time);}
+        // "3 weeks ago" leaves room for one more week, and a little more because months are not equal.
+        public static bool Fits(Video v,string published){
+            long amount;int unit;DateTime estimate,exact;
+            return !Parse(v.Date,out amount,out unit) || !Exact(v.SortTime,out estimate) || !Exact(published,out exact) || Math.Abs((estimate-exact).TotalSeconds)<=seconds[unit]*1.25;
+        }
         // rows are in channel order, newest first; known are the rows cached before them.
         public static void Estimate(List<Video> rows,DateTime now,int offset=0,IList<Video> known=null,IList<Video> videos=null){
             var saved=new Dictionary<string,string>();if(known!=null)foreach(var v in known)saved[FeedCache.Key(v)]=Time(v);
@@ -139,7 +147,7 @@ namespace LowTube {
         public static void RefreshText(IEnumerable<Video> rows,DateTime now){
             foreach(var v in rows){
                 long amount;int unit;DateTime time;
-                if(!String.IsNullOrEmpty(v.Published) || !Parse(v.Date,out amount,out unit) || !DateTime.TryParseExact(v.SortTime??"","yyyy-MM-ddTHH:mm:ssZ",CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal|DateTimeStyles.AdjustToUniversal,out time))continue;
+                if(!String.IsNullOrEmpty(v.Published) || !Parse(v.Date,out amount,out unit) || !Exact(v.SortTime,out time))continue;
                 long age=(long)(now-time).TotalSeconds;if(age/seconds[unit]<=amount)continue;
                 int best=units.Length-1;while(best>0 && age<seconds[best])best--;
                 long value=age/seconds[best];v.Date=relative.Replace(v.Date,value.ToString(CultureInfo.InvariantCulture)+" "+units[best]+(value==1?"":"s")+" ago",1);

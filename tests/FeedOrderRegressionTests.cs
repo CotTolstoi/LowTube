@@ -86,6 +86,31 @@ public static class FeedOrderRegressionTests {
         cache.Add("local",A,"video",0,Fetch(A,"video","A1|1 hour ago","A2|2 hours ago","A3|3 hours ago"));cache.Add("local",B,"video",0,Fetch(B,"video","Bday|5 hours ago"));
         Check(Order(Shown(cache))=="A1 A2 A3 Bday","a received date replaces a guessed one");
     }
+    // What BackgroundFeeds passes to Enrich: the real player response parser, then Video.From.
+    static Video Exact(string id,DateTime published,string live){
+        return Video.From(InnerTubeJson.Metadata(Json.Object("{\"videoDetails\":{\"videoId\":\""+Id(id)+"\""+(live=="is_live"?",\"isLive\":true":"")+"},\"microformat\":{\"playerMicroformatRenderer\":{\"publishDate\":\""+published.ToString("yyyy-MM-ddTHH:mm:ssZ")+"\""+(live.Length>0?",\"liveBroadcastDetails\":{}":"")+"}}}")));
+    }
+    static void LongStreams(){
+        var now=DateTime.UtcNow;string path=Path.Combine(data,"radio.json");var cache=new FeedCache(path);cache.Load();
+        cache.Add("local",A,"live",0,Fetch(A,"live","Aradio|live","Aother|live","Anews|Streamed 2 hours ago","Aday|Streamed 1 day ago"));
+        cache.Add("local",B,"video",0,Fetch(B,"video","B1|3 weeks ago","B2|1 year ago"));
+        var info=Exact("Aradio",now.AddDays(-1600),"is_live");
+        if(info.LiveStatus!="is_live" || info.Published=="")throw new Exception("live metadata fixture was not parsed");
+        cache.Enrich(Id("Aradio"),info);var rows=Shown(cache);
+        Check(Order(rows.Where(v=>v.Id!=Id("Aradio")))=="Aother Anews Aday B1 B2","the start date of a running stream does not move the other streams of its channel");
+        Check(rows.First(v=>v.Id==Id("Anews")).Date=="Streamed 2 hours ago" && rows.First(v=>v.Id==Id("Aday")).Date=="Streamed 1 day ago","the other streams keep the dates that were received");
+        // The same stream once it has ended: its publication date is still its start.
+        cache=new FeedCache(Path.Combine(data,"ended.json"));cache.Load();
+        cache.Add("local",A,"live",0,Fetch(A,"live","Aradio|Streamed 1 hour ago","Aother|live","Anews|Streamed 2 hours ago","Aday|Streamed 1 day ago"));
+        cache.Add("local",B,"video",0,Fetch(B,"video","B1|3 weeks ago","B2|1 year ago"));
+        cache.Enrich(Id("Aradio"),Exact("Aradio",now.AddDays(-1600),"was_live"));rows=Shown(cache);
+        Check(Order(rows.Where(v=>v.Id!=Id("Aradio")))=="Aother Anews Aday B1 B2" && rows.First(v=>v.Id==Id("Anews")).Date=="Streamed 2 hours ago","the start date of a long finished stream does not move them either");
+        // Rows with the same text are still ordered around an exact date inside that text.
+        cache=new FeedCache(Path.Combine(data,"weeks.json"));cache.Load();
+        cache.Add("local",A,"video",0,Fetch(A,"video","A1|3 weeks ago","A2|3 weeks ago","A3|10 months ago","A4|10 months ago","A5|11 months ago"));
+        cache.Enrich(Id("A1"),Exact("A1",now.AddDays(-27),""));cache.Enrich(Id("A3"),Exact("A3",now.AddDays(-333),""));
+        Check(Read(cache)=="A1 A2 A3 A4 A5","an exact date keeps the channel order among rows with the same relative date");
+    }
     static void ShortsOnly(){
         var cache=new FeedCache(Path.Combine(data,"shorts.json"));cache.Load();
         cache.Add("local",A,"video",0,Fetch(A,"video","Alast|6 years ago"));cache.Add("local",A,"shorts",0,Fetch(A,"shorts","As1","As2","As3"));
@@ -156,7 +181,7 @@ public static class FeedOrderRegressionTests {
         int code=1;
         try{
             if(Paths.Data!=data)throw new Exception("profile is not isolated");
-            L.Set("en");Sorting();Broadcasts();ShortsOnly();OldCache();
+            L.Set("en");Sorting();Broadcasts();LongStreams();ShortsOnly();OldCache();
             Exception failure=null;var start=new System.Windows.Forms.Timer{Interval=1};
             start.Tick+=async delegate{start.Stop();try{await Schedule();}catch(Exception e){failure=e;}Application.ExitThread();};
             start.Start();Application.Run();if(failure!=null)throw failure;code=0;
