@@ -204,6 +204,11 @@ public static class AccountRegressionTests {
         run("ACCOUNT_A", "FRESH", 0, "Synchronize refreshes the same account without a question");
         File.WriteAllText(Path.Combine(Paths.Data, "youtube-session.bin"), "damaged");
         run(null, "FRESH", 0, "Synchronize replaces a session that can no longer be opened");
+        foreach (string mode in new[] { "saved", "browser" }) {
+            auth = mode;
+            SavedSession.Save(Session("ACCOUNT_B").Replace("4000000000", "1000000000"));
+            run(null, "ACCOUNT_A", 0, "Synchronize replaces an expired session without a question in mode " + mode);
+        }
         SavedSession.Remove();
     }
 

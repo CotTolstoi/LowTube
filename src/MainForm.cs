@@ -692,7 +692,7 @@ namespace LowTube {
         internal Func<CancellationToken,BrowserDiscoveryResult> DetectProfilesOverride;
         internal Func<BrowserDiscoveryResult,BrowserProfileChoice> ChooseProfileOverride;
         internal Func<bool> ReplaceSessionOverride;
-        bool ConfirmReplaceSession(){return MessageBox.Show(this,L.T("The selected browser profile has a different YouTube sign-in than the saved session. Replace the saved session?\n\nChoose No to keep it and synchronize with it."),L.T("YouTube account — local browser session"),MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
+        bool ConfirmReplaceSession(){return MessageBox.Show(this,L.T("The selected browser profile has a different YouTube sign-in than the saved session. Signing in again to the same account can also look different.\n\nReplace the saved session? Choose Yes if it no longer works. Choose No to keep it and synchronize with it."),L.T("YouTube account — local browser session"),MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
         async Task Synchronize(){
             await Work(L.T("Synchronizing..."),async delegate(CancellationToken ct){
                 await CancelStartupRefresh();
