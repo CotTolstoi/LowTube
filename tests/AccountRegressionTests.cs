@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -163,6 +166,121 @@ public static class AccountRegressionTests {
         SavedSession.Remove();
     }
 
+    // A local catalogue behind the real HTTP code. It answers with one channel and one video of that channel.
+    sealed class Catalogue : IWebRequestCreate, IDisposable {
+        readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+        public string Letter = "A", Failing = "";
+        public static string Channel(string letter) { return "UC" + new string(letter[0], 22); }
+        public Catalogue() {
+            listener.Start(); Accept();
+            if (!WebRequest.RegisterPrefix("https://www.youtube.com/", this)) throw new Exception("account tests require the local catalogue");
+        }
+        public WebRequest Create(Uri uri) {
+            var request = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port + uri.PathAndQuery);
+            request.Proxy = null;
+            return request;
+        }
+        async void Accept() {
+            try { while (true) Serve(await listener.AcceptTcpClientAsync().ConfigureAwait(false)); } catch (ObjectDisposedException) { } catch (SocketException) { }
+        }
+        void Serve(TcpClient client) {
+            Task.Run(delegate {
+                using (client) using (var stream = client.GetStream()) {
+                    var input = new StringBuilder(); var bytes = new byte[8192]; int read, head = -1, length = 0;
+                    while ((head < 0 || input.Length < head + length) && (read = stream.Read(bytes, 0, bytes.Length)) > 0) {
+                        input.Append(Encoding.ASCII.GetString(bytes, 0, read));
+                        if (head >= 0 || (head = input.ToString().IndexOf("\r\n\r\n", StringComparison.Ordinal)) < 0) continue;
+                        head += 4;
+                        string size = input.ToString(0, head).Split('\n').FirstOrDefault(x => x.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
+                        if (size != null) length = Int32.Parse(size.Substring(15));
+                    }
+                    string request = input.ToString(), body;
+                    bool fail = Failing.Split(',').Any(x => x.Length > 0 && request.Contains(x));
+                    if (request.StartsWith("GET /?", StringComparison.Ordinal)) body = "ytcfg.set({\"INNERTUBE_CLIENT_VERSION\":\"x\",\"LOGGED_IN\":true});";
+                    else {
+                        string item = request.Contains("FEchannels") ? "{\"channelRenderer\":{\"channelId\":\"" + Channel(Letter) + "\",\"title\":{\"simpleText\":\"" + Letter + "\"}}}"
+                            : "{\"videoRenderer\":{\"videoId\":\"video-of-" + Letter + "-\",\"title\":{\"simpleText\":\"v\"}}}";
+                        body = "{\"contents\":{\"sectionListRenderer\":{\"contents\":[" + item + "]}}}";
+                    }
+                    var output = Encoding.ASCII.GetBytes("HTTP/1.1 " + (fail ? "404 Not Found" : "200 OK") + "\r\nConnection: close\r\nContent-Length: " + body.Length + "\r\n\r\n" + body);
+                    stream.Write(output, 0, output.Length);
+                }
+            });
+        }
+        public void Dispose() { listener.Stop(); }
+    }
+    static Catalogue catalogue;
+    static void PauseCatalogue(bool paused) {
+        var backoff = typeof(InnerTubeClient).GetField("networkBackoff", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        if (paused) ((InnerTubeBackoff)backoff).Observe(InnerTubeException.Http(429, "3600"));
+        else Set(backoff, "until", DateTime.MinValue);
+    }
+    static string Status(MainForm form) { return Field<Label>(form, "status").Text; }
+
+    static void SynchronizeNeverReportsDoneAfterAFailure() {
+        int chosen = 0;
+        Func<BrowserDiscoveryResult, BrowserProfileChoice> cancel = found => { chosen++; return null; };
+        Func<CancellationToken, BrowserDiscoveryResult> detect = ct => { var found = new BrowserDiscoveryResult(); found.Profiles.Add(new BrowserProfileChoice { Browser = "firefox", Profile = Path.Combine(Paths.Data, "missing-profile"), Label = "Fixture" }); return found; };
+        File.WriteAllText(Path.Combine(Paths.Data, "import.txt"), Session("ACCOUNT_B").Replace("4000000000", "1000000000"));
+        SavedSession.Import(Path.Combine(Paths.Data, "import.txt"));
+        using (var form = NewForm(new Settings { Auth = "saved" })) {
+            Set(form, "DetectProfilesOverride", detect); Set(form, "ChooseProfileOverride", cancel);
+            Pump(Call(form, "Synchronize"));
+            Check(chosen == 1 && Status(form) == L.T("Cancelled"), "Synchronize offers a browser import when an imported cookies.txt session has expired");
+        }
+        SavedSession.Import(ImportFile("ACCOUNT_B"));
+        using (var form = NewForm(new Settings { Auth = "saved" })) {
+            Pump(Call(form, "Synchronize"));
+            string both = Status(form);
+            Check(both.StartsWith("YouTube lists could not be refreshed.", StringComparison.Ordinal) && !Field<TextBox>(form, "log").Text.Contains("The session was saved"), "Synchronize says that the lists could not be refreshed instead of Done");
+            PauseCatalogue(false);
+            try {
+                catalogue.Failing = "FEsubscriptions";
+                Pump(Call(form, "Synchronize"));
+                Check(Status(form).StartsWith("Some YouTube lists", StringComparison.Ordinal), "Synchronize says that one of the lists could not be refreshed");
+                catalogue.Failing = "";
+                Pump(Call(form, "Synchronize"));
+                Check(Status(form) == L.T("Done") && ContentFeeds.Load().Channels.Single().Id == Catalogue.Channel("A"), "Synchronize reports Done after both lists were refreshed");
+            } finally { PauseCatalogue(true); }
+            // The Account window synchronizes a new session by itself.
+            Set(form, "AccountDialogOverride", new Action<AccountForm>(dialog => SavedSession.Import(ImportFile("ACCOUNT_A"))));
+            var account = typeof(MainForm).GetMethod("Account", BindingFlags.Instance | BindingFlags.NonPublic);
+            account.Invoke(form, null);
+            for (var clock = Stopwatch.StartNew(); Field<object>(form, "operation") != null && clock.Elapsed.TotalSeconds < 30; Thread.Sleep(5)) Application.DoEvents();
+            Check(Status(form) == both, "a new session from the Account window does not report Done when its lists failed");
+        }
+        SavedSession.Remove();
+    }
+
+    static void ListsStayWithTheirAccount() {
+        string fileA = Path.Combine(Paths.Data, "file-a.txt"), fileC = Path.Combine(Paths.Data, "file-c.txt");
+        foreach (string file in new[] { fileA, fileC }) File.WriteAllText(file, Session("ACCOUNT_A"));
+        SavedSession.Import(ImportFile("ACCOUNT_B"));
+        using (var form = NewForm(new Settings { Auth = "saved" })) {
+            Func<string, string, string> open = (auth, file) => {
+                Field<Settings>(form, "settings").Auth = auth; Field<Settings>(form, "settings").CookiesFile = file;
+                Pump(Call(form, "SubscriptionView", true, 0));
+                return String.Join(",", Field<ComboBox>(form, "channelFilter").Items.Cast<LocalChannel>().Skip(1).Select(x => x.Title));
+            };
+            PauseCatalogue(false);
+            try {
+                catalogue.Letter = "B"; Pump(Call(form, "Synchronize"));
+                Check(open("saved", "") == "B" && open("file", fileA) == "", "a cookies.txt account does not show the channels of the saved session");
+                var jobs = (System.Collections.IList)Field<object>(form, "feedJobs");
+                Set(form, "feedsReady", true); typeof(MainForm).GetMethod("QueueFeedRefresh", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, null); Set(form, "feedsReady", false);
+                Check(jobs.Count == 0, "background updates do not request the channels of another account");
+                PauseCatalogue(true); Pump(Call(form, "Synchronize")); PauseCatalogue(false);
+                Check(open("saved", "") == "B" && open("file", fileA) == "", "a failed Synchronize of a cookies.txt account does not erase the channels of the saved session");
+                catalogue.Letter = "A"; Pump(Call(form, "Synchronize"));
+                File.SetLastWriteTimeUtc(fileA, DateTime.UtcNow.AddMinutes(1));
+                Check(open("file", fileA) == "A", "channels of a cookies.txt account stay when yt-dlp updates the file");
+                Check(open("saved", "") == "" && Status(form) == L.T("Synchronize to import the subscribed channel list."), "the saved session does not show the channels of a cookies.txt account");
+                Check(open("file", fileC) == "", "another cookies.txt file does not show the channels of the first one");
+            } finally { PauseCatalogue(true); }
+        }
+        SavedSession.Remove();
+    }
+
     // Points LowTube at a folder where a copy of this test plays yt-dlp and no other tool exists.
     static void UseFakeTools() {
         string root = Path.Combine(Paths.Data, "root"), tools = Path.Combine(root, "tools", "yt-dlp");
@@ -204,6 +322,117 @@ public static class AccountRegressionTests {
         run("ACCOUNT_A", "FRESH", 0, "Synchronize refreshes the same account without a question");
         File.WriteAllText(Path.Combine(Paths.Data, "youtube-session.bin"), "damaged");
         run(null, "FRESH", 0, "Synchronize replaces a session that can no longer be opened");
+        foreach (string mode in new[] { "saved", "browser" }) {
+            auth = mode;
+            SavedSession.Save(Session("ACCOUNT_B").Replace("4000000000", "1000000000"));
+            run(null, "ACCOUNT_A", 0, "Synchronize replaces an expired session without a question in mode " + mode);
+        }
+        SavedSession.Remove();
+    }
+
+    static void SynchronizeRemembersTheDecision() {
+        string stored = Path.Combine(Paths.Data, "account-kept"), second = Path.Combine(Paths.Data, "account-second");
+        foreach (string folder in new[] { stored, second }) { Directory.CreateDirectory(folder); File.WriteAllText(Path.Combine(folder, "cookies.txt"), Session("ACCOUNT_A")); }
+        int asked = 0, chosen = 0; string picked = null;
+        Func<Settings, MainForm> open = settings => {
+            var form = NewForm(settings);
+            Set(form, "ReplaceSessionOverride", new Func<bool>(() => { asked++; return false; }));
+            Set(form, "DetectProfilesOverride", new Func<CancellationToken, BrowserDiscoveryResult>(ct => { var found = new BrowserDiscoveryResult(); found.Profiles.Add(new BrowserProfileChoice { Browser = "firefox", Profile = second, Label = "Fixture" }); return found; }));
+            Set(form, "ChooseProfileOverride", new Func<BrowserDiscoveryResult, BrowserProfileChoice>(found => { chosen++; return picked == null ? null : found.Profiles[0]; }));
+            return form;
+        };
+        // What the next start reads from settings.json.
+        Func<MainForm, Settings> restart = form => Json.Serializer().Deserialize<Settings>(Json.Serializer().Serialize(Field<Settings>(form, "settings")));
+        Action<MainForm, int, int, string> run = (form, questions, choosers, name) => {
+            asked = chosen = 0; Pump(Call(form, "Synchronize")); Pump(Call(form, "Synchronize"));
+            Check(asked == questions && chosen == choosers && SessionIs("ACCOUNT_B") && Status(form) == L.T("Done"), name);
+        };
+        PauseCatalogue(false);
+        try {
+            SavedSession.Save(Session("ACCOUNT_B")); Settings next;
+            using (var form = open(new Settings { Auth = "browser", BrowserName = "firefox", BrowserProfile = stored })) {
+                run(form, 1, 0, "Synchronize does not ask again after No");
+                next = restart(form);
+                Field<Settings>(form, "settings").BrowserProfile = second;
+                run(form, 1, 0, "Synchronize asks again after another profile was selected");
+            }
+            using (var form = open(next)) {
+                run(form, 0, 0, "Synchronize does not ask again after a restart");
+                InnerTubeClient.ClearCache(); PauseCatalogue(true); Pump(Call(form, "Synchronize")); PauseCatalogue(false);
+                run(form, 1, 0, "Synchronize offers the import again after the kept session could not load any list");
+                SavedSession.Save(Session("ACCOUNT_B").Replace("4000000000", "4000000001"));
+                run(form, 1, 0, "Synchronize asks again after the saved session was replaced");
+            }
+            using (var form = open(new Settings { Auth = "saved" })) {
+                picked = second; run(form, 1, 1, "No for a chosen profile is remembered without a stored profile");
+                Check(Field<Settings>(form, "settings").BrowserProfile == "", "a declined profile is not stored");
+            }
+            using (var form = open(new Settings { Auth = "saved" })) {
+                picked = null; run(form, 0, 1, "Synchronize does not open the profile list again after Cancel");
+                next = restart(form);
+            }
+            using (var form = open(next)) {
+                run(form, 0, 1, "a cancelled profile list is offered again after a restart");
+                // Time passes: the same session file, but its cookies have expired.
+                string store = Path.Combine(Paths.Data, "youtube-session.bin"); var written = File.GetLastWriteTimeUtc(store);
+                SavedSession.Save(Session("ACCOUNT_B").Replace("4000000000", "1000000000")); File.SetLastWriteTimeUtc(store, written);
+                asked = chosen = 0; Pump(Call(form, "Synchronize"));
+                Check(chosen == 1 && Status(form) == L.T("Cancelled"), "Synchronize offers an import once the kept session has expired");
+            }
+        } finally { PauseCatalogue(true); }
+        SavedSession.Remove();
+    }
+
+    static void RenewedSessionsKeepTheirLists() {
+        string profile = Path.Combine(Paths.Data, "account-renewed"), renewed = "PREF_RENEWED";
+        Directory.CreateDirectory(profile);
+        Action<string> browser = value => File.WriteAllText(Path.Combine(profile, "cookies.txt"), Session(value) + ".youtube.com\tTRUE\t/\tTRUE\t4000000000\tPREF\t" + renewed + "\n");
+        foreach (string mode in new[] { "saved", "browser" }) {
+            SavedSession.Save(Session("ACCOUNT_A")); browser("ACCOUNT_A");
+            using (var form = NewForm(new Settings { Auth = mode, BrowserName = "firefox", BrowserProfile = profile })) {
+                Set(form, "feedsReady", true);
+                var cache = Field<FeedCache>(form, "feedCache");
+                Func<string> scope = () => (string)typeof(MainForm).GetMethod("FeedScope", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, new object[] { true });
+                string channel = Catalogue.Channel("A");
+                Func<string> kept = () => ContentFeeds.Load().Channels.Count + "|" + ContentFeeds.Load().Subscriptions.Count + "|" + cache.Read(scope(), new[] { channel }, "video").Count;
+                Action store = delegate {
+                    var row = new Video { Id = "abcdefghijk", Url = "https://www.youtube.com/watch?v=abcdefghijk", ChannelId = channel };
+                    ContentFeeds.Save(new YouTubeSnapshot { SessionStamp = SavedSession.Stamp, Channels = new List<LocalChannel> { new LocalChannel { Id = channel, Title = "A" } }, Subscriptions = new List<Video> { row } });
+                    cache.Add(scope(), channel, "video", 0, new List<Video> { row }, false);
+                };
+                store();
+                Pump(Call(form, "Synchronize"));
+                Check(SessionIs(renewed) && kept() == "1|1|1", "Synchronize keeps the lists of the same account when YouTube cannot be reached in mode " + mode);
+                if (mode == "browser") continue;
+
+                Set(form, "AccountDialogOverride", new Action<AccountForm>(dialog => { Thread.Sleep(20); SavedSession.Save(Session("ACCOUNT_A")); }));
+                typeof(MainForm).GetMethod("Account", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, null);
+                for (var clock = Stopwatch.StartNew(); Field<object>(form, "operation") != null && clock.Elapsed.TotalSeconds < 30; Thread.Sleep(5)) Application.DoEvents();
+                Check(!SessionIs(renewed) && kept() == "1|1|1", "connecting the same account again keeps its lists");
+
+                PauseCatalogue(false);
+                try {
+                    catalogue.Letter = "B";
+                    catalogue.Failing = "FEsubscriptions"; Pump(Call(form, "Synchronize"));
+                    Check(ContentFeeds.Load().Channels.Single().Title == "B" && ContentFeeds.Load().Subscriptions.Single().Id == "abcdefghijk", "a failed subscriptions request keeps the saved videos and stores the new channels");
+                    store(); catalogue.Failing = "FEchannels"; Pump(Call(form, "Synchronize"));
+                    Check(ContentFeeds.Load().Channels.Single().Title == "A" && ContentFeeds.Load().Subscriptions.Single().Id == "video-of-B-", "a failed channels request keeps the saved channels and stores the new videos");
+                } finally { catalogue.Failing = ""; PauseCatalogue(true); }
+
+                Thread.Sleep(20); browser("ACCOUNT_B"); Set(form, "ReplaceSessionOverride", new Func<bool>(() => true));
+                Pump(Call(form, "Synchronize"));
+                Check(SessionIs("ACCOUNT_B") && kept() == "0|0|0", "another account does not take over the saved lists");
+            }
+        }
+        // The cache file is read in the background at startup; until then it must not be written.
+        SavedSession.Save(Session("ACCOUNT_A")); browser("ACCOUNT_A");
+        string file = Path.Combine(Paths.Data, "channel-cache-v1.json"); File.WriteAllText(file, "[]untouched");
+        using (var form = NewForm(new Settings { Auth = "saved", BrowserName = "firefox", BrowserProfile = profile })) {
+            ContentFeeds.Save(new YouTubeSnapshot { SessionStamp = SavedSession.Stamp });
+            Pump(Call(form, "Synchronize"));
+            Check(SessionIs(renewed) && File.ReadAllText(file) == "[]untouched", "Synchronize does not write a channel cache that is not loaded yet");
+        }
+        File.Delete(file);
         SavedSession.Remove();
     }
 
@@ -284,13 +513,13 @@ public static class AccountRegressionTests {
 
                 // The account changes after the quick setting copied settings but before it replaces them.
                 using (var preload = new CancellationTokenSource()) {
-                    preload.Token.Register(delegate { live.Auth = "file"; live.CookiesFile = "fixture.txt"; });
+                    preload.Token.Register(delegate { live.Auth = "file"; live.CookiesFile = "fixture.txt"; live.KeptSession = "fixture"; });
                     Set(form, "preloadCancel", preload);
                     QuickSetting(form, "borderless", "true");
                     Set(form, "preloadCancel", null);
                 }
                 var replaced = Field<Settings>(form, "settings");
-                Check(!ReferenceEquals(replaced, live) && replaced.PlayerBorderless && replaced.Auth == "file" && replaced.CookiesFile == "fixture.txt", "quick setting carries account changes made while it was being applied");
+                Check(!ReferenceEquals(replaced, live) && replaced.PlayerBorderless && replaced.Auth == "file" && replaced.CookiesFile == "fixture.txt" && replaced.KeptSession == "fixture", "quick setting carries account changes made while it was being applied");
                 Set(player, "playing", false); Set(player, "process", null);
             }
         } finally { if (!process.HasExited) process.Kill(); process.WaitForExit(); }
@@ -309,6 +538,7 @@ public static class AccountRegressionTests {
         System.Net.WebRequest.DefaultWebProxy = new System.Net.WebProxy("http://127.0.0.1:1");
         foreach (string name in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY" }) Environment.SetEnvironmentVariable(name, "http://127.0.0.1:1");
         ((InnerTubeBackoff)typeof(InnerTubeClient).GetField("networkBackoff", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null)).Observe(InnerTubeException.Http(429, "3600"));
+        catalogue = new Catalogue();
         try {
             DeleteRemovesInterruptedLeases();
             CleanupDoesNotRaceLeases();
@@ -316,12 +546,16 @@ public static class AccountRegressionTests {
             DeleteDisconnectsTheAccount();
             SynchronizeKeepsImportedSessions();
             SynchronizeReimportsAutomaticProfiles();
+            SynchronizeNeverReportsDoneAfterAFailure();
+            ListsStayWithTheirAccount();
             QuickSettingsKeepAccountChanges();
             UseFakeTools();
             SynchronizeAsksBeforeReplacingAnotherAccount();
             SynchronizeKeepsUnmarkedImports();
+            SynchronizeRemembersTheDecision();
+            RenewedSessionsKeepTheirLists();
             StartupRemovesInterruptedLeases();
-        } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
+        } finally { catalogue.Dispose(); try { Directory.Delete(profile, true); } catch (IOException) { } }
         Console.WriteLine("TOTAL: " + count + " account checks passed");
         return 0;
     }

@@ -64,6 +64,7 @@ namespace LowTube {
         public string BrowserName = "firefox";
         public string BrowserProfile = "";
         public string CookiesFile = "";
+        public string KeptSession = ""; // see MainForm.SessionChoice
         public bool AuthMedia = false;
         public string GuestPlaybackClients = "visionos,tv_samsung";
         public string DownloadFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "LowTube");

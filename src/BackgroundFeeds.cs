@@ -62,18 +62,34 @@ namespace LowTube {
         }
         // Renewed cookies change the session stamp, but the account is the same: keep its
         // channels, saved rows, queued work and a page being loaded until the lists have been downloaded again.
-        async Task AdoptRefreshedSession(){
-            string from=SessionScope(sessionBeforeRefresh),to=SessionScope(sessionAfterRefresh);
+        Task AdoptRefreshedSession(){return AdoptSession(sessionBeforeRefresh,sessionAfterRefresh,SessionScope(sessionBeforeRefresh),SessionScope(sessionAfterRefresh));}
+        async Task AdoptSession(string before,string after,string from,string to){
+            if(before.Length==0 || from==to)return;
             Action<FeedJob,string> rename=(job,key)=>{bool running=runningFeedKeys.Remove(job.Key);job.Key=key;if(running)runningFeedKeys.Add(key);};
             // Recommendations do not depend on a saved channel list.
             string pages="rec:"+from+"|";
-            if(sessionBeforeRefresh.Length>0 && from!=to)foreach(var job in feedJobs.Concat(activeFeedBatch).Where(x=>x.Key.StartsWith(pages,StringComparison.Ordinal)))rename(job,"rec:"+to+"|"+job.Key.Substring(pages.Length));
-            if(sessionBeforeRefresh.Length>0 && from!=to && await Task.Run(()=>ContentFeeds.Adopt(sessionBeforeRefresh,sessionAfterRefresh))){
+            foreach(var job in feedJobs.Concat(activeFeedBatch).Where(x=>x.Key.StartsWith(pages,StringComparison.Ordinal)))rename(job,"rec:"+to+"|"+job.Key.Substring(pages.Length));
+            if(await Task.Run(()=>ContentFeeds.Adopt(before,after))){
                 foreach(var job in feedJobs.Concat(activeFeedBatch).Where(x=>x.Account && x.Scope==from)){
                     job.Scope=to;rename(job,to+job.Key.Substring(from.Length));
                 }
-                await Task.Run(()=>{feedCache.Rescope(from,to);feedCache.Flush();});
+                // Saving a cache that has not been loaded yet would erase it.
+                if(feedsReady)await Task.Run(()=>{feedCache.Rescope(from,to);feedCache.Flush();});
             }
+        }
+        // Call it before the saved session can be replaced, and the result afterwards. The lists
+        // are kept only when both sessions share a sign-in; the scope also contains the mode and profile.
+        Func<Task> KeepListsOfSameAccount(){
+            string before=SavedSession.Stamp,from=FeedScope(true),earlier=SessionCookies();
+            return async delegate{
+                string after=SavedSession.Stamp,current=SessionCookies();
+                if(settings.Auth!="saved" || before==after || earlier==null || current==null || !SavedSession.SameSignIn(earlier,current))return;
+                try{await AdoptSession(before,after,from,FeedScope(true));}catch(Exception e){Append(L.T("Background update failed: {0}",e.Message));}
+            };
+        }
+        static string SessionCookies(){
+            try{return SavedSession.Exists?SavedSession.ReadCookies():null;}
+            catch(InvalidOperationException){return null;}catch(InvalidDataException){return null;}catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
         }
         // Work queued for another session can only be thrown away, so it must not use the background allowance.
         void RemoveStaleFeedJobs(){
@@ -156,7 +172,7 @@ namespace LowTube {
             if(!feedsReady || closing)return;
             nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);attemptedFeedKeys.Clear();
             QueueChannels(LocalFeeds.Load(),false,"all",0,2,true);
-            if(settings.Auth!="none")QueueChannels(ContentFeeds.Load().Channels,true,"all",0,2,true);
+            if(settings.Auth!="none")QueueChannels(ContentFeeds.Load(settings).Channels,true,"all",0,2,true);
         }
         async Task RunFeedJob(){
             if(feedActive!=null || operation!=null || recovering || preparingNext || feedModal || !feedsReady || closing || feedJobs.Count==0)return;
@@ -204,7 +220,7 @@ namespace LowTube {
         async Task DisplaySubscriptionCache(bool requestMissing=false){
             if(!feedsReady || (currentTarget!=":local-subscriptions" && currentTarget!=":youtube-subscriptions"))return;
             int version=++feedViewVersion,wantedPage=page,size=PageSize;bool youtube=currentTarget==":youtube-subscriptions";string scope=FeedScope(youtube),kind=ContentKind,filter=ChannelFilterId;
-            var synced=youtube?ContentFeeds.Load():null;
+            var synced=youtube?ContentFeeds.Load(settings):null;
             var channels=youtube?synced.Channels:LocalFeeds.Load();var chosen=channels.Where(c=>filter.Length==0 || c.Id==filter).ToList();
             var snapshot=await Task.Run(()=>{
                 var cachedRows=feedCache.Read(scope,chosen.Select(c=>c.Id),kind);var missing=new List<Tuple<LocalChannel,string,int>>();

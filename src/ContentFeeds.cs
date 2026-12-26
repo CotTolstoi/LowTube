@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 namespace LowTube {
     public sealed class YouTubeSnapshot {
-        public string SessionStamp="";
+        public string SessionStamp=""; // or the cookies.txt path, see ContentFeeds.Account
         public List<LocalChannel> Channels=new List<LocalChannel>();
         public List<Video> Subscriptions=new List<Video>();
     }
@@ -14,7 +14,11 @@ namespace LowTube {
         public static readonly string[] Labels={"All content","Videos","Shorts","Live streams","Playlists"};
         public static string Store {get{return Path.Combine(Paths.Data,"youtube-feeds.json");}}
         static readonly object storeGate=new object();
-        public static YouTubeSnapshot Load(){lock(storeGate){var data=Read();return data.SessionStamp==SavedSession.Stamp?data:new YouTubeSnapshot{SessionStamp=SavedSession.Stamp};}}
+        // The account that a list belongs to. The write time of the cookies.txt file is left out: yt-dlp updates the file.
+        static string Account(Settings s){return s.Auth=="file"?"file:"+s.CookiesFile:SavedSession.Stamp;}
+        public static YouTubeSnapshot Load(Settings s){return Load(Account(s));}
+        public static YouTubeSnapshot Load(){return Load(SavedSession.Stamp);}
+        static YouTubeSnapshot Load(string account){lock(storeGate){var data=Read();return data.SessionStamp==account?data:new YouTubeSnapshot{SessionStamp=account};}}
         // Relative dates count from the download, so rows without a sort time get one from the file time.
         static YouTubeSnapshot Read(){
             var data=Json.Load(Store,new YouTubeSnapshot())??new YouTubeSnapshot();

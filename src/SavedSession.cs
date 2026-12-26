@@ -115,7 +115,9 @@ namespace LowTube {
         // Kept as a comment inside the encrypted session, which Filter drops for every reader.
         const string importMark="# LowTube: imported from cookies.txt\n";
         internal static bool Imported {get{if(!Exists)return false;try{return Read().StartsWith(importMark,StringComparison.Ordinal);}catch(InvalidOperationException){return false;}}}
-        internal static bool Usable {get{if(!Exists)return false;try{return HasSignInCookies(ReadCookies());}catch(InvalidOperationException){return false;}catch(InvalidDataException){return false;}}}
+        internal static bool Usable {get{return UsableCookies()!=null;}}
+        // Null when the session is missing, cannot be opened, or its sign-in has expired.
+        static string UsableCookies(){if(!Exists)return null;try{string text=ReadCookies();return HasSignInCookies(text)?text:null;}catch(InvalidOperationException){return null;}catch(InvalidDataException){return null;}}
         public static void Save(string text){Write(Filter(text));}
         static void Write(string text){
             byte[] bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes(text),entropy,DataProtectionScope.CurrentUser);
@@ -166,8 +168,8 @@ namespace LowTube {
             if(confirmReplace!=null && ReplacesOtherSignIn(text)){if(!confirmReplace())return false;ct.ThrowIfCancellationRequested();}
             Save(text);return true;
         }
-        // A missing session, or one that can no longer be opened, has nothing to lose.
-        static bool ReplacesOtherSignIn(string fresh){try{return !SameSignIn(ReadCookies(),fresh);}catch(InvalidOperationException){return false;}}
+        // A session that cannot sign in any more has nothing to lose.
+        static bool ReplacesOtherSignIn(string fresh){string saved=UsableCookies();return saved!=null && !SameSignIn(saved,fresh);}
         internal static async Task<string> ExportBrowser(string browser,string profile,CancellationToken ct){
             string browserArgument=BrowserSessions.Argument(browser,profile);
             if((profile??"").IndexOfAny(new[]{'\r','\n'})>=0)throw new ArgumentException(L.T("Invalid profile path."));

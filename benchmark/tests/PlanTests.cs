@@ -205,11 +205,11 @@ public static class BenchPlanTests {
   var untimed = Sampled(0, 1, false, burst, new List<double>());
   Check(untimed.Status == "OK" && untimed.Elapsed == 10, "an older sample.lua without sender time falls back to read time");
 
-  var saved = new BenchCheckpoint { Url = "8AApd803TUE", Seconds = 10, Baseline = BenchCheckpoint.Clean(new Settings { CookiesFile = "PRIVATE", Auth = "saved", AuthMedia = true }) };
+  var saved = new BenchCheckpoint { Url = "8AApd803TUE", Seconds = 10, Baseline = BenchCheckpoint.Clean(new Settings { CookiesFile = "PRIVATE", KeptSession = "PRIVATE", Auth = "saved", AuthMedia = true }) };
   saved.Pending = "case";
   saved.Put("done", rating);
   var restored = Json.Serializer().Deserialize<BenchCheckpoint>(Json.Serializer().Serialize(saved));
-  Check(restored.Pending == "case" && restored.Find("done") != null && restored.Baseline.CookiesFile == "" && !restored.Baseline.AuthMedia, "checkpoint restores results and pending case without credentials");
+  Check(restored.Pending == "case" && restored.Find("done") != null && restored.Baseline.CookiesFile == "" && restored.Baseline.KeptSession == "" && !restored.Baseline.AuthMedia, "checkpoint restores results and pending case without credentials");
 
   Check(new BenchCheckpoint { Url = "id", Seconds = 10, RuntimeKey = "r", OptionsFingerprint = "f" }.Matches("id", 10, "r", "f"), "matching checkpoint is resumed");
   Check(!new BenchCheckpoint { Version = 12, Url = "id", Seconds = 10, RuntimeKey = "r", OptionsFingerprint = "f" }.Matches("id", 10, "r", "f"), "results measured by the old read-time method are not reused");
