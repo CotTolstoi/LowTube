@@ -7,8 +7,19 @@ using System.Windows.Forms;
 namespace LowTube {
     public static class Instructions {
         public static string Resolve(string root, string language) {
-            string file = "README_" + (language == "uk" ? "UK" : language == "ru" ? "RU" : "EN") + ".txt";
-            foreach (var relative in new[] { Path.Combine("docs", file), file, "README.md" }) {
+            string file = "README_" + Suffix(language);
+            return FirstExisting(root, Path.Combine("docs", file), file, "README.md");
+        }
+
+        internal static string ResolveGoogleSignIn(string root, string language) {
+            string file = "GOOGLE_SIGN_IN_" + Suffix(language);
+            return FirstExisting(root, Path.Combine("docs", "legacy", file), file);
+        }
+
+        static string Suffix(string language) { return (language == "uk" ? "UK" : language == "ru" ? "RU" : "EN") + ".txt"; }
+
+        static string FirstExisting(string root, params string[] candidates) {
+            foreach (string relative in candidates) {
                 string path = Path.Combine(root, relative);
                 if (File.Exists(path)) return path;
             }

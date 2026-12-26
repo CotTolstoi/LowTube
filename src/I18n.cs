@@ -120,6 +120,7 @@ namespace LowTube {
             {"Seeking…",new[]{"Перемотування…","Перемотка…"}},
             {"Skipped an unavailable queue item: {0}",new[]{"Пропущено недоступний запис черги: {0}","Пропущена недоступная запись очереди: {0}"}},
             {"Start over",new[]{"З початку","С начала"}},
+            {"Format",new[]{"Формат","Формат"}},
             {"State",new[]{"Стан","Состояние"}},
             {"Unavailable metrics are shown as —. Values refresh once per second while this window is open.",new[]{"Недоступні показники позначені —. Дані оновлюються раз на секунду, доки це вікно відкрите.","Недоступные показатели обозначены —. Данные обновляются раз в секунду, пока это окно открыто."}},
             {"Watch queue is full.",new[]{"Черга перегляду заповнена.","Очередь просмотра заполнена."}},
@@ -272,6 +273,7 @@ namespace LowTube {
             {"Delete saved session",new[]{"Видалити збережену сесію","Удалить сохранённую сессию"}},
             {"YouTube session saved. Firefox is no longer needed for playback.",new[]{"Сесію YouTube збережено. Для відтворення Firefox більше не потрібен.","Сессия YouTube сохранена. Для воспроизведения Firefox больше не нужен."}},
             {"Save a YouTube session in Account first.",new[]{"Спочатку збережи сесію YouTube в налаштуваннях акаунта.","Сначала сохрани сессию YouTube в настройках аккаунта."}},
+            {"This video requires your YouTube account. In Account, open the advanced session settings, turn on “Use this session for search, playback and downloads too” and save.",new[]{"Для цього відео потрібен твій акаунт YouTube. У розділі «Акаунт» відкрий додаткові налаштування сесії, увімкни «Використовувати сесію також для пошуку, відео та завантажень» і збережи.","Для этого видео нужен твой аккаунт YouTube. В разделе «Аккаунт» открой дополнительные настройки сессии, включи «Использовать сессию также для поиска, видео и скачивания» и сохрани."}},
             {"Invalid cookies file.",new[]{"Некоректний файл cookies.","Некорректный файл cookies."}},
             {"No YouTube cookies found. Sign in to YouTube first.",new[]{"Cookies YouTube не знайдено. Спочатку увійди в YouTube.","Cookies YouTube не найдены. Сначала войди в YouTube."}},
             {"Saved session cannot be opened. Save it again on this Windows account.",new[]{"Не вдалося відкрити сесію. Збережи її повторно під цим користувачем Windows.","Не удалось открыть сессию. Сохрани её повторно под этим пользователем Windows."}},
@@ -297,6 +299,7 @@ namespace LowTube {
             {"Sign in with Google",new[]{"Увійти через Google","Войти через Google"}},
             {"Import OAuth client JSON",new[]{"Імпортувати JSON клієнта OAuth","Импортировать JSON клиента OAuth"}},
             {"Google sign-in instructions",new[]{"Інструкція входу через Google","Инструкция входа через Google"}},
+            {"The Google sign-in guide is not included in this copy of LowTube.",new[]{"У цій копії LowTube немає інструкції входу через Google.","В этой копии LowTube нет инструкции входа через Google."}},
             {"Disconnect Google on this PC",new[]{"Відключити Google на цьому ПК","Отключить Google на этом ПК"}},
             {"Revoke Google access",new[]{"Відкликати доступ Google","Отозвать доступ Google"}},
             {"Browser session (existing features)",new[]{"Сесія браузера (наявні функції)","Сессия браузера (существующие функции)"}},
@@ -354,7 +357,7 @@ namespace LowTube {
             {"{0}: feed unavailable; showing cached videos.",new[]{"{0}: стрічка недоступна; показано збережені відео.","{0}: лента недоступна; показаны сохранённые видео."}},
             {"{0}: feed unavailable; no cached videos.",new[]{"{0}: стрічка недоступна; збережених відео немає.","{0}: лента недоступна; сохранённых видео нет."}},
             {"Sign in to YouTube in a normal Firefox window. Select Firefox below and save.\nEnter your password only on Google's website. LowTube uses cookies locally.\nGoogle history is experimental and read-only. Local feeds do not use this session.",new[]{"Увійди в YouTube у звичайному вікні Firefox. Обери Firefox нижче й збережи.\nВводь пароль лише на сайті Google. LowTube використовує cookies локально.\nІсторія Google експериментальна й доступна лише для читання. Локальні стрічки не використовують цю сесію.","Войди в YouTube в обычном окне Firefox. Выбери Firefox ниже и сохрани.\nВводи пароль только на сайте Google. LowTube использует cookies локально.\nИстория Google экспериментальная и доступна только для чтения. Локальные ленты не используют эту сессию."}},
-            {"By default, the session is used only for YouTube history.\nDo not share cookies.txt. No account disconnects LowTube only.\nRecommendations and local subscriptions never use this session.",new[]{"Типово сесія використовується лише для історії YouTube.\nНе передавай cookies.txt іншим. «Без акаунта» відключає лише LowTube.\nРекомендації та локальні підписки ніколи не використовують цю сесію.","По умолчанию сессия используется только для истории YouTube.\nНе передавай cookies.txt другим. «Без аккаунта» отключает только LowTube.\nРекомендации и локальные подписки никогда не используют эту сессию."}},
+            {"By default, the session is used for YouTube history, recommendations and subscriptions. A saved session is also used to play a video when YouTube requires sign-in.\nDo not share cookies.txt. No account disconnects LowTube only.\nLocal recommendations and local subscriptions never use this session.",new[]{"Типово сесія використовується для історії, рекомендацій і підписок YouTube. Збережена сесія також використовується для відтворення відео, коли YouTube вимагає входу.\nНе передавай cookies.txt іншим. «Без акаунта» відключає лише LowTube.\nЛокальні рекомендації та локальні підписки ніколи не використовують цю сесію.","По умолчанию сессия используется для истории, рекомендаций и подписок YouTube. Сохранённая сессия также используется для воспроизведения видео, когда YouTube требует входа.\nНе передавай cookies.txt другим. «Без аккаунта» отключает только LowTube.\nЛокальные рекомендации и локальные подписки никогда не используют эту сессию."}},
             {"Video settings",new[]{"Параметри відео","Настройки видео"}},
             {"Playback speed",new[]{"Швидкість відтворення","Скорость воспроизведения"}},
             {"Apply",new[]{"Застосувати","Применить"}},
@@ -600,12 +603,18 @@ namespace LowTube {
             {"Available formats","Formats"},{"Player diagnostics","Diagnostics"},
             {"← Previous","←"},{"Next →","→"}
         };
+        // Captions whose caller still passes an older, no longer accurate English text.
+        static readonly Dictionary<string,string> reworded=new Dictionary<string,string>{
+            {"By default, the session is used only for YouTube history.\nDo not share cookies.txt. No account disconnects LowTube only.\nRecommendations and local subscriptions never use this session.",
+             "By default, the session is used for YouTube history, recommendations and subscriptions. A saved session is also used to play a video when YouTube requires sign-in.\nDo not share cookies.txt. No account disconnects LowTube only.\nLocal recommendations and local subscriptions never use this session."}
+        };
         internal static string CompactKey(string full){string key;return compactLabels.TryGetValue(full,out key)?key:full;}
         static L(){Language="en";}
         public static string WindowTitle { get { return T("LowTube {0} — lightweight YouTube client",AppVersion.Current); } }
         public static IEnumerable<string> Keys { get { return catalog.Keys; } }
         public static string Get(string key,string language) {
-            string[] pair;
+            string[] pair;string current;
+            if(reworded.TryGetValue(key,out current))key=current;
             if(!catalog.TryGetValue(key,out pair))return key;
             return language=="ru"?pair[1]:language=="uk"?pair[0]:key;
         }

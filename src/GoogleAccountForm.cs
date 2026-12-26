@@ -21,7 +21,11 @@ namespace LowTube {
             panel.Controls.Add(Ui.Label("Google sign-in provides read-only access to your YouTube subscriptions. Personal recommendations and watch history are not available through the official API.",640));
             Add(panel,"Import OAuth client JSON",delegate{using(var file=new OpenFileDialog{Filter="Google OAuth JSON (*.json)|*.json"})if(file.ShowDialog(this)==DialogResult.OK){try{GoogleAccount.ImportClient(file.FileName);UpdateState();}catch(Exception e){MessageBox.Show(this,e.Message);}}});
             panel.Controls.Add(Ui.Label("One-time setup: create a Desktop app OAuth client, enable YouTube Data API v3, and import its JSON file. No client ID is bundled.",640));
-            Add(panel,"Google sign-in instructions",delegate{Process.Start(new ProcessStartInfo(Path.Combine(Paths.Root,"GOOGLE_SIGN_IN_"+(L.Language=="en"?"EN":L.Language=="ru"?"RU":"UK")+".txt")){UseShellExecute=true});});
+            Add(panel,"Google sign-in instructions",delegate{
+                string guide=Instructions.ResolveGoogleSignIn(Paths.Root,L.Language);
+                if(guide==null)throw new FileNotFoundException(L.T("The Google sign-in guide is not included in this copy of LowTube."));
+                using(Process.Start(new ProcessStartInfo(guide){UseShellExecute=true})){}
+            });
             Add(panel,"Disconnect Google on this PC",delegate{GoogleAccount.Disconnect();UpdateState();});
             Add(panel,"Revoke Google access",async delegate{await Run(async ct=>{await GoogleAccount.Revoke(ct);});});
             panel.Controls.Add(Ui.Label("Disconnect removes the saved token from this PC. Revoke also removes Google's authorization for this OAuth client. Neither changes your subscriptions.",640));

@@ -879,7 +879,9 @@ namespace LowTube {
             if(!FormatPicker.HasMedia(root,!formatsOnly && audio) && (extraction.AuthRequired || IsAuthGateAvailability(availability))){
                 string message=authenticatedMedia
                     ?AuthenticatedAuthGateMessage(extraction.AuthReason,availability)
-                    :L.T("Connect a browser session in Account first.");
+                    :L.T(settings.Auth=="none"?"Connect a browser session in Account first."
+                        :settings.Auth=="saved" && !HasSavedSession?"Save a YouTube session in Account first."
+                        :"This video requires your YouTube account. In Account, open the advanced session settings, turn on “Use this session for search, playback and downloads too” and save.");
                 throw new AuthGateException(message,extraction.AccountOnlyGate || IsAuthGateAvailability(availability));
             }
             if(extraction.ChallengeFailed && !FormatPicker.HasMedia(root,!formatsOnly && audio))
