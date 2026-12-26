@@ -65,6 +65,25 @@ public static class ExtractionReasonRegressionTests {
         Check(Failure("audio", 2, "") == "yt-dlp exited with code 2", "an empty failure still shows the exit code");
     }
 
+    static void UnavailableVideosNameTheReason() {
+        const string empty = "{\"id\":\"aaaaaaaaaaa\",\"title\":\"youtube video #aaaaaaaaaaa\",\"formats\":[]}", none = "No video formats found!", requested = "Requested format is not available. Use --list-formats for a list of available formats";
+        const string region = "Video unavailable. The uploader has not made this video available in your country";
+        foreach (string action in new[] { "play", "audio", "download" }) {
+            Check(Failure(action, 0, empty, "[debug] Command-line config: []", "[youtube] Extracting URL: " + Url, "[youtube] aaaaaaaaaaa: Downloading webpage", "WARNING: [youtube] This video is unavailable",
+                "WARNING: " + none, "[debug] Sort order", "WARNING: " + requested) == "This video is unavailable", "a removed video names the reason from yt-dlp (" + action + ")");
+            Check(extractions == (action == "play" ? 2 : 1), "a removed video is not extracted again without need (" + action + ")");
+            Check(Failure(action, 0, empty, "[youtube] " + region, none, requested) == region, "a region-blocked video names the reason from the worker (" + action + ")");
+        }
+        Check(Failure("download", 0, empty, "WARNING: [youtube] No supported JavaScript runtime could be found.", "WARNING: [youtube] " + region, "WARNING: [youtube] aaaaaaaaaaa: Some web client https formats have been skipped",
+            "WARNING: [youtube] Skipping unsupported client \"x\"", "WARNING: " + none, "WARNING: [youtube] Late note") == region, "notes about the extraction itself do not hide the reason");
+        Check(Failure("download", 0, empty, "WARNING: [youtube] aaaaaaaaaaa: This video is DRM protected", "WARNING: " + none) == "This video is DRM protected.", "a DRM-protected video is named as such");
+        Check(Failure("download", 0, empty, "WARNING: [youtube] aaaaaaaaaaa: Some web client https formats have been skipped", "WARNING: " + none) == "", "extraction notes alone are not shown as a reason");
+        Check(Failure("play", 0, empty, "WARNING: " + none).StartsWith("yt-dlp returned no usable video stream"), "without a reason the general explanation stays");
+        Check(Failure("download", 0, empty, "WARNING: [youtube] Sign in to confirm your age. This video may be inappropriate for some users", "WARNING: " + none) == "Connect a browser session in Account first.", "sign-in advice still comes first");
+        string audioOnly = empty.Replace("[]", "[{\"format_id\":\"140\",\"vcodec\":\"none\",\"acodec\":\"mp4a.40.2\",\"ext\":\"m4a\",\"protocol\":\"https\",\"url\":\"https://example.invalid/a\"}]");
+        Check(Failure("download", 0, audioOnly, "WARNING: [youtube] This video is unavailable") == "" && Failure("audio", 0, audioOnly, "WARNING: [youtube] This video is unavailable") == "", "a video that has only sound can still be opened");
+    }
+
     sealed class ToolStubs : IDisposable {
         readonly List<string> files = new List<string>(), folders = new List<string>();
         public ToolStubs() {
@@ -89,6 +108,7 @@ public static class ExtractionReasonRegressionTests {
             try {
                 L.Set("en");
                 VerboseFailuresNameTheReason();
+                UnavailableVideosNameTheReason();
                 Console.WriteLine("TOTAL: " + count + " extraction reason checks passed");
                 return 0;
             } catch (Exception e) {

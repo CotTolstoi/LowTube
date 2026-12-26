@@ -16,6 +16,7 @@ namespace LowTube {
         public readonly bool AuthRequired;
         public readonly bool AccountOnlyGate;
         public readonly string AuthReason;
+        public string UnavailableReason="";
         public ExtractedFormats(Dictionary<string,object> root,int bytes,bool challengeFailed)
             :this(root,bytes,challengeFailed,false,false,""){}
         public ExtractedFormats(Dictionary<string,object> root,int bytes,bool challengeFailed,bool authRequired,bool accountOnlyGate)

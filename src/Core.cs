@@ -509,11 +509,31 @@ namespace LowTube {
                 if(isErr && firstError.Length==0)firstError=line;
             }
             string chosen=authError.Length>0?authError:(authAny.Length>0?authAny:firstError);
-            if(chosen.Length==0)return "";
-            string clean=Rules.Redact(chosen);
+            return CleanReason(chosen);
+        }
+        static string CleanReason(string reason){
+            if(reason.Length==0)return "";
+            string clean=Rules.Redact(reason);
             clean=Regex.Replace(clean,@"[A-Za-z]:\\[^\s\""'<>]+","[path]").Trim();
             if(clean.Length>300)clean=clean.Substring(0,300).TrimEnd()+"...";
             return clean;
+        }
+        // --ignore-no-formats-error turns YouTube's reason into a "[youtube] ..." warning followed by "No video formats found!".
+        // The worker reports warnings without the "WARNING:" prefix. Notes about the extraction itself are not a reason.
+        static readonly Regex ExtractionNote=new Regex(@"^Extracting URL:|^Unable to |^HTTP Error|\bclients?\b|player responses|initial data|JavaScript|\bJS\b|PO Token|po_token|Retrying|Giving up",RegexOptions.IgnoreCase);
+        internal static string ExtractUnavailableReason(string error,string videoId){
+            const string drm="This video is DRM protected";
+            string reason="";
+            foreach(string raw in (error??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)){
+                string line=raw.Trim();
+                if(line.StartsWith("WARNING:",StringComparison.Ordinal))line=line.Substring(8).TrimStart();
+                if(line=="No video formats found!")break;
+                if(line==drm || (line.StartsWith("[youtube] ",StringComparison.Ordinal) && line.EndsWith(": "+drm,StringComparison.Ordinal)))return drm+".";
+                if(!line.StartsWith("[youtube] ",StringComparison.Ordinal))continue;
+                line=line.Substring(10).Trim();
+                if(!line.StartsWith(videoId+": ",StringComparison.Ordinal) && !ExtractionNote.IsMatch(line))reason=line;
+            }
+            return CleanReason(reason);
         }
         static string AuthenticatedAuthGateMessage(string reason,string availability){
             if(!String.IsNullOrWhiteSpace(reason))return reason;
@@ -899,6 +919,8 @@ namespace LowTube {
             }
             if(extraction.ChallengeFailed && !FormatPicker.HasMedia(root,!formatsOnly && audio))
                 throw new InvalidOperationException(L.T("yt-dlp could not solve YouTube's JavaScript challenge or retrieve a stream. Close LowTube, run SETUP.cmd, then try again."));
+            if(extraction.UnavailableReason.Length>0 && FormatPicker.StreamFormats(root).Count==0)
+                throw new InvalidOperationException(extraction.UnavailableReason);
             bool preferHls=playback && !FormatPicker.IsLive(root) && (embedded || authenticatedMedia);
             try{
                 var selected=formatsOnly?root:FormatPicker.Select(root,settings,audio,preferHls,null,preferHls && (forceSavedAuth || (settings.Auth=="saved" && settings.AuthMedia)));
@@ -969,7 +991,7 @@ namespace LowTube {
             bool accountOnly=IsAccountOnlyGate(err);
             bool authRequired=accountOnly || IsAuthGateError(err);
             string authReason=ExtractAuthReason(err);
-            return new ExtractedFormats(root,Encoding.UTF8.GetByteCount(result.Output),challengeFailed,authRequired,accountOnly,authReason);
+            return new ExtractedFormats(root,Encoding.UTF8.GetByteCount(result.Output),challengeFailed,authRequired,accountOnly,authReason){UnavailableReason=ExtractUnavailableReason(err,Json.Str(root,"id"))};
         }
 
         public async Task Download(string url,string kind,CancellationToken ct,Action<string> progress,DownloadSelection selection=null) {
