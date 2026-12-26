@@ -20,7 +20,7 @@ local sponsor_labels = {
  uk = { prefix = 'SponsorBlock: пропущено ', sponsor = 'спонсора', selfpromo = 'саморекламу', interaction = 'заклик до взаємодії', intro = 'інтро', outro = 'аутро' },
  ru = { prefix = 'SponsorBlock: пропущено ', sponsor = 'спонсора', selfpromo = 'саморекламу', interaction = 'призыв к взаимодействию', intro = 'интро', outro = 'концовку' }
 }
-local copy_options, is_fmp4_vod, reload_at, report_target, track_loaded
+local copy_options, is_fmp4_vod, reload_at, reload_after, report_target, track_loaded
 -- The seek guard pauses on its own. Everything that opens another stream needs the user's choice, so
 -- the host reads the held state from user-data/lowtube-seek-hold next to the raw pause property.
 -- A reload in place drops the guard before the old file ends; reload_paused keeps the choice until then.
@@ -72,7 +72,8 @@ mp.register_event('seek', function()
  if is_fmp4_vod() then
   track_loaded()
   local target = mp.get_property_number('time-pos', -1)
-  if target >= 0 and target < loaded_from - 0.5 then reload_at(target); return end
+  if target >= 0 and (target < loaded_from - 0.5 or (guard and guard.reload)) then reload_after(target); return end
+  track_loaded(target)
  end
  if not opts.safe_seek or not mp.get_property_native('current-tracks/video') then return end
  local resume = not mp.get_property_native('pause')
@@ -135,6 +136,7 @@ local function progress_sample(send,ending)
  for _,name in ipairs({'time-pos','duration','pause','paused-for-cache','seeking','cache-buffering-state','demuxer-cache-duration','video-codec','audio-codec','hwdec-current','video-params/w','video-params/h','container-fps','estimated-vf-fps','frame-drop-count','decoder-frame-drop-count','avsync','speed','volume','current-vo','gpu-context'}) do
   p[name] = mp.get_property_native(name)
  end
+ if guard and guard.reload then p['time-pos'] = guard.reload end
  p['pause-intent'] = paused_intent()
  -- After the final sample the guard is gone; a late one would report its pause as the user's.
  if p['time-pos'] ~= nil and not (last_progress and last_progress.ending) then last_progress=p end
@@ -190,20 +192,24 @@ is_fmp4_vod = function()
  if not active_media or not progress_active or progress_session == '' then return false end
  if mp.get_property_number('duration', 0) <= 0 then return false end
  local fmt = mp.get_property_native('file-format') or ''
- return fmt:find('mov', 1, true) ~= nil or fmt:find('mp4', 1, true) ~= nil
+ if fmt:find('mov', 1, true) or fmt:find('mp4', 1, true) then return true end
+ -- WebM video often comes with M4A sound: its audio file has the same gaps.
+ return (active_media.audio or '') ~= '' and mp.get_property_native('current-tracks/audio/codec') == 'aac'
 end
 -- FFmpeg plays only the fMP4 fragments it has already read, in file order. After a jump over unread
 -- ones it cannot fill that gap: playback from any point before it, cached or not, ends up at
 -- the later part. Remember where that part starts, so that such a seek reopens the stream.
 -- A single file with picture and sound is not fragmented and needs none of this.
-track_loaded = function()
- if not is_fmp4_vod() then return end
+track_loaded = function(target)
+ if not is_fmp4_vod() or (guard and guard.reload) then return end
  if (active_media.audio or '') == '' and active_media.options.vid ~= 'no' then return end
  local cache = mp.get_property_native('demuxer-cache-state')
  for _, range in ipairs(cache and cache['seekable-ranges'] or {}) do
-  if range.start > loaded_to + 2 then loaded_from = range.start end
+  if range.start > loaded_to + 2 or (range.start < loaded_from and range['end'] >= loaded_from) then loaded_from = range.start end
   loaded_to = math.max(loaded_to, range['end'])
  end
+ -- The next seek can come before the first packet here, but FFmpeg has read this part by then.
+ if target and target > loaded_to + 2 then loaded_from = target; loaded_to = target end
 end
 -- A reload in place can fail to open. Tell the host where the user went first, so that recovery
 -- continues there and not at the position before the seek.
@@ -230,7 +236,17 @@ reload_at = function(target)
  pending_load = {url = active_media.url, audio = active_media.audio, chapters_file = active_media.chapters_file, subtitle = active_media.subtitle}
  mp.commandv('script-message', 'lowtube-seek-reload', progress_session)
  local result, err = mp.command_native({name='loadfile', url=active_media.url, flags='replace', options=reload_opts})
- if result == nil and err then pending_load = nil; seek_reload_active = false; reload_paused = nil end
+ if result == nil and err then pending_load = nil; seek_reload_active = false; reload_paused = nil; mp.set_property_native('pause', paused) end
+end
+-- Repeated keys and a dragged seek bar send many seeks, and mpv refuses those that come while a stream
+-- opens. Reopen it once they stop; until then the picture follows them and the sound is held.
+reload_after = function(target)
+ local resume = not paused_intent()
+ clear()
+ guard = {resume = resume, reload = target}
+ mp.set_property_native('user-data/lowtube-seek-hold', resume)
+ mp.set_property_native('pause', true)
+ timer = mp.add_timeout(0.35, function() reload_at(target) end)
 end
 mp.register_script_message('lowtube-cancel-next',function(ticket) cancel_next(ticket);mp.commandv('script-message','lowtube-next-cancelled',ticket) end)
 mp.register_script_message('lowtube-play-next',function(owner,ticket)

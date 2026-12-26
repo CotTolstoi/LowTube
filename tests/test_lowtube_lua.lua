@@ -20,7 +20,7 @@ local function install_mocks(opts)
     local has_video = (opts == nil or opts.video == nil) and true or opts.video
     local enabled = (opts == nil or opts.enabled == nil) and true or opts.enabled
 
-    events, bindings, binding_names, props, timers, commands, messages, hooks, observers = {}, {}, {}, {}, {}, {}, {}, {}, {}
+    events, bindings, binding_names, props, timers, timeouts, commands, messages, hooks, observers = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
     now = 0
     last_osd = nil
     overlay_text = nil
@@ -74,6 +74,12 @@ local function install_mocks(opts)
         timers[#timers + 1] = t
         return t
     end
+    function mock_mp.add_timeout(delay, f)
+        local t = { active = true, fn = f }
+        function t:kill() self.active = false end
+        timeouts[#timeouts + 1] = t
+        return t
+    end
 
     local mock_assdraw = {
         ass_new = function()
@@ -115,6 +121,13 @@ local function tick(seconds)
     for _, t in ipairs(timers) do
         if t.active then t.fn() end
     end
+end
+
+-- The user has stopped seeking: a backward seek that needs it reopens the stream now.
+local function settle()
+    local due = timeouts
+    timeouts = {}
+    for _, t in ipairs(due) do if t.active then t.active = false; t.fn() end end
 end
 
 local function fixture(opts)
@@ -325,7 +338,7 @@ local function run_all()
     payload = { session = 'fmp4-a', debug = false, safe_seek = true, language = 'en', audio = 'audio-a', url = 'stream-a', options = { start = '230.2', pause = 'no', speed = '1' } }
     messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
     native_command = nil; local cmd_before = #commands
-    props['time-pos'] = 1.0; events['seek']()
+    props['time-pos'] = 1.0; events['seek'](); settle()
     check(native_command ~= nil and native_command['flags'] == 'replace' and native_command['url'] == 'stream-a', 'fMP4 backward seek before start triggers in-place loadfile replace')
     start_cnt = #commands; hooks['on_unload'](); check(#commands == start_cnt, 'in-place seek reload is not reported as the end of playback')
     check(native_command['options']['start'] == '1.000' and native_command['options']['pause'] == 'no' and native_command['options']['speed'] == '1.25', 'reload preserves target, pause and speed')
@@ -351,7 +364,7 @@ local function run_all()
     props['file-format'] = 'mov,mp4,m4a,3gp,3g2,mj2'; props['duration'] = 242; props['speed'] = 1; props['pause'] = false
     payload = { session = 'fmp4-b', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-a', options = { start = '230.2' } }
     messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
-    props['time-pos'] = 80.0; events['seek']()
+    props['time-pos'] = 80.0; events['seek'](); settle()
     native_command = nil
     payload = { owner = 'fmp4-b', session = 'fmp4-next', audio = '', url = 'stream-b', cache_mib = 64, back_mib = 4, options = {} }
     messages['lowtube-stage']('{}')
@@ -377,7 +390,7 @@ local function run_all()
         props['demuxer-cache-state'] = { ['seekable-ranges'] = ranges }
         tick(1)
     end
-    local function seek(target) native_command = nil; props['time-pos'] = target; events['seek'](); return native_command and native_command['options']['start'] end
+    local function seek(target) native_command = nil; props['time-pos'] = target; events['seek'](); settle(); return native_command and native_command['options']['start'] end
     gap_fixture(0, 'audio-a', 'auto'); loaded({ 0, 30 })
     check(seek(600) == nil, 'fMP4 forward seek is a normal mpv seek')
     loaded({ 600, 640 }, { 0, 30 })
@@ -399,13 +412,38 @@ local function run_all()
     check(seek(200) == '200.000', 'audio playback reopens the stream for a skipped part too')
     gap_fixture(0, '', 'auto'); loaded({ 0, 30 }); seek(600); loaded({ 600, 640 })
     check(seek(200) == nil, 'a single file with picture and sound keeps normal mpv seeks')
+    gap_fixture(0, 'audio-a', 'auto'); loaded({ 0, 30 }); seek(900)
+    check(seek(600) == '600.000', 'a seek back before the first packet of a jump arrives reopens the stream')
+    gap_fixture(0, 'audio-a', 'auto'); loaded({ 0, 30 }); seek(600); loaded({ 597, 640 }, { 0, 30 })
+    check(seek(598) == nil and seek(596) == '596.000', 'the loaded part begins at its first picture, not at the chosen time')
+    for _, codec in ipairs({ 'aac', 'opus' }) do
+        gap_fixture(0, 'audio-a', 'auto'); props['file-format'] = 'mkv'; props['current-tracks/audio/codec'] = codec
+        loaded({ 0, 30 }); seek(600); loaded({ 600, 640 })
+        check(seek(200) == (codec == 'aac' and '200.000' or nil), 'WebM video with ' .. codec .. ' sound ' .. (codec == 'aac' and 'reopens the stream for a skipped part' or 'keeps normal mpv seeks'))
+    end
+
+    -- mpv refuses seeks while a stream opens, so repeated keys and a dragged seek bar must end first
+    for _, user_paused in ipairs({ false, true }) do
+        gap_fixture(0, 'audio-a', 'auto'); props['pause'] = user_paused
+        loaded({ 0, 30 }); seek(600); events['playback-restart'](); props['seeking'] = false; tick(0.1); loaded({ 600, 640 })
+        native_command = nil
+        for _, at in ipairs({ 595, 585, 575 }) do props['time-pos'] = at; events['seek'](); loaded({ at, 640 }) end
+        props['time-pos'] = 580; events['seek']()
+        check(native_command == nil and props['pause'] == true, 'repeated seeks back do not reopen the stream before they end')
+        props['time-pos'] = 640; messages['lowtube-status-visible']('yes')
+        check(diagnostic_values['time-pos'] == 580 and diagnostic_values['pause-intent'] == user_paused, 'meanwhile the host gets the chosen position')
+        settle()
+        check(native_command['options']['start'] == '580.000' and native_command['options']['pause'] == (user_paused and 'yes' or 'no'), 'the stream is reopened once, at the last chosen position')
+    end
+    gap_fixture(500, 'audio-a', 'auto'); native_command = nil; props['time-pos'] = 100; events['seek'](); events['end-file'](); settle()
+    check(native_command == nil, 'a file that ends first is not reopened')
 
     -- WebM container never triggers reload guard
     fixture()
     props['file-format'] = 'matroska,webm'; props['duration'] = 242; props['pause'] = false
     payload = { session = 'webm-a', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-w', options = { start = '230.2' } }
     messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
-    native_command = nil; props['time-pos'] = 1.0; events['seek']()
+    native_command = nil; props['time-pos'] = 1.0; events['seek'](); settle()
     check(native_command == nil, 'WebM backward seek uses normal mpv seek without reload')
 
     -- fMP4 backward seek while safe_seek guard temporarily holds pause=true (guard.resume=true) must preserve pause=no
@@ -415,7 +453,7 @@ local function run_all()
     messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
     props['time-pos'] = 231.0; events['seek']()
     check(props['pause'] == true, 'forward seek engages temporary safe_seek pause')
-    native_command = nil; props['time-pos'] = 1.0; events['seek']()
+    native_command = nil; props['time-pos'] = 1.0; events['seek'](); settle()
     check(native_command ~= nil and native_command['options']['pause'] == 'no', 'fMP4 backward seek during active safe_seek guard preserves playing intent (pause=no)')
 
     -- A second seek or the periodic sample can come after the guard is dropped and before the old file ends
@@ -425,7 +463,7 @@ local function run_all()
         props['file-format'] = 'mov,mp4,m4a,3gp,3g2,mj2'; props['duration'] = 242
         payload = { session = 'fmp4-c', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-a', options = { start = '50' } }
         messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
-        props['time-pos'] = 60; events['seek'](); props['time-pos'] = 35; events['seek']()
+        props['time-pos'] = 60; events['seek'](); props['time-pos'] = 35; events['seek'](); settle()
         props['time-pos'] = 10; events['seek']()
         check(diagnostic_values['time-pos'] == 10 and diagnostic_values['pause-intent'] == user_paused, 'a second seek during a reload reports the ' .. kind)
         messages['lowtube-status-visible']('yes')
@@ -439,7 +477,8 @@ local function run_all()
     messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
     local command_native = mp.command_native
     mp.command_native = function() return nil, 'refused' end
-    props['time-pos'] = 10; events['seek'](); mp.command_native = command_native
+    props['time-pos'] = 10; events['seek'](); settle(); mp.command_native = command_native
+    check(props['pause'] == false, 'a reload that mpv refuses leaves the video playing')
     props['pause'] = true; messages['lowtube-status-visible']('yes')
     check(diagnostic_values['pause-intent'] == true, 'a reload that mpv refuses does not hide a later user pause')
 
@@ -456,7 +495,7 @@ local function run_all()
     check(props['file-local-options/ontop'] == nil and props['file-local-options/border'] == nil, 'a prepared transition leaves the window controls to mpv')
     payload = { session = 'live-c', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-c', options = { start = '60', af = '', hwdec = 'no' } }
     messages['lowtube-load']('{}'); props['path'] = 'stream-c'; hooks['on_load'](); events['file-loaded']()
-    native_command = nil; props['time-pos'] = 20; events['seek']()
+    native_command = nil; props['time-pos'] = 20; events['seek'](); settle()
     check(native_command['options']['af'] == '@lowtube_equalizer:lavfi=[volume=6dB]', 'fMP4 backward-seek reload keeps the current equalizer')
     check(native_command['options']['ontop'] == nil and native_command['options']['border'] == nil, 'a backward-seek reload leaves the window controls to mpv')
     check(native_command['options']['hwdec'] == 'no', 'fMP4 backward-seek reload keeps the other load options')
@@ -650,8 +689,8 @@ local function run_all()
     observers['time-pos']('time-pos', 112.0)
     check(commands[#commands][1] == 'seek' and commands[#commands][2] == '120.000', 'pre-reload segment 2 skipped')
     -- Trigger fMP4 backward-seek reload (sets seek_reload_active = true)
-    props['time-pos'] = 5.0; events['seek']()
-    events['end-file'](); props['path'] = 'stream-sb-fmp4'; hooks['on_load'](); events['file-loaded']()
+    props['time-pos'] = 5.0; events['seek'](); settle()
+    events['end-file'](); props['path'] = 'stream-sb-fmp4'; props['pause'] = native_command['options']['pause'] == 'yes'; hooks['on_load'](); events['file-loaded']()
     -- Segment 1 must still be active and skip after reload
     sb_before = #commands
     observers['time-pos']('time-pos', 12.0)

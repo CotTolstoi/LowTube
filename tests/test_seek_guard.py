@@ -34,6 +34,9 @@ def fixture(paused=False,video=True,enabled=True):
    local t={active=true,fn=f};function t:kill() self.active=false end
    timers[#timers+1]=t;return t
  end
+ timeouts={}
+ function mp.add_timeout(delay,f) local t={active=true,fn=f};function t:kill() self.active=false end;timeouts[#timeouts+1]=t;return t end
+ function settle() local due=timeouts;timeouts={};for _,t in ipairs(due) do if t.active then t.active=false;t.fn() end end end
  function tick(seconds) now=now+seconds;for _,t in ipairs(timers) do if t.active then t.fn() end end end
  package.preload['mp.utils']=function() return {parse_json=function() return payload end,format_json=function(t) diagnostic_values=t;return '{}' end} end
  package.preload['mp']=function() return mp end
@@ -165,7 +168,7 @@ g.props['file-format']='mov,mp4,m4a,3gp,3g2,mj2';g.props['duration']=242;g.props
 g.payload=lua.table_from({'session':'fmp4-a','debug':False,'safe_seek':True,'language':'en','audio':'audio-a','url':'stream-a','options':lua.table_from({'start':'230.2','pause':'no','speed':'1'})})
 g.messages['lowtube-load']('{}');g.hooks['on_load']();g.events['file-loaded']()
 g.native_command=None;cmd_before=len(g.commands)
-g.props['time-pos']=1.0;g.events['seek']()
+g.props['time-pos']=1.0;g.events['seek']();g.settle()
 check(g.native_command is not None and g.native_command['flags']=='replace' and g.native_command['url']=='stream-a','fMP4 backward seek before start triggers in-place loadfile replace')
 check(g.native_command['options']['start']=='1.000' and g.native_command['options']['pause']=='no' and g.native_command['options']['speed']=='1.25','reload preserves target, pause and speed')
 check(any(g.commands[i][1]=='script-message' and g.commands[i][2]=='lowtube-seek-reload' and g.commands[i][3]=='fmp4-a' for i in range(cmd_before+1,len(g.commands)+1)),'reload notifies host before loadfile')
@@ -184,7 +187,7 @@ lua,g=fixture()
 g.props['file-format']='mov,mp4,m4a,3gp,3g2,mj2';g.props['duration']=242;g.props['speed']=1;g.props['pause']=False
 g.payload=lua.table_from({'session':'fmp4-b','debug':False,'safe_seek':True,'language':'en','audio':'','url':'stream-a','options':lua.table_from({'start':'230.2'})})
 g.messages['lowtube-load']('{}');g.hooks['on_load']();g.events['file-loaded']()
-g.props['time-pos']=80.0;g.events['seek']()
+g.props['time-pos']=80.0;g.events['seek']();g.settle()
 g.native_command=None
 g.props['time-pos']=40.0;g.events['seek']()
 check(g.native_command is None,'rapid second seek during active reload does not spawn concurrent loadfile')
@@ -196,7 +199,7 @@ lua,g=fixture()
 g.props['file-format']='matroska,webm';g.props['duration']=242;g.props['pause']=False
 g.payload=lua.table_from({'session':'webm-a','debug':False,'safe_seek':True,'language':'en','audio':'','url':'stream-w','options':lua.table_from({'start':'230.2'})})
 g.messages['lowtube-load']('{}');g.hooks['on_load']();g.events['file-loaded']()
-g.native_command=None;g.props['time-pos']=1.0;g.events['seek']()
+g.native_command=None;g.props['time-pos']=1.0;g.events['seek']();g.settle()
 check(g.native_command is None,'WebM backward seek uses normal mpv seek without reload')
 
 # fMP4 backward seek while safe_seek guard is temporarily holding pause=True (guard.resume=True) must preserve playing state (pause='no').
@@ -206,6 +209,6 @@ g.payload=lua.table_from({'session':'fmp4-guard','debug':False,'safe_seek':True,
 g.messages['lowtube-load']('{}');g.hooks['on_load']();g.events['file-loaded']()
 g.props['time-pos']=231.0;g.events['seek']()
 check(g.props['pause'] is True,'forward seek engages temporary safe_seek pause')
-g.native_command=None;g.props['time-pos']=1.0;g.events['seek']()
+g.native_command=None;g.props['time-pos']=1.0;g.events['seek']();g.settle()
 check(g.native_command is not None and g.native_command['options']['pause']=='no','fMP4 backward seek during active safe_seek guard preserves playing intent (pause=no)')
 print('TOTAL:',n,'Lua checks passed including fMP4 backward-seek reload guard')
