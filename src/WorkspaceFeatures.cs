@@ -232,6 +232,7 @@ namespace LowTube {
                     Notify(L.T("Skipped an unavailable queue item: {0}",entry.Video.Title));if(++failures>=3){Notify(L.T("Queue paused after three failures. Check the connection or session and retry."));return;}
                 }
             }catch(Exception e){Error(e);}finally{
+                HideIdleMiniPlayer(); // Play returns early while another operation runs.
                 advancingQueue=false;RefreshQueueRows();
                 // A video that is still playing keeps its own mode; otherwise a retry uses the requested one.
                 if(audio.HasValue && !player.Running)mediaAudio=audio.Value;

@@ -276,6 +276,16 @@ public static class PlaybackSessionRegressionTests {
         Check(!Get<bool>(form, "miniPlayerVisible"), "a failed manual next does not leave the closed video in the mini-player");
         mpv.FailPlayNext = false; queue.Clear();
         OnUi(form, () => Call(form, "Play", false, video(C), true)); Pump(idle, "playback");
+        Stage(form, player, Unavailable, "broken-busy"); mpv.FailPlayNext = true;
+        using (var other = new CancellationTokenSource()) {
+            // A search started while the prepared video is still failing: Play returns at once.
+            OnUi(form, delegate { Call(form, "AdvanceQueue", true, null); Set(form, "operation", other); });
+            Pump(() => !Get<bool>(form, "advancingQueue"), "manual next while another operation runs");
+            OnUi(form, () => Set(form, "operation", null));
+        }
+        Check(!player.Running && !Get<bool>(form, "miniPlayerVisible"), "a failed manual next hides the mini-player although another operation is running");
+        mpv.FailPlayNext = false; queue.Clear();
+        OnUi(form, () => Call(form, "Play", false, video(C), true)); Pump(idle, "playback");
         // Between recovery attempts nothing is running and the player has no session either.
         OnUi(form, delegate { Set(player, "playing", false); Set(player, "session", Get<string>(form, "resumeSession")); Call(form, "RequestRecovery", "test"); Set(player, "session", null); Call(form, "AdvanceQueue", true, null); });
         Pump(() => !Get<bool>(form, "recovering"), "recovery with an empty queue");
