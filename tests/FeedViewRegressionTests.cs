@@ -1,0 +1,165 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using LowTube;
+
+// Hidden MainForm on a disposable profile with an offline catalogue transport.
+public static class FeedViewRegressionTests {
+    const BindingFlags Any=BindingFlags.Instance|BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic;
+    static string data;
+    static void Check(bool ok,string name){
+        if(!ok)throw new Exception("FAIL: "+name);
+        Console.WriteLine("PASS: "+name);
+    }
+    static object Field(object o,string name){return o.GetType().GetField(name,Any).GetValue(o);}
+    static void Set(object o,string name,object value){var f=o.GetType().GetField(name,Any);if(f!=null)f.SetValue(o,value);}
+    static object Call(object o,string name,params object[] args){return o.GetType().GetMethod(name,Any).Invoke(o,args);}
+    static Task Run(object o,string name,params object[] args){return Call(o,name,args) as Task??Task.FromResult(0);}
+    static string Channel(int i){return "UC"+i.ToString("0000000000000000000000");}
+    static Video Row(int i,int channel){string id="vid"+i.ToString("00000000");return new Video{Id=id,Url="https://www.youtube.com/watch?v="+id,Title="v"+i,Channel="c"+channel,ChannelId=Channel(channel)};}
+    static List<Video> Shown(object form){return (List<Video>)Field(form,"displayRows");}
+    static string Status(object form){return ((Label)Field(form,"status")).Text;}
+    static MainForm Form(Settings settings){
+        foreach(string file in Directory.GetFiles(data))File.Delete(file);
+        Json.Save(Path.Combine(data,"settings.json"),settings);
+        var form=new MainForm();var handle=form.Handle;Set(form,"initializing",false);Set(form,"feedsReady",true);return form;
+    }
+    // The stamp is the modification time of this file; its content is never read here.
+    static string Session(int day){
+        string path=Path.Combine(data,"youtube-session.bin");if(!File.Exists(path))File.WriteAllBytes(path,new byte[]{1});
+        File.SetLastWriteTimeUtc(path,new DateTime(2026,1,day,0,0,0,DateTimeKind.Utc));return SavedSession.Stamp;
+    }
+    static List<LocalChannel> Channels(int count){return Enumerable.Range(0,count).Select(i=>new LocalChannel{Id=Channel(i),Title="c"+i}).ToList();}
+
+    static async Task SessionRefresh(){
+        using(var form=Form(new Settings{Auth="saved"})){
+            string before=Session(1);
+            ContentFeeds.Save(new YouTubeSnapshot{SessionStamp=before,Channels=Channels(25),Subscriptions=Enumerable.Range(100,5).Select(i=>Row(i,1)).ToList()});
+            string old=(string)Call(form,"FeedScope",true);
+            var cache=(FeedCache)Field(form,"feedCache");cache.Add(old,Channel(0),"video",0,Enumerable.Range(0,20).Select(i=>Row(i,0)).ToList(),false);
+            Call(form,"QueueFeedRefresh");Call(form,"QueueMissingDates",new List<Video>{Row(0,0)},old,3);
+            var jobs=(IList)Field(form,"feedJobs");int queued=jobs.Count;
+            string after=Session(2);Set(form,"sessionBeforeRefresh",before);Set(form,"sessionAfterRefresh",after);
+            await Run(form,"QueueSessionRefreshSync");
+
+            Check(ContentFeeds.Load().Channels.Count==25,"renewed cookies keep the synchronized channel list");
+            var order=jobs.Cast<object>().OrderBy(j=>(int)Field(j,"Priority")).ToList();
+            Check(((string)Field(order[0],"Key")).StartsWith("session-refresh:",StringComparison.Ordinal),"the list download runs before queued channel work");
+            Check(order.All(j=>!((string)Field(j,"Key")).Contains(old)) && jobs.Count==queued,"no queued job is left for the replaced session, and channel jobs move to the new one");
+            Set(form,"currentTarget",":youtube-subscriptions");await Run(form,"DisplaySubscriptionCache",false);
+            Check(Shown(form).Count>=20,"saved videos stay visible after the refresh");
+            await Run(form,"SubscriptionView",true,0);
+            Check(!Status(form).StartsWith("Synchronize to import",StringComparison.Ordinal),"opening subscriptions does not ask to synchronize again");
+
+            while(Field(form,"feedActive")!=null)await Task.Delay(5);
+            string third=Session(3);Set(form,"sessionBeforeRefresh","another session");Set(form,"sessionAfterRefresh",third);
+            await Run(form,"QueueSessionRefreshSync");
+            Check(ContentFeeds.Load().Channels.Count==0 && !jobs.Cast<object>().Any(j=>(bool)Field(j,"Account")),"a list saved for a different session is not adopted");
+
+            Set(form,"currentTarget",":local-history");jobs.Clear();Call(form,"QueueChannels",Channels(25),true,"all",0,2,true);
+            Session(4);Set(form,"nextFeedJob",DateTime.MinValue);await Run(form,"RunFeedJob");
+            var budget=(FeedWorkBudget)Field(form,"feedBudget");
+            Check(jobs.Count==0 && (int)Field(budget,"starts")==0,"work of a replaced session does not use the background allowance");
+        }
+    }
+    // Offline catalogue: ten results per page. Requests are recorded.
+    static readonly List<string> requests=new List<string>();
+    static Func<int,CancellationToken,Task> beforePage=(number,ct)=>Task.FromResult(0);
+    static void Catalogue(){
+        Func<int,string> rows=page=>String.Join(",",Enumerable.Range(page*10,10).Select(i=>"{\"videoRenderer\":{\"videoId\":\"vid"+i.ToString("00000000")+"\",\"title\":{\"simpleText\":\"t\"}}}"))+
+            ",{\"continuationItemRenderer\":{\"continuationEndpoint\":{\"continuationCommand\":{\"token\":\""+(page+1)+"\"}}}}";
+        var client=new InnerTubeClient(new Settings(),false,"en",async (request,ct)=>{
+            if(request.Body==null)return "ytcfg.set({\"INNERTUBE_CLIENT_VERSION\":\"x\",\"LOGGED_IN\":false});";
+            requests.Add(request.Body);
+            var body=Json.Object(request.Body);string token=Json.Str(body,"continuation");
+            if(token.Length==0)return "{\"contents\":{\"twoColumnSearchResultsRenderer\":{\"primaryContents\":{\"sectionListRenderer\":{\"contents\":["+rows(0)+"]}}}}}";
+            await beforePage(Int32.Parse(token),ct);
+            return "{\"onResponseReceivedActions\":[{\"appendContinuationItemsAction\":{\"continuationItems\":["+rows(Int32.Parse(token))+"]}}]}";
+        });
+        requests.Clear();InnerTubeClient.ClearCache();var clients=(IDictionary)typeof(InnerTubeClient).GetField("clients",Any).GetValue(null);
+        clients["en|guest"]=clients["any|guest"]=client;
+    }
+    static async Task Idle(object form){for(int i=0;i<3;i++){await Task.Delay(20);while(Field(form,"feedActive")!=null)await Task.Delay(5);}}
+    static async Task Topics(){
+        foreach(string topic in new[]{"https://example.com/news","https:","https://www.youtube.com/watch?v=abcdefghijk","cats"})
+        using(var form=Form(new Settings{DiscoveryTopic=topic,PageSize=10})){
+            Catalogue();
+            var button=((Dictionary<Button,string>)Field(form,"navTargets")).First(x=>x.Value==":guest-recommendations").Key;
+            typeof(Button).GetMethod("OnClick",Any).Invoke(button,new object[]{EventArgs.Empty});await Idle(form);
+            Check(Shown(form).Count==10 && requests.Count>0 && requests[0].Contains(Json.Serializer().Serialize(topic).Trim('"')),"topic '"+topic+"' is searched as text");
+        }
+        Check(ContentFeeds.QueryTarget("https://a b","live")=="https://www.youtube.com/results?search_query=https%3A%2F%2Fa%20b&sp=EgJAAQ%3D%3D" && ContentFeeds.QueryTarget("cats","shorts")=="ytsearch100:cats","playlist and live topics stay a search on youtube.com");
+        Check(ContentFeeds.SearchTarget(" cats ","playlist")=="https://www.youtube.com/results?search_query=cats&sp=EgIQAw%3D%3D" && ContentFeeds.SearchTarget("https://youtu.be/abcdefghijk","all").StartsWith("https://youtu.be/",StringComparison.Ordinal),"links typed into the search box still open as links");
+    }
+    static async Task Synchronized(){
+        using(var form=Form(new Settings{Auth="saved",PageSize=25})){
+            string stamp=Session(1),scope=(string)Call(form,"FeedScope",true);
+            var rows=Enumerable.Range(0,30).Select(i=>Row(i,i%5)).ToList();
+            for(int i=0;i<30;i++)rows[i].Date=(i+1)+" hours ago";
+            rows[3].ChannelId="";rows[4].Kind="shorts";rows[5].ChannelId=Channel(77);
+            ContentFeeds.Save(new YouTubeSnapshot{SessionStamp=stamp,Channels=Channels(5),Subscriptions=rows});
+            Set(form,"currentTarget",":youtube-subscriptions");Call(form,"ConfigureChannels",Channels(5));
+            await Run(form,"DisplaySubscriptionCache",false);
+            Check(Shown(form).Count==25 && (bool)Field(form,"pageHasMore"),"the synchronized list survives a finished background batch");
+            Check(Shown(form).Any(v=>v.Id==rows[3].Id) && Shown(form).All(v=>v.Id!=rows[5].Id),"rows of removed channels are left out, rows without a channel stay");
+            await Run(form,"DisplaySubscriptionCache",true);
+            Check(((IList)Field(form,"feedJobs")).Cast<object>().Count(j=>(bool)Field(j,"Account"))==20,"synchronized rows do not suppress loading of the channels");
+            var fresh=Row(500,2);fresh.Date="5 minutes ago";
+            ((FeedCache)Field(form,"feedCache")).Add(scope,Channel(2),"video",0,new List<Video>{fresh,Row(2,2)},false);
+            await Run(form,"DisplaySubscriptionCache",false);
+            Check(Shown(form)[0].Id==fresh.Id && Shown(form).Count(v=>v.Id==rows[2].Id)==1,"channel results are merged into the synchronized list without duplicates");
+            var type=(ComboBox)Field(form,"contentType");Set(form,"changingFilters",true);type.SelectedIndex=2;Set(form,"changingFilters",false);
+            await Run(form,"DisplaySubscriptionCache",false);
+            Check(Shown(form).Count==1 && Shown(form)[0].Id==rows[4].Id,"the content filter applies to synchronized rows");
+        }
+    }
+    static async Task InterruptedNext(){
+        using(var form=Form(new Settings{DiscoveryTopic="cats",PageSize=10})){
+            Catalogue();var gate=new TaskCompletionSource<bool>();bool block=true;
+            try{
+                await Run(form,"RecommendationView",false,0);await Idle(form);
+                await Run(form,"RunFeedJob");Check((int)Field(form,"page")==0 && Shown(form).Count==10,"first recommendation page is loaded");
+                ((RecommendationCache)Field(form,"recommendationCache")).Clear();((IList)Field(form,"feedJobs")).Clear();
+                Catalogue();beforePage=async (number,ct)=>{if(block && number==1){gate.TrySetResult(true);await Task.Delay(30000,ct);}};
+                await Run(form,"ChangePage",1);await gate.Task;
+                // Starting a video pauses feeds in the same way.
+                await Run(form,"PauseFeeds");Check((int)Field(form,"page")==0,"interrupted request leaves the current page open");
+                block=false;Set(form,"nextFeedJob",DateTime.MinValue);await Run(form,"RunFeedJob");
+                Check((int)Field(form,"page")==1 && Shown(form).Count==10 && Shown(form)[0].Id=="vid00000010","the page requested with Next opens when the interrupted job is repeated");
+                Check(!Status(form).StartsWith("Loading",StringComparison.Ordinal),"the status line does not keep saying that the page is loading");
+
+                block=true;gate=new TaskCompletionSource<bool>();beforePage=async (number,ct)=>{gate.TrySetResult(true);while(block)await Task.Delay(5,ct);};
+                await Run(form,"ChangePage",2);await gate.Task;((Settings)Field(form,"settings")).DiscoveryTopic="dogs";block=false;await Idle(form);
+                Check((int)Field(form,"pendingRecommendationPage")==-1 && (int)Field(form,"page")==1,"a page for changed settings is dropped together with its pending mark");
+            }finally{beforePage=(number,ct)=>Task.FromResult(0);}
+        }
+    }
+    static async Task Everything(){
+        await InterruptedNext();
+        await SessionRefresh();
+        await Synchronized();
+        await Topics();
+    }
+    [STAThread] public static int Main(){
+        data=Path.Combine(Path.GetTempPath(),"lowtube-views-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(data);
+        typeof(Paths).GetField("Data").SetValue(null,data);WebRequest.DefaultWebProxy=new WebProxy("http://127.0.0.1:9");
+        int code=1;
+        try{
+            if(Paths.Data!=data)throw new Exception("profile is not isolated");
+            L.Set("en");Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Exception failure=null;Application.ThreadException+=(sender,e)=>{failure=e.Exception;Application.ExitThread();};
+            var start=new System.Windows.Forms.Timer{Interval=1};
+            start.Tick+=async delegate{start.Stop();try{await Everything();}catch(Exception e){failure=e;}Application.ExitThread();};
+            start.Start();Application.Run();if(failure!=null)throw failure;code=0;
+        }catch(Exception e){Console.WriteLine(e);}
+        finally{Directory.Delete(data,true);}
+        return code;
+    }
+}

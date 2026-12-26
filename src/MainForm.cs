@@ -21,6 +21,7 @@ namespace LowTube {
         CancellationTokenSource startupSessionRefresh;
         Task startupRefreshTask=Task.FromResult(false);
         bool sessionRefreshNeedsSync;
+        string sessionBeforeRefresh="",sessionAfterRefresh="";
         TableLayoutPanel shell,mainLayout,top,brandHeader,statusBar;
         Label brand;
         PictureBox brandMark;
@@ -66,7 +67,7 @@ namespace LowTube {
             ui=new UiPoster(this);
             SuspendLayout();StartupTrace.Mark("main window construction");
             Directory.CreateDirectory(Paths.Data);
-            settings=Json.Load(Path.Combine(Paths.Data,"settings.json"),new Settings())??new Settings();
+            settings=UserData.Load(Path.Combine(Paths.Data,"settings.json"),new Settings())??new Settings();
             ResourceProfiles.Normalize(settings);
             L.Set(settings.Language);Theme.Set(settings.Theme);
             history=new List<Video>();StartupTrace.Mark("settings loaded");
@@ -194,7 +195,7 @@ namespace LowTube {
                 StartupTrace.Mark("window shown");await Task.Yield();StartupTrace.Mark("UI message loop ready");
                 status.Text=L.T("Loading local history…");
                 try{
-                    var loaded=await Task.Run(delegate{return Json.Load(Path.Combine(Paths.Data,"history.json"),new List<Video>())??new List<Video>();});
+                    var loaded=await Task.Run(delegate{return UserData.Load(Path.Combine(Paths.Data,"history.json"),new List<Video>())??new List<Video>();});
                     if(closing)return;history=loaded.Where(v=>v!=null).Take(500).ToList();HistoryView(0);
                     string missing=await Task.Run(delegate{foreach(string name in new[]{"yt-dlp","mpv","ffmpeg","ffprobe"})try{if(name!="yt-dlp" || !ExtractorRuntime.Embedded)Paths.Tool(name);}catch(FileNotFoundException){return name;}return File.Exists(JavaScriptRuntime.Executable)?"":"node";});
                     if(closing)return;if(missing.Length>0)Append(L.T("Close LowTube and run SETUP.cmd first. Internet access is required to install components."));
@@ -249,9 +250,10 @@ namespace LowTube {
             var own=new CancellationTokenSource();startupSessionRefresh=own;own.CancelAfter(15000);
             try{
                 string browser=BrowserSessions.Browser(settings),profile=BrowserSessions.Profile(settings);
-                bool changed=await Task.Run(()=>SavedSession.RefreshExistingBrowser(browser,profile,own.Token));
+                string before=SavedSession.Stamp,after="";
+                bool changed=await Task.Run(async ()=>{bool saved=await SavedSession.RefreshExistingBrowser(browser,profile,own.Token);after=SavedSession.Stamp;return saved;});
                 if(closing || closePending)return;
-                if(changed){if(feedsReady)QueueSessionRefreshSync();else sessionRefreshNeedsSync=true;}
+                if(changed){sessionBeforeRefresh=before;sessionAfterRefresh=after;if(feedsReady)await QueueSessionRefreshSync();else sessionRefreshNeedsSync=true;}
                 Append(L.T(changed?"Saved YouTube session refreshed from the selected browser.":"Saved YouTube session is already up to date."));
             }catch(OperationCanceledException){if(!closing && !closePending && !feedModal && operation==null)Append(L.T("Session refresh timed out; the previous session is unchanged."));}
             catch(Exception){if(!closing && !closePending)Append(L.T("Could not refresh the YouTube session. The previous session is unchanged; reconnect it in Account if needed."));}
@@ -589,7 +591,7 @@ namespace LowTube {
             playerSettingsTimer.Stop();
             string path=Path.Combine(Paths.Data,"settings.json");
             string snapshot=Json.Serializer().Serialize(settings);
-            playbackWrites.Queue(path,()=>Json.SaveSerialized(path,snapshot));
+            playbackWrites.Queue(path,()=>Json.SaveSerialized(path,snapshot,true));
         }
         void Append(string text){ui.Post(()=>AppendOnUi(text));}
         void AppendOnUi(string text){
@@ -670,7 +672,7 @@ namespace LowTube {
                 if(result.Items.Count==0){status.Text=L.T("No results on this page.");Append(status.Text);}
             });
         }
-        Task Recommendations(int nextPage){return RecommendationView(false,nextPage);}
+        async Task Recommendations(int nextPage){try{await RecommendationView(false,nextPage);}catch(Exception e){Error(e);}}
         async Task SyncFeeds(CancellationToken ct){
             var data=ContentFeeds.Load();data.SessionStamp=SavedSession.Stamp;var backend=new Backend(settings);int failed=0;
             try{data.Channels=await backend.SessionChannels(ct,Append);}catch(OperationCanceledException){throw;}catch(Exception e){failed++;Append(L.T("YouTube channels could not be synchronized: {0}",e.Message));}
@@ -747,7 +749,7 @@ namespace LowTube {
                 Video chosen=requested??SelectedVideo();
                 var channel=chosen!=null && LocalFeeds.ValidChannelId(chosen.ChannelId)?new LocalChannel{Id=chosen.ChannelId,Title=chosen.Channel}:
                     await new Backend(settings).ResolveChannel(chosen!=null?chosen.Url:SelectedUrl(),ct,Append);
-                ct.ThrowIfCancellationRequested();var channels=LocalFeeds.Load();
+                ct.ThrowIfCancellationRequested();var channels=LocalFeeds.LoadForEdit();
                 if(LocalFeeds.Add(channels,channel)){LocalFeeds.Save(channels);QueueChannels(new[]{channel},false,"all",0,1,true);Append(L.T("Subscribed locally: {0}",channel.Title));}
                 else Append(L.T("Already subscribed: {0}",channel.Title));
             });
@@ -1098,7 +1100,7 @@ namespace LowTube {
                 var report=Ui.Button("Startup report",delegate{ShowReport(L.T("Startup report"),StartupTrace.Report());});flow.Controls.Add(report);
                 var fresh=Ui.Button("Clear stream cache",delegate{Backend.ClearMetadataCache();MessageBox.Show(form,L.T("Stream cache cleared. The next playback will fetch fresh metadata."));});flow.Controls.Add(fresh);
                 var update=new Button{Text=L.T("Update components (after closing LowTube)"),AutoSize=true};update.Click+=delegate{MessageBox.Show(form,L.T("Close LowTube and run SETUP.cmd again to update yt-dlp, mpv, FFmpeg, Node.js. Internet access is required."));};flow.Controls.Add(update);
-                var clear=new Button{Text=L.T("Clear local history"),AutoSize=true};clear.Click+=delegate{history.Clear();if(watched.Count>0){watched.Clear();checkpoints.MarkWatchedDirty();}resumePoints.Clear();SaveResume();FlushWatched();SaveHistory();ShowVideos(history,L.T("Local history cleared"));};flow.Controls.Add(clear);
+                var clear=new Button{Text=L.T("Clear local history"),AutoSize=true};clear.Click+=delegate{foreach(string file in new[]{Path.Combine(Paths.Data,"history.json"),WatchedPath,ResumePath})UserData.Forget(file);history.Clear();if(watched.Count>0){watched.Clear();checkpoints.MarkWatchedDirty();}resumePoints.Clear();SaveResume();FlushWatched();SaveHistory();ShowVideos(history,L.T("Local history cleared"));};flow.Controls.Add(clear);
                 var help=new Button{Text=L.T("Open instructions"),AutoSize=true};help.Click+=delegate{Instructions.Open(form);};flow.Controls.Add(help);
                 var save=new Button{Text=L.T("Save"),AutoSize=true};save.Click+=delegate{try{string full=Path.GetFullPath(folder.Text.Trim());Directory.CreateDirectory(full);settings.DownloadFolder=full;buffer.Write(settings);settings.ResumePlayback=resumePlayback.Checked;settings.AutoRecover=autoRecover.Checked;settings.PreloadNext=preload.Checked;if(!settings.PreloadNext)CancelSelectedPreload();settings.DownloadLimitKiB=(int)downloadRate.Value;QueueChanged();settings.PageSize=(int)pageSizeInput.Value;settings.FeedPreset=feedPreset.SelectedIndex;nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);ResourceProfiles.Normalize(settings);if(cards!=null)cards.ThumbnailConcurrency=VideoGrid.ThumbnailConcurrencyFor(settings);settings.Language=codes[language.SelectedIndex];settings.Theme=theme.SelectedIndex==1?"dark":"light";settings.DiscoveryTopic=topic.Text.Trim();settings.DiscoveryLanguage=LocalFeeds.LanguageCodes[recommendationLanguage.SelectedIndex];L.Set(settings.Language);Theme.Set(settings.Theme);SaveSettings();form.Close();}catch(Exception e){MessageBox.Show(form,e.Message);}};var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=45,Padding=new Padding(16,0,0,0)};footer.Controls.Add(save);form.Controls.Add(footer);form.AcceptButton=save;Ui.Attach(form);form.AutoScaleDimensions=new SizeF(96F,96F);form.AutoScaleMode=AutoScaleMode.Dpi;form.ResumeLayout(false);form.PerformLayout();form.ShowDialog(this);
             }
@@ -1224,7 +1226,19 @@ namespace LowTube {
             Environment.ExitCode=1;
             try{MessageBox.Show(error.Message,L.T("LowTube — startup error"));}catch(Exception){}
         }
+        static string SavedLanguage(){
+            try{return Json.Str(Json.Object(UserData.Read(Path.Combine(Paths.Data,"settings.json"))),"Language");}catch(Exception){return "";}
+        }
+        // False: another copy is in front, or the user decided to wait for it.
+        static bool MayStart(SingleInstance instance){
+            var entry=instance.Enter(10000);
+            if(entry!=InstanceEntry.NoAnswer)return entry==InstanceEntry.Acquired;
+            Application.EnableVisualStyles();L.Set(SavedLanguage());
+            if(MessageBox.Show(L.T("LowTube is already running but does not respond. It may still be starting or closing. Open another window anyway? The two windows can overwrite each other's changes."),"LowTube",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return false;
+            return instance.Enter(1000)!=InstanceEntry.Shown;
+        }
         [STAThread] public static void Main(string[] args) {
+            SingleInstance instance=null;
             try{
                 AppDomain.CurrentDomain.UnhandledException+=delegate(object sender,UnhandledExceptionEventArgs e){LogFatal(e.ExceptionObject as Exception);};
                 Application.ThreadException+=delegate(object sender,ThreadExceptionEventArgs e){
@@ -1232,16 +1246,21 @@ namespace LowTube {
                     try{Application.ExitThread();}catch(Exception){}
                 };
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                instance=SingleInstance.Open(Paths.Data);
+                if(instance!=null && !MayStart(instance))return;
                 NodeFirst=args.Contains("--node-first",StringComparer.Ordinal);
                 StartupTrace.Begin();
                 InnerTubeClient.ConfigureHttpDefaults();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 StartupTrace.Mark("Windows styles ready");
-                Application.Run(new MainForm());
+                var form=new MainForm();
+                if(instance!=null)form.Shown+=delegate{instance.Listen(form.ShowForSecondLaunch);};
+                Application.Run(form);
             }catch(Exception e){ShowFatal(e);}
             finally{
                 try{GuestExtractor.Shared.Shutdown();}catch(Exception e){LogFatal(e);Environment.ExitCode=1;}
+                if(instance!=null)instance.Dispose();
             }
         }
     }

@@ -18,9 +18,9 @@ namespace LowTube {
             this.watchedPath=watchedPath;
         }
         internal void MarkWatchedDirty(){revision++;}
-        internal void SaveResume(IEnumerable<ResumePoint> points){
+        internal void SaveResume(IEnumerable<ResumePoint> points,bool durable=false){
             var snapshot=points.ToArray();
-            writes.Queue(resumePath,()=>Json.Save(resumePath,snapshot));
+            writes.Queue(resumePath,()=>{if(durable)Json.SaveDurable(resumePath,snapshot);else Json.Save(resumePath,snapshot);});
         }
         internal void FlushWatched(IEnumerable<WatchedVideo> videos){
             long current=revision;
@@ -29,7 +29,7 @@ namespace LowTube {
             Interlocked.Exchange(ref queued,current);
             writes.Queue(watchedPath,()=>{
                 try{
-                    Json.Save(watchedPath,snapshot.OrderByDescending(x=>x.Updated).Take(5000).ToList());
+                    Json.SaveDurable(watchedPath,snapshot.OrderByDescending(x=>x.Updated).Take(5000).ToList());
                     Interlocked.Exchange(ref persisted,current);
                 }finally{Interlocked.CompareExchange(ref queued,0,current);}
             });
@@ -40,6 +40,7 @@ namespace LowTube {
     internal sealed class PlaybackWrites {
         readonly object gate=new object();
         readonly Dictionary<string,Action> pending=new Dictionary<string,Action>();
+        readonly HashSet<string> refused=new HashSet<string>();
         Task worker=Task.FromResult(false);
         readonly Action<Exception> failed;
 
@@ -62,7 +63,9 @@ namespace LowTube {
                     foreach(var item in pending){next=item;break;}
                     pending.Remove(next.Key);
                 }
-                try{next.Value();}catch(Exception error){failed(error);}
+                try{next.Value();}
+                catch(UnreadDataException error){if(refused.Add(next.Key))failed(error);}
+                catch(Exception error){failed(error);}
             }
         }
     }

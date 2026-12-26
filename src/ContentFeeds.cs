@@ -14,9 +14,22 @@ namespace LowTube {
         public static readonly string[] Labels={"All content","Videos","Shorts","Live streams","Playlists"};
         public static string Store {get{return Path.Combine(Paths.Data,"youtube-feeds.json");}}
         static readonly object storeGate=new object();
-        public static YouTubeSnapshot Load(){lock(storeGate){var data=Json.Load(Store,new YouTubeSnapshot())??new YouTubeSnapshot();return data.SessionStamp==SavedSession.Stamp?data:new YouTubeSnapshot{SessionStamp=SavedSession.Stamp};}}
-        public static void Save(YouTubeSnapshot data){lock(storeGate)Json.Save(Store,data);}
-        public static void RemoveLegacyRecommendations(){lock(storeGate){if(!File.Exists(Store))return;var data=Json.Load(Store,new YouTubeSnapshot())??new YouTubeSnapshot();Json.Save(Store,data);}}
+        public static YouTubeSnapshot Load(){lock(storeGate){var data=Read();return data.SessionStamp==SavedSession.Stamp?data:new YouTubeSnapshot{SessionStamp=SavedSession.Stamp};}}
+        // Relative dates count from the download, so rows without a sort time get one from the file time.
+        static YouTubeSnapshot Read(){
+            var data=Json.Load(Store,new YouTubeSnapshot())??new YouTubeSnapshot();
+            data.Subscriptions=(data.Subscriptions??new List<Video>()).Where(x=>x!=null).ToList();FeedDates.Estimate(data.Subscriptions,File.Exists(Store)?File.GetLastWriteTimeUtc(Store):DateTime.UtcNow);
+            data.Channels=data.Channels??new List<LocalChannel>();return data;
+        }
+        public static void Save(YouTubeSnapshot data){lock(storeGate){FeedDates.Estimate(data.Subscriptions,DateTime.UtcNow);Json.Save(Store,data);}}
+        public static void RemoveLegacyRecommendations(){lock(storeGate){if(!File.Exists(Store))return;Json.Save(Store,Read());}}
+        // The cookies of the same account were renewed. Only the list saved for exactly that earlier
+        // session is kept: an older one may belong to another account.
+        public static bool Adopt(string earlier,string current){lock(storeGate){
+            if(!File.Exists(Store))return false;var data=Read();
+            if(data.SessionStamp!=earlier || SavedSession.Stamp!=current)return false;
+            data.SessionStamp=current;Json.Save(Store,data);return true;
+        }}
         public static string Kind(Dictionary<string,object> d){
             string url=Json.Str(d,"webpage_url",Json.Str(d,"url")),live=Json.Str(d,"live_status"),id=Json.Str(d,"id");
             if(url.IndexOf("/shorts/",StringComparison.OrdinalIgnoreCase)>=0 || Json.Str(d,"original_url").IndexOf("/shorts/",StringComparison.OrdinalIgnoreCase)>=0)return "shorts";
@@ -25,9 +38,12 @@ namespace LowTube {
             return "video";
         }
         public static string SearchTarget(string input,string kind){
-            string target=Rules.Search(input,100);if(!target.StartsWith("ytsearch",StringComparison.Ordinal))return target;
-            if(kind!="playlist" && kind!="live")return target;
-            return "https://www.youtube.com/results?search_query="+Uri.EscapeDataString(input.Trim())+"&sp="+Uri.EscapeDataString(kind=="playlist"?"EgIQAw==":"EgJAAQ==");
+            string target=Rules.Search(input,100);return target.StartsWith("ytsearch",StringComparison.Ordinal)?QueryTarget(input.Trim(),kind):target;
+        }
+        // The text is always searched for, even when it looks like a link.
+        public static string QueryTarget(string query,string kind){
+            if(kind!="playlist" && kind!="live")return "ytsearch100:"+query;
+            return "https://www.youtube.com/results?search_query="+Uri.EscapeDataString(query)+"&sp="+Uri.EscapeDataString(kind=="playlist"?"EgIQAw==":"EgJAAQ==");
         }
         public static bool IsPlaylist(string url){Uri uri;return Uri.TryCreate(url,UriKind.Absolute,out uri) && uri.AbsolutePath.TrimEnd('/').Equals("/playlist",StringComparison.OrdinalIgnoreCase);}
         public static IEnumerable<Video> Filter(IEnumerable<Video> rows,string kind,string channel){return rows.Where(x=>x!=null && (kind=="all" || x.Kind==kind) && (String.IsNullOrEmpty(channel) || x.ChannelId==channel));}

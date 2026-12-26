@@ -28,14 +28,16 @@ namespace LowTube {
         DateTime lastPlaybackSampleUtc=DateTime.MinValue;
         bool BufferNeedsNetwork(){return FeedQueuePolicy.PauseForBuffer(player.Running && resumeSession.Length>0 && player.Session==resumeSession,Json.Str(latestPlayback,"paused-for-cache").Equals("true",StringComparison.OrdinalIgnoreCase),lastPlaybackSampleUtc,DateTime.UtcNow);}
         void PauseAutomaticFeedsForBuffer(){if(feedActive!=null && feedRequest!=null && !FeedQueuePolicy.IsManual(activeFeedPriority) && !feedRequest.IsCancellationRequested){EventNote("background feed paused during buffering");feedRequest.Cancel();}}
-        string FeedScope(bool youtube){return youtube?"youtube:"+settings.Auth+":"+SavedSession.Stamp+":"+BrowserSessions.Profile(settings)+":"+settings.CookiesFile:"local";}
+        string FeedScope(bool youtube){return youtube?SessionScope(SavedSession.Stamp):"local";}
+        string SessionScope(string stamp){return "youtube:"+settings.Auth+":"+stamp+":"+BrowserSessions.Profile(settings)+":"+settings.CookiesFile;}
         Settings FeedSettings(){return Json.Serializer().Deserialize<Settings>(Json.Serializer().Serialize(settings));}
         async void StartFeeds(){
+            ShowDataIssues();
             try{await Task.Run(()=>{feedCache.Load();ContentFeeds.RemoveLegacyRecommendations();});}
             catch(Exception e){if(!closing)Append(L.T("Background update failed: {0}",e.Message));}
             if(closing)return;feedsReady=true;
+            if(sessionRefreshNeedsSync){sessionRefreshNeedsSync=false;await QueueSessionRefreshSync();if(closing)return;}
             try{QueueFeedRefresh();}catch(Exception e){Append(L.T("Background update failed: {0}",e.Message));}
-            if(sessionRefreshNeedsSync){sessionRefreshNeedsSync=false;QueueSessionRefreshSync();}
             feedTimer=new System.Windows.Forms.Timer{Interval=1000};feedTimer.Tick+=async delegate{
                 if(closing || feedModal || operation!=null)return;
                 try{if(DateTime.UtcNow>=nextFeedRefresh && feedActive==null)QueueFeedRefresh();await RunFeedJob();}
@@ -58,9 +60,27 @@ namespace LowTube {
                 finally{if(catalogueWarmup==own)catalogueWarmup=null;}
             }
         }
-        void QueueSessionRefreshSync(){
+        // Renewed cookies change the session stamp, but the account is the same: keep its
+        // channels, saved rows and queued work until the lists have been downloaded again.
+        async Task AdoptRefreshedSession(){
+            string from=SessionScope(sessionBeforeRefresh),to=SessionScope(sessionAfterRefresh);
+            if(sessionBeforeRefresh.Length>0 && from!=to && await Task.Run(()=>ContentFeeds.Adopt(sessionBeforeRefresh,sessionAfterRefresh))){
+                foreach(var job in feedJobs.Concat(activeFeedBatch).Where(x=>x.Account && x.Scope==from)){
+                    bool running=runningFeedKeys.Remove(job.Key);job.Scope=to;job.Key=to+job.Key.Substring(from.Length);if(running)runningFeedKeys.Add(job.Key);
+                }
+                await Task.Run(()=>{feedCache.Rescope(from,to);feedCache.Flush();});
+            }
+        }
+        // Work queued for another session can only be thrown away, so it must not use the background allowance.
+        void RemoveStaleFeedJobs(){
+            string account=FeedScope(true);
+            feedJobs.RemoveAll(x=>(x.Account && x.Scope!=account) || (x.Key.StartsWith("date:youtube:",StringComparison.Ordinal) && !x.Key.StartsWith("date:"+account+":",StringComparison.Ordinal)));
+        }
+        async Task QueueSessionRefreshSync(){
+            try{await AdoptRefreshedSession();}catch(Exception e){Append(L.T("Background update failed: {0}",e.Message));}
+            if(closing)return;RemoveStaleFeedJobs();
             string stamp=SavedSession.Stamp;var config=FeedSettings();
-            QueueJob(new FeedJob{Key="session-refresh:"+stamp,Priority=2,Action=async ct=>{
+            QueueJob(new FeedJob{Key="session-refresh:"+stamp,Priority=0,Action=async ct=>{
                 var backend=new Backend(config);var channels=await backend.SessionChannels(ct,Append);
                 var subscriptions=await backend.Browse(":ytsubs",0,true,ct,Append);ct.ThrowIfCancellationRequested();
                 if(closing || closePending || settings.Auth!="saved" || SavedSession.Stamp!=stamp)return;
@@ -136,7 +156,10 @@ namespace LowTube {
         }
         async Task RunFeedJob(){
             if(feedActive!=null || operation!=null || recovering || preparingNext || feedModal || !feedsReady || closing || feedJobs.Count==0)return;
+            if(DateTime.UtcNow<nextFeedJob && !feedJobs.Any(x=>FeedQueuePolicy.IsManual(x.Priority)))return;
+            RemoveStaleFeedJobs();if(feedJobs.Count==0)return;
             var first=feedJobs.OrderBy(x=>x.Priority).First();
+            if(first.Action==null && !FeedQueuePolicy.IsManual(first.Priority) && feedBudget.DateDue())first=feedJobs.Where(x=>x.Key.StartsWith("date:",StringComparison.Ordinal)).OrderBy(x=>x.Priority).FirstOrDefault()??first;
             bool demand=FeedQueuePolicy.IsManual(first.Priority);
             if(!demand && (selectionPreload!=null || BufferNeedsNetwork()))return;
             bool date=first.Key.StartsWith("date:",StringComparison.Ordinal);
@@ -177,18 +200,24 @@ namespace LowTube {
         async Task DisplaySubscriptionCache(bool requestMissing=false){
             if(!feedsReady || (currentTarget!=":local-subscriptions" && currentTarget!=":youtube-subscriptions"))return;
             int version=++feedViewVersion,wantedPage=page,size=PageSize;bool youtube=currentTarget==":youtube-subscriptions";string scope=FeedScope(youtube),kind=ContentKind,filter=ChannelFilterId;
-            var channels=youtube?ContentFeeds.Load().Channels:LocalFeeds.Load();var chosen=channels.Where(c=>filter.Length==0 || c.Id==filter).ToList();
+            var synced=youtube?ContentFeeds.Load():null;
+            var channels=youtube?synced.Channels:LocalFeeds.Load();var chosen=channels.Where(c=>filter.Length==0 || c.Id==filter).ToList();
             var snapshot=await Task.Run(()=>{
                 var cachedRows=feedCache.Read(scope,chosen.Select(c=>c.Id),kind);var missing=new List<Tuple<LocalChannel,string,int>>();
                 if(requestMissing && cachedRows.Count<(wantedPage+1)*size)foreach(string type in kind=="all"?ContentFeeds.Kinds.Skip(1):new[]{kind})foreach(var channel in chosen){int depth=feedCache.Depth(scope,channel.Id,type);if(depth*25<(wantedPage+1)*size && !feedCache.End(scope,channel.Id,type))missing.Add(Tuple.Create(channel,type,depth));}
+                // The synchronized list fills the view until channel batches arrive. It does not count
+                // as channel depth above, or those batches would never be requested.
+                var saved=new HashSet<string>(cachedRows.Select(FeedCache.Key));
+                if(youtube){var known=new HashSet<string>(channels.Select(c=>c.Id));cachedRows=FeedCache.Merge(cachedRows,ContentFeeds.Filter(synced.Subscriptions,kind,filter).Where(v=>known.Count==0 || String.IsNullOrEmpty(v.ChannelId) || known.Contains(v.ChannelId)));}
                 bool more=cachedRows.Count>(wantedPage+1)*size || chosen.Any(c=>(kind=="all"?ContentFeeds.Kinds.Skip(1):new[]{kind}).Any(type=>!feedCache.End(scope,c.Id,type)));
-                return Tuple.Create(cachedRows,missing,more);
+                return Tuple.Create(cachedRows,missing,more,saved);
             });var rows=snapshot.Item1;
             if(closing || version!=feedViewVersion || currentTarget!=(youtube?":youtube-subscriptions":":local-subscriptions") || page!=wantedPage || PageSize!=size || ContentKind!=kind || ChannelFilterId!=filter || FeedScope(youtube)!=scope)return;
+            FeedDates.RefreshText(rows.Skip(wantedPage*size).Take(size),DateTime.UtcNow);
             subscriptionFeed=rows;pageHasMore=snapshot.Item3;ShowVideosPreserving(rows.Skip(wantedPage*size).Take(size),L.T(youtube?"YouTube subscriptions":"Subscription videos")+L.T(" — page ")+(wantedPage+1));
             // Expand depth only when the requested global page cannot be filled from saved rows.
             foreach(var missing in snapshot.Item2)QueueChannels(new[]{missing.Item1},youtube,missing.Item2,missing.Item3,0,false);
-            QueueMissingDates(rows.Skip(wantedPage*size).Take(size),scope,3);
+            QueueMissingDates(rows.Skip(wantedPage*size).Take(size).Where(v=>snapshot.Item4.Contains(FeedCache.Key(v))),scope,3);
         }
         void ShowVideosPreserving(IEnumerable<Video> rows,string label){
             var selected=SelectedVideo();string url=selected==null?null:selected.Url;
@@ -201,7 +230,8 @@ namespace LowTube {
         }
         void QueueMissingDates(IEnumerable<Video> rows,string scope,int priority=4){
             if(feedJobs.Count(x=>x.Key.StartsWith("date:",StringComparison.Ordinal))>=25)return;
-            foreach(var video in rows.Where(v=>String.IsNullOrEmpty(v.Published) && v.Kind!="playlist" && v.LiveStatus!="is_upcoming").Take(25)){
+            // Rows without any date (Shorts) first: the others are already sorted by "3 weeks ago".
+            foreach(var video in rows.Where(v=>String.IsNullOrEmpty(v.Published) && v.Kind!="playlist" && v.LiveStatus!="is_upcoming").OrderBy(v=>String.IsNullOrEmpty(v.Date)?0:1).Take(25)){
                 if(feedJobs.Count(x=>x.Key.StartsWith("date:",StringComparison.Ordinal))>=25)break;
                 string id=video.Id,key="date:"+scope+":"+id;if(dateAttempts.Contains(key))continue;
                 var captured=video;
@@ -231,7 +261,7 @@ namespace LowTube {
             if(number<0)return;
             string key=RecommendationKey(youtube,number),kind=ContentKind;
             var saved=recommendationCache.Get(key);if(saved!=null)return;
-            var config=FeedSettings();string viewTarget=youtube?":ytrec":":guest-recommendations";string target=youtube?":ytrec":ContentFeeds.SearchTarget(LocalFeeds.DiscoveryTarget(config.DiscoveryTopic,config.DiscoveryLanguage).Substring("ytsearch100:".Length),kind);
+            var config=FeedSettings();string viewTarget=youtube?":ytrec":":guest-recommendations";string target=youtube?":ytrec":ContentFeeds.QueryTarget(LocalFeeds.DiscoveryTarget(config.DiscoveryTopic,config.DiscoveryLanguage).Substring("ytsearch100:".Length),kind);
             int viewVersion=feedViewVersion;
             QueueJob(new FeedJob{Key="rec:"+key,Priority=priority,Target=viewTarget,ViewKind=kind,ViewPage=pendingRecommendationPage==number?page:number,Label=L.T(youtube?"YouTube recommendations":"Recommendations"),Action=async ct=>{
                 bool finished=false;
@@ -247,7 +277,10 @@ namespace LowTube {
                         });
                     };
                 }
-                PlaylistBatch result;try{result=await Task.Run(()=>new Backend(config).BrowseVisiblePage(target,number,youtube,kind,ct,Append,!youtube,0,onPartial));ct.ThrowIfCancellationRequested();}catch{if(pendingRecommendationPage==number)pendingRecommendationPage=-1;throw;}finally{finished=true;}var rows=result.Items;
+                PlaylistBatch result;try{result=await Task.Run(()=>new Backend(config).BrowseVisiblePage(target,number,youtube,kind,ct,Append,!youtube,0,onPartial));ct.ThrowIfCancellationRequested();}
+                catch(OperationCanceledException){throw;} // The same job is queued again and still has to open its page.
+                catch{if(pendingRecommendationPage==number)pendingRecommendationPage=-1;throw;}finally{finished=true;}var rows=result.Items;
+                if(!closing && key!=RecommendationKey(youtube,number) && pendingRecommendationPage==number)pendingRecommendationPage=-1;
                 if(closing || key!=RecommendationKey(youtube,number))return;recommendationCache.Put(key,rows,result.HasMore);
                 if(currentTarget==viewTarget && pendingRecommendationPage==number){pendingRecommendationPage=-1;page=number;}
                 if(currentTarget==viewTarget && page==number){pageHasMore=result.HasMore;ShowVideosPreserving(rows,currentLabel+L.T(" — page ")+(page+1));string loaded=rows.Count==0?L.T("No results on this page."):L.T("Recommendation page loaded: {0} items.",rows.Count);status.Text=loaded;Append(loaded);if(pageHasMore)QueueRecommendation(youtube,number+1,1);}
