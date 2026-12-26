@@ -34,6 +34,8 @@ namespace LowTube {
         static readonly InnerTubeBackoff networkBackoff=new InnerTubeBackoff();
         static InnerTubeClient(){ConfigureHttpDefaults();}
         public static void ConfigureHttpDefaults(){
+            // Without a TargetFramework attribute .NET 4.8 still defaults to Ssl3|Tls, and SystemDefault does not work.
+            ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
             ServicePointManager.Expect100Continue=false;
             ServicePointManager.UseNagleAlgorithm=false;
             if(ServicePointManager.DefaultConnectionLimit<8)ServicePointManager.DefaultConnectionLimit=8;

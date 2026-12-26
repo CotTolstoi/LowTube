@@ -1,0 +1,328 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using LowTube;
+
+public static class AccountRegressionTests {
+    static int count;
+    static void Check(bool ok, string name) {
+        if (!ok) throw new Exception("FAIL: " + name);
+        count++;
+        Console.WriteLine("PASS: " + name);
+    }
+    static string Session(string value) {
+        return ".youtube.com\tTRUE\t/\tTRUE\t4000000000\tSID\t" + value + "\n.youtube.com\tTRUE\t/\tTRUE\t4000000000\tSAPISID\t" + value + "\n";
+    }
+    static string Orphan() {
+        string dir = Path.Combine(Paths.Data, "session-work", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "active.lock"), "");
+        File.WriteAllText(Path.Combine(dir, "cookies.txt"), Session("FAKE_PLAINTEXT"));
+        return dir;
+    }
+
+    static void DeleteRemovesInterruptedLeases() {
+        SavedSession.Save(Session("FAKE_A"));
+        string orphan, foreign = Path.Combine(Paths.Data, "session-work", "keep-me");
+        Directory.CreateDirectory(foreign);
+        using (var live = new SavedSession.Lease(true)) {
+            orphan = Orphan();
+            SavedSession.Remove();
+            Check(!SavedSession.Exists && !Directory.Exists(orphan), "deleting the session removes plaintext cookies of an interrupted run");
+            Check(File.Exists(live.FilePath) && File.ReadAllText(live.FilePath).Contains("FAKE_A"), "deleting the session keeps a lease that is in use");
+        }
+        Check(Directory.Exists(foreign), "session cleanup ignores folders it did not create");
+        // A failed store delete must still remove the plaintext copies.
+        SavedSession.Save(Session("FAKE_A"));
+        orphan = Orphan(); bool failed = false;
+        using (File.Open(Path.Combine(Paths.Data, "youtube-session.bin"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            try { SavedSession.Remove(); } catch (IOException) { failed = true; }
+        Check(failed && SavedSession.Exists && !Directory.Exists(orphan), "a locked session file still reports the error after plaintext cleanup");
+        SavedSession.Remove();
+    }
+    static void CleanupDoesNotRaceLeases() {
+        SavedSession.Save(Session("FAKE_A"));
+        var cleanup = typeof(SavedSession.Lease).GetMethod("Cleanup", BindingFlags.Static | BindingFlags.NonPublic);
+        bool stop = false; int created = 0;
+        var sweeps = Enumerable.Range(0, 3).Select(x => Task.Run(delegate { while (!Volatile.Read(ref stop)) cleanup.Invoke(null, null); })).ToArray();
+        try {
+            for (; created < 150; created++) using (var lease = new SavedSession.Lease(true)) if (!File.Exists(lease.FilePath)) break;
+        } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        finally { Volatile.Write(ref stop, true); Task.WaitAll(sweeps); }
+        Check(created == 150, "concurrent cleanup never removes a lease that is being created");
+        SavedSession.Remove();
+    }
+
+    static T Field<T>(object target, string name) {
+        return (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(target);
+    }
+    static void Set(object target, string name, object value) {
+        target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(target, value);
+    }
+    static void Pump(Task task) {
+        var clock = Stopwatch.StartNew();
+        while (!task.IsCompleted) { if (clock.Elapsed.TotalSeconds > 60) throw new TimeoutException("account operation timed out"); Application.DoEvents(); Thread.Sleep(5); }
+        task.GetAwaiter().GetResult();
+    }
+    static Task Call(object target, string name, params object[] args) {
+        return (Task)target.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(target, args);
+    }
+    static IEnumerable<Control> All(Control parent) { return parent.Controls.Cast<Control>().SelectMany(x => new[] { x }.Concat(All(x))); }
+    // Raises the real handler without showing the dialog.
+    static void Click(Form form, string text) {
+        var button = All(form).OfType<Button>().Single(x => x.Text == L.T(text));
+        typeof(Button).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(button, new object[] { EventArgs.Empty });
+    }
+    static MainForm NewForm(Settings settings) {
+        // Assigned directly: an earlier form may still be writing settings.json in the background.
+        var form = new MainForm();
+        Set(form, "settings", settings);
+        Set(form, "initializing", false);
+        return form;
+    }
+    static bool SessionIs(string value) {
+        using (var lease = new SavedSession.Lease(true)) return File.ReadAllText(lease.FilePath).Contains("\t" + value);
+    }
+    static string ImportFile(string value) {
+        string path = Path.Combine(Paths.Data, "import.txt");
+        File.WriteAllText(path, Session(value));
+        return path;
+    }
+
+    static void ImportForgetsTheBrowserProfile() {
+        string old = Path.Combine(Paths.Data, "old-profile");
+        var settings = new Settings { Auth = "saved", BrowserName = "firefox", BrowserProfile = old, FirefoxProfile = old };
+        using (var dialog = new AccountForm(settings)) {
+            Set(dialog, "SessionFileOverride", new Func<string>(() => ImportFile("ACCOUNT_B")));
+            Click(dialog, "Import saved session");
+            Check(settings.Auth == "saved" && SessionIs("ACCOUNT_B") && settings.BrowserProfile == "" && settings.FirefoxProfile == "", "importing cookies.txt forgets the earlier browser profile");
+            Click(dialog, "Save");
+            Check(dialog.DialogResult == DialogResult.OK && settings.Auth == "saved" && settings.BrowserProfile == "" && settings.FirefoxProfile == "", "saving the dialog after an import does not restore the earlier profile");
+        }
+    }
+    static void DeleteDisconnectsTheAccount() {
+        foreach (string auth in new[] { "saved", "file", "browser" }) {
+            SavedSession.Save(Session("FAKE_A"));
+            var settings = new Settings { Auth = auth, AuthMedia = true };
+            using (var dialog = new AccountForm(settings)) Click(dialog, "Delete saved session");
+            Check(!SavedSession.Exists && settings.Auth == (auth == "saved" ? "none" : auth), "deleting the saved session without Save leaves a usable account mode after " + auth);
+        }
+    }
+    static void SynchronizeKeepsImportedSessions() {
+        SavedSession.Import(ImportFile("ACCOUNT_B"));
+        int detected = 0, asked = 0;
+        // The detected folder does not exist, so a wrong capture fails without reading any browser data.
+        Func<CancellationToken, BrowserDiscoveryResult> detect = ct => {
+            detected++;
+            var found = new BrowserDiscoveryResult();
+            found.Profiles.Add(new BrowserProfileChoice { Browser = "firefox", Profile = Path.Combine(Paths.Data, "missing-profile"), Label = "Fixture" });
+            return found;
+        };
+        Func<BrowserDiscoveryResult, BrowserProfileChoice> cancel = found => { asked++; return null; };
+        foreach (var settings in new[] { new Settings { Auth = "saved" }, new Settings { Auth = "file", CookiesFile = ImportFile("ACCOUNT_B") } })
+            using (var form = NewForm(settings)) {
+                Set(form, "DetectProfilesOverride", detect); Set(form, "ChooseProfileOverride", cancel);
+                Pump(Call(form, "Synchronize"));
+                var live = Field<Settings>(form, "settings");
+                Check(detected == 0 && SessionIs("ACCOUNT_B") && live.Auth == settings.Auth && live.BrowserProfile == "", "Synchronize keeps the cookies.txt session in mode " + settings.Auth);
+                Check(Field<string>(form, "currentTarget") == ":youtube-subscriptions", "Synchronize still refreshes the lists in mode " + settings.Auth);
+            }
+        using (var form = NewForm(new Settings { Auth = "saved", BrowserProfile = Path.Combine(Paths.Data, "removed-profile") })) {
+            Set(form, "DetectProfilesOverride", detect); Set(form, "ChooseProfileOverride", cancel);
+            Pump(Call(form, "Synchronize"));
+            // This used to expect no synchronization at all, which left a valid saved session unusable.
+            Check(detected == 1 && asked == 1 && SessionIs("ACCOUNT_B") && Field<string>(form, "currentTarget") == ":youtube-subscriptions", "Synchronize asks before a detected profile replaces a saved session, and cancelling synchronizes with the saved one");
+        }
+        SavedSession.Remove();
+    }
+
+    static void SynchronizeReimportsAutomaticProfiles() {
+        // "Save browser session" with a blank profile leaves the same settings as an import.
+        var settings = new Settings { Auth = "saved" };
+        AccountForm.ApplySavedSession(settings, "firefox", "");
+        SavedSession.Import(ImportFile("ACCOUNT_B"));
+        SavedSession.Save(Session("ACCOUNT_A"));
+        int detected = 0, asked = 0;
+        using (var form = NewForm(settings)) {
+            Set(form, "DetectProfilesOverride", new Func<CancellationToken, BrowserDiscoveryResult>(ct => {
+                detected++;
+                var found = new BrowserDiscoveryResult();
+                found.Profiles.Add(new BrowserProfileChoice { Browser = "firefox", Profile = Path.Combine(Paths.Data, "missing-profile"), Label = "Fixture" });
+                return found;
+            }));
+            Set(form, "ChooseProfileOverride", new Func<BrowserDiscoveryResult, BrowserProfileChoice>(found => { asked++; return null; }));
+            Pump(Call(form, "Synchronize"));
+        }
+        Check(detected == 1 && asked == 1 && SessionIs("ACCOUNT_A"), "Synchronize offers a new import for a browser session saved with the automatic profile");
+        SavedSession.Remove();
+    }
+
+    // Points LowTube at a folder where a copy of this test plays yt-dlp and no other tool exists.
+    static void UseFakeTools() {
+        string root = Path.Combine(Paths.Data, "root"), tools = Path.Combine(root, "tools", "yt-dlp");
+        Directory.CreateDirectory(tools);
+        File.Copy(Assembly.GetExecutingAssembly().Location, Path.Combine(tools, "yt-dlp.exe"));
+        File.Copy(typeof(Paths).Assembly.Location, Path.Combine(tools, "LowTube.exe"));
+        typeof(Paths).GetField("Root").SetValue(null, root);
+        if (Paths.Tool("yt-dlp") != Path.Combine(tools, "yt-dlp.exe") || Paths.FindTool("mpv") != null) throw new Exception("account tests require fake tools");
+    }
+    // The "browser" is a folder with a ready cookies.txt.
+    static int FakeExtractor(string[] args) {
+        int from = Array.IndexOf(args, "--cookies-from-browser"), to = Array.IndexOf(args, "--cookies");
+        if (from < 0 || to < 0) return 1;
+        File.Copy(Path.Combine(args[from + 1].Substring("firefox:".Length), "cookies.txt"), args[to + 1], true);
+        return 0;
+    }
+    static void SynchronizeAsksBeforeReplacingAnotherAccount() {
+        // Settings of v1.3.0: account A was connected first, then account B was imported.
+        string old = Path.Combine(Paths.Data, "account-a");
+        Directory.CreateDirectory(old);
+        File.WriteAllText(Path.Combine(old, "cookies.txt"), Session("ACCOUNT_A"));
+        int asked = 0; bool answer = false; string auth = "saved";
+        Action<string, string, int, string> run = (saved, expected, questions, name) => {
+            if (saved != null) SavedSession.Save(Session(saved));
+            asked = 0;
+            using (var form = NewForm(new Settings { Auth = auth, BrowserName = "firefox", BrowserProfile = old, FirefoxProfile = old })) {
+                Set(form, "ReplaceSessionOverride", new Func<bool>(() => { asked++; return answer; }));
+                Pump(Call(form, "Synchronize"));
+                Check(asked == questions && SessionIs(expected) && Field<Settings>(form, "settings").Auth == "saved" && Field<string>(form, "currentTarget") == ":youtube-subscriptions", name);
+            }
+        };
+        run("ACCOUNT_B", "ACCOUNT_B", 1, "Synchronize keeps the saved session when its stored profile has another account and the user declines");
+        auth = "browser";
+        run("ACCOUNT_B", "ACCOUNT_B", 1, "Declining in browser mode synchronizes with the saved session");
+        auth = "saved"; answer = true;
+        run("ACCOUNT_B", "ACCOUNT_A", 1, "Synchronize replaces the saved session after the user confirms");
+        answer = false;
+        File.WriteAllText(Path.Combine(old, "cookies.txt"), Session("ACCOUNT_A") + ".youtube.com\tTRUE\t/\tTRUE\t4000000000\tPREF\tFRESH\n");
+        run("ACCOUNT_A", "FRESH", 0, "Synchronize refreshes the same account without a question");
+        File.WriteAllText(Path.Combine(Paths.Data, "youtube-session.bin"), "damaged");
+        run(null, "FRESH", 0, "Synchronize replaces a session that can no longer be opened");
+        SavedSession.Remove();
+    }
+
+    static void SynchronizeKeepsUnmarkedImports() {
+        // v1.3.0 stored an imported cookies.txt like a browser session: no marker and a blank profile.
+        string other = Path.Combine(Paths.Data, "account-a"), signedOut = Path.Combine(Paths.Data, "signed-out");
+        File.WriteAllText(Path.Combine(other, "cookies.txt"), Session("ACCOUNT_A"));
+        Directory.CreateDirectory(signedOut);
+        File.WriteAllText(Path.Combine(signedOut, "cookies.txt"), ".youtube.com\tTRUE\t/\tTRUE\t4000000000\tPREF\tGUEST\n");
+        string expired = Session("ACCOUNT_B").Replace("4000000000", "1000000000");
+        Action<string, string, string, string, bool, int, string, bool, string> run = (auth, saved, stored, picked, answer, questions, expected, synced, name) => {
+            if (saved == null) SavedSession.Remove(); else SavedSession.Save(saved);
+            int asked = 0;
+            using (var form = NewForm(new Settings { Auth = auth, BrowserProfile = stored })) {
+                Set(form, "DetectProfilesOverride", new Func<CancellationToken, BrowserDiscoveryResult>(ct => {
+                    var found = new BrowserDiscoveryResult();
+                    if (picked != null) found.Profiles.Add(new BrowserProfileChoice { Browser = "firefox", Profile = picked, Label = "Fixture" });
+                    return found;
+                }));
+                Set(form, "ChooseProfileOverride", new Func<BrowserDiscoveryResult, BrowserProfileChoice>(found => picked == "" ? null : found.Profiles[0]));
+                Set(form, "ReplaceSessionOverride", new Func<bool>(() => { asked++; return answer; }));
+                Pump(Call(form, "Synchronize"));
+                Check(asked == questions && (expected == null ? !SavedSession.Exists : SessionIs(expected)) && Field<Settings>(form, "settings").Auth == auth && (Field<string>(form, "currentTarget") == ":youtube-subscriptions") == synced, name);
+            }
+        };
+        string session = Session("ACCOUNT_B");
+        run("saved", session, "", null, false, 0, "ACCOUNT_B", true, "Synchronize uses the saved session when no browser profile is found");
+        run("saved", session, "", "", false, 0, "ACCOUNT_B", true, "Synchronize uses the saved session when the profile chooser is cancelled");
+        run("saved", session, signedOut, null, false, 0, "ACCOUNT_B", true, "Synchronize uses the saved session when its stored profile is signed out");
+        run("saved", session, "", other, false, 1, "ACCOUNT_B", true, "Synchronize asks before a chosen profile replaces another account");
+        run("saved", session, "", other, true, 1, "ACCOUNT_A", true, "Synchronize imports a chosen profile after the user confirms");
+        run("saved", session, "", signedOut, false, 0, "ACCOUNT_B", false, "Synchronize reports a chosen profile that cannot be imported");
+        run("saved", expired, "", null, false, 0, "ACCOUNT_B", false, "Synchronize still requires a profile when the saved session has expired");
+        run("saved", null, "", null, false, 0, null, false, "Synchronize still requires a profile without a saved session");
+        run("none", session, "", "", false, 0, "ACCOUNT_B", false, "Cancelling the profile chooser does not reconnect a disconnected account");
+        SavedSession.Remove();
+    }
+
+    // Raises the real Shown handler without showing the window. No account, so nothing else creates a lease.
+    static void StartupRemovesInterruptedLeases() {
+        string orphan = Orphan();
+        using (var form = NewForm(new Settings())) {
+            typeof(Form).GetMethod("OnShown", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, new object[] { EventArgs.Empty });
+            var clock = Stopwatch.StartNew();
+            while (Directory.Exists(orphan) && clock.Elapsed.TotalSeconds < 30) { Application.DoEvents(); Thread.Sleep(5); }
+            Set(form, "closing", true);
+        }
+        Check(!Directory.Exists(orphan), "startup removes plaintext cookies of an interrupted run");
+    }
+
+    // Runs the real quick-setting path; the IPC command after the settings switch has no pipe and fails.
+    static void QuickSetting(MainForm form, string key, string value) {
+        Set(form, "latestPlayback", new Dictionary<string, object> { { "session", "fixture" }, { "speed", "1" }, { "hwdec-current", "no" } });
+        Set(form, "lastPlaybackSampleUtc", DateTime.UtcNow.AddMinutes(1));
+        try { Pump(Call(form, "VideoSettings", key, value)); } catch (Exception e) { if (e is TimeoutException) throw; }
+    }
+    static void QuickSettingsKeepAccountChanges() {
+        SavedSession.Save(Session("FAKE_A"));
+        // A child of this test stands in for the running player.
+        using (var process = Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--player") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true }))
+        try {
+            using (var form = NewForm(new Settings())) {
+                var player = Field<Player>(form, "player");
+                Set(player, "process", process); Set(player, "session", "fixture"); Set(player, "playing", true);
+                var original = Field<Settings>(form, "settings");
+                // Connect, then close with X while the player menu changes a setting in between.
+                Set(form, "AccountDialogOverride", new Action<AccountForm>(dialog => {
+                    QuickSetting(form, "ontop", "true");
+                    AccountForm.ApplySavedSession(original, "firefox", "fixture-profile");
+                    original.AuthMedia = true;
+                }));
+                typeof(MainForm).GetMethod("Account", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, null);
+                Application.DoEvents();
+                var live = Field<Settings>(form, "settings");
+                Check(!ReferenceEquals(live, original) && live.PlayerOnTop, "player quick setting applies while the Account dialog is open");
+                Check(live.Auth == "saved" && live.BrowserProfile == "fixture-profile" && live.FirefoxProfile == "fixture-profile" && live.AuthMedia, "account changes survive a player quick setting");
+                Check(Field<Label>(form, "accountLabel").Text == L.T("Saved YouTube session"), "account label shows the connected session after a quick setting");
+
+                // The account changes after the quick setting copied settings but before it replaces them.
+                using (var preload = new CancellationTokenSource()) {
+                    preload.Token.Register(delegate { live.Auth = "file"; live.CookiesFile = "fixture.txt"; });
+                    Set(form, "preloadCancel", preload);
+                    QuickSetting(form, "borderless", "true");
+                    Set(form, "preloadCancel", null);
+                }
+                var replaced = Field<Settings>(form, "settings");
+                Check(!ReferenceEquals(replaced, live) && replaced.PlayerBorderless && replaced.Auth == "file" && replaced.CookiesFile == "fixture.txt", "quick setting carries account changes made while it was being applied");
+                Set(player, "playing", false); Set(player, "process", null);
+            }
+        } finally { if (!process.HasExited) process.Kill(); process.WaitForExit(); }
+        SavedSession.Remove();
+    }
+
+    [STAThread]
+    static int Main(string[] args) {
+        if (args.Contains("--ignore-config")) return FakeExtractor(args);
+        if (args.Length == 1 && args[0] == "--player") { Console.In.ReadLine(); return 0; }
+        string profile = Path.Combine(Path.GetTempPath(), "lowtube-account-" + Guid.NewGuid().ToString("N"));
+        typeof(Paths).GetField("Data").SetValue(null, profile);
+        if (Paths.Data != profile) throw new Exception("account tests require a disposable data folder");
+        Directory.CreateDirectory(profile);
+        // Nothing here may reach the network: the shared catalogue is paused and proxies are dead.
+        System.Net.WebRequest.DefaultWebProxy = new System.Net.WebProxy("http://127.0.0.1:1");
+        foreach (string name in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY" }) Environment.SetEnvironmentVariable(name, "http://127.0.0.1:1");
+        ((InnerTubeBackoff)typeof(InnerTubeClient).GetField("networkBackoff", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null)).Observe(InnerTubeException.Http(429, "3600"));
+        try {
+            DeleteRemovesInterruptedLeases();
+            CleanupDoesNotRaceLeases();
+            ImportForgetsTheBrowserProfile();
+            DeleteDisconnectsTheAccount();
+            SynchronizeKeepsImportedSessions();
+            SynchronizeReimportsAutomaticProfiles();
+            QuickSettingsKeepAccountChanges();
+            UseFakeTools();
+            SynchronizeAsksBeforeReplacingAnotherAccount();
+            SynchronizeKeepsUnmarkedImports();
+            StartupRemovesInterruptedLeases();
+        } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
+        Console.WriteLine("TOTAL: " + count + " account checks passed");
+        return 0;
+    }
+}

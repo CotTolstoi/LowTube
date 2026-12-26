@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.AccessControl;
@@ -15,7 +16,16 @@ namespace LowTube {
             if(!Names.Contains(browser))throw new ArgumentException(L.T("Unsupported browser."));
             profile=(profile??"").Trim();
             if(profile.IndexOfAny(new[]{'\r','\n','\0'})>=0 || profile.Contains("::"))throw new ArgumentException(L.T("Invalid profile path."));
+            string child=browser=="opera"?OperaChildProfile(profile):null;if(child!=null)return "chromium:"+child;
             return browser+(profile.Length==0?"":":"+profile);
+        }
+        // yt-dlp's opera engine expects Local State inside the profile itself. Newer Opera keeps
+        // it one level up, like Chromium, which decrypts identically on Windows.
+        static string OperaChildProfile(string profile){
+            try{
+                string folder=profile.TrimEnd('\\','/'),parent=folder.Length==0?null:Path.GetDirectoryName(folder);
+                return !String.IsNullOrEmpty(parent) && !File.Exists(Path.Combine(folder,"Local State")) && File.Exists(Path.Combine(parent,"Local State"))?folder:null;
+            }catch(ArgumentException){return null;}catch(PathTooLongException){return null;}
         }
         public static string Browser(Settings s){return s.Auth=="firefox"?"firefox":Names.Contains(s.BrowserName)?s.BrowserName:"firefox";}
         public static string Profile(Settings s){return s.Auth=="firefox"?s.FirefoxProfile:s.BrowserProfile;}
@@ -52,6 +62,13 @@ namespace LowTube {
         static string Store {get{return Path.Combine(Paths.Data,"youtube-session.bin");}}
         public static bool Exists {get{return File.Exists(Store);}}
         public static string Stamp {get{return Exists?File.GetLastWriteTimeUtc(Store).Ticks.ToString():"missing";}}
+        // yt-dlp copies Chromium's raw expires_utc (microseconds since 1601) into cookies.txt,
+        // and some exporters write Unix milliseconds. 0 stays a session cookie.
+        static long UnixExpiry(long expiry){
+            const long max=253402300799; // DateTime.MaxValue
+            if(expiry<=max)return expiry;
+            return Math.Min(max,expiry>=11644473600000000?Math.Max(1,expiry/1000000-11644473600):expiry/1000);
+        }
         public static string Filter(string text){
             if(text==null || text.Length>8*1024*1024)throw new InvalidDataException(L.T("Invalid cookies file."));
             var output=new StringBuilder("# Netscape HTTP Cookie File\n");int count=0;
@@ -61,6 +78,7 @@ namespace LowTube {
                 string host=parts[0].Replace("#HttpOnly_","").TrimStart('.').ToLowerInvariant();
                 if(host!="youtube.com" && !host.EndsWith(".youtube.com",StringComparison.Ordinal))continue;
                 long expiry;if(!Int64.TryParse(parts[4],out expiry) || (parts[1]!="TRUE" && parts[1]!="FALSE") || (parts[3]!="TRUE" && parts[3]!="FALSE"))continue;
+                long unix=UnixExpiry(expiry);if(unix!=expiry){parts[4]=unix.ToString(CultureInfo.InvariantCulture);line=String.Join("\t",parts);}
                 output.AppendLine(line);count++;
             }
             if(count==0)throw new InvalidDataException(L.T("No YouTube cookies found. Sign in to YouTube first."));return output.ToString();
@@ -94,35 +112,45 @@ namespace LowTube {
         public static Task<bool> RefreshExistingBrowser(string browser,string profile,CancellationToken ct){
             return RefreshExisting(token=>ExportBrowser(browser,profile,token),ReadCookies,()=>Stamp,Save,ct);
         }
-        public static void Save(string text){
-            byte[] bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes(Filter(text)),entropy,DataProtectionScope.CurrentUser);
+        // Kept as a comment inside the encrypted session, which Filter drops for every reader.
+        const string importMark="# LowTube: imported from cookies.txt\n";
+        internal static bool Imported {get{if(!Exists)return false;try{return Read().StartsWith(importMark,StringComparison.Ordinal);}catch(InvalidOperationException){return false;}}}
+        internal static bool Usable {get{if(!Exists)return false;try{return HasSignInCookies(ReadCookies());}catch(InvalidOperationException){return false;}catch(InvalidDataException){return false;}}}
+        public static void Save(string text){Write(Filter(text));}
+        static void Write(string text){
+            byte[] bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes(text),entropy,DataProtectionScope.CurrentUser);
             Directory.CreateDirectory(Paths.Data);string temp=Store+"."+Guid.NewGuid().ToString("N")+".tmp";File.WriteAllBytes(temp,bytes);if(File.Exists(Store))File.Replace(temp,Store,null);else File.Move(temp,Store);Backend.ClearMetadataCache();
         }
-        public static void Import(string path){if(new FileInfo(path).Length>8*1024*1024)throw new InvalidDataException(L.T("Invalid cookies file."));Save(File.ReadAllText(path,Encoding.UTF8));}
-        public static void Remove(){if(File.Exists(Store))File.Delete(Store);Backend.ClearMetadataCache();}
+        public static void Import(string path){if(new FileInfo(path).Length>8*1024*1024)throw new InvalidDataException(L.T("Invalid cookies file."));Write(importMark+Filter(File.ReadAllText(path,Encoding.UTF8)));}
+        public static void Remove(){try{if(File.Exists(Store))File.Delete(Store);}finally{Lease.Cleanup();}Backend.ClearMetadataCache();}
         static string Read(){if(!Exists)throw new InvalidOperationException(L.T("Save a YouTube session in Account first."));try{return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(Store),entropy,DataProtectionScope.CurrentUser));}catch(CryptographicException){throw new InvalidOperationException(L.T("Saved session cannot be opened. Save it again on this Windows account."));}}
         // The catalogue reads the protected session directly into memory, without a
         // plaintext lease on disk. Media extraction still uses its existing lease.
         internal static string ReadCookies(){return Filter(Read());}
         public sealed class Lease : IDisposable {
             public readonly string DirectoryPath,FilePath;
+            // Cleanup must not see a new lease between its directory and its marker.
+            static readonly object cleanupGate=new object();
             FileStream marker;
-            static void Cleanup(){
-                string parent=Path.Combine(Paths.Data,"session-work");if(!Directory.Exists(parent))return;
-                foreach(string dir in Directory.GetDirectories(parent))try{
+            // Removes plaintext cookies left by an interrupted run. Never throws for a busy folder.
+            internal static void Cleanup(){lock(cleanupGate){
+                string parent=Path.Combine(Paths.Data,"session-work");string[] dirs;
+                try{if(!Directory.Exists(parent))return;dirs=Directory.GetDirectories(parent);}catch(IOException){return;}catch(UnauthorizedAccessException){return;}
+                foreach(string dir in dirs)try{
                     Guid id;if(!Guid.TryParseExact(Path.GetFileName(dir),"N",out id))continue;
                     // A live LowTube instance holds the marker exclusively. Do not touch it.
                     using(var probe=new FileStream(Path.Combine(dir,"active.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)){}
                     Directory.Delete(dir,true);
                 }catch(IOException){}catch(UnauthorizedAccessException){}
-            }
+            }}
             public Lease(bool load){
                 Cleanup();
                 DirectoryPath=Path.Combine(Paths.Data,"session-work",Guid.NewGuid().ToString("N"));
                 FilePath=Path.Combine(DirectoryPath,"cookies.txt");
                 try{
+                lock(cleanupGate){
                 Directory.CreateDirectory(DirectoryPath);
-                marker=new FileStream(Path.Combine(DirectoryPath,"active.lock"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
+                marker=new FileStream(Path.Combine(DirectoryPath,"active.lock"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);}
                 if(Environment.OSVersion.Platform==PlatformID.Win32NT){
                     var acl=new DirectorySecurity();acl.SetAccessRuleProtection(true,false);var user=WindowsIdentity.GetCurrent().User;
                     acl.AddAccessRule(new FileSystemAccessRule(user,FileSystemRights.FullControl,InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));new DirectoryInfo(DirectoryPath).SetAccessControl(acl);
@@ -132,11 +160,14 @@ namespace LowTube {
             public void Dispose(){if(marker!=null){marker.Dispose();marker=null;}try{if(Directory.Exists(DirectoryPath))Directory.Delete(DirectoryPath,true);}catch(IOException){}catch(UnauthorizedAccessException){}}
         }
         public static Task CaptureFirefox(string profile,CancellationToken ct){return CaptureBrowser("firefox",profile,ct);}
-        public static async Task CaptureBrowser(string browser,string profile,CancellationToken ct,bool requireSignIn=false){
+        public static async Task<bool> CaptureBrowser(string browser,string profile,CancellationToken ct,bool requireSignIn=false,Func<bool> confirmReplace=null){
             string text=await ExportBrowser(browser,profile,ct);ct.ThrowIfCancellationRequested();
             if(requireSignIn && !HasSignInCookies(text))throw new InvalidOperationException(L.T("No sign-in cookies could be read. Sign in to YouTube in this profile. Browser encryption may also prevent import. Your saved session was not changed."));
-            Save(text);
+            if(confirmReplace!=null && ReplacesOtherSignIn(text)){if(!confirmReplace())return false;ct.ThrowIfCancellationRequested();}
+            Save(text);return true;
         }
+        // A missing session, or one that can no longer be opened, has nothing to lose.
+        static bool ReplacesOtherSignIn(string fresh){try{return !SameSignIn(ReadCookies(),fresh);}catch(InvalidOperationException){return false;}}
         internal static async Task<string> ExportBrowser(string browser,string profile,CancellationToken ct){
             string browserArgument=BrowserSessions.Argument(browser,profile);
             if((profile??"").IndexOfAny(new[]{'\r','\n'})>=0)throw new ArgumentException(L.T("Invalid profile path."));

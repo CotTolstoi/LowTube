@@ -203,6 +203,7 @@ namespace LowTube {
                 }catch(Exception e){if(!closing)Error(e);}
                 finally{initializing=false;if(!closing && !closePending){foreach(var control in locked)control.Enabled=true;UpdatePageButtons();StartupTrace.Mark("history and tool checks ready");}}
                 if(!closing && !closePending){
+                    var sessionCleanup=Task.Run(()=>SavedSession.Lease.Cleanup());
                     bool willRefreshBrowser=settings.Auth=="saved" && SavedSession.Exists && !String.IsNullOrWhiteSpace(BrowserSessions.Profile(settings));
                     if(!willRefreshBrowser && ExtractorRuntime.Embedded && operation==null && (!settings.AuthMedia || settings.Auth=="none"))
                         GuestExtractor.Shared.Maintain(FeedSettings());
@@ -676,7 +677,8 @@ namespace LowTube {
             });
         }
         async Task Recommendations(int nextPage){try{await RecommendationView(false,nextPage);}catch(Exception e){Error(e);}}
-        async Task SyncFeeds(CancellationToken ct){
+        // Returns how many of the two lists could not be refreshed.
+        async Task<int> SyncFeeds(CancellationToken ct){
             var data=ContentFeeds.Load();data.SessionStamp=SavedSession.Stamp;var backend=new Backend(settings);int failed=0;
             try{data.Channels=await backend.SessionChannels(ct,Append);}catch(OperationCanceledException){throw;}catch(Exception e){failed++;Append(L.T("YouTube channels could not be synchronized: {0}",e.Message));}
             ct.ThrowIfCancellationRequested();ContentFeeds.Save(data);
@@ -685,20 +687,46 @@ namespace LowTube {
             recommendationCache.Clear();QueueFeedRefresh();
             Append(L.T("YouTube channels saved: {0}",data.Channels.Count));
             if(failed>0)Append(L.T("The session was saved, but some YouTube lists could not be refreshed. Retry Synchronize."));
+            return failed;
         }
+        internal Func<CancellationToken,BrowserDiscoveryResult> DetectProfilesOverride;
+        internal Func<BrowserDiscoveryResult,BrowserProfileChoice> ChooseProfileOverride;
+        internal Func<bool> ReplaceSessionOverride;
+        bool ConfirmReplaceSession(){return MessageBox.Show(this,L.T("The selected browser profile has a different YouTube sign-in than the saved session. Replace the saved session?\n\nChoose No to keep it and synchronize with it."),L.T("YouTube account — local browser session"),MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
         async Task Synchronize(){
             await Work(L.T("Synchronizing..."),async delegate(CancellationToken ct){
                 await CancelStartupRefresh();
                 ct.ThrowIfCancellationRequested();
+                Exception importError=null;
+                if(!AccountForm.UsesCookiesFile(settings)){
                 string browser=BrowserSessions.Browser(settings),profile=BrowserSessions.Profile(settings);
+                // A stored profile can be older than the saved session and belong to another account.
+                Func<bool> confirmReplace=ReplaceSessionOverride??ConfirmReplaceSession;
+                // Without a new import the connected session, which can come from an older cookies.txt import, still synchronizes.
+                bool keepSaved=settings.Auth=="saved" && SavedSession.Usable,stored=true,import=true,replaced=false;
                 if(String.IsNullOrWhiteSpace(profile) || !Directory.Exists(profile)){
-                    var found=await Task.Run(()=>BrowserDiscovery.Detect(ct),ct);
-                    var choice=found.Profiles.FirstOrDefault();if(choice==null)throw new InvalidOperationException(L.T("No compatible profile found. Open your browser, sign in to YouTube, then try again."));
-                    browser=choice.Browser;profile=choice.Profile;Append(L.T("Importing from: {0}",choice.Label));
+                    var found=await Task.Run(()=>(DetectProfilesOverride??BrowserDiscovery.Detect)(ct),ct);
+                    if(found.Profiles.Count==0)importError=new InvalidOperationException(L.T("No compatible profile found. Open your browser, sign in to YouTube, then try again."));
+                    // Never replace an existing session with a guessed profile.
+                    var choice=importError!=null?null:found.Profiles.Count==1 && !found.Limited && !SavedSession.Exists?found.Profiles[0]:(ChooseProfileOverride??AccountForm.ChooseDetectedProfile)(found);
+                    if(choice==null){
+                        if(importError==null)Append(L.T("Import cancelled. Your saved session was not changed."));
+                        if(!keepSaved)throw importError??new OperationCanceledException();
+                        import=false;
+                    }else{browser=choice.Browser;profile=choice.Profile;stored=false;Append(L.T("Importing from: {0}",choice.Label));}
                 }
-                await SavedSession.CaptureBrowser(browser,profile,ct,true);ct.ThrowIfCancellationRequested();
-                AccountForm.ApplySavedSession(settings,browser,profile);SaveSettings();UpdateAccountLabel();
-                await SyncFeeds(ct);currentTarget=":youtube-subscriptions";page=0;ConfigureChannels(ContentFeeds.Load().Channels);ShowVideos(ContentFeeds.Load().Subscriptions,L.T("YouTube subscriptions"));
+                if(import)try{replaced=await SavedSession.CaptureBrowser(browser,profile,ct,true,confirmReplace);}
+                catch(OperationCanceledException){throw;}
+                catch(Exception e){if(!keepSaved || !stored)throw;importError=e;import=false;}
+                ct.ThrowIfCancellationRequested();
+                if(replaced)AccountForm.ApplySavedSession(settings,browser,profile);
+                else if(!import){if(importError!=null)Append(importError.Message);Append(L.T("Synchronizing with the saved session."));}
+                else{settings.Auth="saved";Append(L.T("Import cancelled. Your saved session was not changed."));}
+                SaveSettings();UpdateAccountLabel();
+                }
+                int failed=await SyncFeeds(ct);currentTarget=":youtube-subscriptions";page=0;ConfigureChannels(ContentFeeds.Load().Channels);ShowVideos(ContentFeeds.Load().Subscriptions,L.T("YouTube subscriptions"));
+                // The kept session did not work either, so the import problem needs attention.
+                if(importError!=null && failed==2)throw importError;
             });
         }
         void ConfigureChannels(List<LocalChannel> channels){
@@ -933,7 +961,7 @@ namespace LowTube {
                     bool sponsorChanged=settings.SponsorBlock!=dialog.Selection.SponsorBlock ||
                         SponsorBlock.NormalizeCategories(settings.SponsorBlockCategories)!=SponsorBlock.NormalizeCategories(dialog.Selection.SponsorBlockCategories);
                     bool windowOnly=!audioLangChanged && PlayerTuning.Signature(settings)==PlayerTuning.Signature(dialog.Selection) && settings.Height==dialog.Selection.Height && settings.H264==dialog.Selection.H264 && settings.Fps30==dialog.Selection.Fps30 && settings.Decoder==dialog.Selection.Decoder && settings.Renderer==dialog.Selection.Renderer && settings.SafeSeeking==dialog.Selection.SafeSeeking && Rules.CacheSeconds(settings)==Rules.CacheSeconds(dialog.Selection) && Rules.CacheMiB(settings)==Rules.CacheMiB(dialog.Selection) && Rules.BackCacheMiB(settings)==Rules.BackCacheMiB(dialog.Selection) && Rules.StartCacheSeconds(settings)==Rules.StartCacheSeconds(dialog.Selection);
-                    await InvalidatePrepared();preloadAttempt="";var previousSettings=settings;settings=dialog.Selection;SyncResourceProfile(previousSettings);if(miniPlayer!=null)miniPlayer.SetOnTop(settings.PlayerOnTop);quality.SelectedItem=settings.Height.ToString();avc.Checked=settings.H264;fps.Checked=settings.Fps30;decoder.SelectedItem=settings.Decoder;renderer.SelectedItem=settings.Renderer;SaveSettings();
+                    await InvalidatePrepared();preloadAttempt="";var previousSettings=settings;AccountForm.CopyAccount(settings,dialog.Selection);settings=dialog.Selection;SyncResourceProfile(previousSettings);if(miniPlayer!=null)miniPlayer.SetOnTop(settings.PlayerOnTop);quality.SelectedItem=settings.Height.ToString();avc.Checked=settings.H264;fps.Checked=settings.Fps30;decoder.SelectedItem=settings.Decoder;renderer.SelectedItem=settings.Renderer;SaveSettings();
                     if(windowOnly){
                         await player.Command("set_property","border",!settings.PlayerBorderless);
                         await player.Command("set_property","ontop",settings.PlayerOnTop);
@@ -1066,10 +1094,12 @@ namespace LowTube {
         }
         void OpenFolder(){Directory.CreateDirectory(settings.DownloadFolder);Process.Start(new ProcessStartInfo(settings.DownloadFolder){UseShellExecute=true});}
         void UpdateAccountLabel(){accountLabel.Text=L.T(settings.Auth=="saved" && SavedSession.Exists?"Saved YouTube session":"Account: disconnected");}
+        internal Action<AccountForm> AccountDialogOverride;
         async void Account(){
             feedModal=true;CancelSelectedPreload();await CancelStartupRefresh();
             string oldStamp=SavedSession.Stamp;await PauseFeeds();
-            try{using(var dialog=new AccountForm(settings)){dialog.ShowDialog(this);Backend.ClearMetadataCache();SaveSettings();UpdateAccountLabel();}}finally{feedModal=false;recommendationCache.Clear();QueueFeedRefresh();}
+            // A player quick setting may replace settings while the dialog is open.
+            try{var edited=settings;using(var dialog=new AccountForm(edited)){if(AccountDialogOverride!=null)AccountDialogOverride(dialog);else dialog.ShowDialog(this);AccountForm.CopyAccount(edited,settings);Backend.ClearMetadataCache();SaveSettings();UpdateAccountLabel();}}finally{feedModal=false;recommendationCache.Clear();QueueFeedRefresh();}
             if(SavedSession.Exists && oldStamp!=SavedSession.Stamp)await Work(L.T("Synchronizing..."),async ct=>{await SyncFeeds(ct);});
         }
         void OpenEqualizer(){
@@ -1137,13 +1167,23 @@ namespace LowTube {
         }
     }
     public sealed class AccountForm : Form {
+        // An imported cookies.txt session has no browser profile to refresh it from.
+        // A blank profile alone is not enough: it also means the automatic browser profile.
+        internal static bool UsesCookiesFile(Settings s){
+            return s.Auth=="saved"?String.IsNullOrWhiteSpace(BrowserSessions.Profile(s)) && SavedSession.Imported:s.Auth=="file" && File.Exists(s.CookiesFile);
+        }
+        internal static void CopyAccount(Settings from,Settings to){
+            to.Auth=from.Auth;to.BrowserName=from.BrowserName;to.BrowserProfile=from.BrowserProfile;to.FirefoxProfile=from.FirefoxProfile;to.CookiesFile=from.CookiesFile;to.AuthMedia=from.AuthMedia;
+        }
+        internal Func<string> SessionFileOverride;
+        static string ChooseSessionFile(IWin32Window owner){using(var d=new OpenFileDialog{Filter=L.T("Cookies (*.txt)|*.txt|All files|*.*")})return d.ShowDialog(owner)==DialogResult.OK?d.FileName:null;}
         public static void ApplySavedSession(Settings s,string browser,string profile) {
             s.Auth="saved";
             if(!String.IsNullOrWhiteSpace(browser)){
                 s.BrowserName=browser;
                 s.BrowserProfile=(profile??"").Trim();
                 if(browser=="firefox")s.FirefoxProfile=s.BrowserProfile;
-            }
+            }else s.BrowserProfile=s.FirefoxProfile="";
         }
         public AccountForm(Settings s,bool autoConnectOnShow=false,bool showAdvanced=false) {
             Text=L.T("YouTube account — local browser session");Size=new Size(690,680);StartPosition=FormStartPosition.CenterParent;Font=new Font("Segoe UI",9F);FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;
@@ -1214,8 +1254,8 @@ namespace LowTube {
                 catch(OperationCanceledException){}catch(Exception e){if(!IsDisposed)MessageBox.Show(this,e.Message);}
                 finally{if(!IsDisposed)autoConnect.Enabled=advancedToggle.Enabled=browser.Enabled=profile.Enabled=profileButtons.Enabled=mode.Enabled=copySession.Enabled=importSession.Enabled=removeSession.Enabled=save.Enabled=true;}
             };
-            importSession.Click+=delegate{using(var d=new OpenFileDialog{Filter=L.T("Cookies (*.txt)|*.txt|All files|*.*")})if(d.ShowDialog(this)==DialogResult.OK)try{SavedSession.Import(d.FileName);mode.SelectedIndex=3;ApplySavedSession(s,null,null);}catch(Exception e){MessageBox.Show(this,e.Message);}};
-            removeSession.Click+=delegate{try{SavedSession.Remove();if(mode.SelectedIndex==3)mode.SelectedIndex=0;}catch(Exception e){MessageBox.Show(this,e.Message);}};
+            importSession.Click+=delegate{string file=SessionFileOverride!=null?SessionFileOverride():ChooseSessionFile(this);if(file!=null)try{SavedSession.Import(file);mode.SelectedIndex=3;ApplySavedSession(s,null,null);profiles.Clear();profile.Text="";}catch(Exception e){MessageBox.Show(this,e.Message);}};
+            removeSession.Click+=delegate{try{SavedSession.Remove();if(s.Auth=="saved")s.Auth="none";if(mode.SelectedIndex==3)mode.SelectedIndex=0;}catch(Exception e){MessageBox.Show(this,e.Message);}};
             save.Click+=delegate{
                 if(mode.SelectedIndex==3 && !SavedSession.Exists){MessageBox.Show(this,L.T("Save a YouTube session in Account first."));return;}
                 if(mode.SelectedIndex==2 && !File.Exists(cookie.Text)){MessageBox.Show(this,L.T("Choose an existing cookies.txt file."));return;}
@@ -1224,7 +1264,7 @@ namespace LowTube {
                 s.Auth=mode.SelectedIndex==3?"saved":mode.SelectedIndex==1?"browser":mode.SelectedIndex==2?"file":"none";s.BrowserName=browser.Text;s.BrowserProfile=profile.Text.Trim();if(browser.Text=="firefox")s.FirefoxProfile=s.BrowserProfile;s.CookiesFile=cookie.Text.Trim();s.AuthMedia=media.Checked;DialogResult=DialogResult.OK;Close();
             };p.Controls.Add(save);Ui.Attach(this);
         }
-        static BrowserProfileChoice ChooseDetectedProfile(BrowserDiscoveryResult found){
+        internal static BrowserProfileChoice ChooseDetectedProfile(BrowserDiscoveryResult found){
             using(var dialog=new Form{Text=L.T("Choose a browser profile"),Size=new Size(570,350),StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,MaximizeBox=false}){
                 var label=Ui.Label(found.Limited?"Search was limited. Choose a found profile or cancel and open the desired browser before retrying.":"Choose the browser profile where you signed in to YouTube.",530);label.Dock=DockStyle.Top;dialog.Controls.Add(label);
                 var list=new ListBox{Dock=DockStyle.Fill};foreach(var item in found.Profiles)list.Items.Add(item);dialog.Controls.Add(list);list.BringToFront();
