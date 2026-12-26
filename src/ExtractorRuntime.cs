@@ -38,7 +38,8 @@ namespace LowTube {
     internal sealed class GuestExtractor {
         internal static readonly GuestExtractor Shared=new GuestExtractor();
         internal enum Use { Cli, Foreground, Prefetch }
-        const int StartupMs=4000, PrefetchGraceMs=1750, RestartLimit=3;
+        const int StartupMs=4000, PrefetchGraceMs=1750, CancelledRestartMs=2000, RestartLimit=3;
+        internal const int PrefetchDeadlineMs=12000;
         const long PrivateLimit=225L*1024*1024;
         readonly object gate=new object();
         readonly Queue<DateTime> failures=new Queue<DateTime>();
@@ -50,7 +51,8 @@ namespace LowTube {
 
         sealed class Active {
             internal Session Session;
-            internal bool FastPrefetch;
+            internal bool FastPrefetch,Prefetch;
+            internal readonly Stopwatch Age=Stopwatch.StartNew();
             internal Task<RunResult> Result;
         }
 
@@ -62,8 +64,10 @@ namespace LowTube {
             Stream input;
             StreamReader output;
             readonly Stopwatch age=Stopwatch.StartNew();
-            bool stopped,started,foregroundRequested;
+            volatile bool stopped;
+            bool started,foregroundRequested;
             internal Task<bool> Ready;
+            internal bool Stopped { get { return stopped; } }
 
             internal Session(Action<Session> onExit) : this(onExit,new ProcessStartInfo(ExtractorRuntime.Python,
                 Rules.Arguments(new[]{"-I","-B",ExtractorRuntime.WorkerScript})){WorkingDirectory=Paths.Root}){}
@@ -96,6 +100,16 @@ namespace LowTube {
                 lock(gate){
                     if(stopped || foregroundRequested)return;
                     foregroundRequested=true;SetPriority(ProcessPriorityClass.Normal);
+                    RaiseChildren();
+                }
+            }
+            // Node.js inherited the priority the worker had when it started it, and keeps it for its lifetime.
+            void RaiseChildren() {
+                foreach(int id in job.MemberProcessIds()??new int[0]){
+                    try{
+                        using(var child=Process.GetProcessById(id))
+                            if(child.PriorityClass==ProcessPriorityClass.BelowNormal)child.PriorityClass=ProcessPriorityClass.Normal;
+                    }catch(ArgumentException){}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
                 }
             }
             internal bool OverMemory() {
@@ -155,7 +169,8 @@ namespace LowTube {
                         job.Dispose();
                         try{
                             if(started && !process.WaitForExit(500)){
-                                try{process.Kill();}catch(InvalidOperationException){}
+                                // Access is denied while a terminated worker is still exiting on a busy PC.
+                                try{process.Kill();}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
                                 process.WaitForExit(500);
                             }
                         }finally{
@@ -202,6 +217,12 @@ namespace LowTube {
                 trace.Event("extractor worker boosted for Play");
             }
         }
+        // Play now waits for a request that began as a prefetch, usually on an already warm worker.
+        internal void PromoteJoined() {
+            Session worker;
+            lock(gate){worker=current;if(active!=null)active.Prefetch=false;}
+            if(worker!=null)worker.Foreground();
+        }
         async Task<bool> Warm(Session worker,Settings settings) {
             try{
                 if(await worker.Start(Backend.GuestWorkerOptions(settings)).ConfigureAwait(false)){
@@ -212,19 +233,28 @@ namespace LowTube {
             Retire(worker,"initialization failed or timed out");
             return false;
         }
-        void UnexpectedExit(Session worker){Retire(worker,"unexpected exit");}
-        void Retire(Session worker,string reason) {
+        void UnexpectedExit(Session worker){
+            // Whoever stopped a session retires it with the real reason; its Exited event must not count as a crash.
+            if(!worker.Stopped)Retire(worker,"unexpected exit");
+        }
+        void Retire(Session worker,string reason,bool failed=true) {
             lock(gate){
                 if(current!=worker)return;
                 current=null;
                 active=null;
                 var now=DateTime.UtcNow;
                 while(failures.Count>0 && (now-failures.Peek()).TotalMinutes>=5)failures.Dequeue();
-                failures.Enqueue(now);
-                retryAt=failures.Count>=RestartLimit?failures.Peek().AddMinutes(5):now.AddSeconds(1<<failures.Count);
+                if(failed){
+                    failures.Enqueue(now);
+                    retryAt=failures.Count>=RestartLimit?failures.Peek().AddMinutes(5):now.AddSeconds(1<<failures.Count);
+                }else{
+                    // Intentional: spare the crash budget, but do not start Python for every card browsed.
+                    var pause=now.AddMilliseconds(CancelledRestartMs);
+                    if(retryAt<pause)retryAt=pause;
+                }
                 // Remove the old process before exposing a cold CLI fallback.
                 worker.Stop(false);
-                StartupTrace.Mark("extractor worker "+reason+(failures.Count>=RestartLimit?"; restart cap reached, using module CLI":"; restart backoff"));
+                StartupTrace.Mark("extractor worker "+reason+(!failed?"; restart after a short pause":failures.Count>=RestartLimit?"; restart cap reached, using module CLI":"; restart backoff"));
             }
         }
         internal async Task<RunResult> TryExtract(IEnumerable<string> args,Use use,CancellationToken ct,int timeoutSeconds,StartupTrace.Attempt trace) {
@@ -257,7 +287,7 @@ namespace LowTube {
                 if(!foreground)throw new OperationCanceledException();
                 if(previous.FastPrefetch && trace!=null)trace.Event("waiting for active no-JS prefetch; cap=1750 ms");
                 if(!previous.FastPrefetch || !await Wait(previous.Result,PrefetchGraceMs,ct).ConfigureAwait(false)){
-                    Retire(worker,previous.FastPrefetch?"prefetch wait deadline":"superseded active request");
+                    Retire(worker,previous.FastPrefetch?"prefetch wait deadline":"superseded active request",false);
                     if(trace!=null)trace.Event("extractor worker preempted; using module CLI");
                     return null;
                 }
@@ -270,7 +300,7 @@ namespace LowTube {
                     return null;
                 }
                 if(foreground)worker.Foreground();
-                request=new Active{Session=worker,FastPrefetch=!foreground && fast};
+                request=new Active{Session=worker,FastPrefetch=!foreground && fast,Prefetch=!foreground};
                 long id=++nextId;
                 if(foreground && trace!=null)trace.Event("yt-dlp transport: worker; "+(fast?"no-js":"node"));
                 active=request;
@@ -281,7 +311,10 @@ namespace LowTube {
         async Task<RunResult> Run(Active request,long id,IEnumerable<string> args,int timeoutSeconds,CancellationToken ct) {
             try{return await request.Session.Exchange(id,args,timeoutSeconds*1000,ct).ConfigureAwait(false);}
             catch(OperationCanceledException){
-                Retire(request.Session,"active request cancelled");
+                // The caller's deadline arrives as a plain cancellation, just ahead of our own timeout.
+                // A worker silent for nearly that long is stuck, not merely browsed past.
+                bool hung=request.Prefetch && request.Age.ElapsedMilliseconds>=PrefetchDeadlineMs-2000;
+                Retire(request.Session,hung?"prefetch deadline":"active request cancelled",hung);
                 throw;
             }
             catch(Exception){

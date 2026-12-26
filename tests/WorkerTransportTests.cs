@@ -91,13 +91,20 @@ static class WorkerTransportTests {
         string py=(string)runtimeType.GetProperty("Python",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static).GetValue(null,null);
         // Reject cookies in node options during lazy-node validation at startup
         var rejectStart=new ProcessStartInfo(py,Rules.Arguments(new[]{"-I","-B",script})){WorkingDirectory=Paths.Root};
-        var rejectSession=new GuestExtractor.Session(delegate{},rejectStart);
-        try{
-            bool started=false;
-            try{started=rejectSession.Start(new{fast=new[]{"--no-playlist"},node=new[]{"--cookies","secret.txt"}}).GetAwaiter().GetResult();}
-            catch(Exception){started=false;}
-            Check(!started,"lazy-node worker startup still rejects --cookies in node options");
-        }finally{rejectSession.Stop(false);}
+        rejectStart.UseShellExecute=false;rejectStart.CreateNoWindow=true;
+        rejectStart.RedirectStandardInput=true;rejectStart.RedirectStandardOutput=true;rejectStart.RedirectStandardError=true;
+        using(var reject=Process.Start(rejectStart)){
+            try{
+                var stdout=reject.StandardOutput.ReadToEndAsync();
+                var stderr=reject.StandardError.ReadToEndAsync();
+                reject.StandardInput.WriteLine("{\"fast\":[\"--no-playlist\"],\"node\":[\"--cookies\",\"secret.txt\"]}");
+                reject.StandardInput.Close();
+                if(!reject.WaitForExit(15000))throw new TimeoutException("Cookie rejection did not settle");
+                // A worker that dies for any other reason must not pass as a cookie refusal.
+                Check(reject.ExitCode!=0 && stdout.Result.Length==0 && stderr.Result.Contains("Cookies are unavailable in the guest worker."),
+                    "lazy-node worker startup still rejects --cookies in node options");
+            }finally{if(!reject.HasExited)reject.Kill();}
+        }
 
         // Start real worker with lazy node init, verify fast readiness and offline request validation
         var guestOpts=typeof(Backend).GetMethod("GuestWorkerOptions",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static).Invoke(null,new object[]{new Settings()});

@@ -41,7 +41,7 @@ namespace LowTube {
             try{
                 await Task.Delay(650,own.Token);
                 if(!CanWarmSelectedVideo())return;
-                own.CancelAfter(12000);
+                own.CancelAfter(GuestExtractor.PrefetchDeadlineMs);
                 StartupTrace.Mark("selected video stream preparation started");
                 await new Backend(FeedSettings()).PrimePlayback(video.Url,own.Token,video.IsKnownLive);
                 StartupTrace.Mark("selected video stream preparation completed");

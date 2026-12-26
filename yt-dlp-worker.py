@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import threading
+import urllib.request
 from urllib.parse import urlsplit
 
 from yt_dlp import YoutubeDL, parse_options
@@ -831,8 +832,10 @@ def extractor(options):
     validate_guest_options(options)
     key = tuple(arg for arg in options if arg != "--verbose")
     mode = "--js-runtimes" in key
+    # YoutubeDL reads the system proxy once, so a changed proxy needs a new session.
+    identity = (key, tuple(sorted(urllib.request.getproxies().items())))
     session = sessions.get(mode)
-    if session is None or session[0] != key:
+    if session is None or session[0] != identity:
         if session is not None:
             sessions.pop(mode)
             session[1].close()
@@ -840,7 +843,7 @@ def extractor(options):
             register_warm_node_provider()
         params = parse_options([*key, "--verbose"]).ydl_opts
         params.update(logger=Quiet(), forcejson=False, dump_single_json=False, quiet=True)
-        session = (key, YoutubeDL(params))
+        session = (identity, YoutubeDL(params))
         sessions[mode] = session
     return session[1]
 
@@ -865,7 +868,8 @@ def extract(args):
 
 
 def main():
-    sys.stdin.reconfigure(encoding="utf-8")
+    # .NET Framework may prefix redirected stdin with a BOM (UTF-8 console code page).
+    sys.stdin.reconfigure(encoding="utf-8-sig")
     sys.stdout.reconfigure(encoding="utf-8")
     try:
         line = sys.stdin.readline()
