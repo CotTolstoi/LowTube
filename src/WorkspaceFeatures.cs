@@ -116,8 +116,9 @@ namespace LowTube {
             if(closing || IsDisposed || !IsHandleCreated)return;
             if(InvokeRequired){try{BeginInvoke(new Action<Dictionary<string,object>>(OnPlaybackProgress),sample);}catch(InvalidOperationException){}return;}
             if(Json.Str(sample,"session")!=resumeSession || resumeSession.Length==0)return;
-            latestPlayback=sample;lastPlaybackSampleUtc=DateTime.UtcNow;
             double position=Number(Json.Str(sample,"time-pos"),-1),duration=Number(Json.Str(sample,"duration"),0);
+            recoveryBudget.Played(position-Number(Json.Str(latestPlayback,"time-pos"),position));
+            latestPlayback=sample;lastPlaybackSampleUtc=DateTime.UtcNow;
             bool paused=Json.Str(sample,"pause")=="True";
             if(position>=0){RecordWatched(position,duration);ResumeRules.Record(resumePoints,mediaUrl,mediaTitle,position,duration,mediaLive);if((DateTime.UtcNow-lastResumeWrite).TotalSeconds>=5){SaveResume();lastResumeWrite=DateTime.UtcNow;}}
             if(miniPlayer!=null && miniPlayerVisible)miniPlayer.UpdateProgress(position,duration,paused);

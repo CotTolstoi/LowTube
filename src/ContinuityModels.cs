@@ -42,9 +42,13 @@ namespace LowTube {
         }
     }
     public sealed class RecoveryBudget {
+        double played;
         public int Attempts {get;private set;}
-        public void Reset(){Attempts=0;}
-        public bool Take(){if(Attempts>=2)return false;Attempts++;return true;}
+        public void Reset(){Attempts=0;played=0;}
+        public bool Take(){if(Attempts>=2)return false;Attempts++;played=0;return true;}
+        // A minute of playback after a recovery ends that incident; the next one gets its own two attempts.
+        // Samples come every five seconds at up to 2x, so a larger step is a seek.
+        public void Played(double seconds){if(Attempts==0 || !(seconds>0 && seconds<=12))return;played+=seconds;if(played>=60)Reset();}
         public static bool Premature(double position,double duration,bool live){return !live && position>=0 && duration>30 && duration-position>15;}
     }
     // Only explicit telemetry enters this report; never include raw extractor output,

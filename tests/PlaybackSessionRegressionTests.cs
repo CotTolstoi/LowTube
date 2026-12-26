@@ -319,6 +319,20 @@ public static class PlaybackSessionRegressionTests {
         Set(player, "playing", false); // The next checks start with nothing playing.
     }
 
+    static void RecoveryBudgetChecks(MainForm form, Player player, FakeMpv mpv) {
+        OnUi(form, () => Call(form, "Play", false, new Video { Id = C, Url = Url(C), Title = "Video C" }, true)); Pump(() => Get<object>(form, "operation") == null, "playback");
+        Func<double, bool> breaks = position => {
+            string ended = player.Session; int loads = mpv.Loads;
+            OnUi(form, delegate { Call(form, "OnPlaybackProgress", Sample(player, position)); Set(player, "playing", false); Call(form, "OnEnded", ended, false); });
+            Pump(() => !Get<bool>(form, "recovering"), "recovery");
+            return mpv.Loads == loads + 1 && player.Running && LoadOption(mpv, "start") == position.ToString();
+        };
+        Check(breaks(100) && breaks(110), "two breaks close together are both recovered");
+        OnUi(form, delegate { for (int at = 110; at <= 180; at += 5) Call(form, "OnPlaybackProgress", Sample(player, at)); });
+        Check(breaks(180) && breaks(190), "a break after a stretch of normal playback gets its own recovery attempts");
+        Check(!breaks(200) && Get<string>(form, "resumeSession") == player.Session, "a stream that keeps breaking is still given up");
+    }
+
     // A disk that needs seconds to confirm a write must not keep the video playing after Stop.
     static void StopChecks(MainForm form, Player player, FakeMpv mpv) {
         var writes = Get<object>(form, "playbackWrites");
@@ -429,6 +443,8 @@ public static class PlaybackSessionRegressionTests {
                 PlaylistModeChecks(form, player, mpv);
                 FailedStartChecks(form, player, mpv);
                 ModeSwitchChecks(form, player, mpv);
+                RecoveryBudgetChecks(form, player, mpv);
+                OnUi(form, () => Call(form, "Play", false, new Video { Id = C, Url = Url(C), Title = "Video C" }, true)); Pump(() => Get<object>(form, "operation") == null, "playback");
                 StopChecks(form, player, mpv);
                 QueueListChecks(form);
             } finally {

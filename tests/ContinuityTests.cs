@@ -17,6 +17,10 @@ public static class ContinuityTests {
     static async Task Run(){
         L.Set("en");string url="https://youtu.be/CdEpmU9pRaE",key=ResumeRules.Key(url);
         var budget=new RecoveryBudget();Check(budget.Take() && budget.Take() && !budget.Take() && !budget.Take(),"recovery stops after two attempts");budget.Reset();Check(budget.Take(),"manual playback grants a new bounded recovery budget");
+        budget.Take();for(int i=0;i<11;i++)budget.Played(5);budget.Played(0);budget.Played(-300);budget.Played(600);budget.Played(Double.NaN);
+        Check(!budget.Take(),"a short run, a pause or a seek after a recovery grants no new attempts");
+        budget.Played(5);Check(budget.Take() && budget.Take() && !budget.Take(),"a minute of playback after a recovery grants two new attempts");
+        for(int i=0;i<7;i++)budget.Played(5);budget.Reset();budget.Take();for(int i=0;i<7;i++)budget.Played(5);Check(budget.Attempts==1,"playback before the last attempt does not count");
         Check(RecoveryBudget.Premature(200,600,false) && !RecoveryBudget.Premature(590,600,false),"early EOF is separated from a normal end");
         Check(!RecoveryBudget.Premature(200,600,true) && !RecoveryBudget.Premature(-1,600,false) && !RecoveryBudget.Premature(0,0,false),"live and unknown positions do not trigger early EOF recovery");
         var watched=new Dictionary<string,WatchedVideo>();WatchedRules.Record(watched,url,150,600,false);Check(WatchedRules.Fraction(watched[key])==0.25,"thumbnail fraction matches elapsed time");
