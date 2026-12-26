@@ -8,5 +8,6 @@ Changes, 2026-12-26: Previous restarts the current video; Next always asks LowTu
 for the next queue item; Next chapter goes through LowTube's script; mouse-wheel
 and middle-click audio switching removed from the settings gear; narrow windows
 hide the duration, then the chapter buttons; dragging the window is not a click.
+The input dragging deadzone is 6 px, and middle-click on play/pause does nothing.
 See MPV-Copyright.txt and MPV-LICENSE.GPL for upstream licensing. This third-party
 script is excluded from the application MIT license; modifications are GPLv2+.

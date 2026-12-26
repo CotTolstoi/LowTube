@@ -4,6 +4,60 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
+## 1.3.1
+- Security and network:
+  - All in-process HTTPS requests now use TLS 1.2. Version 1.3.0 could offer
+    TLS 1.0 on some Windows configurations.
+  - Plaintext session leases left by an interrupted run are deleted at startup.
+- Account:
+  - Fixed Chromium cookie expiry conversion, which made valid sessions look
+    expired, and importing Opera profiles stored below Local State.
+  - Synchronize keeps imported cookies.txt sessions, asks before another
+    account replaces the saved session, and remembers the decision to keep it.
+  - Failed YouTube lists are reported instead of ending with "Done".
+  - Saved lists survive session renewal and reconnecting the same account.
+- Playback:
+  - Seeking to the end, or skipping an outro there, is no longer treated as a
+    lost connection.
+  - SponsorBlock uses the segments of the right video after automatic advance,
+    Next and stream recovery, and its notice stays visible with safe seeking.
+  - Failed backward seeks recover at the position the user chose, and the safe
+    seek pause no longer carries into another video.
+  - The original audio track is preferred over a default dub, also for audio
+    downloads. The subtitle limit is 256 languages instead of 120.
+  - OSC Previous restarts the current video, Next stays available before the
+    next video is prepared, and next chapter in the last chapter acts as Next.
+  - Dragging the player window by the video no longer pauses it.
+  - The mini-player hides when nothing can be opened, collapses controls that
+    do not fit and keeps its seek bar in place during long seeks.
+- Feeds and lists:
+  - Playlists longer than 100 videos load completely.
+  - Channels without streams or playlists no longer show their Home videos
+    there, and collaboration cards show their channel.
+  - Subscriptions are sorted by date when only relative dates are known.
+    Channel caches written by 1.3.0 are converted.
+  - Durations of a day or longer keep their hours.
+- Data and startup:
+  - A user file that could not be read is no longer replaced by an empty one.
+  - Starting LowTube again brings the running window forward.
+  - Local playlists are saved without blocking the window on the disk.
+- Interface:
+  - The grid scales its card width with DPI and retries failed thumbnails.
+  - The channel filter shows titles without channel IDs.
+  - The open list and filters follow a language change. Missing EN/UK/RU
+    texts were added, and packages contain the localized guides.
+- Extraction worker:
+  - A UTF-8 byte order mark on the worker's input no longer stops it.
+  - Cancelled prefetches do not count as worker crashes, and Play joins the
+    prefetch that is already running for the selected video.
+  - Warm sessions are rebuilt when the system proxy changes.
+- Setup, benchmark and checks:
+  - Setup unpacks only the needed Node.js files, replaces read-only ones and
+    stays successful when old tools cannot be deleted.
+  - Benchmark flags override presets in any order, samples use the player's
+    clock, and failed runs return a non-zero exit code.
+  - Run-Checks.ps1 discovers regression suites automatically.
+
 ## 1.3.0
 - Stage 1 — Fast InnerTube pipeline:
   - Added a zero-`StringBuilder` fast-path for unescaped strings,

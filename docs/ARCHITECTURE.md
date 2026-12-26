@@ -1,4 +1,4 @@
-# LowTube Architecture (`v1.3.0`)
+# LowTube Architecture (`v1.3.1`)
 
 LowTube is a native Windows x64 YouTube desktop client written in C# 5 / .NET Framework 4.8 Windows Forms (`LowTube.exe`). It ships with zero Electron, WebView, or Chromium runtime overhead and targets Windows 10/11 x64 including legacy x86_64 CPUs without AVX/AVX2 (primary test machine: ASUS X71SL, Intel Core 2 Duo T9600, GeForce 9300M GS, 4 GB DDR2).
 
@@ -50,7 +50,7 @@ Companion executables built in the same pass via `Build-All.ps1` (all reference 
 
 | Layer | Files | Responsibility |
 |---|---|---|
-| Core & JSON | `src/Core.cs`, `src/JsonCodec.cs`, `src/AppVersion.cs`, `src/ResourceProfiles.cs` | Settings/models, `Eco`/`Balanced`/`Performance`/`Custom` resource profiles, bounded JSON codec with zero-`StringBuilder` fast-path and `DeserializeSkipping<T>` (no `System.Web.Extensions`), format picking, `ProcessJob` runner, single version source (`1.3.0`). |
+| Core & JSON | `src/Core.cs`, `src/JsonCodec.cs`, `src/AppVersion.cs`, `src/ResourceProfiles.cs` | Settings/models, `Eco`/`Balanced`/`Performance`/`Custom` resource profiles, bounded JSON codec with zero-`StringBuilder` fast-path and `DeserializeSkipping<T>` (no `System.Web.Extensions`), format picking, `ProcessJob` runner, single version source (`1.3.1`). |
 | UI & Localization | `src/MainForm.cs`, `src/VideoGrid.cs`, `src/MiniPlayerBar.cs`, `src/Ui.cs`, `src/Theme.cs`, `src/I18n.cs` | Single-window browsing, owner-drawn card/list grid with hover pills and profile-aware thumbnail concurrency (`2`/`4`), unified bottom audio/video bar, Light/Dark themes, EN/UK/RU catalogs. |
 | InnerTube Catalog | `src/InnerTube.cs`, `src/InnerTubeJson.cs`, `src/InnerTubeFailures.cs`, `src/Paging.cs` | Direct HTTP catalog with key-skipping `ListSkipKeys` parsing, zero-serialization live-badge checks, `60`-min config TTL, authenticated warmup, progressive first-batch list delivery (`onPartial`), continuation paging, 5000-entry sliding windows, shared 429/503 cooldown (HTTP only; no polling timers). |
 | Local State & Auth | `src/SavedSession.cs`, `src/BrowserDiscovery.cs`, `src/PlaybackLibrary.cs`, `src/LibraryFeatures.cs`, `src/WorkspaceFeatures.cs` | DPAPI-encrypted local browser session import, resume positions, watch queue, local playlists, subscriptions, history in `%LOCALAPPDATA%\LowTube`. |
