@@ -154,6 +154,49 @@ public static class FeedOrderRegressionTests {
         FeedDates.Estimate(mixed,DateTime.UtcNow);
         Check(mixed[0].SortTime=="" && mixed[1].SortTime==mixed[2].SortTime,"a playlist does not pass its date to the rows around it");
     }
+    // The file exactly as v1.3.0 wrote it: no Format, no SortTime, every row stamped with the kind of its list,
+    // exactly dated rows first. Rows are "id|text|state|address"; seen is the last check, or zero.
+    static string Saved130(string channel,string kind,DateTime seen,DateTime used,params string[] rows){
+        Func<string,string> row=text=>{
+            var p=(text+"|||").Split('|');bool exact=p[1].StartsWith("20",StringComparison.Ordinal);string id=p[3]=="list"?p[0]:Id(p[0]);
+            return "{\"Id\":\""+id+"\",\"Title\":\"t\",\"Channel\":\"c\",\"ChannelId\":\""+channel+"\",\"ChannelUrl\":\"\",\"ChannelAvatarUrl\":\"\",\"Published\":\""+(exact?p[1]:"")+"\",\"Kind\":\""+kind+"\",\"LiveStatus\":\""+p[2]+"\",\"Url\":\"https://www.youtube.com/"+(p[3]=="list"?"playlist?list=":p[3]=="short"?"shorts/":"watch?v=")+id+"\",\"Duration\":\"\u2014\",\"Date\":\""+(exact?p[1].Substring(0,10):p[1])+"\"}";
+        };
+        return "{\"Scope\":\"local\",\"Channel\":\""+channel+"\",\"Kind\":\""+kind+"\",\"Depth\":1,\"Checked\":"+(seen==DateTime.MinValue?0:seen.Ticks)+",\"Used\":"+used.Ticks+",\"End\":true,\"Rows\":["+String.Join(",",rows.Select(row))+"]}";
+    }
+    static void Upgrade(){
+        string path=Path.Combine(data,"v130.json");var now=DateTime.UtcNow;var seen=now.AddHours(-3);Func<double,string> exact=days=>now.AddDays(-days).ToString("yyyy-MM-ddTHH:mm:ssZ");
+        const string playlist="View full playlist||list",home="|2 months ago";
+        File.WriteAllText(path,"["+String.Join(",",new[]{
+            // Channel A: every list also holds rows of its Home tab.
+            Saved130(A,"video",seen,seen,"Avexact|"+exact(4),"Avhour|2 hours ago","PLvideo|"+playlist,"Avday|1 day ago","Avshort|||short","Avweek|1 week ago","Avnone|"),
+            Saved130(A,"shorts",seen,seen,"Asexact|"+exact(2)+"||short","Avhour|2 hours ago","As1|||short","Asday|5 days ago||short","PLshort|"+playlist,"As2|||short"),
+            Saved130(A,"live",seen,seen,"Alexact|"+exact(20)+"|was_live","Alnow||is_live","Ahome"+home,"Alday|Streamed 1 day ago|was_live","Alnone||was_live","Alfour|Streamed 4 days ago|was_live","PLlive|"+playlist),
+            Saved130(A,"playlist",seen,seen,"Ahome"+home,"PLa1|"+playlist,"PLa2|Updated 3 days ago||list","PLa3|||list"),
+            // Channel B: correct lists. Its Shorts were only ever loaded from a later page.
+            Saved130(B,"video",seen,seen,"Bvexact|"+exact(6),"Bvday|2 days ago","Bvnone|","Bvyear|5 years ago"),
+            Saved130(B,"shorts",DateTime.MinValue,seen,"Bsday|1 day ago||short","Bs2|||short"),
+            Saved130(B,"live",seen,seen,"Blnow||is_live","Blplan||is_upcoming","Blyear|Streamed 3 years ago|was_live"),
+            Saved130(B,"playlist",seen,seen,"PLb1|Updated 1 day ago||list","PLb2|"+playlist)})+"]");
+        const string videos="Avhour Avday Bvday Bvnone Avexact Bvexact Avweek Avnone Bvyear",lives="Alnow Blnow Blplan Alday Alnone Alfour Alexact Blyear";
+        Action<FeedCache,string> check=(cache,when)=>{
+            var all=cache.Read("local",new[]{A,B},"all");var latest=DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+            Check(all.Where(v=>v.SortTime!="").All(v=>String.CompareOrdinal(v.SortTime,"2005")>=0 && String.CompareOrdinal(v.SortTime,latest)<=0) && all.All(v=>v.Kind=="playlist"?v.SortTime=="":FeedDates.Time(v)!=""),when+": every video has a sort time between 2005 and now");
+            Check(Read(cache,"video")==videos,when+": videos are newest first");
+            Check(Read(cache,"shorts")=="Bsday Bs2 Asexact As1 Asday As2",when+": Shorts are newest first");
+            Check(Read(cache,"live")==lives,when+": streams are newest first");
+            Check(Read(cache,"playlist")=="PLa1 PLa2 PLa3 PLb1 PLb2",when+": playlists keep their channel order");
+            string mixed=Order(all);
+            Check(all.Count==9+6+8+5 && mixed.IndexOf("Bvyear",StringComparison.Ordinal)<mixed.IndexOf("PL",StringComparison.Ordinal) && all.Take(23).All(v=>v.Kind!="playlist"),when+": misfiled rows are gone and playlists follow the videos");
+            var shown=Shown(cache).ToDictionary(v=>v.Id.TrimEnd('_'),v=>v.Date);
+            Check(shown["Avhour"]=="5 hours ago" && shown["Avday"]=="1 day ago" && shown["Avweek"]=="1 week ago" && shown["Alday"]=="Streamed 1 day ago" && shown["Alfour"]=="Streamed 4 days ago" && shown["Bsday"]=="1 day ago" && shown["PLa2"]=="Updated 3 days ago",when+": the shown dates count from the last check");
+        };
+        var upgraded=new FeedCache(path);upgraded.Load();check(upgraded,"after an upgrade from v1.3.0");
+        Check(!upgraded.Fresh("local",A,"video",15) && upgraded.Depth("local",A,"video")==0 && upgraded.Depth("local",B,"video")==1,"repaired lists are still loaded again");
+        upgraded.Add("local",A,"video",0,Fetch(A,"video","Avhour|5 hours ago","Avday|1 day ago"));
+        upgraded.Add("local",A,"live",0,Fetch(A,"live","Alnow|live","Alday|Streamed 1 day ago","Alfour|Streamed 4 days ago"));
+        check(upgraded,"after the next refresh");
+        upgraded=new FeedCache(path);upgraded.Load();check(upgraded,"after a restart");
+    }
     static object Field(object o,string name){return o.GetType().GetField(name,Any).GetValue(o);}
     static void Set(object o,string name,object value){o.GetType().GetField(name,Any).SetValue(o,value);}
     static object Call(object o,string name,params object[] args){return o.GetType().GetMethod(name,Any).Invoke(o,args);}
@@ -200,7 +243,7 @@ public static class FeedOrderRegressionTests {
         int code=1;
         try{
             if(Paths.Data!=data)throw new Exception("profile is not isolated");
-            L.Set("en");Sorting();Broadcasts();LongStreams();ShortsOnly();OldCache();Playlists();
+            L.Set("en");Sorting();Broadcasts();LongStreams();ShortsOnly();OldCache();Playlists();Upgrade();
             Exception failure=null;var start=new System.Windows.Forms.Timer{Interval=1};
             start.Tick+=async delegate{start.Stop();try{await Schedule();}catch(Exception e){failure=e;}Application.ExitThread();};
             start.Start();Application.Run();if(failure!=null)throw failure;code=0;
