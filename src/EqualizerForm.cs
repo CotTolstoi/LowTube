@@ -26,7 +26,7 @@ namespace LowTube {
             var gainRow=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false};gainRow.Controls.Add(Ui.Label("Preamp (dB)",180));preamp=new NumericUpDown{Minimum=-12,Maximum=12,Value=draft.Preamp,Width=80};gainRow.Controls.Add(preamp);root.Controls.Add(gainRow,0,2);
             preamp.ValueChanged+=delegate{if(updating)return;draft.Preamp=(int)preamp.Value;RememberCustom();};
             preset.SelectedIndexChanged+=delegate{if(updating || preset.SelectedIndex<0)return;AudioEqualizer.Preset(draft,AudioEqualizer.Ids[preset.SelectedIndex]);updating=true;for(int i=0;i<10;i++)bands[i].Value=draft.Bands[i];preamp.Value=draft.Preamp;updating=false;RefreshValues();};
-            result=Ui.Label("Press Apply to hear and save changes. Positive bands automatically reduce input gain to leave headroom.",760);result.Dock=DockStyle.Fill;root.Controls.Add(result,0,3);
+            result=Ui.Label("Press Apply to hear and save changes. Positive bands automatically reduce input gain to leave headroom.",760);result.Dock=DockStyle.Fill;result.UseMnemonic=false;root.Controls.Add(result,0,3);
             var footer=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false};root.Controls.Add(footer,0,4);
             var applyButton=new Button{Text=L.T("Apply"),AutoSize=true,Height=32};var close=new Button{Text=L.T("Close"),AutoSize=true,Height=32};footer.Controls.Add(applyButton);footer.Controls.Add(close);
             applyButton.Click+=async delegate{if(busy)return;busy=true;applyButton.Enabled=close.Enabled=false;

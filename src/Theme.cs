@@ -149,7 +149,7 @@ namespace LowTube {
                 if(combo!=null){combo.DrawMode=DrawMode.OwnerDrawFixed;combo.ItemHeight=Math.Max(15,TextRenderer.MeasureText("Agpq",combo.Font).Height+2);combo.FontChanged+=delegate{combo.ItemHeight=Math.Max(15,TextRenderer.MeasureText("Agpq",combo.Font).Height+2);};combo.DrawItem+=delegate(object sender,DrawItemEventArgs e){
                     bool selected=(e.State & DrawItemState.Selected)!=0;using(var brush=new SolidBrush(selected?Selected:Surface))e.Graphics.FillRectangle(brush,e.Bounds);
                     string label=e.Index>=0?combo.GetItemText(combo.Items[e.Index]):combo.Text;
-                    TextRenderer.DrawText(e.Graphics,label,combo.Font,e.Bounds,combo.Enabled?(selected?Color.White:Text):SystemColors.GrayText,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);e.DrawFocusRectangle();
+                    TextRenderer.DrawText(e.Graphics,label,combo.Font,e.Bounds,combo.Enabled?(selected?Color.White:Text):SystemColors.GrayText,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);e.DrawFocusRectangle();
                 };}
                 var list=control as ListView;
                 if(list!=null){list.OwnerDraw=true;list.DrawColumnHeader+=delegate(object sender,DrawListViewColumnHeaderEventArgs e){

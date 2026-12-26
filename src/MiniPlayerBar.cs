@@ -409,8 +409,8 @@ namespace LowTube {
             volumeSlider = new MiniVolumeSlider();
 
             thumbBox = new PictureBox { Name = "MiniPlayerThumb", SizeMode = PictureBoxSizeMode.Zoom, Margin = Padding.Empty, Visible = false };
-            titleLabel = new Label { Name = "MiniPlayerTitle", Tag = "data", AutoEllipsis = true, TextAlign = ContentAlignment.BottomLeft, AutoSize = false, Margin = Padding.Empty };
-            channelLabel = new Label { Name = "MiniPlayerChannel", Tag = "data", AutoEllipsis = true, TextAlign = ContentAlignment.TopLeft, AutoSize = false, Margin = Padding.Empty };
+            titleLabel = new Label { Name = "MiniPlayerTitle", Tag = "data", UseMnemonic = false, AutoEllipsis = true, TextAlign = ContentAlignment.BottomLeft, AutoSize = false, Margin = Padding.Empty };
+            channelLabel = new Label { Name = "MiniPlayerChannel", Tag = "data", UseMnemonic = false, AutoEllipsis = true, TextAlign = ContentAlignment.TopLeft, AutoSize = false, Margin = Padding.Empty };
 
             videoSwitchButton = new Button { Name = "MiniPlayerVideo", Text = L.T("Video"), FlatStyle = FlatStyle.Flat, Padding = Padding.Empty, Margin = Padding.Empty, Visible = false };
             focusPlayerButton = new Button { Name = "MiniPlayerFocus", Text = L.T("Player"), FlatStyle = FlatStyle.Flat, Padding = Padding.Empty, Margin = Padding.Empty, Visible = true };

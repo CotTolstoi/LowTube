@@ -102,7 +102,7 @@ namespace LowTube {
             nav.SizeChanged+=delegate{UpdateSidebarScrollOnly();};
             accountLabel=new Label{Dock=DockStyle.Bottom,Height=26,AutoSize=false,AutoEllipsis=true,Padding=new Padding(0,0,0,4),TextAlign=ContentAlignment.MiddleLeft};
             sidebar.Controls.Add(nav);sidebar.Controls.Add(accountLabel);shell.Controls.Add(sidebar,0,1);
-            feedTitle=new Label{AutoSize=true,AutoEllipsis=true,Text=L.T("Local history"),Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",14F,FontStyle.Bold),Tag="data"};layout.Controls.Add(feedTitle,0,0);
+            feedTitle=new Label{UseMnemonic=false,AutoSize=true,AutoEllipsis=true,Text=L.T("Local history"),Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",14F,FontStyle.Bold),Tag="data"};layout.Controls.Add(feedTitle,0,0);
             views=Flow();
             views.Controls.Add(Button(L.T("Cards"),delegate{SetView(true);},false));views.Controls.Add(Button(L.T("List"),delegate{SetView(false);},false));
             contentType=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=110};foreach(string name in ContentFeeds.Labels)contentType.Items.Add(L.T(name));contentType.SelectedIndex=0;views.Controls.Add(contentType);locked.Add(contentType);
@@ -164,7 +164,7 @@ namespace LowTube {
             statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             statusBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            status=new Label{Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,Cursor=Cursors.Hand,Margin=Padding.Empty};
+            status=new Label{UseMnemonic=false,Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,Cursor=Cursors.Hand,Margin=Padding.Empty};
             cancel=Button(L.T("Cancel"),delegate{playRequest++;if(operation!=null)operation.Cancel();},false);
             cancel.AutoSizeMode=AutoSizeMode.GrowAndShrink;cancel.Enabled=false;cancel.Visible=false;
             consoleToggle=Button(L.T("Console"),delegate{ToggleConsole();},false);
@@ -1230,7 +1230,7 @@ namespace LowTube {
             var googleSignIn=new Button{Text=L.T("Sign in with Google in browser"),AutoSize=true};
             googleSignIn.Click+=delegate{try{Process.Start(new ProcessStartInfo("https://www.youtube.com/"){UseShellExecute=true});}catch(Exception e){MessageBox.Show(this,e.Message);}};outer.Controls.Add(googleSignIn);
             var autoConnect=new Button{Text=L.T("Connect YouTube"),AutoSize=true};outer.Controls.Add(autoConnect);
-            var autoStatus=Ui.Label(SavedSession.Exists?"A saved session is available.":"The browser can be closed after a successful import.",630);outer.Controls.Add(autoStatus);
+            var autoStatus=Ui.Label(SavedSession.Exists?"A saved session is available.":"The browser can be closed after a successful import.",630);autoStatus.UseMnemonic=false;outer.Controls.Add(autoStatus);
             var advancedToggle=new CheckBox{Text=L.T("Show advanced session settings"),AutoSize=true};outer.Controls.Add(advancedToggle);
             var p=new FlowLayoutPanel{AutoSize=true,FlowDirection=FlowDirection.TopDown,WrapContents=false,Width=640,Visible=false};outer.Controls.Add(p);
             advancedToggle.CheckedChanged+=delegate{p.Visible=advancedToggle.Checked;};advancedToggle.Checked=showAdvanced;

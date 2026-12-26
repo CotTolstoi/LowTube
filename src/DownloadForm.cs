@@ -31,7 +31,7 @@ namespace LowTube {
             MaximizeBox=false;MinimizeBox=false;
             var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(18)};
             Controls.Add(flow);
-            flow.Controls.Add(new Label{Text=Json.Str(info,"title"),Tag="data",AutoSize=false,Size=new Size(605,42),Font=new Font(Font,FontStyle.Bold),AutoEllipsis=true});
+            flow.Controls.Add(new Label{Text=Json.Str(info,"title"),Tag="data",UseMnemonic=false,AutoSize=false,Size=new Size(605,42),Font=new Font(Font,FontStyle.Bold),AutoEllipsis=true});
             flow.Controls.Add(Ui.Label("Download type",600));
             mode=Ui.Combo(new[]{L.T("Video + audio"),L.T("Audio only")},L.T("Video + audio"),600);flow.Controls.Add(mode);
             flow.Controls.Add(Ui.Label("File format",600));container=Ui.Combo(new[]{"MP4","MKV","WebM"},Rules.KindCode(s.DownloadFormat),600);flow.Controls.Add(container);

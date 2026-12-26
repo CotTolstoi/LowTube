@@ -33,7 +33,7 @@ namespace LowTube {
             });row.Controls.Add(remove);
             var show=Ui.Button("Open feed",delegate{DialogResult=DialogResult.OK;Close();});row.Controls.Add(show);
             var close=Ui.Button("Close",delegate{Close();});row.Controls.Add(close);CancelButton=close;
-            status=new Label{Dock=DockStyle.Fill,Tag="data",AutoEllipsis=true};layout.Controls.Add(status,0,4);
+            status=new Label{Dock=DockStyle.Fill,Tag="data",UseMnemonic=false,AutoEllipsis=true};layout.Controls.Add(status,0,4);
             add.Click+=async delegate{
                 if(pending!=null)return;
                 var own=new CancellationTokenSource();pending=own;add.Enabled=remove.Enabled=show.Enabled=input.Enabled=false;
