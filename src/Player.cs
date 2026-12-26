@@ -157,6 +157,10 @@ namespace LowTube {
             if(!pending && now.Size==last.Size){if(now!=last)Chosen(now);return System.Drawing.Rectangle.Empty;}
             pending=false;var known=places.FirstOrDefault(x=>Math.Abs(x.Width-now.Width)<=2 && Math.Abs(x.Height-now.Height)<=2);
             if(known.IsEmpty){places.Add(now);last=now;return System.Drawing.Rectangle.Empty;}
+            // mpv keeps the horizontal centre. Another centre is a move by the user that nobody saw, for example
+            // right before full screen.
+            Func<System.Drawing.Rectangle,int> centre=x=>x.X*2+x.Width;
+            if(Math.Abs(centre(now)-centre(last))>8 && Math.Abs(centre(now)-centre(known))>8){Chosen(now);return System.Drawing.Rectangle.Empty;}
             last=new System.Drawing.Rectangle(known.Location,now.Size);return last==now?System.Drawing.Rectangle.Empty:last;
         }}
     }

@@ -457,6 +457,8 @@ public static class CoreTests {
             Check(file(portrait,portrait)==none && file(pushed,pushed).Location==flat.Location,"an event that arrives after the window changed does not lose the place");
             place.Opening(none);Check(place.Shown(none)==none && place.Pending && place.Shown(portrait)==none && !place.Pending && file(portrait,pushed).Location==flat.Location,"the place is restored after a video that opened in full screen");
             place.Shown(none);Check(place.Shown(pushed).Location==flat.Location,"the place is restored when full screen ends in the same shape");
+            place.Shown(none);var unseen=pushed;unseen.X=900;Check(place.Shown(unseen)==none && file(unseen,unseen)==none,"a window moved right before full screen is not moved back");
+            place=new WindowPlace();file(flat,flat);file(flat,portrait);file(portrait,pushed);
             file(pushed,portrait);var moved=portrait;moved.X=600;place.Idle(moved);
             Check(file(moved,pushed)==none,"a window that the user moved during the portrait video is not moved back");
             var larger=new System.Drawing.Rectangle(50,60,1000,563);place.Idle(larger);place.Idle(moved);place.Idle(larger);place.Idle(larger);
