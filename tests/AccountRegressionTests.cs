@@ -254,7 +254,7 @@ public static class AccountRegressionTests {
         var target = typeof(Backend).GetField("RawExtractorOverride", BindingFlags.Instance | BindingFlags.NonPublic);
         var stub = typeof(ExtractorStub<>).MakeGenericType(typeof(Backend).Assembly.GetType("LowTube.GuestExtractor").GetNestedType("Use", BindingFlags.NonPublic));
         target.SetValue(backend, Delegate.CreateDelegate(target.FieldType, Activator.CreateInstance(stub), stub.GetMethod("Invoke")));
-        try { backend.Resolve("https://www.youtube.com/watch?v=AAAAAAAAAAA", false, CancellationToken.None, null, true).GetAwaiter().GetResult(); }
+        try { Pump(backend.Resolve("https://www.youtube.com/watch?v=AAAAAAAAAAA", false, CancellationToken.None, null, true)); }
         catch (InvalidOperationException e) { return e.Message; }
         return "";
     }
@@ -339,6 +339,9 @@ public static class AccountRegressionTests {
     static int Main(string[] args) {
         if (args.Contains("--ignore-config")) return FakeExtractor(args);
         if (args.Length == 1 && args[0] == "--player") { Console.In.ReadLine(); return 0; }
+        // Otherwise the first DoEvents drops the context and the form's continuations run on pool threads.
+        WindowsFormsSynchronizationContext.AutoInstall = false;
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         string profile = Path.Combine(Path.GetTempPath(), "lowtube-account-" + Guid.NewGuid().ToString("N"));
         typeof(Paths).GetField("Data").SetValue(null, profile);
         if (Paths.Data != profile) throw new Exception("account tests require a disposable data folder");

@@ -157,6 +157,8 @@ static class MainFormUiRegressionTests {
 
     [STAThread]
     static void Main(string[] args) {
+        // Otherwise the first DoEvents drops the context and the form's continuations run on pool threads.
+        WindowsFormsSynchronizationContext.AutoInstall = false;
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         string profile = Path.Combine(Path.GetTempPath(), "LowTube ui " + Guid.NewGuid().ToString("N"));
         typeof(Paths).GetField("Data").SetValue(null, profile);
