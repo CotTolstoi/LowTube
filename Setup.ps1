@@ -293,7 +293,10 @@ try {
         $clientPath = Join-Path $root 'LowTube.exe'
         $running = @($running | Where-Object { -not $_.Path -or $_.Path -eq $clientPath })
     }
-    if ($running.Count) { throw 'Close LowTube before installing or updating components.' }
+    if ($running.Count) {
+        $copies = @($running | ForEach-Object { if ($_.Path) { $_.Path } else { "process $($_.Id) (its path cannot be read)" } } | Select-Object -Unique)
+        throw "Close LowTube before installing or updating components. Running now:`n$($copies -join "`n")"
+    }
     Write-Host 'LowTube setup. LowTube itself does not require administrator rights.'
     if ($YtDlpOnly) { Write-Host 'Updates the portable yt-dlp bundle and its matching dependencies.' }
     else { Write-Host 'Downloads the portable yt-dlp bundle, mpv, FFmpeg, 7-Zip and Node.js 22.' }

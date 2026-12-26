@@ -9,6 +9,7 @@ foreach ($relative in @('Setup.ps1','scripts\Build-Release.ps1')) {
     Write-Host "PASS: PowerShell AST $relative"
 }
 & (Join-Path $root 'tests\Test-SetupLock.ps1')
+& (Join-Path $root 'tests\Test-SetupRun.ps1')
 & (Join-Path $root 'tests\Test-Installer.ps1')
 & (Join-Path $root 'tests\Test-NodeSetup.ps1')
 & (Join-Path $root 'Build-All.ps1')

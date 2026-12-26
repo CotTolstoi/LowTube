@@ -1,0 +1,112 @@
+$ErrorActionPreference = 'Stop'
+# Runs the main block of Setup.ps1 offline: only functions that download or start components are replaced.
+$root = Split-Path -Parent $PSScriptRoot
+$sandbox = Join-Path ([IO.Path]::GetTempPath()) ('LowTube setup run ' + [Guid]::NewGuid().ToString('N'))
+$shell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$tokens = $errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'Setup.ps1'),[ref]$tokens,[ref]$errors)
+if ($errors.Count) { throw ($errors -join '; ') }
+$functions = @($ast.FindAll({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst]},$false))
+$stubs = @{
+    Latest = 'function Latest([string]$repo) { }'
+    Asset = 'function Asset($release,[string]$pattern) { return $pattern }'
+    Fetch = 'function Fetch($asset,[string]$destination) {
+        Add-Content -LiteralPath (Join-Path $root "work.log") -Value "fetch $asset"
+        [IO.File]::WriteAllText($destination,"fixture")
+        $script:versions += [pscustomobject]@{ asset="$asset"; url="https://example.invalid/new"; sha256="new" }
+    }'
+    InstallExtractor = 'function InstallExtractor([string]$destination) {
+        Add-Content -LiteralPath (Join-Path $root "work.log") -Value "extractor"
+        [void][IO.Directory]::CreateDirectory($destination)
+        [IO.File]::WriteAllText((Join-Path $destination "marker.txt"),"new yt-dlp")
+    }'
+    InstallNode22 = 'function InstallNode22 { }'
+    Extract7z = 'function Extract7z([string]$archive,[string]$destination) {
+        [void][IO.Directory]::CreateDirectory($destination)
+        [IO.File]::WriteAllText((Join-Path $destination "mpv.exe"),"new mpv")
+    }'
+    CheckComponent = 'function CheckComponent([string]$exe,[string]$argument) { }'
+}
+$offline = '
+function Get-Process { }
+function Invoke-WebRequest { throw "The offline test reached the network." }
+function Invoke-RestMethod { throw "The offline test reached the network." }
+function Expand-Archive([string]$LiteralPath,[string]$DestinationPath) {
+    [void][IO.Directory]::CreateDirectory("$DestinationPath\bin")
+    foreach ($name in @("ffmpeg.exe","ffprobe.exe")) { [IO.File]::WriteAllText("$DestinationPath\bin\$name","new ffmpeg") }
+}
+'
+
+function Assert([bool]$ok,[string]$message) {
+    if (-not $ok) { throw "FAIL: $message`n$($script:last)" }
+    Write-Host "PASS: $message"
+}
+function Write-Fixture([string]$path,[string]$text) {
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path))
+    [IO.File]::WriteAllText($path,$text)
+}
+function Read-Fixture([string]$path) { if ([IO.File]::Exists($path)) { return [IO.File]::ReadAllText($path) } }
+# $changes replaces further functions; $null keeps the original one.
+function New-Install([string]$name,[hashtable]$changes=@{},[string]$extra='') {
+    $folder = Join-Path $sandbox $name
+    $text = $ast.Extent.Text
+    foreach ($function in @($functions | Sort-Object { $_.Extent.StartOffset } -Descending)) {
+        $new = if ($changes.ContainsKey($function.Name)) { $changes[$function.Name] } else { $stubs[$function.Name] }
+        if ($new) { $text = $text.Remove($function.Extent.StartOffset,$function.Extent.Text.Length).Insert($function.Extent.StartOffset,$new) }
+    }
+    # The loader check must not depend on the PC that runs this test.
+    $system = '[Environment]::GetFolderPath([Environment+SpecialFolder]::System)'
+    if (-not $text.Contains($system)) { throw 'Setup no longer looks for the system Vulkan loader as expected.' }
+    $text = $text.Replace($system,'(Join-Path $root "system")')
+    $first = $text.IndexOf('function ')
+    $text = $text.Insert($first,$offline + $extra + "`r`n")
+    [void][IO.Directory]::CreateDirectory((Join-Path $folder 'system'))
+    [IO.File]::WriteAllText((Join-Path $folder 'Setup.ps1'),$text,(New-Object Text.UTF8Encoding $true))
+    Copy-Item -LiteralPath $x64 -Destination (Join-Path $folder 'system\vulkan-1.dll')
+    Write-Fixture (Join-Path $folder 'LowTube.exe') 'packaged client'
+    return $folder
+}
+function Run-Setup([string]$folder,[string]$arguments='') {
+    $info = New-Object Diagnostics.ProcessStartInfo $shell,('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $folder 'Setup.ps1') + '" ' + $arguments)
+    $info.WorkingDirectory = $folder
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.RedirectStandardInput = $true
+    $proc = [Diagnostics.Process]::Start($info)
+    try {
+        $proc.StandardInput.Close()
+        $out = $proc.StandardOutput.ReadToEndAsync()
+        $err = $proc.StandardError.ReadToEndAsync()
+        if (-not $proc.WaitForExit(60000)) { $proc.Kill(); throw 'Setup run fixture timed out.' }
+        if (-not [Threading.Tasks.Task]::WaitAll(@($out,$err),3000)) { throw 'Setup run streams stayed open.' }
+        $script:last = 'Exit ' + $proc.ExitCode + ': ' + $out.Result + $err.Result
+        return @{ code=$proc.ExitCode; text=$out.Result+$err.Result; work=(Read-Fixture (Join-Path $folder 'work.log')) }
+    } finally { $proc.Dispose() }
+}
+
+try {
+    [void][IO.Directory]::CreateDirectory($sandbox)
+    $x64 = Join-Path $env:WINDIR 'System32\PING.EXE'
+
+    $app = New-Install 'success'
+    $run = Run-Setup $app
+    Assert ($run.code -eq 0 -and $run.text -match 'Ready\. Start LowTube\.exe' -and (Read-Fixture "$app\tools\mpv\mpv.exe") -eq 'new mpv' -and
+        (Read-Fixture "$app\tools\yt-dlp\marker.txt") -eq 'new yt-dlp') 'setup run installs all components and exits with 0'
+    $run = Run-Setup $app '-YtDlpOnly'
+    Assert ($run.code -eq 0 -and (Read-Fixture "$app\tools\mpv\mpv.exe") -eq 'new mpv') 'setup run updates only yt-dlp and exits with 0'
+
+    $app = New-Install 'running' @{} 'function Get-Process {
+        [pscustomobject]@{ Id=4242; Path="D:\Another copy\LowTube.exe" }
+        [pscustomobject]@{ Id=4343; Path=$null }
+    }'
+    $run = Run-Setup $app
+    Assert ($run.code -eq 1 -and -not $run.work -and $run.text -match 'Close LowTube before' -and $run.text.Contains('D:\Another copy\LowTube.exe') -and
+        $run.text -match 'process 4343') 'setup run names every LowTube copy that blocks it'
+} finally {
+    $tempParent = [IO.Path]::GetTempPath().TrimEnd('\')
+    if ((Split-Path -Parent ([IO.Path]::GetFullPath($sandbox))) -eq $tempParent -and [IO.Directory]::Exists($sandbox)) {
+        [IO.Directory]::Delete($sandbox,$true)
+    }
+}
