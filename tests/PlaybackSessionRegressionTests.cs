@@ -17,7 +17,7 @@ using LowTube;
 // No network, no mpv, no window: the extractor is this executable copied as yt-dlp.exe.
 public static class PlaybackSessionRegressionTests {
     const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
-    const string A = "AAAAAAAAAAA", B = "BBBBBBBBBBB", C = "CCCCCCCCCCC", Unavailable = "UUUUUUUUUUU";
+    const string A = "AAAAAAAAAAA", B = "BBBBBBBBBBB", C = "CCCCCCCCCCC", Live = "LLLLLLLLLLL", Unavailable = "UUUUUUUUUUU";
     static int count;
 
     static void Check(bool ok, string name) {
@@ -319,8 +319,58 @@ public static class PlaybackSessionRegressionTests {
         Set(player, "playing", false); // The next checks start with nothing playing.
     }
 
+    static Video VideoOf(string id) { return new Video { Id = id, Url = Url(id), Title = "Video " + id[0], LiveStatus = id == Live ? "is_live" : "" }; }
+
+    static void Open(MainForm form, string id, bool audio = false) {
+        OnUi(form, () => Call(form, "Play", audio, VideoOf(id), true)); Pump(() => Get<object>(form, "operation") == null, "playback of " + id);
+        if (Get<string>(form, "mediaId") != id || !Get<Player>(form, "player").Running) throw new Exception("fixture could not open " + id);
+    }
+
+    // What the extractor answers for the live stream, or "offline" for a missing connection.
+    static void Extractor(string mode) { File.WriteAllText(Path.Combine(Paths.Root, "tools", "mode.txt"), mode); }
+
+    static void OnAir(MainForm form) { Extractor("is_live"); new Backend(Get<Settings>(form, "settings")).InvalidateStreamCache(Url(Live)); }
+
+    // mpv reports the end of the current stream, as after its last sample.
+    static void End(MainForm form, Player player, double position, params object[] extra) {
+        string session = player.Session; Task ended = null;
+        OnUi(form, delegate { Call(form, "OnPlaybackProgress", Sample(player, position, extra)); Set(player, "playing", false); ended = (Task)Call(form, "OnEnded", session, false); });
+        Pump(() => ended.IsCompleted && !Get<bool>(form, "recovering") && !Get<bool>(form, "advancingQueue") && Get<object>(form, "operation") == null, "end of the stream");
+        Settle();
+    }
+
+    static void LiveEndChecks(MainForm form, Player player, FakeMpv mpv) {
+        var queue = Get<List<WatchEntry>>(form, "watchQueue");
+        Action<string> start = mode => { OnAir(form); Open(form, Live); queue.Clear(); queue.Add(new WatchEntry { Video = VideoOf(B) }); Extractor(mode); };
+        start("is_live"); int loads = mpv.Loads;
+        End(form, player, 200);
+        Check(player.Running && Get<string>(form, "mediaId") == Live && Get<bool>(form, "mediaLive") && mpv.Loads == loads + 1 && queue.Count == 1, "a live stream that loses its connection is opened again instead of the next video");
+        End(form, player, 15); End(form, player, 15);
+        Check(player.Running && Get<string>(form, "mediaId") == B && queue.Count == 0 && mpv.Loads == loads + 3, "a live stream that keeps ending is left for the next video after two attempts");
+        start("was_live"); loads = mpv.Loads;
+        End(form, player, 200);
+        Check(player.Running && Get<string>(form, "mediaId") == B && queue.Count == 0 && mpv.Loads == loads + 1, "a finished broadcast continues with the queue and does not open its recording");
+        start("ended");
+        End(form, player, 200);
+        Check(player.Running && Get<string>(form, "mediaId") == B && queue.Count == 0, "the queue continues when a finished broadcast can no longer be resolved");
+        start("is_live"); mpv.RejectLoads = true;
+        string session = player.Session; Task ended = null;
+        OnUi(form, delegate { Call(form, "OnPlaybackProgress", Sample(player, 200)); Set(player, "playing", false); ended = (Task)Call(form, "OnEnded", session, false); });
+        Pump(() => Get<RecoveryBudget>(form, "recoveryBudget").Attempts == 2, "second live attempt"); Pump(() => !Get<bool>(form, "recovering"), "failed live recovery");
+        mpv.RejectLoads = false;
+        Pump(() => ended.IsCompleted, "queue after a failed live recovery");
+        Check(queue.Count == 0 && Get<string>(form, "mediaId") == B, "the queue continues when a live stream cannot be opened again");
+        start("is_live"); Get<Settings>(form, "settings").AutoRecover = false; loads = mpv.Loads;
+        End(form, player, 200);
+        Check(Get<string>(form, "mediaId") == B && queue.Count == 0 && mpv.Loads == loads + 1, "with automatic recovery off the end of a live stream continues the queue at once");
+        Get<Settings>(form, "settings").AutoRecover = true;
+        start("was_live"); queue.Clear();
+        End(form, player, 200);
+        Check(!player.Running && !Get<bool>(form, "miniPlayerVisible") && Get<string>(form, "resumeSession") == "", "a finished broadcast without a next video closes the mini-player");
+    }
+
     static void RecoveryBudgetChecks(MainForm form, Player player, FakeMpv mpv) {
-        OnUi(form, () => Call(form, "Play", false, new Video { Id = C, Url = Url(C), Title = "Video C" }, true)); Pump(() => Get<object>(form, "operation") == null, "playback");
+        Open(form, C);
         Func<double, bool> breaks = position => {
             string ended = player.Session; int loads = mpv.Loads;
             OnUi(form, delegate { Call(form, "OnPlaybackProgress", Sample(player, position)); Set(player, "playing", false); Call(form, "OnEnded", ended, false); });
@@ -455,7 +505,7 @@ public static class PlaybackSessionRegressionTests {
                 ModeSwitchChecks(form, player, mpv);
                 IdleVolumeChecks(form, player, mpv);
                 RecoveryBudgetChecks(form, player, mpv);
-                OnUi(form, () => Call(form, "Play", false, new Video { Id = C, Url = Url(C), Title = "Video C" }, true)); Pump(() => Get<object>(form, "operation") == null, "playback");
+                LiveEndChecks(form, player, mpv);
                 StopChecks(form, player, mpv);
                 QueueListChecks(form);
             } finally {
@@ -472,8 +522,10 @@ public static class PlaybackSessionRegressionTests {
     static int Extract(string[] args) {
         string url = args[args.Length - 1], id = url.Substring(url.LastIndexOf('=') + 1);
         File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "calls.txt"), id + Environment.NewLine);
+        string modeFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mode.txt"), mode = File.Exists(modeFile) ? File.ReadAllText(modeFile) : "";
+        if (mode == "offline" || (id == Live && mode == "ended")) { Console.Error.WriteLine("ERROR: [youtube] This live event has ended."); return 1; }
         if (id == Unavailable) { Console.Error.WriteLine("ERROR: [youtube] Video unavailable"); return 1; }
-        Console.WriteLine("{\"id\":\"" + id + "\",\"title\":\"Video\",\"duration\":600,\"availability\":\"public\",\"formats\":[" + Format(id, "18", 480) + "," + Format(id, "22", 720) + "]}");
+        Console.WriteLine("{\"id\":\"" + id + "\",\"title\":\"Video\"," + (id == Live ? "\"live_status\":\"" + mode + "\"," : "") + "\"duration\":600,\"availability\":\"public\",\"formats\":[" + Format(id, "18", 480) + "," + Format(id, "22", 720) + "]}");
         return 0;
     }
 

@@ -194,7 +194,8 @@ namespace LowTube {
             recoveryTask=RecoverStream();
         }
         static bool PausedByUser(Dictionary<string,object> sample){return Json.Str(sample,"pause-intent",Json.Str(sample,"pause"))=="True";}
-        async Task RecoverStream(){
+        // liveEnded: a live stream ended by itself. OnEnded finishes it if it is over or cannot be restored.
+        async Task RecoverStream(bool liveEnded=false){
             recovering=true;string owner=resumeSession,url=mediaUrl;bool audio=mediaAudio,live=mediaLive;
             int generation=continuityGeneration;var own=new CancellationTokenSource();recoveryCancel=own;
             double position=Number(Json.Str(latestPlayback,"time-pos"),ResumeRules.Position(resumePoints,url,live));
@@ -211,7 +212,7 @@ namespace LowTube {
                 }
                 // Wait for a foreground operation without spawning concurrent extractors.
                 for(int i=0;operation!=null && i<150;i++)await Task.Delay(200,own.Token);
-                if(operation!=null){Notify(L.T("Stream recovery stopped. Check the connection, quality or browser session, then press Play."));return;}
+                if(operation!=null){if(!liveEnded)Notify(L.T("Stream recovery stopped. Check the connection, quality or browser session, then press Play."));return;}
                 while(resumeSession==owner && generation==continuityGeneration && recoveryBudget.Take()){
                     own.Token.ThrowIfCancellationRequested();EventNote("recovery attempt "+recoveryBudget.Attempts);Notify(L.T("Restoring stream… attempt {0}/2",recoveryBudget.Attempts));
                     try{
@@ -222,6 +223,7 @@ namespace LowTube {
                         }
                         own.Token.ThrowIfCancellationRequested();if(generation!=continuityGeneration || owner!=resumeSession)return;
                         var media=Media.From(info,audio);
+                        if(liveEnded && !media.IsLive){EventNote("live stream is over");return;}
                         await player.Start(settings,media,audio,Append,live?0:position,paused,speed,StartupTrace.StartAttempt("stream recovery",settings,audio),own.Token);
                         if(own.IsCancellationRequested || generation!=continuityGeneration || owner!=resumeSession){player.Stop();own.Token.ThrowIfCancellationRequested();return;}
                         resumeSession=player.Session;mediaAudio=audio;mediaTitle=media.Title;mediaLive=media.IsLive;latestPlayback.Clear();preloadAttempt="";stalledSince=DateTime.MinValue;
@@ -231,7 +233,7 @@ namespace LowTube {
                     }catch(OperationCanceledException){if(own.IsCancellationRequested)throw;EventNote("recovery request timed out");}
                     catch(Exception e){EventNote("recovery failed "+e.GetType().Name);}
                 }
-                Notify(L.T("Stream recovery stopped. Check the connection, quality or browser session, then press Play."));
+                if(!liveEnded)Notify(L.T("Stream recovery stopped. Check the connection, quality or browser session, then press Play."));
             }catch(OperationCanceledException){EventNote("recovery cancelled");}
             catch(Exception e){EventNote("recovery aborted "+e.GetType().Name);}
             finally{if(recoveryCancel==own)recoveryCancel=null;own.Dispose();recovering=false;}

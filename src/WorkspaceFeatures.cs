@@ -183,6 +183,14 @@ namespace LowTube {
         async Task OnEnded(string endedSession,bool preloaded){
             if(closing || closePending || stoppingPlayer || resumeSession.Length==0 || endedSession!=resumeSession || player.Session!=endedSession)return;
             if(!preloaded && RecoveryBudget.Premature(Number(Json.Str(latestPlayback,"time-pos"),-1),Number(Json.Str(latestPlayback,"duration"),0),mediaLive)) {RequestRecovery("early EOF");return;}
+            // mpv reports a lost connection to a live stream as its end. Only fresh video information can tell them apart.
+            if(mediaLive && !preloaded && !playbackStarting && !videoSettingsOpen){
+                int generation=continuityGeneration;
+                if(!recovering && settings.AutoRecover && recoveryBudget.Attempts<2){EventNote("stream failure live ended");CancelSelectedPreload();recoveryTask=RecoverStream(true);}
+                await recoveryTask;
+                if(closing || closePending || stoppingPlayer || generation!=continuityGeneration || resumeSession!=endedSession || player.Running)return;
+                endedSession=player.Session; // A failed attempt closes the ended session.
+            }
             FinishCurrent();
             if(preloaded){waitingPrepared=endedSession;preparedDeadline=DateTime.UtcNow.AddSeconds(8);return;}
             await ContinueQueue(endedSession);
