@@ -109,6 +109,7 @@ namespace LowTube {
 
             public event Action<double> PreviewRatioChanged;
             public event Action<double> SeekCommitted;
+            public event Action DragCancelled;
 
             public MiniSeekBar() {
                 Name = "MiniPlayerSeek";
@@ -183,6 +184,15 @@ namespace LowTube {
                 ratio = committed;
                 Invalidate();
                 if (!live && duration > 0 && SeekCommitted != null) SeekCommitted(committed);
+            }
+
+            // A dialog, a window switch or another mouse button took the capture: MouseUp never comes.
+            protected override void OnMouseCaptureChanged(EventArgs e) {
+                base.OnMouseCaptureChanged(e);
+                if (!dragging || Capture) return;
+                dragging = false;
+                Invalidate();
+                if (DragCancelled != null) DragCancelled();
             }
 
             protected override void OnPaint(PaintEventArgs e) {
@@ -295,6 +305,13 @@ namespace LowTube {
                     volume = next;
                     if (VolumeChanged != null) VolumeChanged(volume);
                 }
+                Invalidate();
+            }
+
+            protected override void OnMouseCaptureChanged(EventArgs e) {
+                base.OnMouseCaptureChanged(e);
+                if (!dragging || Capture) return;
+                dragging = false;
                 Invalidate();
             }
 
@@ -425,6 +442,7 @@ namespace LowTube {
                 double target = SeekPositionFromRatio(r, currentDuration);
                 if (!isLive && currentDuration > 0 && SeekAbsoluteRequested != null) SeekAbsoluteRequested(target);
             };
+            seekBar.DragCancelled += delegate { currentTimeLabel.Text = Ui.Time(currentPos); };
             volumeSlider.VolumeChanged += delegate(int vol) {
                 if (VolumeChanged != null) VolumeChanged(vol);
             };
@@ -699,11 +717,33 @@ namespace LowTube {
             int backW = Math.Max(btnH + 8, TextRenderer.MeasureText(back10Button.Text, Font).Width + 10);
             int fwdW = Math.Max(btnH + 8, TextRenderer.MeasureText(forward10Button.Text, Font).Width + 10);
             int playW = btnH + 4;
+            Button modeButton = audioMode ? videoSwitchButton : focusPlayerButton;
+            int modeW = Math.Max(btnH + 14, TextRenderer.MeasureText(modeButton.Text, Font).Width + 14);
+            Size checkPref = onTopCheck.GetPreferredSize(Size.Empty);
+            int checkW = Math.Max(btnH, checkPref.Width + 2);
+            int curTimeW = Math.Max(TextRenderer.MeasureText("0:00", Font).Width, TextRenderer.MeasureText(currentTimeLabel.Text, Font).Width) + 2;
+            int totTimeW = Math.Max(TextRenderer.MeasureText("0:00", Font).Width, TextRenderer.MeasureText(totalTimeLabel.Text, Font).Width) + 2;
+
+            // Narrow scaled windows: give up "on top", then +/-10 s, the time labels and the seek bar,
+            // in that order, instead of drawing the two button groups over each other. A seek bar
+            // narrower than a button has no track left to drag, so "room" leaves that much for it.
+            int skipW = backW + gap + fwdW + gap;
+            int timesW = curTimeW + gap + gap + totTimeW;
+            int room = w - padX * 2 - (playW + gap + btnH + gap + btnH + gap * 2) - (modeW + gap) - (btnH + gap * 2) - btnH;
+            bool showTop = !audioMode && room >= checkW + gap + skipW + timesW;
+            bool showSkip = showTop || room >= skipW + timesW;
+            bool showTimes = showSkip || room >= timesW;
+            bool showSeek = showTimes || room >= 0;
+            bool collapsed = !showSkip || (!audioMode && !showTop);
 
             int x = padX;
             playPauseButton.SetBounds(x, btnY, playW, btnH); x += playW + gap;
-            back10Button.SetBounds(x, btnY, backW, btnH); x += backW + gap;
-            forward10Button.SetBounds(x, btnY, fwdW, btnH); x += fwdW + gap;
+            back10Button.Visible = showSkip;
+            forward10Button.Visible = showSkip;
+            if (showSkip) {
+                back10Button.SetBounds(x, btnY, backW, btnH); x += backW + gap;
+                forward10Button.SetBounds(x, btnY, fwdW, btnH); x += fwdW + gap;
+            }
             nextButton.SetBounds(x, btnY, btnH, btnH); x += btnH + gap;
             stopButton.SetBounds(x, btnY, btnH, btnH); x += btnH + gap * 2;
 
@@ -712,24 +752,22 @@ namespace LowTube {
                 videoSwitchButton.Visible = true;
                 focusPlayerButton.Visible = false;
                 onTopCheck.Visible = false;
-                int vw = Math.Max(btnH + 14, TextRenderer.MeasureText(videoSwitchButton.Text, Font).Width + 14);
-                right -= vw;
-                videoSwitchButton.SetBounds(right, btnY, vw, btnH);
+                right -= modeW;
+                videoSwitchButton.SetBounds(right, btnY, modeW, btnH);
                 right -= gap;
             } else {
                 videoSwitchButton.Visible = false;
                 focusPlayerButton.Visible = true;
-                onTopCheck.Visible = true;
-                Size checkPref = onTopCheck.GetPreferredSize(Size.Empty);
-                int checkW = Math.Max(btnH, checkPref.Width + 2);
-                int checkH = Math.Min(innerH, Math.Max(btnH - 2, checkPref.Height));
-                right -= checkW;
-                onTopCheck.SetBounds(right, innerTop + (innerH - checkH) / 2, checkW, checkH);
-                right -= gap;
+                onTopCheck.Visible = showTop;
+                if (showTop) {
+                    int checkH = Math.Min(innerH, Math.Max(btnH - 2, checkPref.Height));
+                    right -= checkW;
+                    onTopCheck.SetBounds(right, innerTop + (innerH - checkH) / 2, checkW, checkH);
+                    right -= gap;
+                }
 
-                int pw = Math.Max(btnH + 14, TextRenderer.MeasureText(focusPlayerButton.Text, Font).Width + 14);
-                right -= pw;
-                focusPlayerButton.SetBounds(right, btnY, pw, btnH);
+                right -= modeW;
+                focusPlayerButton.SetBounds(right, btnY, modeW, btnH);
                 right -= gap;
             }
 
@@ -737,8 +775,6 @@ namespace LowTube {
             int sliderH = Math.Max(18, btnH - 2);
             int sliderY = innerTop + (innerH - sliderH) / 2;
 
-            int curTimeW = Math.Max(TextRenderer.MeasureText("0:00", Font).Width, TextRenderer.MeasureText(currentTimeLabel.Text, Font).Width) + 2;
-            int totTimeW = Math.Max(TextRenderer.MeasureText("0:00", Font).Width, TextRenderer.MeasureText(totalTimeLabel.Text, Font).Width) + 2;
             int timeH = Math.Min(innerH, lineH + 4);
             int timeY = innerTop + (innerH - timeH) / 2;
 
@@ -751,9 +787,9 @@ namespace LowTube {
             // Reserve mute button to the left of mode buttons
             int muteW = btnH;
             int availWithoutVol = right - muteW - gap - x;
-            int minCenterW = curTimeW + gap + minSeekW + gap + totTimeW;
+            int minCenterW = (showTimes ? timesW : 0) + minSeekW;
 
-            bool showVol = availWithoutVol >= minCenterW + volW + gap * 2;
+            bool showVol = !collapsed && availWithoutVol >= minCenterW + volW + gap * 2;
             volumeSlider.Visible = showVol;
             if (showVol) {
                 right -= volW;
@@ -803,12 +839,17 @@ namespace LowTube {
                 centerRightLimit = trackLeft - gap * 2;
             }
 
-            currentTimeLabel.SetBounds(x, timeY, curTimeW, timeH);
-            x += curTimeW + gap;
-
-            int seekRight = Math.Max(x + 20, centerRightLimit - totTimeW - gap);
-            seekBar.SetBounds(x, sliderY, Math.Max(20, seekRight - x), sliderH);
-            totalTimeLabel.SetBounds(seekRight + gap, timeY, totTimeW, timeH);
+            currentTimeLabel.Visible = showTimes;
+            totalTimeLabel.Visible = showTimes;
+            seekBar.Visible = showSeek;
+            if (showTimes) {
+                currentTimeLabel.SetBounds(x, timeY, curTimeW, timeH);
+                x += curTimeW + gap;
+                centerRightLimit -= totTimeW + gap;
+            }
+            int seekRight = Math.Max(x + 20, centerRightLimit);
+            if (showSeek) seekBar.SetBounds(x, sliderY, seekRight - x, sliderH);
+            if (showTimes) totalTimeLabel.SetBounds(seekRight + gap, timeY, totTimeW, timeH);
         }
 
         protected override void Dispose(bool disposing) {

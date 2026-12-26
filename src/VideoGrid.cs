@@ -175,13 +175,14 @@ namespace LowTube {
         readonly Dictionary<string,Image> images=new Dictionary<string,Image>();
         readonly LinkedList<string> order=new LinkedList<string>();
         HashSet<string> pending=new HashSet<string>();
-        readonly HashSet<string> failed=new HashSet<string>();
+        // When a failed request may be repeated: MaxValue for a definitive answer, soon for a network error.
+        readonly Dictionary<string,DateTime> failed=new Dictionary<string,DateTime>();
         readonly object thumbnailSlotGate=new object();
         readonly Queue<TaskCompletionSource<bool>> thumbnailWaiters=new Queue<TaskCompletionSource<bool>>();
         int maxThumbnailSlots=4, activeThumbnailSlots;
         readonly ChannelAvatarCache avatarCache=new ChannelAvatarCache(128);
         HashSet<string> avatarPending=new HashSet<string>();
-        readonly HashSet<string> avatarFailed=new HashSet<string>();
+        readonly Dictionary<string,DateTime> avatarFailed=new Dictionary<string,DateTime>();
         readonly SemaphoreSlim avatarSlots=new SemaphoreSlim(4);
         CancellationTokenSource pageRequests=new CancellationTokenSource();
         int selected=-1, columns=1, cellWidth=280, cellHeight=235, cachedAvatarSize;
@@ -306,7 +307,10 @@ namespace LowTube {
             int avatarSize,titleH,chH,dateH;
             CardFooterMetrics(out avatarSize,out titleH,out chH,out dateH);
             int width=Math.Max(230,ClientSize.Width-SystemInformation.VerticalScrollBarWidth-12);
-            columns=Math.Max(1,width/260);cellWidth=width/columns;
+            // Pixels are physical: scale the 260 px column with the font (15.96 px line at 9 pt, 96 DPI).
+            // A narrow scaled window still keeps two columns while each has 260 px.
+            int target=Math.Max(260,(int)(260*Font.GetHeight()/15.96f));
+            columns=Math.Max(1,Math.Max(Math.Min(2,width/260),width/target));cellWidth=width/columns;
             int footerH=Math.Max(92,6+titleH+2+chH+dateH+18);
             cellHeight=(cellWidth-20)*9/16+footerH;
             AutoScrollMinSize=new Size(0,((items.Count+columns-1)/columns)*cellHeight+12);Invalidate();
@@ -479,7 +483,7 @@ namespace LowTube {
                     e.Graphics.FillRectangle(Brushes.Black,badge);TextRenderer.DrawText(e.Graphics,badgeText,Font,badge,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
                 }
                 double progress=WatchProgress==null?0:WatchProgress(video);
-                if(progress>0){var bar=new Rectangle(picture.X,picture.Bottom-4,picture.Width,4);e.Graphics.FillRectangle(Brushes.DimGray,bar);bar.Width=(int)Math.Round(bar.Width*Math.Min(1,progress));e.Graphics.FillRectangle(Brushes.Red,bar);}
+                if(progress>0){var bar=new Rectangle(picture.X,picture.Bottom-4,picture.Width,4);e.Graphics.FillRectangle(Brushes.DimGray,bar);bar.Width=ProgressWidth(bar.Width,progress);e.Graphics.FillRectangle(Brushes.Red,bar);}
                 int avatarSize,titleH,chH,dateH;
                 CardFooterMetrics(out avatarSize,out titleH,out chH,out dateH);
                 bool showChannel=HasChannelVisual(video);
@@ -523,13 +527,40 @@ namespace LowTube {
                 if(i==selected)using(var pen=new Pen(Color.FromArgb(220,30,40),2)){var outline=card;outline.Inflate(3,3);e.Graphics.DrawRectangle(pen,outline);}
             }
         }
+        static int ProgressWidth(int width,double progress){return (int)Math.Round(width*Math.Min(1,progress));}
+        // Playback reports progress every second: repaint only a bar whose drawn pixels change.
+        internal void ProgressChanged(string url,double before){
+            string key=ResumeRules.Key(url);
+            if(key.Length==0 || WatchProgress==null)return;
+            int first,end;CardRange(ClientRectangle,out first,out end);
+            for(int i=first;i<end;i++){
+                if(ResumeRules.Key(items[i].Url)!=key)continue;
+                double after=WatchProgress(items[i]);
+                var card=Card(i);
+                if(before>0==after>0 && ProgressWidth(card.Width,before)==ProgressWidth(card.Width,after))continue;
+                Invalidate(new Rectangle(card.X,card.Y+card.Width*9/16-4,card.Width,4));
+            }
+        }
         void CardRange(Rectangle area,out int first,out int end){
             int offset=AutoScrollPosition.Y+8;
             first=Math.Min(items.Count,Math.Max(0,(area.Top-offset-5)/cellHeight)*columns);
             end=Math.Min(items.Count,(Math.Max(0,area.Bottom-offset+5)/cellHeight+1)*columns);
         }
+        static bool Blocked(Dictionary<string,DateTime> failures,string key){
+            DateTime until;return failures.TryGetValue(key,out until) && DateTime.UtcNow<until;
+        }
+        static DateTime RetryTime(Exception e){
+            // Only a missing or undecodable image is final. Everything else may be the connection.
+            bool final=e is ArgumentException;
+            var web=e as WebException;
+            if(web!=null && web.Response!=null)using(web.Response){
+                var response=web.Response as HttpWebResponse;
+                final=response!=null && (response.StatusCode==HttpStatusCode.NotFound || response.StatusCode==HttpStatusCode.Gone);
+            }
+            return final?DateTime.MaxValue:DateTime.UtcNow.AddSeconds(30);
+        }
         async void Queue(string id){
-            if(disposed || !Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{11}$") || failed.Contains(id) || !pending.Add(id))return;
+            if(disposed || !Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{11}$") || Blocked(failed,id) || !pending.Add(id))return;
             var requests=pending;var ct=pageRequests.Token;Image image=null;
             try{
                 await AcquireThumbnailSlot(ct);
@@ -540,19 +571,30 @@ namespace LowTube {
                     image=await Task.Run(()=>Fetch(id,ct),ct);
                 }finally{ReleaseThumbnailSlot();}
                 if(disposed || ct.IsCancellationRequested)return;
-                if(image==null){failed.Add(id);return;}
-                if(images.Count>=64){
-                    string old=order.First.Value;order.RemoveFirst();
-                    images[old].Dispose();images.Remove(old);
-                }
-                images[id]=image;order.AddLast(id);image=null;
+                if(image==null){failed[id]=DateTime.MaxValue;return;}
                 int start,stop;CardRange(ClientRectangle,out start,out stop);
+                TrimThumbnails(start,stop);
+                images[id]=image;order.AddLast(id);image=null;
                 for(int i=start;i<stop;i++)if(items[i].Id==id)Invalidate(Card(i));
-            }catch(Exception){
-                if(!disposed && !ct.IsCancellationRequested)failed.Add(id);
+            }catch(Exception e){
+                var retry=RetryTime(e);
+                if(!disposed && !ct.IsCancellationRequested)failed[id]=retry;
             }finally{
                 requests.Remove(id);
                 if(image!=null)image.Dispose();
+            }
+        }
+        // 64 images normally; a window showing more cards than that keeps every visible one plus a row.
+        void TrimThumbnails(int start,int stop){
+            int capacity=Math.Max(64,stop-start+columns);
+            if(images.Count<capacity)return;
+            var visible=new HashSet<string>(items.Skip(start).Take(stop-start).Select(v=>v.Id));
+            for(var node=order.First;node!=null && images.Count>=capacity;){
+                var next=node.Next;
+                if(!visible.Contains(node.Value)){
+                    images[node.Value].Dispose();images.Remove(node.Value);order.Remove(node);
+                }
+                node=next;
             }
         }
         static Image Fetch(string id,CancellationToken ct){
@@ -563,7 +605,7 @@ namespace LowTube {
             }
         }
         async void QueueAvatar(string url,int size){
-            if(disposed || String.IsNullOrEmpty(url) || avatarFailed.Contains(url) || avatarCache.Get(url)!=null)return;
+            if(disposed || String.IsNullOrEmpty(url) || Blocked(avatarFailed,url) || avatarCache.Get(url)!=null)return;
             Uri uri;
             if(!Uri.TryCreate(url,UriKind.Absolute,out uri) || !uri.Scheme.Equals("https",StringComparison.OrdinalIgnoreCase) || !String.IsNullOrEmpty(uri.UserInfo))return;
             if(!avatarPending.Add(url))return;
@@ -580,12 +622,13 @@ namespace LowTube {
                     if(avatar!=null){avatar.Dispose();avatar=null;}
                     return;
                 }
-                if(avatar==null){avatarFailed.Add(url);return;}
+                if(avatar==null){avatarFailed[url]=DateTime.MaxValue;return;}
                 avatarCache.Put(url,avatar);avatar=null;
                 int start,stop;CardRange(ClientRectangle,out start,out stop);
                 for(int i=start;i<stop;i++)if(items[i].ChannelAvatarUrl==url)Invalidate(Card(i));
-            }catch(Exception){
-                if(!disposed && !ct.IsCancellationRequested)avatarFailed.Add(url);
+            }catch(Exception e){
+                var retry=RetryTime(e);
+                if(!disposed && !ct.IsCancellationRequested)avatarFailed[url]=retry;
             }finally{
                 requests.Remove(url);
                 if(avatar!=null)avatar.Dispose();
@@ -600,9 +643,17 @@ namespace LowTube {
         }
         protected override void OnMouseMove(MouseEventArgs e){
             base.OnMouseMove(e);
-            int nextCard,nextAction=HitTestQuickAction(e.Location,out nextCard);
+            UpdateHover(e.Location);
+        }
+        // Wheel scrolling moves the cards under a still pointer and raises no Scroll event.
+        protected override void OnMouseWheel(MouseEventArgs e){
+            base.OnMouseWheel(e);
+            if(ClientRectangle.Contains(e.Location))UpdateHover(e.Location);else ClearHoverState(true);
+        }
+        void UpdateHover(Point location){
+            int nextCard,nextAction=HitTestQuickAction(location,out nextCard);
             int chanCard=-1;
-            bool nextChannel=nextAction<0 && HitTestChannel(e.Location,out chanCard);
+            bool nextChannel=nextAction<0 && HitTestChannel(location,out chanCard);
             if(nextChannel)nextCard=chanCard;
             if(nextCard==hoverCard && nextAction==hoverAction && nextChannel==hoverChannel)return;
             int oldCard=hoverCard;
@@ -650,7 +701,9 @@ namespace LowTube {
             int change=e.KeyCode==Keys.Left?-1:e.KeyCode==Keys.Right?1:e.KeyCode==Keys.Up?-columns:e.KeyCode==Keys.Down?columns:0;
             if(change==0)return;ChangeSelection(selected<0?0:Math.Max(0,Math.Min(items.Count-1,selected+change)));
             var card=Card(selected);int scroll=-AutoScrollPosition.Y;if(card.Top<0)scroll+=card.Top-8;else if(card.Bottom>ClientSize.Height)scroll+=card.Bottom-ClientSize.Height+8;
-            AutoScrollPosition=new Point(0,Math.Max(0,scroll));Invalidate();e.Handled=true;
+            int previous=AutoScrollPosition.Y;AutoScrollPosition=new Point(0,Math.Max(0,scroll));
+            if(AutoScrollPosition.Y!=previous)ClearHoverState(false);
+            Invalidate();e.Handled=true;
         }
         protected override void Dispose(bool disposing){
             if(disposing && !disposed){
