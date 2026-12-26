@@ -4,6 +4,48 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
+## 1.3.3
+- Playback:
+  - A live stream is restored after a short connection loss instead of being
+    treated as finished.
+  - Seeking back after a jump forward returns to the chosen place and no longer
+    ends up at the later part.
+  - Play in the mini-player reopens a video that stopped after a failed
+    recovery, at the same position.
+  - The playback speed is kept for the next video of the queue and for a switch
+    from audio to video.
+  - Every separate connection loss gets its own two recovery attempts.
+  - A volume changed while nothing plays applies to the next video.
+  - Videos that need the slower extraction start faster after the first one:
+    the persistent Node.js works with current yt-dlp components again.
+- Formats and subtitles:
+  - The normal audio track is preferred over its "stable volume" (DRC) copy.
+  - Human subtitles with a region, such as en-GB, are preferred over automatic
+    ones, and named human subtitles are listed.
+- Feeds and lists:
+  - Short playlists open and no longer include playlists of other channels.
+  - Search results are not repeated, and include courses and shows that are
+    ordinary playlists.
+  - Playlist cards show the channel name.
+  - The type filter on an opened channel opens the matching tab.
+- Downloads:
+  - Saving a video as MKV no longer deletes the MP4 saved from it before.
+  - "Resume pending" leaves cancelled downloads alone. Use "Retry / resume" for
+    those.
+  - The details show the error of the selected download as soon as it fails.
+- Interface:
+  - Removed, private or blocked videos show the reason given by YouTube, and
+    failed requests show the error without debug output.
+  - The mouse wheel scrolls settings windows and no longer changes options.
+  - The queue, downloads, playlists and playback status windows follow the
+    chosen theme.
+  - Windows and their buttons stay inside small or scaled screens.
+  - Enter plays the selected video in lists too.
+  - The & character is shown in titles and channel names.
+- Account:
+  - The profile of Firefox from the Microsoft Store is found.
+- Setup:
+  - Setup works in a folder with square brackets in its name.
 ## 1.3.2
 - Feeds and lists:
   - After an upgrade from 1.3.0, YouTube subscriptions no longer show videos
