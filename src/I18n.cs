@@ -603,18 +603,12 @@ namespace LowTube {
             {"Available formats","Formats"},{"Player diagnostics","Diagnostics"},
             {"← Previous","←"},{"Next →","→"}
         };
-        // Captions whose caller still passes an older, no longer accurate English text.
-        static readonly Dictionary<string,string> reworded=new Dictionary<string,string>{
-            {"By default, the session is used only for YouTube history.\nDo not share cookies.txt. No account disconnects LowTube only.\nRecommendations and local subscriptions never use this session.",
-             "By default, the session is used for YouTube history, recommendations and subscriptions. A saved session is also used to play a video when YouTube requires sign-in.\nDo not share cookies.txt. No account disconnects LowTube only.\nLocal recommendations and local subscriptions never use this session."}
-        };
         internal static string CompactKey(string full){string key;return compactLabels.TryGetValue(full,out key)?key:full;}
         static L(){Language="en";}
         public static string WindowTitle { get { return T("LowTube {0} — lightweight YouTube client",AppVersion.Current); } }
         public static IEnumerable<string> Keys { get { return catalog.Keys; } }
         public static string Get(string key,string language) {
-            string[] pair;string current;
-            if(reworded.TryGetValue(key,out current))key=current;
+            string[] pair;
             if(!catalog.TryGetValue(key,out pair))return key;
             return language=="ru"?pair[1]:language=="uk"?pair[0]:key;
         }
