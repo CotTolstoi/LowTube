@@ -10,6 +10,9 @@ Setup.ps1
 SETUP.cmd
 START.cmd
 README.md
+docs/README_EN.txt
+docs/README_UK.txt
+docs/README_RU.txt
 Change_log.txt
 SOURCES.md
 LICENSE.txt

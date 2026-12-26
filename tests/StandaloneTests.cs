@@ -16,6 +16,11 @@ static class StandaloneTests {
         Check(whitelist.Distinct(StringComparer.OrdinalIgnoreCase).Count() == whitelist.Length &&
               whitelist.All(path => File.Exists(Path.Combine(root, path))), "standalone whitelist files exist");
         Check(whitelist.Contains("LowTube.exe.config"), "standalone whitelist includes LowTube.exe.config");
+        string release = File.ReadAllText(Path.Combine(root, "scripts", "Build-Release.ps1"));
+        string pathRule = Regex.Match(release, @"\$path -cnotmatch '([^']+)'").Groups[1].Value;
+        Check(pathRule.Length > 0 && whitelist.All(path => Regex.IsMatch(path, pathRule)) &&
+              whitelist.Where(path => path.Contains("/")).All(path => release.Contains("($path -ceq '" + path.Split('/')[0] + "')")),
+              "the release script accepts every standalone path and folder");
         string standalone = Path.Combine(Path.GetTempPath(), "LowTube standalone test " + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(standalone);
         try {
@@ -27,16 +32,20 @@ static class StandaloneTests {
             foreach (string language in new[] { "en", "uk", "ru" }) {
                 string file = "README_" + language.ToUpperInvariant() + ".txt";
                 Check(Instructions.Resolve(root, language) == Path.Combine(root, "docs", file), "source guide " + language);
-                Check(Instructions.Resolve(standalone, language) == Path.Combine(standalone, "README.md"), "standalone guide " + language);
+                Check(Instructions.Resolve(standalone, language) == Path.Combine(standalone, "docs", file), "standalone guide " + language);
+                // The guide must name the controls as this language shows them.
+                string guide = File.ReadAllText(Path.Combine(standalone, "docs", file));
+                Check(new[] { "Account", "Connect YouTube", "Playback status", "Video settings", "Player diagnostics", "Equalizer" }
+                    .All(key => guide.IndexOf(L.Get(key, language), StringComparison.OrdinalIgnoreCase) >= 0), "guide names the current controls " + language);
             }
 
             string legacy = Path.Combine(standalone, "README_UK.txt");
             File.WriteAllText(legacy, "");
-            Check(Instructions.Resolve(standalone, "uk") == legacy, "legacy guide precedes README.md");
-            string docs = Directory.CreateDirectory(Path.Combine(standalone, "docs")).FullName;
-            string localized = Path.Combine(docs, "README_UK.txt");
-            File.WriteAllText(localized, "");
+            string localized = Path.Combine(standalone, "docs", "README_UK.txt");
             Check(Instructions.Resolve(standalone, "uk") == localized, "docs guide precedes legacy guide");
+            Directory.Delete(Path.Combine(standalone, "docs"), true);
+            Check(Instructions.Resolve(standalone, "uk") == legacy, "legacy guide precedes README.md");
+            Check(Instructions.Resolve(standalone, "en") == Path.Combine(standalone, "README.md"), "a package without guides opens README.md");
             File.Delete(Path.Combine(standalone, "README.md"));
             Check(Instructions.Resolve(standalone, "en") == null, "missing guide uses built-in help");
         } finally { Directory.Delete(standalone, true); }
