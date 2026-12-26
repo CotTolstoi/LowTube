@@ -34,7 +34,8 @@ namespace LowTube {
             Argument(browser,"");var found=new List<string>();
             string[] roots;
             switch(browser){
-                case "firefox": roots=new[]{Path.Combine(roaming,"Mozilla","Firefox","Profiles")};break;
+                // The second folder belongs to Firefox from the Microsoft Store.
+                case "firefox": roots=new[]{Path.Combine(roaming,"Mozilla","Firefox","Profiles"),Path.Combine(local,"Packages","Mozilla.Firefox_n80bbvh6b1yt2","LocalCache","Roaming","Mozilla","Firefox","Profiles")};break;
                 case "chrome": roots=new[]{Path.Combine(local,"Google","Chrome","User Data")};break;
                 case "edge": roots=new[]{Path.Combine(local,"Microsoft","Edge","User Data")};break;
                 case "brave": roots=new[]{Path.Combine(local,"BraveSoftware","Brave-Browser","User Data")};break;

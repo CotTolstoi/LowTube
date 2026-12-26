@@ -60,10 +60,23 @@ public static class SessionCookieRegressionTests {
         Check(BrowserSessions.Argument("opera", "") == "opera" && BrowserSessions.Argument("opera", "Default") == "opera:Default" && BrowserSessions.Argument("chrome", child) == "chrome:" + child, "automatic, named and non-Opera profiles stay unchanged");
     }
 
+    static void StoreFirefox(string root) {
+        string local = Path.Combine(root, "store local"), roaming = Path.Combine(root, "store roaming");
+        string classic = Path.Combine(roaming, "Mozilla", "Firefox", "Profiles", "one.default-release");
+        string store = Path.Combine(local, "Packages", "Mozilla.Firefox_n80bbvh6b1yt2", "LocalCache", "Roaming", "Mozilla", "Firefox", "Profiles", "two.default-release");
+        Touch(store, "cookies.sqlite");
+        Directory.CreateDirectory(roaming);
+        var found = BrowserDiscovery.Scan(local, roaming, new[] { @"C:\Program Files\WindowsApps\Mozilla.Firefox_1.0.0.0_x64__n80bbvh6b1yt2\VFS\ProgramFiles\Firefox Package Root\firefox.exe" }, System.Threading.CancellationToken.None).Profiles;
+        Check(found.Count == 1 && found[0].Profile == store && found[0].Browser == "firefox" && found[0].Running && found[0].Label.StartsWith("Firefox"), "Firefox from the Microsoft Store is found and shown as running");
+        Touch(classic, "cookies.sqlite");
+        found = BrowserDiscovery.Scan(local, roaming, new string[0], System.Threading.CancellationToken.None).Profiles;
+        Check(found.Select(x => x.Profile).OrderBy(x => x).SequenceEqual(new[] { store, classic }.OrderBy(x => x)), "both Firefox installations are listed");
+    }
+
     static void Main() {
         ExpiryUnits();
         string root = Path.Combine(Path.GetTempPath(), "lowtube-session-" + Guid.NewGuid().ToString("N"));
-        try { OperaLayouts(root); } finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        try { OperaLayouts(root); StoreFirefox(root); } finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
         Console.WriteLine("TOTAL: " + count + " session cookie checks passed");
     }
 }
