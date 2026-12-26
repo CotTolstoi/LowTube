@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Concise log of key decisions shipped in LowTube `v1.3.1`.
+Concise log of key decisions shipped in LowTube `v1.3.2`.
 
 ## ADR-001: C# 5 / .NET Framework 4.8 WinForms (no Electron, WPF, or .NET 8 runtime)
 - **Decision:** Keep the desktop client as a single self-contained C# 5 / .NET Framework 4.8 x64 WinForms executable compiled with `csc.exe` (no `.sln`/`.csproj`, no NuGet packages, no `System.Web.Extensions`).

@@ -1,4 +1,4 @@
-# LowTube Architecture (`v1.3.1`)
+# LowTube Architecture (`v1.3.2`)
 
 LowTube is a native Windows x64 YouTube desktop client written in C# 5 / .NET Framework 4.8 Windows Forms (`LowTube.exe`). It ships with zero Electron, WebView, or Chromium runtime overhead and targets Windows 10/11 x64 including legacy x86_64 CPUs without AVX/AVX2 (primary test machine: ASUS X71SL, Intel Core 2 Duo T9600, GeForce 9300M GS, 4 GB DDR2).
 
@@ -50,7 +50,7 @@ Companion executables built in the same pass via `Build-All.ps1` (all reference 
 
 | Layer | Files | Responsibility |
 |---|---|---|
-| Core & JSON | `src/Core.cs`, `src/JsonCodec.cs`, `src/AppVersion.cs`, `src/ResourceProfiles.cs` | Settings/models, `Eco`/`Balanced`/`Performance`/`Custom` resource profiles, bounded JSON codec with zero-`StringBuilder` fast-path and `DeserializeSkipping<T>` (no `System.Web.Extensions`), format picking, `ProcessJob` runner, single version source (`1.3.1`). |
+| Core & JSON | `src/Core.cs`, `src/JsonCodec.cs`, `src/AppVersion.cs`, `src/ResourceProfiles.cs` | Settings/models, `Eco`/`Balanced`/`Performance`/`Custom` resource profiles, bounded JSON codec with zero-`StringBuilder` fast-path and `DeserializeSkipping<T>` (no `System.Web.Extensions`), format picking, `ProcessJob` runner, single version source (`1.3.2`). |
 | UI & Localization | `src/MainForm.cs`, `src/VideoGrid.cs`, `src/MiniPlayerBar.cs`, `src/Ui.cs`, `src/Theme.cs`, `src/I18n.cs` | Single-window browsing, owner-drawn card/list grid with hover pills and profile-aware thumbnail concurrency (`2`/`4`), unified bottom audio/video bar, Light/Dark themes, EN/UK/RU catalogs. |
 | InnerTube Catalog | `src/InnerTube.cs`, `src/InnerTubeJson.cs`, `src/InnerTubeFailures.cs`, `src/Paging.cs` | Direct HTTP catalog with key-skipping `ListSkipKeys` parsing, zero-serialization live-badge checks, `60`-min config TTL, authenticated warmup, progressive first-batch list delivery (`onPartial`), continuation paging, 5000-entry sliding windows, shared 429/503 cooldown (HTTP only; no polling timers). |
 | Local State & Auth | `src/SavedSession.cs`, `src/BrowserDiscovery.cs`, `src/PlaybackLibrary.cs`, `src/LibraryFeatures.cs`, `src/WorkspaceFeatures.cs` | DPAPI-encrypted local browser session import, resume positions, watch queue, local playlists, subscriptions, history in `%LOCALAPPDATA%\LowTube`. |
@@ -70,6 +70,6 @@ Companion executables built in the same pass via `Build-All.ps1` (all reference 
 - **TLS 1.2:** `InnerTubeClient.ConfigureHttpDefaults` sets `ServicePointManager.SecurityProtocol` to `Tls12` for all in-process HTTPS. Do not switch it to `SystemDefault`, which does not work in this build.
 - **OSC transport:** The host owns the queue. OSC Previous restarts the current seekable video, and Next sends `lowtube-next-request`. Next chapter in the last chapter also sends it, because `add chapter 1` there would end the file.
 - **Window-shrink floor:** `Player.MinWindowWidth = 480` and `Player.MinWindowHeight = 270` (`HasUsableWindowSize`, `NormalizeSavedWindowSize`, `ResolveAutofit`) prevent `mpv` from collapsing to an unusable size on open or restore.
-- **Reusable `mpv` and session isolation:** Closing the player window invokes `lowtube-stop` and keeps the idle `mpv` process alive. External audio and subtitles use file-local `audio-files` and `sub-files` in `loadfile`/`on_load`, never global runtime options.
+- **Reusable `mpv` and session isolation:** Closing the player window invokes `lowtube-stop` and keeps the idle `mpv` process alive. External audio and subtitles use file-local `audio-files` and `sub-files` in `loadfile`/`on_load`, never global runtime options. `ontop` and `border` belong to the window, not to a file: they are set with `set_property` and must not be added to the `loadfile` options.
 - **Child-process ownership:** All spawned `mpv`, `yt-dlp`, and FFmpeg processes attach to `ProcessJob` with bounded buffers, timeouts, and cancellation.
 - **Low-end hardware target:** Baseline x86_64 binaries only (no AVX/AVX2 / `x86_64-v3`). Never treat a requested `hwdec` mode as verified actual hardware decoding; read `hwdec-current`.

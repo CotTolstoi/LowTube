@@ -29,7 +29,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Run-Checks.ps1
 What `Run-Checks.ps1` executes:
 1. `tests\Test-VersionSource.ps1` (ensures the current `AppVersion.Current` value, also with a trailing `.0`, is not hardcoded in `src\` outside `AppVersion.cs`).
 2. PowerShell AST checks for `Setup.ps1` and `scripts\Build-Release.ps1`.
-3. Offline Setup checks: `tests\Test-SetupLock.ps1` (sandbox lock & rollback), `tests\Test-Installer.ps1`, `tests\Test-NodeSetup.ps1`.
+3. Offline Setup checks: `tests\Test-SetupLock.ps1` (sandbox lock & rollback), `tests\Test-SetupRun.ps1` (the main block with stubbed downloads), `tests\Test-Installer.ps1`, `tests\Test-NodeSetup.ps1`.
 4. `Build-All.ps1` (all 4 executables), then `tests\Test-SetupDependencies.ps1`, which reads the built `LowTube.exe`.
 5. Compiled C# test suites: the 24 named in `$testNames` (`CoreTests`, `AppVersionTests`, `StartupFatalTests`, `StandaloneTests`, `ThemeTests`, `FeatureTests`, `GoogleTests`, `ContinuityTests`, `CheckpointTests`, `WorkerTransportTests`, `InnerTubeTests`, `InnerTubeReliabilityTests`, `VisiblePagingTests`, `SessionRefreshTests`, `StreamOpenTests`, `PlaybackSelectionTests`, `Stage0ExtractorTests`, `ResourceProfileTests`, `ChaptersAndShortcutsTests`, `PlayerPrewarmTests`, `TrackSelectionTests`, `FastInnerTubeTests`, `SponsorBlockTests`, `BenchPlanTests`), plus every `tests\*RegressionTests.cs`, which is found automatically. A new regression suite needs only that file name, not an entry in the script. `CoreTests` runs a second time with `--process-monitor`.
 6. `tests\validate_localization.py` and `tests\test_worker_warm_node.py` (if Python 3 is on `PATH`).

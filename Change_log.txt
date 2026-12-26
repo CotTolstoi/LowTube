@@ -4,6 +4,31 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
+## 1.3.2
+- Feeds and lists:
+  - After an upgrade from 1.3.0, YouTube subscriptions no longer show videos
+    that are days old as minutes old. If 1.3.1 already converted the list,
+    synchronize once to correct it.
+  - Old rows of channel caches from 1.3.0 no longer appear above newer videos.
+- Playback:
+  - After "Always on top" is switched off, the next video no longer brings the
+    player in front of other windows.
+  - The player window returns to its place after a portrait video.
+  - A new player size is remembered after a backward seek that reloads the
+    stream.
+- Interface:
+  - The queue window stays responsive with thousands of videos.
+- Account:
+  - A browser profile that is not signed in to YouTube never replaces the
+    saved session.
+- Setup:
+  - Updating a portable folder keeps its bundled Vulkan loader.
+  - Messages name the LowTube copy that blocks Setup, and explain a missing
+    connection or the hourly GitHub request limit.
+  - Files left by an interrupted run are removed, and components are restored
+    if the interruption happened while they were being replaced.
+  - Cancelling Setup is no longer reported as success.
+  - -Rebuild without the source code stops before any download.
 ## 1.3.1
 - Security and network:
   - All in-process HTTPS requests now use TLS 1.2. Version 1.3.0 could offer
