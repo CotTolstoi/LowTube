@@ -297,6 +297,13 @@ try {
         $copies = @($running | ForEach-Object { if ($_.Path) { $_.Path } else { "process $($_.Id) (its path cannot be read)" } } | Select-Object -Unique)
         throw "Close LowTube before installing or updating components. Running now:`n$($copies -join "`n")"
     }
+    $client = Join-Path $root 'LowTube.exe'
+    $build = Join-Path $root 'Build.ps1'
+    $canBuild = Test-Path -LiteralPath $build -PathType Leaf
+    if (-not $YtDlpOnly -and -not $canBuild) {
+        if ($Rebuild) { throw '-Rebuild needs a copy of the LowTube source code, and Build.ps1 is not in this folder. Run SETUP.cmd to update components only.' }
+        if (-not (Test-Path -LiteralPath $client -PathType Leaf)) { throw 'LowTube.exe is missing and Build.ps1 is not present.' }
+    }
     Write-Host 'LowTube setup. LowTube itself does not require administrator rights.'
     if ($YtDlpOnly) { Write-Host 'Updates the portable yt-dlp bundle and its matching dependencies.' }
     else { Write-Host 'Downloads the portable yt-dlp bundle, mpv, FFmpeg, 7-Zip and Node.js 22.' }
@@ -358,13 +365,11 @@ try {
         CheckComponent $exe $check.arg
     }
     $versions | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $toolStage 'versions.json') -Encoding UTF8
-    $client = Join-Path $root 'LowTube.exe'
     if ($Rebuild -or -not (Test-Path -LiteralPath $client -PathType Leaf)) {
-        $build = Join-Path $root 'Build.ps1'
-        if (-not (Test-Path -LiteralPath $build -PathType Leaf)) { throw 'LowTube.exe is missing and Build.ps1 is not present.' }
         & $build
         if (-not (Test-Path -LiteralPath $client -PathType Leaf)) { throw 'Client build did not produce LowTube.exe.' }
-    } else { Write-Host 'Keeping the packaged LowTube.exe. Pass -Rebuild to compile from source.' }
+    } elseif ($canBuild) { Write-Host 'Keeping the packaged LowTube.exe. Pass -Rebuild to compile from source.' }
+    else { Write-Host 'Keeping the packaged LowTube.exe.' }
     CommitToolsDirectory $toolStage (Join-Path $root 'tools')
     Write-Host 'Ready. Start LowTube.exe or START.cmd.' -ForegroundColor Green
 } catch {

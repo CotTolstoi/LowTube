@@ -104,6 +104,24 @@ try {
     $run = Run-Setup $app
     Assert ($run.code -eq 1 -and -not $run.work -and $run.text -match 'Close LowTube before' -and $run.text.Contains('D:\Another copy\LowTube.exe') -and
         $run.text -match 'process 4343') 'setup run names every LowTube copy that blocks it'
+
+    $app = New-Install 'no source'
+    $run = Run-Setup $app '-Rebuild'
+    Assert ($run.code -eq 1 -and -not $run.work -and $run.text -match '-Rebuild needs' -and $run.text -notmatch 'LowTube\.exe is missing') 'setup run rejects -Rebuild without Build.ps1 before any download'
+    $run = Run-Setup $app
+    Assert ($run.code -eq 0 -and $run.text -match 'Keeping the packaged LowTube\.exe' -and $run.text -notmatch '-Rebuild') 'setup run hides the -Rebuild hint without Build.ps1'
+    [IO.File]::Delete("$app\LowTube.exe")
+    [IO.File]::Delete("$app\work.log")
+    $run = Run-Setup $app
+    Assert ($run.code -eq 1 -and -not $run.work -and $run.text -match 'LowTube\.exe is missing and Build\.ps1 is not present') 'setup run reports a missing LowTube.exe before any download'
+    $run = Run-Setup $app '-YtDlpOnly -Rebuild'
+    Assert ($run.code -eq 0) 'setup run updates yt-dlp without LowTube.exe and Build.ps1'
+    Write-Fixture "$app\LowTube.exe" 'packaged client'
+    Write-Fixture "$app\Build.ps1" '[IO.File]::WriteAllText("$PSScriptRoot\LowTube.exe","built client")'
+    $run = Run-Setup $app
+    Assert ($run.code -eq 0 -and $run.text -match 'Pass -Rebuild' -and (Read-Fixture "$app\LowTube.exe") -eq 'packaged client') 'setup run shows the -Rebuild hint in a source copy'
+    $run = Run-Setup $app '-Rebuild'
+    Assert ($run.code -eq 0 -and (Read-Fixture "$app\LowTube.exe") -eq 'built client') 'setup run rebuilds LowTube.exe in a source copy'
 } finally {
     $tempParent = [IO.Path]::GetTempPath().TrimEnd('\')
     if ((Split-Path -Parent ([IO.Path]::GetFullPath($sandbox))) -eq $tempParent -and [IO.Directory]::Exists($sandbox)) {
