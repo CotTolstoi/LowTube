@@ -284,6 +284,8 @@ namespace LowTube {
                     a[a.IndexOf("--audio-quality")+1]=selection.Bitrate+"K";
                     a[a.IndexOf("--output")+1]="%(title).96B [%(id)s] [%(format_id)s-"+selection.Bitrate+"k].%(ext)s";
                 }
+                // With a shared name yt-dlp remuxes, then deletes, the MP4 already saved from the same stream.
+                if(kind=="MKV" && selection.Combined)a[a.IndexOf("--output")+1]="%(title).96B [%(id)s] [%(format_id)s-mkv].%(ext)s";
             }
             return a;
         }

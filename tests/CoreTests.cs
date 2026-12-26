@@ -302,6 +302,8 @@ public static class CoreTests {
             var lowAudio=Rules.DownloadArgs(settings,"MP3",mp3);mp3.Bitrate=320;var highAudio=Rules.DownloadArgs(settings,"MP3",mp3);
             Check(highAudio[highAudio.IndexOf("--audio-quality")+1]=="320K" && highAudio[highAudio.IndexOf("-f")+1]=="140","MP3 uses chosen audio stream and requested bitrate");
             Check(lowAudio[lowAudio.IndexOf("--output")+1]!=highAudio[highAudio.IndexOf("--output")+1],"MP3 bitrates do not collide on disk");
+            var combinedNames=new[]{"MP4","MKV"}.Select(kind=>{var a=Rules.DownloadArgs(settings,kind,new DownloadSelection{Kind=kind,FormatId="18",Height=360,Combined=true});return a[a.IndexOf("--output")+1];}).ToList();
+            Check(combinedNames[0]!=combinedNames[1] && combinedNames.All(name=>name.EndsWith("].%(ext)s")),"MKV of a combined stream does not consume the MP4 saved from it");
             var info=Json.Object("{\"id\":\"abcdefghijk\",\"title\":\"Тест & <відео>\",\"duration\":65,\"requested_formats\":[{\"url\":\"https://cdn.test/video?token=private\",\"vcodec\":\"avc1\",\"acodec\":\"none\"},{\"url\":\"https://cdn.test/audio\",\"vcodec\":\"none\",\"acodec\":\"mp4a\"}]} ");
             var media=Media.From(info,false);Check(media.VideoUrl.Contains("/video") && media.AudioUrl.EndsWith("/audio"),"separate adaptive video and audio");
             const string cdn="https://r1.googlevideo.com/videoplayback?test=1";
