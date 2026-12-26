@@ -142,6 +142,52 @@ static class DialogUiRegressionTests {
         Theme.Set("light");
     }
 
+    static string Values(Form form) {
+        return String.Join("|", All(form).Where(c => c is ComboBox || c is NumericUpDown).Select(c => c.Text));
+    }
+
+    // Windows sends the wheel to the control under the pointer, with or without focus.
+    static void Wheel(Control target, int notches) {
+        SendMessage(target.Handle, WM_MOUSEWHEEL, new IntPtr(notches * 120 << 16), IntPtr.Zero);
+    }
+
+    static void WheelScrollsInsteadOfChanging(Form form, string name) {
+        var panel = form.Controls.OfType<FlowLayoutPanel>().Single(p => p.AutoScroll);
+        string before = Values(form);
+        foreach (var input in All(panel).Where(c => (c is ComboBox || c is NumericUpDown) && c.Visible && c.Enabled).ToList()) {
+            string label = name + ": " + input.GetType().Name + " '" + input.Text + "'";
+            // A number field has an inner edit box, which is the control under the pointer.
+            var target = input is NumericUpDown ? input.Controls[1] : input;
+            panel.AutoScrollPosition = Point.Empty;
+            Wheel(target, -1);
+            int down = -panel.AutoScrollPosition.Y;
+            if (Values(form) != before) throw new Exception("FAIL: the wheel changed " + label);
+            Wheel(target, 1);
+            if (down <= 0 || panel.AutoScrollPosition.Y != 0) throw new Exception("FAIL: the wheel did not scroll over " + label);
+        }
+        for (int i = 0; i < 100; i++) Wheel(All(panel).OfType<ComboBox>().First(), -1);
+        int end = panel.AutoScrollPosition.Y;
+        panel.AutoScrollPosition = new Point(0, 100000);
+        Check(end < 0 && panel.AutoScrollPosition.Y == end && Values(form) == before,
+            name + ": the wheel scrolls to the end over every option and changes none");
+    }
+
+    static void WheelKeepsOptions() {
+        L.Set("en");
+        using (var video = new VideoSettingsForm(new Settings(), 1.0)) {
+            video.Show();
+            WheelScrollsInsteadOfChanging(video, "Video settings");
+            var combo = All(video).OfType<ComboBox>().First();
+            combo.DroppedDown = true;
+            int scroll = video.Controls.OfType<FlowLayoutPanel>().First().AutoScrollPosition.Y;
+            Wheel(combo, 1);
+            Check(video.Controls.OfType<FlowLayoutPanel>().First().AutoScrollPosition.Y == scroll, "an open list keeps the wheel");
+            combo.DroppedDown = false;
+        }
+        using (var form = Create(new Settings { Language = "en" }))
+            Modal(() => Call(form, "Preferences"), dialog => WheelScrollsInsteadOfChanging(dialog, "Preferences"));
+    }
+
     static void Run(string[] args) {
         // Otherwise the first DoEvents drops the context and the form's continuations run on pool threads.
         WindowsFormsSynchronizationContext.AutoInstall = false;
@@ -154,7 +200,8 @@ static class DialogUiRegressionTests {
         try {
             var cases = new Dictionary<string, Action> {
                 { "amp", ExternalTextKeepsAmpersands },
-                { "theme", FeatureWindowsFollowTheTheme }
+                { "theme", FeatureWindowsFollowTheTheme },
+                { "wheel", WheelKeepsOptions }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }

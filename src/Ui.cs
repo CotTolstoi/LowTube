@@ -105,9 +105,25 @@ namespace LowTube {
         public static void Attach(Form form) {
             BrandAssets.ApplyIcon(form);
             Theme.Attach(form);
+            ScrollWithWheel(form);
             Action update=delegate { if(!form.IsDisposed)Relocalize(form); };
             L.Changed+=update;
             form.Disposed+=delegate { L.Changed-=update; };
+        }
+        // The wheel over an option of a scrolling window scrolls the window; it must not change the option.
+        static void ScrollWithWheel(Control parent) {
+            foreach(Control child in parent.Controls){
+                var input=child;
+                if(input is ComboBox || input is NumericUpDown)input.MouseWheel+=delegate(object sender,MouseEventArgs e){
+                    var combo=input as ComboBox;if(combo!=null && combo.DroppedDown)return;
+                    var panel=input.Parent as ScrollableControl;
+                    while(panel!=null && !panel.AutoScroll)panel=panel.Parent as ScrollableControl;
+                    if(panel==null)return;
+                    ((HandledMouseEventArgs)e).Handled=true;
+                    panel.AutoScrollPosition=new Point(-panel.AutoScrollPosition.X,-panel.AutoScrollPosition.Y-e.Delta);
+                };
+                else ScrollWithWheel(child);
+            }
         }
         public static void Relocalize(Control control) {
             // Only application captions are translated. User input, titles and reports are data.
