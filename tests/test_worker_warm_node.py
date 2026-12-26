@@ -636,7 +636,7 @@ def test_real_node_if_present():
         var jsc = function() {
           const has = Boolean(process.permission && process.permission.has('fs.read'));
           let denied = false;
-          try { require('fs').readFileSync('C:\\Windows\\win.ini'); } catch (e) { denied = (e && e.code === 'ERR_ACCESS_DENIED'); }
+          try { process.getBuiltinModule('fs').readFileSync('C:\\Windows\\win.ini'); } catch (e) { denied = (e && e.code === 'ERR_ACCESS_DENIED'); }
           return { type: 'result', responses: [{ type: 'result', data: { has: String(has), denied: String(denied) } }] };
         };
         """
@@ -644,6 +644,21 @@ def test_real_node_if_present():
         sb = sess.request({"op": "solve", "key": "ksb", "player": "x", "requests": [{"type": "n", "challenges": ["c"]}]}, timeout=10.0)
         check(sb["responses"][0]["data"] == {"has": "false", "denied": "true"},
               "real Node permission sandbox denies fs.read")
+
+        # yt-dlp-ejs 0.9 format: the core calls require() for its libraries and exports jsc.default.
+        new_lib = "var lib = { lib: { meriyah: { tag: 'bundled' } } };"
+        new_core = """var jsc = { default: (input) => ({ type: 'result', responses: input.requests.map((r) => (
+            { type: 'result', data: { tag: require('meriyah').tag } })) }) };"""
+        init_new = sess.request({"op": "init", "lib": new_lib, "core": new_core, "hash": "h09"}, timeout=10.0)
+        solved = sess.request({"op": "solve", "key": "k", "player": "p",
+                               "requests": [{"type": "n", "challenges": ["c"]}]}, timeout=10.0)
+        check(init_new.get("ok") is True and solved.get("ok") is True
+              and solved["responses"][0]["data"] == {"tag": "bundled"},
+              "real Node runs the yt-dlp-ejs 0.9 solver format")
+        bad_core = "var jsc = { default: require('fs') };"
+        init_bad = sess.request({"op": "init", "lib": new_lib, "core": bad_core, "hash": "hbad"}, timeout=10.0)
+        check(init_bad.get("ok") is False and "Missing library: fs" in init_bad.get("error", ""),
+              "solver require() never reaches Node.js modules")
 
         # Clean quit
         sess.close()

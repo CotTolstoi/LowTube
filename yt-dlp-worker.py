@@ -110,7 +110,11 @@ function handleMessage(msg) {
       return;
     }
     try {
-      const compiled = Function(msg.lib + '\nObject.assign(globalThis, lib);\n' + msg.core + '\nreturn jsc;')();
+      // yt-dlp-ejs 0.8 reads its libraries from globals; 0.9 calls require() and exports jsc.default.
+      const compiled = Function(msg.lib + '\nObject.assign(globalThis, lib);\n'
+        + 'function require(name) { const found = (lib.lib ?? lib)[name];'
+        + ' if (!found) throw new Error("Missing library: " + name); return found; }\n'
+        + msg.core + '\nreturn jsc.default ?? jsc;')();
       if (typeof compiled !== 'function') {
         writeMsg({ id, ok: false, error: 'Solver core did not return a function' });
         return;
