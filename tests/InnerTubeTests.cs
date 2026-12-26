@@ -109,7 +109,7 @@ public static class InnerTubeTests {
         var longList=new InnerTubeClient(new Settings(),false,"en",(request,ct)=>{
             if(request.Body==null)return Task.FromResult(Config());longCalls++;var body=Json.Object(request.Body);
             int native=body.ContainsKey("continuation")?Int32.Parse(Json.Str(body,"continuation")):0;var entries=new List<object>();
-            for(int i=0;i<100;i++){var entry=Video();InnerTubeJson.Map(InnerTubeJson.At(entry,"videoRenderer"))["title"]=Obj("simpleText","row "+(native*100+i));entries.Add(entry);}
+            for(int i=0;i<100;i++){var entry=Video((native*100+i).ToString("D11"));InnerTubeJson.Map(InnerTubeJson.At(entry,"videoRenderer"))["title"]=Obj("simpleText","row "+(native*100+i));entries.Add(entry);}
             if(native<50)entries.Add(Token((native+1).ToString()));return Task.FromResult(native==0?Search(entries.ToArray()):Next(entries.ToArray()));
         });
         rows=await longList.Browse("ytsearch:long",20,250,false,CancellationToken.None,null);

@@ -21,7 +21,7 @@ namespace LowTube {
     // One active catalogue operation; at most four sessions and four lists/session.
     public sealed class InnerTubeClient {
         const string Origin="https://www.youtube.com";
-        const int MaxItems=5000,MaxRequests=64;
+        const int MaxItems=5000,MaxRequests=64,MaxRepeats=5;
         internal static readonly TimeSpan ConfigTtl=TimeSpan.FromMinutes(60);
         internal static readonly HashSet<string> ListSkipKeys=new HashSet<string>(StringComparer.Ordinal){
             "topbar","header","sidebar","secondaryContents","engagementPanels",
@@ -63,6 +63,8 @@ namespace LowTube {
             public readonly List<LocalChannel> Channels=new List<LocalChannel>();
             public readonly HashSet<string> Seen=new HashSet<string>();
             public readonly Queue<string> Tokens=new Queue<string>();
+            public readonly HashSet<string> Found=new HashSet<string>(); // IDs already listed by a search
+            public int Repeats; // responses in a row that brought only such IDs
         }
         public InnerTubeClient(Settings settings,bool authenticated,string language="en",Func<InnerTubeRequest,CancellationToken,Task<string>> transport=null)
             :this(settings,authenticated,language,transport,transport==null?networkBackoff:new InnerTubeBackoff()){}
@@ -367,8 +369,11 @@ namespace LowTube {
             if(page.Items.Count>MaxItems)throw new InvalidOperationException(L.T("InnerTube list limit reached. Refine the search or open a smaller list."));
             if(page.Continuation.Length>0 && !state.Seen.Add(page.Continuation))throw new InvalidOperationException(L.T("InnerTube repeated a page token. Reopen this list to retry."));
             if(page.Continuation.Length>0){state.Tokens.Enqueue(page.Continuation);if(state.Tokens.Count>256)state.Seen.Remove(state.Tokens.Dequeue());}
-            state.Items.AddRange(visibleKind==null?page.Items:page.Items.Where(v=>v!=null && (visibleKind=="all" || v.Kind==visibleKind)));Trim(state,visibleKind==null?(long?)null:first);
-            state.Channels.AddRange(page.Channels.Take(Math.Max(0,MaxItems-state.Channels.Count)));state.Continuation=page.Continuation;state.Ended=page.Continuation.Length==0;
+            var rows=visibleKind==null?page.Items:page.Items.Where(v=>v!=null && (visibleKind=="all" || v.Kind==visibleKind)).ToList();
+            // YouTube repeats shelves in every part of a search. Playlists and history may hold a video twice.
+            if(state.Api=="search" && rows.Count>0){rows=rows.Where(v=>v==null || state.Found.Add(v.Id)).ToList();state.Repeats=rows.Count==0?state.Repeats+1:0;}
+            state.Items.AddRange(rows);Trim(state,visibleKind==null?(long?)null:first);
+            state.Channels.AddRange(page.Channels.Take(Math.Max(0,MaxItems-state.Channels.Count)));state.Continuation=page.Continuation;state.Ended=page.Continuation.Length==0 || state.Repeats>=MaxRepeats;
         }
         static void Trim(ListState state,long? keepFrom){int trim=Math.Max(0,state.Items.Count-MaxItems);if(keepFrom.HasValue)trim=(int)Math.Min(trim,Math.Max(0,keepFrom.Value-state.Offset));if(trim>0){state.Items.RemoveRange(0,trim);state.Offset+=trim;}}
         static async Task<string> Http(InnerTubeRequest input,CancellationToken ct){

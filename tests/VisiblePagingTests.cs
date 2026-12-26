@@ -10,7 +10,7 @@ public static class VisiblePagingTests {
     static int checks;
     static Dictionary<string,object> Obj(params object[] p){var d=new Dictionary<string,object>();for(int i=0;i<p.Length;i+=2)d[(string)p[i]]=p[i+1];return d;}
     static string Encode(object o){return Json.Serializer().Serialize(o);}
-    static object Video(int n,bool shorts){return Obj(shorts?"reelItemRenderer":"videoRenderer",Obj("videoId","abcdefghijk","title",Obj("simpleText",(shorts?"s":"v")+n)));}
+    static object Video(int n,bool shorts){return Obj(shorts?"reelItemRenderer":"videoRenderer",Obj("videoId",(shorts?"s":"v")+n.ToString("D10"),"title",Obj("simpleText",(shorts?"s":"v")+n)));}
     static object Token(int n){return Obj("continuationItemRenderer",Obj("continuationEndpoint",Obj("continuationCommand",Obj("token",n.ToString()))));}
     static string First(object[] items){return Encode(Obj("contents",Obj("twoColumnSearchResultsRenderer",Obj("primaryContents",Obj("sectionListRenderer",Obj("contents",items))))));}
     static string Next(object[] items){return Encode(Obj("onResponseReceivedActions",new[]{Obj("appendContinuationItemsAction",Obj("continuationItems",items))}));}

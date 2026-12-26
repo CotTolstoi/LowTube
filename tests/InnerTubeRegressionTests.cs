@@ -194,9 +194,33 @@ public static class InnerTubeRegressionTests {
         Check(rows[0].Channel=="Real name" && rows[0].Date=="" && rows[1].Date=="","course card shows its channel");
     }
 
+    static object Brief(int n){return Obj("shortsLockupViewModel",Obj("onTap",Obj("innertubeCommand",Obj("reelWatchEndpoint",Obj("videoId",Id("s",n))))));}
+    static object Found(string id){return Obj("videoRenderer",Obj("videoId",id,"title",Obj("simpleText",id)));}
+    static string Results(params object[] rows){return Encode(Obj("contents",Obj("twoColumnSearchResultsRenderer",Obj("primaryContents",Obj("sectionListRenderer",Obj("contents",rows))))));}
+    static async Task RepeatedSearchRows(){
+        // Every part of the search brings two new videos and the same shelf, which also holds one new Short.
+        Func<int,object[]> part=n=>new[]{Found(Id("v",2*n)),Found(Id("v",2*n+1)),Brief(0),Brief(1),Brief(n+2),Token((n+1).ToString())};
+        Func<string,string> answer=token=>token==""?Results(part(0)):Next(part(Int32.Parse(token)));
+        foreach(string kind in new[]{null,"all","shorts"}){
+            var client=Client(new List<string>(),answer);var ids=new List<string>();bool full=true;
+            for(int page=0;page<4;page++){
+                var batch=kind==null?await client.BrowsePage("ytsearch100:cats",page,10,false,CancellationToken.None,null):await client.BrowseVisiblePage("ytsearch100:cats",page,10,false,kind,CancellationToken.None,null);
+                full&=batch.Items.Count==10;ids.AddRange(batch.Items.Select(x=>x.Id));
+            }
+            Check(full && ids.Distinct().Count()==40 && (kind!="shorts" || ids.All(x=>x[0]=='s')),"search pages repeat no result, filter "+(kind??"none"));
+        }
+        var hidden=await Client(new List<string>(),token=>token==""?Results(Obj("reelItemRenderer",Obj("videoId",Id("v",1))),Token("1")):Next(Found(Id("v",1)))).BrowseVisiblePage("ytsearch100:cats",0,10,false,"video",CancellationToken.None,null);
+        Check(hidden.Items.Count==1,"a row hidden by the filter does not hide a later visible one");
+        var asked=new List<string>();
+        var stuck=await Client(asked,token=>token==""?Results(part(0)):Next(Brief(0),Brief(1),Token(token+"x"))).BrowsePage("ytsearch100:cats",0,10,false,CancellationToken.None,null);
+        Check(stuck.Items.Count==5 && !stuck.HasMore && asked.Count==6,"a search that only repeats itself ends instead of using up the request limit");
+        var twice=await Playlist(Client(new List<string>(),token=>Page(Tab(null,VideoList(Row(Id("p",1)),Row(Id("p",2)),Row(Id("p",1)))))),25);
+        Check(twice.Items.Count==3,"a playlist keeps a video that it holds twice");
+    }
+
     public static int Main(){
         L.Set("en");int failed=0;
-        foreach(var test in new Func<Task>[]{CommandExecutorTokens,PlaylistOwnsItsToken,MissingChannelTab,OldChannelCache,MixLinks,CollaborationCards,PlaylistCards,CourseCards}){
+        foreach(var test in new Func<Task>[]{CommandExecutorTokens,PlaylistOwnsItsToken,MissingChannelTab,OldChannelCache,MixLinks,CollaborationCards,PlaylistCards,CourseCards,RepeatedSearchRows}){
             try{test().GetAwaiter().GetResult();}catch(Exception error){failed++;Console.WriteLine("FAIL: "+test.Method.Name+": "+error.Message);}
         }
         if(failed==0)Console.WriteLine("TOTAL: "+count+" InnerTube regression checks passed");
