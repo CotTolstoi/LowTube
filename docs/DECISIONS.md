@@ -28,7 +28,7 @@ Concise log of key decisions shipped in LowTube `v1.3.1`.
 ## ADR-005: Offline verification gate via `Run-Checks.ps1`
 - **Decision:** Gate changes with `Run-Checks.ps1` compiling all 4 first-party executables and running the compiled C# test suites (including every `tests/*RegressionTests.cs`, found automatically), PowerShell AST/version and offline Setup checks, `tests/validate_localization.py` (EN/UK/RU parity), and Lua regression tests (`lupa` or bundled `tools/mpv/mpv.exe`) with zero network access or real user data.
 - **Why:** Catches regressions, High-DPI layout clamps, missing localization keys, and IPC/player-state bugs quickly before manual Windows GPU validation.
-- **Consequences:** Local runs with `tools/mpv/mpv.exe` enforce `0 Skipped`. Offline tests do not replace real D3D11VA/DXVA2/audio playback checks on target hardware.
+- **Consequences:** `0 Skipped` needs both `tools/mpv/mpv.exe` and `lupa`. Offline tests do not replace real D3D11VA/DXVA2/audio playback checks on target hardware.
 
 ## ADR-006: Stage 0 C# `no-JS` fast-path with circuit breaker
 - **Decision:** Try a thin C# `no-JS` extractor (`src/Stage0Extractor.cs`) using `VISIONOS` with in-memory anonymous `visitorData` before waking `yt-dlp-worker.py`, guarded by a circuit breaker that falls back transparently on failure or unsupported streams.
