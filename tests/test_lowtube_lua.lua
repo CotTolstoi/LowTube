@@ -363,6 +363,43 @@ local function run_all()
     check(diagnostic_values['time-pos'] == 40.0, 'second reload reports its own target, not the position of the first one')
     check(native_command ~= nil and native_command['options']['start'] == '40.000', 'coalesced earlier target executes cleanly after file-loaded')
 
+    -- A jump over unread fragments leaves a gap that FFmpeg cannot fill, so a seek back before it reopens the stream
+    local function gap_fixture(start, audio, vid)
+        fixture()
+        props['file-format'] = 'mov,mp4,m4a,3gp,3g2,mj2'; props['duration'] = 1200; props['pause'] = false; props['path'] = 'stream-a'
+        payload = { session = 'gap', debug = false, safe_seek = true, language = 'en', audio = audio, url = 'stream-a', options = { start = tostring(start), vid = vid } }
+        messages['lowtube-load']('{}'); hooks['on_load'](); props['time-pos'] = start; events['file-loaded']()
+        native_command = nil
+    end
+    local function loaded(...) -- One timer tick with the given {start, end} ranges in the cache.
+        local ranges = {}
+        for i, r in ipairs({ ... }) do ranges[i] = { start = r[1], ['end'] = r[2] } end
+        props['demuxer-cache-state'] = { ['seekable-ranges'] = ranges }
+        tick(1)
+    end
+    local function seek(target) native_command = nil; props['time-pos'] = target; events['seek'](); return native_command and native_command['options']['start'] end
+    gap_fixture(0, 'audio-a', 'auto'); loaded({ 0, 30 })
+    check(seek(600) == nil, 'fMP4 forward seek is a normal mpv seek')
+    loaded({ 600, 640 }, { 0, 30 })
+    check(seek(620) == nil, 'fMP4 backward seek inside the last loaded part is a normal mpv seek')
+    check(seek(200) == '200.000' and diagnostic_values['time-pos'] == 200, 'fMP4 backward seek into a part that was skipped reopens the stream there')
+    events['end-file'](); hooks['on_load'](); events['file-loaded'](); loaded({ 200, 230 })
+    check(seek(210) == nil, 'the reopened stream seeks normally')
+    gap_fixture(0, 'audio-a', 'auto'); loaded({ 0, 30 }); seek(600); loaded({ 600, 640 }, { 0, 30 })
+    check(seek(20) == '20.000', 'cached fragments before a skipped part are not played into the gap')
+    gap_fixture(0, 'audio-a', 'auto'); loaded({ 0, 30 }); seek(600)
+    props['demuxer-cache-state'] = { ['seekable-ranges'] = { { start = 600, ['end'] = 602 }, { start = 0, ['end'] = 30 } } }
+    check(seek(200) == '200.000', 'a quick second seek does not miss the skipped part')
+    gap_fixture(0, 'audio-a', 'auto')
+    for at = 0, 600, 20 do loaded({ math.max(0, at - 15), at + 30 }) end
+    check(seek(100) == nil, 'fMP4 backward seek into a watched part that left the cache is a normal mpv seek')
+    loaded({ 100, 130 }, { 585, 630 })
+    check(seek(50) == nil, 'another seek back in the watched part stays a normal mpv seek')
+    gap_fixture(0, '', 'no'); loaded({ 0, 30 }); seek(600); loaded({ 600, 640 })
+    check(seek(200) == '200.000', 'audio playback reopens the stream for a skipped part too')
+    gap_fixture(0, '', 'auto'); loaded({ 0, 30 }); seek(600); loaded({ 600, 640 })
+    check(seek(200) == nil, 'a single file with picture and sound keeps normal mpv seeks')
+
     -- WebM container never triggers reload guard
     fixture()
     props['file-format'] = 'matroska,webm'; props['duration'] = 242; props['pause'] = false

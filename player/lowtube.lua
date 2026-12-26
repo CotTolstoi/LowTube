@@ -10,6 +10,8 @@ local labels = {
 }
 local text = labels[opts.language] or labels.en
 local guard, timer
+-- loaded_from: start of the last part of the file that was read without a gap; loaded_to: its end.
+local loaded_from, loaded_to = 0, 0
 local active_media, min_parsed_pos, seek_reload_active, seek_reload_pending, progress_active = nil, 0, false, nil, false
 local sponsor_segments, sponsor_skipped, sponsor_pending_osd = {}, {}, nil
 local sponsor_allowed = { sponsor = true, selfpromo = true, interaction = true, intro = true, outro = true }
@@ -18,7 +20,7 @@ local sponsor_labels = {
  uk = { prefix = 'SponsorBlock: пропущено ', sponsor = 'спонсора', selfpromo = 'саморекламу', interaction = 'заклик до взаємодії', intro = 'інтро', outro = 'аутро' },
  ru = { prefix = 'SponsorBlock: пропущено ', sponsor = 'спонсора', selfpromo = 'саморекламу', interaction = 'призыв к взаимодействию', intro = 'интро', outro = 'концовку' }
 }
-local copy_options, is_fmp4_vod, reload_at, report_target
+local copy_options, is_fmp4_vod, reload_at, report_target, track_loaded
 -- The seek guard pauses on its own. Everything that opens another stream needs the user's choice, so
 -- the host reads the held state from user-data/lowtube-seek-hold next to the raw pause property.
 -- A reload in place drops the guard before the old file ends; reload_paused keeps the choice until then.
@@ -67,9 +69,10 @@ mp.register_event('seek', function()
   end
   return
  end
- if min_parsed_pos > 0 and is_fmp4_vod() then
+ if is_fmp4_vod() then
+  track_loaded()
   local target = mp.get_property_number('time-pos', -1)
-  if target >= 0 and target < min_parsed_pos - 0.5 then reload_at(target); return end
+  if target >= 0 and target < loaded_from - 0.5 then reload_at(target); return end
  end
  if not opts.safe_seek or not mp.get_property_native('current-tracks/video') then return end
  local resume = not mp.get_property_native('pause')
@@ -144,6 +147,7 @@ end
 mp.add_periodic_timer(1,function()
  progress_ticks=progress_ticks+1
  progress_sample(status_visible or progress_ticks % 5 == 0)
+ track_loaded()
 end)
 mp.register_script_message('lowtube-status-visible',function(value) status_visible=value=='yes';progress_sample(true) end)
 -- Exactly one upcoming entry. Native mpv prefetch opens its main stream; external
@@ -187,6 +191,19 @@ is_fmp4_vod = function()
  if mp.get_property_number('duration', 0) <= 0 then return false end
  local fmt = mp.get_property_native('file-format') or ''
  return fmt:find('mov', 1, true) ~= nil or fmt:find('mp4', 1, true) ~= nil
+end
+-- FFmpeg plays only the fMP4 fragments it has already read, in file order. After a jump over unread
+-- ones it cannot fill that gap: playback from any point before it, cached or not, ends up at
+-- the later part. Remember where that part starts, so that such a seek reopens the stream.
+-- A single file with picture and sound is not fragmented and needs none of this.
+track_loaded = function()
+ if not is_fmp4_vod() then return end
+ if (active_media.audio or '') == '' and active_media.options.vid ~= 'no' then return end
+ local cache = mp.get_property_native('demuxer-cache-state')
+ for _, range in ipairs(cache and cache['seekable-ranges'] or {}) do
+  if range.start > loaded_to + 2 then loaded_from = range.start end
+  loaded_to = math.max(loaded_to, range['end'])
+ end
 end
 -- A reload in place can fail to open. Tell the host where the user went first, so that recovery
 -- continues there and not at the position before the seek.
@@ -280,6 +297,7 @@ mp.register_event('file-loaded',function()
  -- The same entry was reopened (Ctrl+R in mpv): its final sample must not block the new ones.
  if last_progress and last_progress.ending then last_progress=nil end
  progress_active=true
+ loaded_from=min_parsed_pos;loaded_to=min_parsed_pos
  -- The finished video is still the previous playlist entry. mpv would reopen it without its audio and under this session.
  if not pending_next and mp.get_property_number('playlist-count',0)>1 then mp.commandv('playlist-clear') end
  progress_sample(true)
