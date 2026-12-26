@@ -391,6 +391,8 @@ public static class PlaybackSessionRegressionTests {
         Open(form, C, true); mpv.Properties["pause"] = true;
         OnUi(form, Get<Action>(Get<MiniPlayerBar>(form, "miniPlayer"), "SwitchToVideoRequested")); Pump(idle, "switch to video");
         Check(!Get<bool>(form, "mediaAudio") && LoadOption(mpv, "speed") == "1.5" && LoadOption(mpv, "pause") == "yes", "switching the playing audio to video keeps its speed and pause");
+        OnUi(form, () => Call(form, "Play", true, VideoOf(C), false)); Pump(idle, "audio of the paused video");
+        Check(Get<bool>(form, "mediaAudio") && LoadOption(mpv, "speed") == "1.5" && LoadOption(mpv, "pause") == "no", "a Play command for the other mode starts a paused video");
         mpv.Properties["pause"] = false; mpv.Properties["speed"] = 1;
     }
 

@@ -150,7 +150,7 @@ namespace LowTube {
             miniPlayer.FocusPlayerRequested+=delegate{player.FocusWindow();};
             miniPlayer.SwitchToVideoRequested+=async delegate{
                 if(!mediaAudio || String.IsNullOrEmpty(mediaUrl))return;
-                await Play(false,CurrentVideo());
+                await PlayFrom(false,CurrentVideo(),false,1,-1,true);
             };
             miniPlayer.OnTopChanged+=async delegate(bool onTop){
                 try{settings.PlayerOnTop=onTop;SaveSettings();if(player.Running && !mediaAudio)await player.Command("set_property","ontop",onTop);}
@@ -884,7 +884,7 @@ namespace LowTube {
             CancelSelectedPreload();
         }
         Task Play(bool audio,Video requested=null,bool continuing=false){return PlayFrom(audio,requested,continuing,1);}
-        async Task PlayFrom(bool audio,Video requested,bool continuing,double speed,double position=-1) {
+        async Task PlayFrom(bool audio,Video requested,bool continuing,double speed,double position=-1,bool keepPause=false) {
             if(stoppingPlayer || closing || closePending || initializing || (operation!=null && (activePlay==null || !playbackStarting)))return;
             var selected=requested??SelectedVideo();string selectedUrl=selected==null?search.Text:selected.Url;
             int request=++playRequest;
@@ -927,7 +927,7 @@ namespace LowTube {
                 bool paused=false;
                 if(switching){
                     speed=await CurrentSpeed();
-                    try{paused=await player.PausedByUser();}catch(Exception){/* The old stream has just closed. */}
+                    if(keepPause)try{paused=await player.PausedByUser();}catch(Exception){/* The old stream has just closed. */}
                 }
                 resumeSession="";status.Text=L.T("Starting mpv…");
                 info=await StreamOpenRecovery.Open(info,settings.AutoRecover,current=>backend.AlternatePlayback(current,audio),backend.CanRefreshPlayback?(Func<Dictionary<string,object>,Task<Dictionary<string,object>>>)(current=>backend.RefreshPlayback(url,audio,current,ct,Append)):null,async refreshed=>{var next=Media.From(refreshed,audio,settings);await player.Start(settings,next,audio,Append,next.IsLive?0:resume,paused,next.IsLive?1:speed,trace,ct);if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}},()=>backend.InvalidateStreamCache(url),ct,()=>{trace.Event("stream open failed; trying alternate playback");Append(L.T("Stream opening failed. Trying another stream…"));},Backend.IsGuestFast,Backend.RecordStreamOpenResult);
