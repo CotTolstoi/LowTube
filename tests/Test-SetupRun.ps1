@@ -230,6 +230,42 @@ try {
         Assert ($run.code -eq 0 -and -not (Test-Path "$app\tools\mpv\vulkan-1.dll") -and (Read-Fixture "$app\tools\versions.json") -notmatch 'VulkanRT') "setup run does not carry over a loader that is $bad"
         Write-Fixture "$app\tools\versions.json" '[{"asset":"VulkanRT-X64-1.4.363.0-Components.zip"}]'
     }
+
+    # A real HttpWebResponse cannot be built offline; this stand-in offers the members that Setup reads.
+    $response = '
+Add-Type -TypeDefinition "public class FakeResponse : System.Net.WebResponse {
+    public System.Net.WebHeaderCollection List = new System.Net.WebHeaderCollection();
+    public override System.Net.WebHeaderCollection Headers { get { return List; } }
+    public System.Net.HttpStatusCode StatusCode { get; set; }
+}"
+function Fail([int]$status,[hashtable]$list,[string]$message) {
+    $answer = $null
+    if ($status) { $answer = New-Object FakeResponse; $answer.StatusCode = [Enum]::ToObject([Net.HttpStatusCode],$status); foreach ($key in $list.Keys) { $answer.List[$key] = $list[$key] } }
+    $record = New-Object Management.Automation.ErrorRecord ([Net.WebException]::new($message,$null,"ProtocolError",$answer)),"Web","InvalidOperation",$null
+    $record.ErrorDetails = "API rate limit exceeded for 203.0.113.77."
+    throw $record
+}
+'
+    $reset = [DateTimeOffset]::UtcNow.AddMinutes(37)
+    $limited = 'Fail {0} @{{ "X-RateLimit-Remaining"="0"; "X-RateLimit-Reset"="' + $reset.ToUnixTimeSeconds() + '" }} "The remote server returned an error: ({0})."'
+    $pypi = 'function InstallExtractor([string]$destination) { WheelMetadata "yt-dlp" "" }'
+    $cases = @(
+        @{ name='GitHub 403'; change=@{Latest=$null}; service='GitHub'; fail=($limited -f 403); expect=('limit.*' + $reset.LocalDateTime.ToString('HH:mm',[Globalization.CultureInfo]::InvariantCulture)) },
+        @{ name='GitHub 429'; change=@{Latest=$null}; service='GitHub'; fail=($limited -f 429); expect=('limit.*' + $reset.LocalDateTime.ToString('HH:mm',[Globalization.CultureInfo]::InvariantCulture)) },
+        @{ name='GitHub limit without reset time'; change=@{Latest=$null}; service='GitHub'; fail='Fail 403 @{ "X-RateLimit-Remaining"="0" } "Forbidden"'; expect='limit.*hour' },
+        @{ name='GitHub offline'; change=@{Latest=$null}; service='GitHub'; fail='Fail 0 @{} "Unable to connect to the remote server"'; expect='Unable to connect.*proxy' },
+        @{ name='GitHub 403 from a proxy'; change=@{Latest=$null}; service='GitHub'; fail='Fail 403 @{ "X-RateLimit-Remaining"="12" } "Forbidden by filter"'; expect='Forbidden by filter.*proxy' },
+        @{ name='PyPI offline'; change=@{InstallExtractor=$pypi}; service='PyPI'; fail='Fail 0 @{} "Unable to connect to the remote server"'; expect='Unable to connect.*proxy' }
+    )
+    foreach ($case in $cases) {
+        $app = New-Install $case.name $case.change ($response + 'function Invoke-RestMethod { ' + $case.fail + ' }')
+        Write-Fixture "$app\tools\mpv\mpv.exe" 'old mpv'
+        $run = Run-Setup $app
+        $shown = $run.text -replace '\s+',' '
+        Assert ($run.code -eq 1 -and $shown.Contains($case.service) -and $shown -match $case.expect -and ($case.expect -like 'limit*') -eq ($shown -match 'limit') -and
+            $shown -match 'components are unchanged' -and (Read-Fixture "$app\tools\mpv\mpv.exe") -eq 'old mpv') "setup run explains a metadata failure: $($case.name)"
+        Assert (($run.text + (Read-Fixture "$app\setup-diagnostics.txt")) -notmatch '203\.0\.113\.77') "setup run hides the public IP address: $($case.name)"
+    }
 } finally {
     $tempParent = [IO.Path]::GetTempPath().TrimEnd('\')
     if ((Split-Path -Parent ([IO.Path]::GetFullPath($sandbox))) -eq $tempParent -and [IO.Directory]::Exists($sandbox)) {

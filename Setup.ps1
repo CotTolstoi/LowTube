@@ -14,8 +14,24 @@ $keepStage = $false
 $installLock = $null
 $done = $false
 
+function Metadata([string]$service,[string]$uri,[hashtable]$requestHeaders=@{}) {
+    try { return Invoke-RestMethod -Uri $uri -Headers $requestHeaders -TimeoutSec 60 }
+    catch {
+        # Never show $_.ErrorDetails: GitHub's text contains the user's public IP address.
+        $reason = $_.Exception.Message
+        $response = $_.Exception.Response
+        if ($response -and [int]$response.StatusCode -in @(403,429) -and $response.Headers['X-RateLimit-Remaining'] -eq '0') {
+            $retry = 'in an hour'
+            if ($response.Headers['X-RateLimit-Reset'] -match '^\d{1,10}$') {
+                $retry = 'after ' + [DateTimeOffset]::FromUnixTimeSeconds([long]$Matches[0]).LocalDateTime.ToString('HH:mm',[Globalization.CultureInfo]::InvariantCulture) + ' (local time)'
+            }
+            $hint = "The hourly request limit of $service for your internet address is used up; everyone behind the same router or VPN shares it. Run Setup again $retry."
+        } else { $hint = "$reason`nCheck the internet connection, VPN, firewall and proxy settings, or run Setup again later: $service itself may be unavailable." }
+        throw "Could not get release information from $service ($(([Uri]$uri).Host)).`n$hint`nInstalled components are unchanged."
+    }
+}
 function Latest([string]$repo) {
-    return Invoke-RestMethod -Uri ('https://api.github.com/repos/' + $repo + '/releases/latest') -Headers $headers -TimeoutSec 60
+    return Metadata 'GitHub' "https://api.github.com/repos/$repo/releases/latest" $headers
 }
 function Asset($release, [string]$pattern) {
     $found = @($release.assets | Where-Object { $_.name -match $pattern })
@@ -116,7 +132,7 @@ function FindOne([string]$directory,[string]$filename) {
 }
 function WheelMetadata([string]$package,[string]$version) {
     $route = if ($version) { "$package/$version" } else { $package }
-    Invoke-RestMethod -Uri "https://pypi.org/pypi/$route/json" -TimeoutSec 60
+    Metadata 'PyPI' "https://pypi.org/pypi/$route/json"
 }
 function WheelPin($metadata,[string]$package) {
     $pins = @($metadata.info.requires_dist | ForEach-Object {
