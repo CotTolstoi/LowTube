@@ -59,7 +59,7 @@ Requires **Windows 10/11 x64** and **.NET Framework 4.8**.
 ### Optional Browser Session & Hardware Notes
 
 - **Guest by default:** Search, guest recommendations, local subscriptions, and local history work without signing in. YouTube account history, personal recommendations, and synced channel subscriptions require connecting a local browser session or `cookies.txt` in **Account**.
-- **Media auth policy:** By default, playback uses cookie-free guest extraction first and escalates to a connected session only when YouTube requires sign-in (unless you enable `Use this session for search, playback and downloads too` in **Account**).
+- **Media auth policy:** By default, playback uses cookie-free guest extraction first and escalates to a saved session only when YouTube requires sign-in. Downloads, and playback with the `Browser session` or `cookies.txt` modes, use the account only if you enable `Use this session for search, playback and downloads too` in **Account**.
 - **Legacy / weak GPUs:** Prefer `d3d11` renderer with `auto` or `dxva2`/`d3d11va`, and use **H.264 only** / **≤30 FPS** on older GPUs (such as GeForce 9300M GS) that lack VP9/AV1 hardware decode.
 - **Local user data:** Settings, history, queues, downloads, and sanitized diagnostics (`startup.txt`) live outside the repository in `%LOCALAPPDATA%\LowTube`. Never commit or share cookies, browser profiles, or session files.
 
@@ -73,7 +73,8 @@ Requires **Windows 10/11 x64** and **.NET Framework 4.8**.
 | **Video canvas (`mpv`)** | Double-click / `F` | Toggle fullscreen without leaving playback unintentionally paused |
 | **Video canvas (`mpv`)** | `Space` / `N` | Pause or play next item in Watch queue |
 | **Video canvas (`mpv`)** | `F4` / Right-click | Open quick Video Settings menu (`height`, `H.264`, `≤30 FPS`, `speed`, `Always on top`, borderless) |
-| **Video canvas (`mpv`)** | `I` / `Shift+I` · `F8` | Toggle `mpv` statistics · Record sanitized diagnostic marker |
+| **Video canvas (`mpv`)** | On-screen Previous / Next | Restart the current video / play the next item in Watch queue |
+| **Video canvas (`mpv`)** | `I` / `Shift+I` · `F8` | Toggle `mpv` statistics · Record a sanitized diagnostic marker (only when started with `scripts\START_PLAYBACK_DEBUG.cmd` from a source checkout) |
 | **Video cards** | Double-click / `Enter` | Play video (`Audio`, `Queue+`, `Download` on top-right hover pills; right-click for full menu) |
 | **Video cards** | Click avatar or channel name | Open the creator's channel feed inside LowTube |
 | **Bottom mini-player** | Click/drag seekbar · `Console` | Seek within track (disabled on live streams); toggle collapsible log console in footer |

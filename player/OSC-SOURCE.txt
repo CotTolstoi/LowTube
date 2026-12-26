@@ -3,6 +3,10 @@ Source: https://github.com/mpv-player/mpv/blob/v0.41.0/player/lua/osc.lua
 Changes: audio-track button replaced by LowTube settings gear; subtitle selector
 hidden and bottom-bar space collapsed; right-click commands route to advanced
 settings; fade disabled. Built-in OSC disabled to prevent duplicate controls.
-Original transport, volume, seekbar, chapter, fullscreen and window controls retained.
+Original volume, seekbar, fullscreen and window controls retained.
+Changes, 2026-12-26: Previous restarts the current video; Next always asks LowTube
+for the next queue item; Next chapter goes through LowTube's script; mouse-wheel
+and middle-click audio switching removed from the settings gear; narrow windows
+hide the duration, then the chapter buttons; dragging the window is not a click.
 See MPV-Copyright.txt and MPV-LICENSE.GPL for upstream licensing. This third-party
 script is excluded from the application MIT license; modifications are GPLv2+.

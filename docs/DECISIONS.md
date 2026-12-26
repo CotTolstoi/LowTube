@@ -13,7 +13,7 @@ Concise log of key decisions shipped in LowTube `v1.3.0`.
   - Drag threshold: `5` px; max click duration: `0.35` s.
   - Single-click pause debounce: `0.20` s timeout (`mp.add_timeout`).
   - Double-click suppress window: `0.30` s; if a pause already fired within `0.40` s, it is toggled back before toggling fullscreen.
-- **Consequences:** `player/lowtube_osc.lua` is excluded from the MIT license (remains GPLv2+ per `player/OSC-SOURCE.txt`). Built-in OSC stays disabled to avoid duplicate controls.
+- **Consequences:** `player/lowtube_osc.lua` is excluded from the MIT license (remains GPLv2+ per `player/OSC-SOURCE.txt`). Built-in OSC stays disabled to avoid duplicate controls. `mpv`'s playlist never holds a previous video that can be reopened and holds the next one only shortly before the end, so Previous restarts the current video (disabled for live and unseekable streams) and Next always asks the host (`lowtube-next-request`).
 
 ## ADR-003: Unified `MiniPlayerBar` replacing `AudioForm` in `MainForm`
 - **Decision:** Replace the separate floating audio-only window workflow with a single docked bottom `MiniPlayerBar` inside `MainForm` that controls both headless audio-only playback (`--vid=no`) and active video sessions (`Play/Pause`, `-10 s`, `+10 s`, `Next`, `Stop`, interactive seekbar, mute/volume slider, contextual `Video` / `Player` / `Always on top`).
@@ -25,8 +25,8 @@ Concise log of key decisions shipped in LowTube `v1.3.0`.
 - **Why:** Per-card WinForms child controls trigger heavy GDI handle churn, layout stalls, and flicker on large feeds and low-end CPUs. Enforcing `VideoGrid.Controls.Count == 0` keeps handle count constant regardless of feed size.
 - **Consequences:** Hit-testing and keyboard/context-menu parity must stay synchronized with painted rectangles (`tests/ThemeTests.cs` verifies bounds and zero child controls).
 
-## ADR-005: `1279+` offline verification gate via `Run-Checks.ps1`
-- **Decision:** Gate changes with `Run-Checks.ps1` compiling all 4 first-party executables and running the compiled C# test suites, PowerShell AST/lock/version checks, `tests/validate_localization.py` (EN/UK/RU parity), and Lua regression tests (`lupa` or bundled `tools/mpv/mpv.exe`) with zero network access or real user data.
+## ADR-005: Offline verification gate via `Run-Checks.ps1`
+- **Decision:** Gate changes with `Run-Checks.ps1` compiling all 4 first-party executables and running the compiled C# test suites (including every `tests/*RegressionTests.cs`, found automatically), PowerShell AST/version and offline Setup checks, `tests/validate_localization.py` (EN/UK/RU parity), and Lua regression tests (`lupa` or bundled `tools/mpv/mpv.exe`) with zero network access or real user data.
 - **Why:** Catches regressions, High-DPI layout clamps, missing localization keys, and IPC/player-state bugs quickly before manual Windows GPU validation.
 - **Consequences:** Local runs with `tools/mpv/mpv.exe` enforce `0 Skipped`. Offline tests do not replace real D3D11VA/DXVA2/audio playback checks on target hardware.
 
@@ -69,3 +69,13 @@ Concise log of key decisions shipped in LowTube `v1.3.0`.
 - **Decision:** Implement optional SponsorBlock (`src/SponsorBlock.cs`, default `SponsorBlock = false`, `SponsorBlockCategories = "sponsor"`) querying `https://sponsor.ajay.app/api/skipSegments/` with only the 4-char lowercase SHA-256 hex prefix of the video ID, bounded non-blocking async fetch (`2500 ms`, `512 KiB`, `64` segments), a `128`-entry, `30`-minute in-memory LRU cache, and a circuit breaker (`3` failures → `5`-minute cooldown). Push sanitized segments over `lowtube-sponsorblock` IPC and perform event-driven one-shot skipping inside `player/lowtube.lua` via `mp.observe_property('time-pos', 'number', ...)`.
 - **Why:** Zero startup delay, zero network traffic when disabled, no full video IDs sent to a third party, no extra C# IPC polling timers, and clean interaction with `safe_seeking` and fMP4 backward-seek reloads.
 - **Consequences:** Live and audio-only sessions skip SponsorBlock lookups; Lua tracks skipped segments per session (`sponsor_skipped`), defers OSD under `safe_seeking` (`sponsor_pending_osd`), clears segments on load/stop/shutdown/normal EOF, and preserves them across `seek_reload_active` fMP4 reloads.
+
+## ADR-014: Protected user files and a single instance per data folder
+- **Decision:** Load user files through `src/UserData.cs`: retry a locked file, set a damaged one aside as `<name>.damaged-<UTC time>` (last 3 kept), and refuse to save a file that could not be read. Allow one window per data folder and Windows session with `src/SingleInstance.cs` (named mutex plus request/answer events).
+- **Why:** Lists are loaded once and saved whole. A failed read treated as an empty list, or a second window, would overwrite the user's queue, playlists, subscriptions or history.
+- **Consequences:** Changes to an unread file are not saved until LowTube restarts, and the user is told. Clearing local history also deletes its damaged copies. If the first window does not answer within 10 seconds, the user decides whether to open another; if Windows refuses the named objects, LowTube starts without the guard.
+
+## ADR-015: Explicit TLS 1.2 for in-process HTTPS
+- **Decision:** Set `ServicePointManager.SecurityProtocol = Tls12` in `InnerTubeClient.ConfigureHttpDefaults`.
+- **Why:** `csc.exe` builds have no `TargetFramework` attribute, so .NET Framework 4.8 still defaults to SSL 3.0/TLS 1.0, and `SystemDefault` does not work.
+- **Consequences:** TLS 1.3 is not used by in-process requests. `mpv`, `yt-dlp` and FFmpeg use their own TLS stacks.

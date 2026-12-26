@@ -20,7 +20,7 @@ Keep source code **C# 5 compatible** (no string interpolation, `?.`, `nameof`, e
 
 ## Offline Verification
 
-Run the full offline test suite (`1413` `PASS` checks locally when `tools\mpv\mpv.exe` is installed):
+Run the full offline test suite (every check must pass; nothing is skipped when Python with `lupa` and `tools\mpv\mpv.exe` are installed):
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Run-Checks.ps1
@@ -29,13 +29,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Run-Checks.ps1
 What `Run-Checks.ps1` executes:
 1. `tests\Test-VersionSource.ps1` (ensures no hardcoded `0.12.x` versions outside `src\AppVersion.cs`).
 2. PowerShell AST checks for `Setup.ps1` and `scripts\Build-Release.ps1`.
-3. `tests\Test-SetupLock.ps1` (offline sandbox lock & rollback check).
-4. `Build-All.ps1` (all 4 executables).
-5. 24 compiled C# test suites (`CoreTests`, `AppVersionTests`, `StartupFatalTests`, `StandaloneTests`, `ThemeTests`, `FeatureTests`, `GoogleTests`, `ContinuityTests`, `CheckpointTests`, `WorkerTransportTests`, `InnerTubeTests`, `InnerTubeReliabilityTests`, `VisiblePagingTests`, `SessionRefreshTests`, `StreamOpenTests`, `PlaybackSelectionTests`, `Stage0ExtractorTests`, `ResourceProfileTests`, `ChaptersAndShortcutsTests`, `PlayerPrewarmTests`, `TrackSelectionTests`, `FastInnerTubeTests`, `SponsorBlockTests`, `BenchPlanTests`).
+3. Offline Setup checks: `tests\Test-SetupLock.ps1` (sandbox lock & rollback), `tests\Test-Installer.ps1`, `tests\Test-NodeSetup.ps1`.
+4. `Build-All.ps1` (all 4 executables), then `tests\Test-SetupDependencies.ps1`, which reads the built `LowTube.exe`.
+5. Compiled C# test suites: the 24 named in `$testNames` (`CoreTests`, `AppVersionTests`, `StartupFatalTests`, `StandaloneTests`, `ThemeTests`, `FeatureTests`, `GoogleTests`, `ContinuityTests`, `CheckpointTests`, `WorkerTransportTests`, `InnerTubeTests`, `InnerTubeReliabilityTests`, `VisiblePagingTests`, `SessionRefreshTests`, `StreamOpenTests`, `PlaybackSelectionTests`, `Stage0ExtractorTests`, `ResourceProfileTests`, `ChaptersAndShortcutsTests`, `PlayerPrewarmTests`, `TrackSelectionTests`, `FastInnerTubeTests`, `SponsorBlockTests`, `BenchPlanTests`), plus every `tests\*RegressionTests.cs`, which is found automatically. A new regression suite needs only that file name, not an entry in the script.
 6. `tests\validate_localization.py` and `tests\test_worker_warm_node.py` (if Python 3 is on `PATH`).
 7. Lua regression checks:
    - If Python package `lupa` is installed (`pip install --only-binary=:all: lupa`): runs `tests\test_seek_guard.py` and `benchmark\tests\test_sample.py`.
-   - Otherwise, if `tools\mpv\mpv.exe` exists: runs `tests\test_lowtube_lua.lua`.
+   - `tests\test_lowtube_lua.lua` runs in `tools\mpv\mpv.exe` if it exists, otherwise in `lupa` through `tests\run_lowtube_lua.py`.
    - If `tools\mpv\mpv.exe` exists: runs `tests\test_osc_lua.lua`.
 
 Optional live Windows media checks (not part of default CI):
@@ -52,7 +52,9 @@ All UI strings live in `src\I18n.cs` (English default, Ukrainian, Russian). When
 python .\tests\validate_localization.py
 ```
 
-Current baseline: `575` complete EN/UK/RU entries, `428` referenced keys, zero hardcoded Cyrillic captions in `src\`.
+Current baseline: `585` complete EN/UK/RU entries, `518` referenced keys, zero hardcoded Cyrillic captions in `src\`.
+
+The audit follows `L.T`, `Ui.Label` and `Ui.Button`, plus the caption helpers and data tables listed in its `rules`. When you add another helper or table, add a rule; the audit fails if a rule matches nothing or if a catalog key is used outside the rules.
 
 ## Release Packaging
 
@@ -70,5 +72,6 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\script
 
 ## Notes
 
+- To run anything that touches user data, set `USERPROFILE` to a scratch folder that contains `AppData\Local`. Setting `LOCALAPPDATA` does not redirect `Paths.Data`.
 - Offline checks and unit tests do not validate real D3D11VA/DXVA2/OpenGL rendering or live YouTube behavior. Test playback changes manually on target Windows hardware.
 - Never commit user data, cookies, saved browser sessions, `tools\`, `_local_artifacts\`, compiled binaries, or release archives.

@@ -49,6 +49,11 @@ If an update fails, `Setup.ps1` preserves existing working files in `tools\`. Ch
 ## YouTube Session, Age-Gated, or Format Errors
 
 - **Guest by default:** Search, recommendations, local subscriptions, and local history work without signing in.
-- **Sign-in required / bot checks:** Open **Account** and connect a local browser session or import `cookies.txt`. By default, LowTube tries guest extraction first and escalates to your saved session only when needed (unless you enable `Use this session for search, playback and downloads too`).
+- **Sign-in required / bot checks:** Open **Account** and connect a local browser session or import `cookies.txt`. By default, LowTube tries guest extraction first and escalates playback to your saved session only when needed. Downloads and **Available formats**, and playback with the `Browser session` or `cookies.txt` modes, need `Use this session for search, playback and downloads too` (**Account** -> **Show advanced session settings**).
 - **Node.js JS challenges:** If signature/challenge extraction fails, run `scripts\START_NODE22.cmd` to verify `tools\js\node22\node.exe` passes `JS_RUNTIME_SMOKE.js`.
-- **Collecting safe diagnostics:** Press `F8` during playback or inspect `%LOCALAPPDATA%\LowTube\startup.txt` (and `scripts\START_PLAYBACK_DEBUG.cmd` for verbose playback traces). LowTube sanitizes logs, but **never** attach `cookies.txt`, browser profiles, or saved session files when filing an issue.
+- **Collecting safe diagnostics:** Use **Playback status** -> **Export diagnostics**, or inspect `%LOCALAPPDATA%\LowTube\startup.txt`. For a verbose playback trace, start LowTube with `scripts\START_PLAYBACK_DEBUG.cmd` (source checkout only, not in the release ZIP) and press `F8` when the problem occurs; `F8` does nothing after a normal start. LowTube sanitizes logs, but **never** attach `cookies.txt`, browser profiles, or saved session files when filing an issue.
+
+## "LowTube Is Already Running" or a Damaged Data File
+
+- Only one LowTube window runs per data folder and Windows session. A second launch brings the first window forward; if it does not respond within 10 seconds, LowTube asks before opening another one.
+- A damaged settings, queue, playlist, subscription or history file is kept in `%LOCALAPPDATA%\LowTube` as `<name>.damaged-<UTC time>` (last 3 copies). A file that another program locks is left unchanged and is not overwritten.

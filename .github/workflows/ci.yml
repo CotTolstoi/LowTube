@@ -43,7 +43,8 @@ jobs:
           Write-Host "MaxWindowTrackSize: $($maxTrack.Width)x$($maxTrack.Height)"
 
       # Run-Checks.ps1 already invokes Build-All.ps1, PowerShell AST/version checks, offline Setup checks,
-      # every default C# test suite, validate_localization.py, and lupa-based Lua checks
+      # every default C# test suite (tests/*RegressionTests.cs are found automatically),
+      # validate_localization.py, test_worker_warm_node.py, and lupa-based Lua checks
       # (test_seek_guard.py, benchmark/tests/test_sample.py, test_lowtube_lua.lua via run_lowtube_lua.py).
       # tests/test_osc_lua.lua skips on clean runners without bundled tools/mpv/mpv.exe;
       # local verification with tools/mpv/mpv.exe keeps the 0 Skipped contract.
