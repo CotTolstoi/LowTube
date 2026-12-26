@@ -274,6 +274,8 @@ mp.register_event('file-loaded',function()
   mp.set_property_native('demuxer-max-back-bytes',restore_cache.back_mib*1024*1024)
   restore_cache=nil
  end
+ -- The same entry was reopened (Ctrl+R in mpv): its final sample must not block the new ones.
+ if last_progress and last_progress.ending then last_progress=nil end
  progress_active=true
  -- The finished video is still the previous playlist entry. mpv would reopen it without its audio and under this session.
  if not pending_next and mp.get_property_number('playlist-count',0)>1 then mp.commandv('playlist-clear') end

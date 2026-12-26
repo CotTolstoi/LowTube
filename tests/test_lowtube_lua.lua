@@ -295,6 +295,18 @@ local function run_all()
     props['time-pos'] = nil; events['end-file']()
     check(diagnostic_values['time-pos'] == 120, 'end-file repeats the final position instead of the one before the seek')
 
+    -- mpv's built-in Ctrl+R reopens the same entry: no host load, same session
+    fixture()
+    props['time-pos'] = 20; props['duration'] = 60; props['path'] = 'stream-reopen'; props['pause'] = false
+    payload = { session = 'reopen-a', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-reopen', options = {} }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    hooks['on_unload'](); props['time-pos'] = nil; events['end-file']()
+    check(diagnostic_values['time-pos'] == 20 and diagnostic_values['ending'] == true, 'reopening the same file reports the position it was left at')
+    hooks['on_load'](); props['time-pos'] = 21; events['file-loaded']()
+    check(diagnostic_values['time-pos'] == 21 and diagnostic_values['ending'] == nil and diagnostic_values['session'] == 'reopen-a', 'the reopened file reports new positions')
+    props['time-pos'] = 59; hooks['on_unload'](); props['time-pos'] = nil; events['end-file']()
+    check(diagnostic_values['time-pos'] == 59 and diagnostic_values['ending'] == true, 'the end of the reopened file is not an early EOF')
+
     -- Sub-pixel rounding edge correction
     fixture()
     props['osd-dimensions'] = { w = 800, h = 450, mt = 1 }
