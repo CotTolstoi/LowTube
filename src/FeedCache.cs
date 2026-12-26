@@ -119,12 +119,14 @@ namespace LowTube {
             long amount;int unit;DateTime estimate,exact;
             return !Parse(v.Date,out amount,out unit) || !Exact(v.SortTime,out estimate) || !Exact(published,out exact) || Math.Abs((estimate-exact).TotalSeconds)<=seconds[unit]*1.25;
         }
-        // rows are in channel order, newest first; known are the rows cached before them.
+        // rows are in channel order, newest first; known are the rows cached before them. Playlists get no
+        // time: most have no date, and none is ever looked up. They stay below dated rows in channel order.
         public static void Estimate(List<Video> rows,DateTime now,int offset=0,IList<Video> known=null,IList<Video> videos=null){
             var saved=new Dictionary<string,string>();if(known!=null)foreach(var v in known)saved[FeedCache.Key(v)]=Time(v);
             var times=new string[rows.Count];int first=-1;bool overlap=false;
             for(int i=0;i<rows.Count;i++){
                 var v=rows[i];if(v==null)continue;long amount;int unit;string before;
+                if(v.Kind=="playlist"){v.SortTime="";continue;}
                 times[i]=Time(v);
                 if(times[i].Length==0 && v.LiveStatus=="is_live")times[i]=Format(now);
                 if(times[i].Length==0 && Parse(v.Date,out amount,out unit))times[i]=Format(Back(now,amount*seconds[unit]));
@@ -133,7 +135,7 @@ namespace LowTube {
             }
             string last=offset>0 && known!=null && known.Count>0?Time(known[Math.Min(known.Count,offset)-1]):"";
             for(int i=0;i<rows.Count;i++){
-                var v=rows[i];if(v==null)continue;
+                var v=rows[i];if(v==null || v.Kind=="playlist")continue;
                 if(times[i].Length==0){
                     if(first<0){
                         // Nothing in the list is dated. Follow the channel's videos, or assume one upload a day.

@@ -23,6 +23,7 @@ public static class FeedOrderRegressionTests {
     static List<Video> Fetch(string channel,string kind,params string[] rows){
         var items=rows.Select(row=>{
             var part=row.Split('|');
+            if(kind=="playlist")return "{\"lockupViewModel\":{\"contentType\":\"LOCKUP_CONTENT_TYPE_PLAYLIST\",\"contentId\":\""+part[0]+"\",\"metadata\":{\"lockupMetadataViewModel\":{\"metadata\":{\"contentMetadataViewModel\":{\"metadataRows\":[{\"metadataParts\":[{\"text\":{\"content\":\""+part[1]+"\"}}]}]}}}}}}";
             return kind=="shorts"
                 ?"{\"shortsLockupViewModel\":{\"onTap\":{\"innertubeCommand\":{\"reelWatchEndpoint\":{\"videoId\":\""+Id(part[0])+"\"}}}}}"
                 :"{\"videoRenderer\":{\"videoId\":\""+Id(part[0])+"\",\"title\":{\"simpleText\":\"t\"},"+(part[1]=="upcoming"?"\"upcomingEventData\":{}":part[1]=="live"?"\"badges\":[{\"metadataBadgeRenderer\":{\"style\":\"BADGE_STYLE_TYPE_LIVE_NOW\"}}]":"\"publishedTimeText\":{\"simpleText\":\""+part[1]+"\"}")+"}}";
@@ -135,6 +136,24 @@ public static class FeedOrderRegressionTests {
         FeedDates.Estimate(one,now);FeedDates.RefreshText(one,now.AddMinutes(30));string fresh=one[0].Date;FeedDates.RefreshText(one,now.AddDays(1));
         Check(fresh=="Streamed 3 hours ago" && one[0].Date=="Streamed 1 day ago","fresh text is untouched and its prefix is kept");
     }
+    static void Playlists(){
+        string path=Path.Combine(data,"playlists.json");var cache=new FeedCache(path);cache.Load();
+        const string full="|View full playlist";
+        cache.Add("local",A,"video",0,Fetch(A,"video","A1|2 days ago","A2|1 week ago","A3|3 years ago"));cache.Add("local",B,"video",0,Fetch(B,"video","B1|3 days ago","B2|2 weeks ago","B3|4 years ago"));
+        cache.Add("local",B,"playlist",0,Fetch(B,"playlist","PLb1"+full,"PLb2"+full));cache.Add("local",A,"playlist",0,Fetch(A,"playlist","PLa1|Updated 10 days ago","PLa2"+full,"PLa3"+full));
+        Func<string> all=()=>Order(Shown(cache));
+        Check(all()=="A1 B1 A2 B2 A3 B3 PLa1 PLa2 PLa3 PLb1 PLb2","playlists without a publication time do not push videos down");
+        cache.Add("local",A,"playlist",0,Fetch(A,"playlist","PLa3|Updated 1 day ago","PLa1|Updated 1 day ago","PLa2"+full));
+        Check(Order(cache.Read("local",new[]{A},"playlist"))=="PLa3 PLa1 PLa2","the Playlists view keeps the channel order that was received last");
+        Check(Shown(cache).First(v=>v.Id=="PLa1").Date=="Updated 1 day ago","a playlist that was updated again shows the new date");
+        // Guesses saved by earlier builds.
+        var saved=Json.Load(path,new List<ChannelCacheEntry>());foreach(var v in saved.SelectMany(e=>e.Rows).Where(v=>v.Kind=="playlist"))v.SortTime=DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+        Json.Save(path,saved);cache=new FeedCache(path);cache.Load();
+        Check(all().StartsWith("A1 B1 A2 B2 A3 B3 PL",StringComparison.Ordinal) && Order(cache.Read("local",new[]{A},"playlist"))=="PLa3 PLa1 PLa2","a guessed playlist time that was already saved is dropped");
+        var mixed=Fetch(A,"playlist","PLold|Updated 5 years ago").Concat(Fetch(A,"shorts","As1")).Concat(Fetch(A,"video","A1|1 hour ago")).ToList();
+        FeedDates.Estimate(mixed,DateTime.UtcNow);
+        Check(mixed[0].SortTime=="" && mixed[1].SortTime==mixed[2].SortTime,"a playlist does not pass its date to the rows around it");
+    }
     static object Field(object o,string name){return o.GetType().GetField(name,Any).GetValue(o);}
     static void Set(object o,string name,object value){o.GetType().GetField(name,Any).SetValue(o,value);}
     static object Call(object o,string name,params object[] args){return o.GetType().GetMethod(name,Any).Invoke(o,args);}
@@ -181,7 +200,7 @@ public static class FeedOrderRegressionTests {
         int code=1;
         try{
             if(Paths.Data!=data)throw new Exception("profile is not isolated");
-            L.Set("en");Sorting();Broadcasts();LongStreams();ShortsOnly();OldCache();
+            L.Set("en");Sorting();Broadcasts();LongStreams();ShortsOnly();OldCache();Playlists();
             Exception failure=null;var start=new System.Windows.Forms.Timer{Interval=1};
             start.Tick+=async delegate{start.Stop();try{await Schedule();}catch(Exception e){failure=e;}Application.ExitThread();};
             start.Start();Application.Run();if(failure!=null)throw failure;code=0;
