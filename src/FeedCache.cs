@@ -41,8 +41,11 @@ namespace LowTube {
         readonly object gate=new object();readonly string path;
         List<ChannelCacheEntry> entries=new List<ChannelCacheEntry>();
         public FeedCache(string file){path=file;}
-        public void Load(){lock(gate){entries=(Json.Load(path,new List<ChannelCacheEntry>())??new List<ChannelCacheEntry>()).Where(x=>x!=null && x.Rows!=null && LocalFeeds.ValidChannelId(x.Channel)).Take(2000).ToList();foreach(var e in entries)Repair(e);foreach(var e in entries.OrderBy(x=>x.Kind=="video"?0:1)){FeedDates.Estimate(e.Rows,new DateTime(Math.Max(0,Math.Min(e.Checked,DateTime.UtcNow.Ticks)),DateTimeKind.Utc),0,null,VideoRows(e));e.Rows=Merge(new Video[0],e.Rows).Take(5000).ToList();}}}
+        public void Load(){lock(gate){entries=(Json.Load(path,new List<ChannelCacheEntry>())??new List<ChannelCacheEntry>()).Where(x=>x!=null && x.Rows!=null && LocalFeeds.ValidChannelId(x.Channel)).Take(2000).ToList();var seen=entries.ToDictionary(e=>e,Seen);foreach(var e in entries)Repair(e);foreach(var e in entries.OrderBy(x=>x.Kind=="video"?0:1)){FeedDates.Estimate(e.Rows,seen[e],0,null,VideoRows(e));e.Rows=Merge(new Video[0],e.Rows).Take(5000).ToList();}}}
         List<Video> VideoRows(ChannelCacheEntry e){var videos=e.Kind=="video"?null:Find(e.Scope,e.Channel,"video");return videos==null?null:videos.Rows;}
+        // Saved relative dates count from the last check. Repair clears it, and a list that was only
+        // loaded from a later page never had one.
+        static DateTime Seen(ChannelCacheEntry e){long now=DateTime.UtcNow.Ticks,ticks=e.Checked>0?e.Checked:e.Used;return new DateTime(ticks>0?Math.Min(ticks,now):now,DateTimeKind.Utc);}
         // Older versions filed a channel's Home videos under a tab the channel did not
         // have. A refresh merges with saved rows, so they have to be removed here.
         static void Repair(ChannelCacheEntry e){
@@ -119,12 +122,14 @@ namespace LowTube {
             long amount;int unit;DateTime estimate,exact;
             return !Parse(v.Date,out amount,out unit) || !Exact(v.SortTime,out estimate) || !Exact(published,out exact) || Math.Abs((estimate-exact).TotalSeconds)<=seconds[unit]*1.25;
         }
-        // rows are in channel order, newest first; known are the rows cached before them.
+        // rows are in channel order, newest first; known are the rows cached before them. Playlists get no
+        // time: most have no date, and none is ever looked up. They stay below dated rows in channel order.
         public static void Estimate(List<Video> rows,DateTime now,int offset=0,IList<Video> known=null,IList<Video> videos=null){
             var saved=new Dictionary<string,string>();if(known!=null)foreach(var v in known)saved[FeedCache.Key(v)]=Time(v);
             var times=new string[rows.Count];int first=-1;bool overlap=false;
             for(int i=0;i<rows.Count;i++){
                 var v=rows[i];if(v==null)continue;long amount;int unit;string before;
+                if(v.Kind=="playlist"){v.SortTime="";continue;}
                 times[i]=Time(v);
                 if(times[i].Length==0 && v.LiveStatus=="is_live")times[i]=Format(now);
                 if(times[i].Length==0 && Parse(v.Date,out amount,out unit))times[i]=Format(Back(now,amount*seconds[unit]));
@@ -133,7 +138,7 @@ namespace LowTube {
             }
             string last=offset>0 && known!=null && known.Count>0?Time(known[Math.Min(known.Count,offset)-1]):"";
             for(int i=0;i<rows.Count;i++){
-                var v=rows[i];if(v==null)continue;
+                var v=rows[i];if(v==null || v.Kind=="playlist")continue;
                 if(times[i].Length==0){
                     if(first<0){
                         // Nothing in the list is dated. Follow the channel's videos, or assume one upload a day.

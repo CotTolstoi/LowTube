@@ -61,12 +61,16 @@ namespace LowTube {
             }
         }
         // Renewed cookies change the session stamp, but the account is the same: keep its
-        // channels, saved rows and queued work until the lists have been downloaded again.
+        // channels, saved rows, queued work and a page being loaded until the lists have been downloaded again.
         async Task AdoptRefreshedSession(){
             string from=SessionScope(sessionBeforeRefresh),to=SessionScope(sessionAfterRefresh);
+            Action<FeedJob,string> rename=(job,key)=>{bool running=runningFeedKeys.Remove(job.Key);job.Key=key;if(running)runningFeedKeys.Add(key);};
+            // Recommendations do not depend on a saved channel list.
+            string pages="rec:"+from+"|";
+            if(sessionBeforeRefresh.Length>0 && from!=to)foreach(var job in feedJobs.Concat(activeFeedBatch).Where(x=>x.Key.StartsWith(pages,StringComparison.Ordinal)))rename(job,"rec:"+to+"|"+job.Key.Substring(pages.Length));
             if(sessionBeforeRefresh.Length>0 && from!=to && await Task.Run(()=>ContentFeeds.Adopt(sessionBeforeRefresh,sessionAfterRefresh))){
                 foreach(var job in feedJobs.Concat(activeFeedBatch).Where(x=>x.Account && x.Scope==from)){
-                    bool running=runningFeedKeys.Remove(job.Key);job.Scope=to;job.Key=to+job.Key.Substring(from.Length);if(running)runningFeedKeys.Add(job.Key);
+                    job.Scope=to;rename(job,to+job.Key.Substring(from.Length));
                 }
                 await Task.Run(()=>{feedCache.Rescope(from,to);feedCache.Flush();});
             }
@@ -263,14 +267,16 @@ namespace LowTube {
             var saved=recommendationCache.Get(key);if(saved!=null)return;
             var config=FeedSettings();string viewTarget=youtube?":ytrec":":guest-recommendations";string target=youtube?":ytrec":ContentFeeds.QueryTarget(LocalFeeds.DiscoveryTarget(config.DiscoveryTopic,config.DiscoveryLanguage).Substring("ytsearch100:".Length),kind);
             int viewVersion=feedViewVersion;
-            QueueJob(new FeedJob{Key="rec:"+key,Priority=priority,Target=viewTarget,ViewKind=kind,ViewPage=pendingRecommendationPage==number?page:number,Label=L.T(youtube?"YouTube recommendations":"Recommendations"),Action=async ct=>{
+            // Compared with the job, whose key follows a renewed session.
+            FeedJob request=null;Func<bool> current=()=>request.Key=="rec:"+RecommendationKey(youtube,number);
+            request=new FeedJob{Key="rec:"+key,Priority=priority,Target=viewTarget,ViewKind=kind,ViewPage=pendingRecommendationPage==number?page:number,Label=L.T(youtube?"YouTube recommendations":"Recommendations"),Action=async ct=>{
                 bool finished=false;
                 Action<PlaylistBatch> onPartial=null;
                 if(number==0){
                     onPartial=delegate(PlaylistBatch partial){
                         if(partial==null || partial.Items==null || partial.Items.Count==0)return;
                         ui.Post(delegate{
-                            if(closing || IsDisposed || finished || ct.IsCancellationRequested || key!=RecommendationKey(youtube,number) || viewVersion!=feedViewVersion || currentTarget!=viewTarget || page!=number || pendingRecommendationPage!=-1)return;
+                            if(closing || IsDisposed || finished || ct.IsCancellationRequested || !current() || viewVersion!=feedViewVersion || currentTarget!=viewTarget || page!=number || pendingRecommendationPage!=-1)return;
                             pageHasMore=partial.HasMore;
                             ShowVideosPreserving(partial.Items,currentLabel+L.T(" — page ")+(page+1));
                             status.Text=L.T("Loading in background…");
@@ -280,11 +286,12 @@ namespace LowTube {
                 PlaylistBatch result;try{result=await Task.Run(()=>new Backend(config).BrowseVisiblePage(target,number,youtube,kind,ct,Append,!youtube,0,onPartial));ct.ThrowIfCancellationRequested();}
                 catch(OperationCanceledException){throw;} // The same job is queued again and still has to open its page.
                 catch{if(pendingRecommendationPage==number)pendingRecommendationPage=-1;throw;}finally{finished=true;}var rows=result.Items;
-                if(!closing && key!=RecommendationKey(youtube,number) && pendingRecommendationPage==number)pendingRecommendationPage=-1;
-                if(closing || key!=RecommendationKey(youtube,number))return;recommendationCache.Put(key,rows,result.HasMore);
+                if(!closing && !current() && pendingRecommendationPage==number)pendingRecommendationPage=-1;
+                if(closing || !current())return;recommendationCache.Put(RecommendationKey(youtube,number),rows,result.HasMore);
                 if(currentTarget==viewTarget && pendingRecommendationPage==number){pendingRecommendationPage=-1;page=number;}
                 if(currentTarget==viewTarget && page==number){pageHasMore=result.HasMore;ShowVideosPreserving(rows,currentLabel+L.T(" — page ")+(page+1));string loaded=rows.Count==0?L.T("No results on this page."):L.T("Recommendation page loaded: {0} items.",rows.Count);status.Text=loaded;Append(loaded);if(pageHasMore)QueueRecommendation(youtube,number+1,1);}
-            }});
+            }};
+            QueueJob(request);
         }
     }
 }
