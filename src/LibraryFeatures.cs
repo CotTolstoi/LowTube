@@ -105,7 +105,7 @@ namespace LowTube {
                 var list=new ListBox{Dock=DockStyle.Fill};foreach(var p in localPlaylists)list.Items.Add(p.Name);list.SelectedIndex=0;f.Controls.Add(list);
                 var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=50};f.Controls.Add(buttons);
                 buttons.Controls.Add(Ui.Button("Add",delegate{if(list.SelectedIndex>=0){AddLocalVideo(localPlaylists[list.SelectedIndex],video);f.Close();}}));
-                buttons.Controls.Add(Ui.Button("New playlist",delegate{var p=NewLocalPlaylist();if(p!=null){AddLocalVideo(p,video);f.Close();}}));f.ShowDialog(this);
+                buttons.Controls.Add(Ui.Button("New playlist",delegate{var p=NewLocalPlaylist();if(p!=null){AddLocalVideo(p,video);f.Close();}}));Ui.Attach(f);f.ShowDialog(this);
             }
         }
         LocalPlaylist SelectedLocalPlaylist(){return localPlaylistNames==null || localPlaylistNames.SelectedIndex<0 || localPlaylistNames.SelectedIndex>=localPlaylists.Count?null:localPlaylists[localPlaylistNames.SelectedIndex];}
@@ -140,7 +140,7 @@ namespace LowTube {
             bottom.Controls.Add(Ui.Button("Add video URL",delegate{try{var p=SelectedLocalPlaylist();if(p==null)return;string clean=Rules.YouTubeUrl(url.Text);if(ResumeRules.Key(clean).Length==0)throw new ArgumentException(L.T("Enter a video URL, not a playlist URL."));AddLocalVideo(p,new Video{Url=clean,Id=ResumeRules.Key(clean),Title=clean});url.Clear();}catch(Exception e){Error(e);}}));
             localPlaylistItems.DoubleClick+=async delegate{if(localPlaylistItems.SelectedItems.Count>0)await Play(false,localPlaylistItems.SelectedItems[0].Tag as Video);};
             localPlaylistItems.MouseUp+=(sender,e)=>{if(e.Button==MouseButtons.Right){var hit=localPlaylistItems.GetItemAt(e.X,e.Y);if(hit!=null)ShowVideoContext(hit.Tag as Video,localPlaylistItems,e.Location);}};
-            f.FormClosed+=delegate{localPlaylistWindow=null;localPlaylistItems=null;localPlaylistNames=null;};RefreshLocalPlaylistNames();f.Show(this);
+            f.FormClosed+=delegate{localPlaylistWindow=null;localPlaylistItems=null;localPlaylistNames=null;};RefreshLocalPlaylistNames();Ui.Attach(f);f.Show(this);
         }
         NumericUpDown DownloadRateInput(){return new NumericUpDown{Minimum=0,Maximum=1048576,Value=Math.Max(0,Math.Min(1048576,settings.DownloadLimitKiB)),Width=120,ThousandsSeparator=true,Increment=128};}
         void ExportDiagnostics(){

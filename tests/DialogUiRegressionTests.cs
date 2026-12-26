@@ -105,6 +105,43 @@ static class DialogUiRegressionTests {
         }
     }
 
+    static void FeatureWindowsFollowTheTheme() {
+        using (var form = Create(new Settings { Language = "en", Theme = "dark" })) {
+            Field<List<LocalPlaylist>>(form, "localPlaylists").Add(new LocalPlaylist { Name = "Mix" });
+            Action<Form> check = delegate(Form window) {
+                var plain = All(window).Where(c => c.BackColor != (c is TextBoxBase || c is NumericUpDown || c is ListControl || c is ListView ? Theme.Surface : c is Button ? Theme.EnabledButtonFill : Theme.Window) &&
+                    !(c.Parent is NumericUpDown)).Select(c => c.GetType().Name + " " + c.BackColor).ToList();
+                Check(plain.Count == 0 && All(window).OfType<ListView>().All(l => l.OwnerDraw), window.Text + " is dark" + String.Concat(plain.Select(x => ", but " + x)));
+            };
+            foreach (var window in new[] { "OpenQueue:queueWindow", "OpenDownloads:downloadsWindow", "OpenLocalPlaylists:localPlaylistWindow", "OpenPlaybackStatus:playbackWindow" }) {
+                var names = window.Split(':');
+                Call(form, names[0]);
+                var opened = Field<Form>(form, names[1]);
+                check(opened);
+                opened.Close();
+            }
+            Modal(() => Call(form, "ChooseLocalPlaylist", new Video { Title = "Video" }), check);
+
+            // The queue list creates its rows on demand and is now drawn by the theme.
+            Field<List<WatchEntry>>(form, "watchQueue").Add(new WatchEntry { Video = new Video { Title = "Queued video" } });
+            Call(form, "OpenQueue");
+            var list = Field<ListView>(form, "queueList");
+            using (var pixels = new Bitmap(list.Width, list.Height)) {
+                list.DrawToBitmap(pixels, new Rectangle(Point.Empty, list.Size));
+                var row = list.GetItemRect(0);
+                int text = 0, white = 0;
+                for (int x = row.Left; x < Math.Min(row.Right, 200); x++) for (int y = row.Top; y < row.Bottom; y++) {
+                    float light = pixels.GetPixel(x, y).GetBrightness();
+                    if (light > 0.7f) text++;
+                }
+                for (int x = 5; x < list.ClientSize.Width - 5; x++) if (pixels.GetPixel(x, list.ClientSize.Height - 5).GetBrightness() > 0.5f) white++;
+                Check(text > 20 && text < 2000 && white == 0, "a queued title is light on a dark list");
+            }
+            Field<Form>(form, "queueWindow").Close();
+        }
+        Theme.Set("light");
+    }
+
     static void Run(string[] args) {
         // Otherwise the first DoEvents drops the context and the form's continuations run on pool threads.
         WindowsFormsSynchronizationContext.AutoInstall = false;
@@ -116,7 +153,8 @@ static class DialogUiRegressionTests {
         Directory.CreateDirectory(profile);
         try {
             var cases = new Dictionary<string, Action> {
-                { "amp", ExternalTextKeepsAmpersands }
+                { "amp", ExternalTextKeepsAmpersands },
+                { "theme", FeatureWindowsFollowTheTheme }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }

@@ -258,7 +258,8 @@ namespace LowTube {
             }
         }
         bool queuePlaybackCancelled;
-        Form FeatureWindow(string title,Size size){var f=new Form{Text=L.T(title),Size=size,MinimumSize=new Size(600,350),StartPosition=FormStartPosition.CenterParent,Font=Font,AutoScaleDimensions=new SizeF(96F,96F),AutoScaleMode=AutoScaleMode.Dpi};Ui.Attach(f);return f;}
+        // The caller adds its controls and then calls Ui.Attach, which applies the theme once.
+        Form FeatureWindow(string title,Size size){return new Form{Text=L.T(title),Size=size,MinimumSize=new Size(600,350),StartPosition=FormStartPosition.CenterParent,Font=Font,AutoScaleDimensions=new SizeF(96F,96F),AutoScaleMode=AutoScaleMode.Dpi};}
         ListView FeatureList(string[] columns,int[] widths){var l=new ListView{Dock=DockStyle.Fill,View=View.Details,FullRowSelect=true,HideSelection=false,MultiSelect=false};for(int i=0;i<columns.Length;i++)l.Columns.Add(L.T(columns[i]),widths[i]);return l;}
         void OpenQueue(){
             if(queueWindow!=null){queueWindow.Activate();return;}
@@ -272,7 +273,7 @@ namespace LowTube {
             buttons.Controls.Add(Ui.Button("Clear queue",delegate{if(advancingQueue)return;watchQueue.Clear();SaveQueue();}));
             var auto=new CheckBox{Text=L.T("Automatically play next"),Checked=settings.AutoNext,AutoSize=true};auto.CheckedChanged+=delegate{settings.AutoNext=auto.Checked;SaveSettings();QueueChanged();};buttons.Controls.Add(auto);
             buttons.Controls.Add(Ui.Label("Playlists load in pages. Failed items stay here for retry. Stopping playback keeps the queue.",760));
-            f.FormClosed+=delegate{queueWindow=null;queueList=null;};RefreshQueueRows();f.Show(this);
+            f.FormClosed+=delegate{queueWindow=null;queueList=null;};RefreshQueueRows();Ui.Attach(f);f.Show(this);
         }
         // Virtual: a queue holds up to 5000 rows, and adding them all again after every change is slow.
         ListView QueueList(){
@@ -310,7 +311,7 @@ namespace LowTube {
             rate.ValueChanged+=delegate{settings.DownloadLimitKiB=(int)rate.Value;SaveSettings();};
             buttons.Controls.Add(Ui.Label("Applies to new or retried jobs. Cancel and retry an active download to apply the limit.",890));
             buttons.Controls.Add(Ui.Label("One download at a time. Interrupted jobs wait for Resume. Partial files are kept; conversion may restart.",890));
-            f.FormClosed+=delegate{downloadsWindow=null;downloadList=null;};RefreshDownloadRows();f.Show(this);
+            f.FormClosed+=delegate{downloadsWindow=null;downloadList=null;};RefreshDownloadRows();Ui.Attach(f);f.Show(this);
         }
         void RefreshDownloadRows(){
             if(downloadList==null || downloadList.IsDisposed)return;
@@ -335,7 +336,7 @@ namespace LowTube {
             buttons.Controls.Add(Ui.Button("Export diagnostics",ExportDiagnostics));
             buttons.Controls.Add(Ui.Button("Player diagnostics",async delegate{await Diagnose();}));
             f.FormClosed+=delegate{playbackWindow=null;playbackText=null;SyncStatusVisibility();};
-            RefreshPlaybackStatus();f.Show(this);
+            RefreshPlaybackStatus();Ui.Attach(f);f.Show(this);
             SyncStatusVisibility();
         }
         void RefreshPlaybackStatus(){
