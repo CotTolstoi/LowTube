@@ -686,8 +686,13 @@ namespace LowTube {
             ct.ThrowIfCancellationRequested();ContentFeeds.Save(data);
             recommendationCache.Clear();QueueFeedRefresh();
             Append(L.T("YouTube channels saved: {0}",data.Channels.Count));
-            if(failed>0)Append(L.T("The session was saved, but some YouTube lists could not be refreshed. Retry Synchronize."));
             return failed;
+        }
+        // Called after the lists are shown, because showing them sets the status line.
+        void ReportLists(int failed){
+            if(failed==0)return;
+            string text=L.T(failed==2?"YouTube lists could not be refreshed. Check your connection and retry. If this continues, connect YouTube again in Account.":"Some YouTube lists could not be refreshed. Retry Synchronize.");
+            Append(text);SetFinalStatus(text);
         }
         internal Func<CancellationToken,BrowserDiscoveryResult> DetectProfilesOverride;
         internal Func<BrowserDiscoveryResult,BrowserProfileChoice> ChooseProfileOverride;
@@ -727,6 +732,7 @@ namespace LowTube {
                 int failed=await SyncFeeds(ct);currentTarget=":youtube-subscriptions";page=0;ConfigureChannels(ContentFeeds.Load().Channels);ShowVideos(ContentFeeds.Load().Subscriptions,L.T("YouTube subscriptions"));
                 // The kept session did not work either, so the import problem needs attention.
                 if(importError!=null && failed==2)throw importError;
+                ReportLists(failed);
             });
         }
         void ConfigureChannels(List<LocalChannel> channels){
@@ -1110,7 +1116,7 @@ namespace LowTube {
             string oldStamp=SavedSession.Stamp;await PauseFeeds();
             // A player quick setting may replace settings while the dialog is open.
             try{var edited=settings;using(var dialog=new AccountForm(edited)){if(AccountDialogOverride!=null)AccountDialogOverride(dialog);else dialog.ShowDialog(this);AccountForm.CopyAccount(edited,settings);Backend.ClearMetadataCache();SaveSettings();UpdateAccountLabel();}}finally{feedModal=false;recommendationCache.Clear();QueueFeedRefresh();}
-            if(SavedSession.Exists && oldStamp!=SavedSession.Stamp)await Work(L.T("Synchronizing..."),async ct=>{await SyncFeeds(ct);});
+            if(settings.Auth!="none" && SavedSession.Exists && oldStamp!=SavedSession.Stamp)await Work(L.T("Synchronizing..."),async ct=>{ReportLists(await SyncFeeds(ct));});
         }
         void OpenEqualizer(){
             feedModal=true;if(feedRequest!=null)feedRequest.Cancel();
@@ -1179,8 +1185,9 @@ namespace LowTube {
     public sealed class AccountForm : Form {
         // An imported cookies.txt session has no browser profile to refresh it from.
         // A blank profile alone is not enough: it also means the automatic browser profile.
+        // An expired import cannot synchronize, so it is replaced from a browser like any other session.
         internal static bool UsesCookiesFile(Settings s){
-            return s.Auth=="saved"?String.IsNullOrWhiteSpace(BrowserSessions.Profile(s)) && SavedSession.Imported:s.Auth=="file" && File.Exists(s.CookiesFile);
+            return s.Auth=="saved"?String.IsNullOrWhiteSpace(BrowserSessions.Profile(s)) && SavedSession.Imported && SavedSession.Usable:s.Auth=="file" && File.Exists(s.CookiesFile);
         }
         internal static void CopyAccount(Settings from,Settings to){
             to.Auth=from.Auth;to.BrowserName=from.BrowserName;to.BrowserProfile=from.BrowserProfile;to.FirefoxProfile=from.FirefoxProfile;to.CookiesFile=from.CookiesFile;to.AuthMedia=from.AuthMedia;

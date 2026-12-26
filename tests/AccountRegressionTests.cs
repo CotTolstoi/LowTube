@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -163,6 +166,92 @@ public static class AccountRegressionTests {
         SavedSession.Remove();
     }
 
+    // A local catalogue behind the real HTTP code. It answers with one channel and one video of that channel.
+    sealed class Catalogue : IWebRequestCreate, IDisposable {
+        readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+        public string Letter = "A", Failing = "";
+        public static string Channel(string letter) { return "UC" + new string(letter[0], 22); }
+        public Catalogue() {
+            listener.Start(); Accept();
+            if (!WebRequest.RegisterPrefix("https://www.youtube.com/", this)) throw new Exception("account tests require the local catalogue");
+        }
+        public WebRequest Create(Uri uri) {
+            var request = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port + uri.PathAndQuery);
+            request.Proxy = null;
+            return request;
+        }
+        async void Accept() {
+            try { while (true) Serve(await listener.AcceptTcpClientAsync().ConfigureAwait(false)); } catch (ObjectDisposedException) { } catch (SocketException) { }
+        }
+        void Serve(TcpClient client) {
+            Task.Run(delegate {
+                using (client) using (var stream = client.GetStream()) {
+                    var input = new StringBuilder(); var bytes = new byte[8192]; int read, head = -1, length = 0;
+                    while ((head < 0 || input.Length < head + length) && (read = stream.Read(bytes, 0, bytes.Length)) > 0) {
+                        input.Append(Encoding.ASCII.GetString(bytes, 0, read));
+                        if (head >= 0 || (head = input.ToString().IndexOf("\r\n\r\n", StringComparison.Ordinal)) < 0) continue;
+                        head += 4;
+                        string size = input.ToString(0, head).Split('\n').FirstOrDefault(x => x.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
+                        if (size != null) length = Int32.Parse(size.Substring(15));
+                    }
+                    string request = input.ToString(), body;
+                    bool fail = Failing.Split(',').Any(x => x.Length > 0 && request.Contains(x));
+                    if (request.StartsWith("GET /?", StringComparison.Ordinal)) body = "ytcfg.set({\"INNERTUBE_CLIENT_VERSION\":\"x\",\"LOGGED_IN\":true});";
+                    else {
+                        string item = request.Contains("FEchannels") ? "{\"channelRenderer\":{\"channelId\":\"" + Channel(Letter) + "\",\"title\":{\"simpleText\":\"" + Letter + "\"}}}"
+                            : "{\"videoRenderer\":{\"videoId\":\"video-of-" + Letter + "-\",\"title\":{\"simpleText\":\"v\"}}}";
+                        body = "{\"contents\":{\"sectionListRenderer\":{\"contents\":[" + item + "]}}}";
+                    }
+                    var output = Encoding.ASCII.GetBytes("HTTP/1.1 " + (fail ? "404 Not Found" : "200 OK") + "\r\nConnection: close\r\nContent-Length: " + body.Length + "\r\n\r\n" + body);
+                    stream.Write(output, 0, output.Length);
+                }
+            });
+        }
+        public void Dispose() { listener.Stop(); }
+    }
+    static Catalogue catalogue;
+    static void PauseCatalogue(bool paused) {
+        var backoff = typeof(InnerTubeClient).GetField("networkBackoff", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        if (paused) ((InnerTubeBackoff)backoff).Observe(InnerTubeException.Http(429, "3600"));
+        else Set(backoff, "until", DateTime.MinValue);
+    }
+    static string Status(MainForm form) { return Field<Label>(form, "status").Text; }
+
+    static void SynchronizeNeverReportsDoneAfterAFailure() {
+        int chosen = 0;
+        Func<BrowserDiscoveryResult, BrowserProfileChoice> cancel = found => { chosen++; return null; };
+        Func<CancellationToken, BrowserDiscoveryResult> detect = ct => { var found = new BrowserDiscoveryResult(); found.Profiles.Add(new BrowserProfileChoice { Browser = "firefox", Profile = Path.Combine(Paths.Data, "missing-profile"), Label = "Fixture" }); return found; };
+        File.WriteAllText(Path.Combine(Paths.Data, "import.txt"), Session("ACCOUNT_B").Replace("4000000000", "1000000000"));
+        SavedSession.Import(Path.Combine(Paths.Data, "import.txt"));
+        using (var form = NewForm(new Settings { Auth = "saved" })) {
+            Set(form, "DetectProfilesOverride", detect); Set(form, "ChooseProfileOverride", cancel);
+            Pump(Call(form, "Synchronize"));
+            Check(chosen == 1 && Status(form) == L.T("Cancelled"), "Synchronize offers a browser import when an imported cookies.txt session has expired");
+        }
+        SavedSession.Import(ImportFile("ACCOUNT_B"));
+        using (var form = NewForm(new Settings { Auth = "saved" })) {
+            Pump(Call(form, "Synchronize"));
+            string both = Status(form);
+            Check(both.StartsWith("YouTube lists could not be refreshed.", StringComparison.Ordinal) && !Field<TextBox>(form, "log").Text.Contains("The session was saved"), "Synchronize says that the lists could not be refreshed instead of Done");
+            PauseCatalogue(false);
+            try {
+                catalogue.Failing = "FEsubscriptions";
+                Pump(Call(form, "Synchronize"));
+                Check(Status(form).StartsWith("Some YouTube lists", StringComparison.Ordinal), "Synchronize says that one of the lists could not be refreshed");
+                catalogue.Failing = "";
+                Pump(Call(form, "Synchronize"));
+                Check(Status(form) == L.T("Done") && ContentFeeds.Load().Channels.Single().Id == Catalogue.Channel("A"), "Synchronize reports Done after both lists were refreshed");
+            } finally { PauseCatalogue(true); }
+            // The Account window synchronizes a new session by itself.
+            Set(form, "AccountDialogOverride", new Action<AccountForm>(dialog => SavedSession.Import(ImportFile("ACCOUNT_A"))));
+            var account = typeof(MainForm).GetMethod("Account", BindingFlags.Instance | BindingFlags.NonPublic);
+            account.Invoke(form, null);
+            for (var clock = Stopwatch.StartNew(); Field<object>(form, "operation") != null && clock.Elapsed.TotalSeconds < 30; Thread.Sleep(5)) Application.DoEvents();
+            Check(Status(form) == both, "a new session from the Account window does not report Done when its lists failed");
+        }
+        SavedSession.Remove();
+    }
+
     // Points LowTube at a folder where a copy of this test plays yt-dlp and no other tool exists.
     static void UseFakeTools() {
         string root = Path.Combine(Paths.Data, "root"), tools = Path.Combine(root, "tools", "yt-dlp");
@@ -314,6 +403,7 @@ public static class AccountRegressionTests {
         System.Net.WebRequest.DefaultWebProxy = new System.Net.WebProxy("http://127.0.0.1:1");
         foreach (string name in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY" }) Environment.SetEnvironmentVariable(name, "http://127.0.0.1:1");
         ((InnerTubeBackoff)typeof(InnerTubeClient).GetField("networkBackoff", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null)).Observe(InnerTubeException.Http(429, "3600"));
+        catalogue = new Catalogue();
         try {
             DeleteRemovesInterruptedLeases();
             CleanupDoesNotRaceLeases();
@@ -321,12 +411,13 @@ public static class AccountRegressionTests {
             DeleteDisconnectsTheAccount();
             SynchronizeKeepsImportedSessions();
             SynchronizeReimportsAutomaticProfiles();
+            SynchronizeNeverReportsDoneAfterAFailure();
             QuickSettingsKeepAccountChanges();
             UseFakeTools();
             SynchronizeAsksBeforeReplacingAnotherAccount();
             SynchronizeKeepsUnmarkedImports();
             StartupRemovesInterruptedLeases();
-        } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
+        } finally { catalogue.Dispose(); try { Directory.Delete(profile, true); } catch (IOException) { } }
         Console.WriteLine("TOTAL: " + count + " account checks passed");
         return 0;
     }
