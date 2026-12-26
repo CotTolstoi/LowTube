@@ -330,6 +330,21 @@ public static class AccountRegressionTests {
         SavedSession.Remove();
     }
 
+    static void SignedOutProfilesNeverReplaceTheSession() {
+        string signedOut = Path.Combine(Paths.Data, "account-signed-out");
+        Directory.CreateDirectory(signedOut);
+        File.WriteAllText(Path.Combine(signedOut, "cookies.txt"), "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t4000000000\tVISITOR_INFO1_LIVE\tguest\n");
+        SavedSession.Save(Session("ACCOUNT_A"));
+        string error = null;
+        try { Pump(SavedSession.CaptureBrowser("firefox", signedOut, CancellationToken.None)); } catch (Exception e) { error = e.GetBaseException().Message; }
+        Check(SessionIs("ACCOUNT_A"), "saving a browser session from a signed-out profile keeps the saved session");
+        Check(error == L.T("No sign-in cookies could be read. Sign in to YouTube in this profile. Browser encryption may also prevent import. Your saved session was not changed."), "a signed-out profile is reported");
+        File.WriteAllText(Path.Combine(signedOut, "cookies.txt"), Session("ACCOUNT_B"));
+        Pump(SavedSession.CaptureBrowser("firefox", signedOut, CancellationToken.None));
+        Check(SessionIs("ACCOUNT_B"), "a signed-in profile is saved");
+        SavedSession.Remove();
+    }
+
     static void SynchronizeRemembersTheDecision() {
         string stored = Path.Combine(Paths.Data, "account-kept"), second = Path.Combine(Paths.Data, "account-second");
         foreach (string folder in new[] { stored, second }) { Directory.CreateDirectory(folder); File.WriteAllText(Path.Combine(folder, "cookies.txt"), Session("ACCOUNT_A")); }
@@ -592,6 +607,7 @@ public static class AccountRegressionTests {
             QuickSettingsKeepAccountChanges();
             UseFakeTools();
             SynchronizeAsksBeforeReplacingAnotherAccount();
+            SignedOutProfilesNeverReplaceTheSession();
             SynchronizeKeepsUnmarkedImports();
             SynchronizeRemembersTheDecision();
             RenewedSessionsKeepTheirLists();

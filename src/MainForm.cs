@@ -733,7 +733,7 @@ namespace LowTube {
                     }else{browser=choice.Browser;profile=choice.Profile;stored=false;Append(L.T("Importing from: {0}",choice.Label));}
                 }
                 var keepLists=KeepListsOfSameAccount();
-                if(import)try{replaced=await SavedSession.CaptureBrowser(browser,profile,ct,true,confirmReplace);}
+                if(import)try{replaced=await SavedSession.CaptureBrowser(browser,profile,ct,confirmReplace);}
                 catch(OperationCanceledException){throw;}
                 catch(Exception e){if(!keepSaved || !stored)throw;importError=e;import=false;}
                 ct.ThrowIfCancellationRequested();
@@ -1272,7 +1272,7 @@ namespace LowTube {
                     BrowserProfileChoice selected=detected.Profiles.Count==1 && !detected.Limited?detected.Profiles[0]:ChooseDetectedProfile(detected);
                     if(selected==null){autoStatus.Text=L.T("Import cancelled. Your saved session was not changed.");return;}
                     autoStatus.Text=L.T("Importing YouTube session...");
-                    await SavedSession.CaptureBrowser(selected.Browser,selected.Profile,capture.Token,true);
+                    await SavedSession.CaptureBrowser(selected.Browser,selected.Profile,capture.Token);
                     if(IsDisposed)return;
                     browser.SelectedItem=selected.Browser;profile.Text=selected.Profile;mode.SelectedIndex=3;
                     ApplySavedSession(s,selected.Browser,selected.Profile);

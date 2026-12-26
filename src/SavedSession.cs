@@ -162,9 +162,9 @@ namespace LowTube {
             public void Dispose(){if(marker!=null){marker.Dispose();marker=null;}try{if(Directory.Exists(DirectoryPath))Directory.Delete(DirectoryPath,true);}catch(IOException){}catch(UnauthorizedAccessException){}}
         }
         public static Task CaptureFirefox(string profile,CancellationToken ct){return CaptureBrowser("firefox",profile,ct);}
-        public static async Task<bool> CaptureBrowser(string browser,string profile,CancellationToken ct,bool requireSignIn=false,Func<bool> confirmReplace=null){
+        public static async Task<bool> CaptureBrowser(string browser,string profile,CancellationToken ct,Func<bool> confirmReplace=null){
             string text=await ExportBrowser(browser,profile,ct);ct.ThrowIfCancellationRequested();
-            if(requireSignIn && !HasSignInCookies(text))throw new InvalidOperationException(L.T("No sign-in cookies could be read. Sign in to YouTube in this profile. Browser encryption may also prevent import. Your saved session was not changed."));
+            if(!HasSignInCookies(text))throw new InvalidOperationException(L.T("No sign-in cookies could be read. Sign in to YouTube in this profile. Browser encryption may also prevent import. Your saved session was not changed."));
             if(confirmReplace!=null && ReplacesOtherSignIn(text)){if(!confirmReplace())return false;ct.ThrowIfCancellationRequested();}
             Save(text);return true;
         }
