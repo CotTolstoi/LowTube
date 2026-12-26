@@ -53,7 +53,7 @@ public static class PlaybackSessionRegressionTests {
         public readonly List<Dictionary<string, object>> Payloads = new List<Dictionary<string, object>>();
         public readonly Dictionary<string, object> Properties = new Dictionary<string, object> { { "time-pos", 100 }, { "speed", 1 }, { "pause", false } };
         public int Loads, MenuStates;
-        public volatile bool RejectLoads;
+        public volatile bool RejectLoads, FailPlayNext;
 
         public FakeMpv(string name) {
             pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536);
@@ -76,8 +76,8 @@ public static class PlaybackSessionRegressionTests {
         public void StartNext(string ticket) { Host("lowtube-next-start", ticket); Opened(); }
 
         // The current file ends (optionally unannounced) and the prepared one cannot be opened.
-        public void FailNext(string ticket, bool announceEnd) {
-            if (announceEnd) Write(new Dictionary<string, object> { { "event", "end-file" }, { "playlist_entry_id", entry }, { "reason", "eof" } });
+        public void FailNext(string ticket, bool announceEnd, string reason = "eof") {
+            if (announceEnd) Write(new Dictionary<string, object> { { "event", "end-file" }, { "playlist_entry_id", entry }, { "reason", reason } });
             Host("lowtube-next-start", ticket);
             Failed();
         }
@@ -106,7 +106,7 @@ public static class PlaybackSessionRegressionTests {
                         if (name == "lowtube-sponsorblock") lock (Segments) Segments.Add(command[2]);
                         else if (name == "lowtube-load") { Loads++; lock (Payloads) Payloads.Add(Json.Object(command[2])); if (RejectLoads) Failed(); else Opened(); }
                         else if (name == "lowtube-menu-state") MenuStates++;
-                        else if (name == "lowtube-play-next") StartNext(command[3]);
+                        else if (name == "lowtube-play-next") { if (FailPlayNext) FailNext(command[3], true, "stop"); else StartNext(command[3]); }
                         else if (name == "lowtube-cancel-next") Host("lowtube-next-cancelled", command[2]);
                     }
                 }
@@ -266,6 +266,21 @@ public static class PlaybackSessionRegressionTests {
         OnUi(form, () => Call(form, "VideoSettings", "height", Get<Settings>(form, "settings").Height == 480 ? "720" : "480")); Pump(idle, "failed quality change");
         Check(!player.Running && !Get<bool>(form, "miniPlayerVisible"), "a failed quality change does not leave the closed video in the mini-player");
         mpv.RejectLoads = false;
+        OnUi(form, () => Call(form, "Play", false, video(C), true)); Pump(idle, "playback");
+        var queue = Get<List<WatchEntry>>(form, "watchQueue"); queue.Clear();
+        var entry = Stage(form, player, Unavailable, "broken-manual");
+        mpv.FailPlayNext = true;
+        OnUi(form, () => Call(form, "AdvanceQueue", true, null));
+        Pump(() => idle() && !Get<bool>(form, "advancingQueue"), "manual next onto a broken prepared video");
+        Check(!player.Running && queue.Single() == entry && entry.Error.Length > 0, "a prepared video that can neither open nor be resolved again stays in the queue as failed");
+        Check(!Get<bool>(form, "miniPlayerVisible"), "a failed manual next does not leave the closed video in the mini-player");
+        mpv.FailPlayNext = false; queue.Clear();
+        OnUi(form, () => Call(form, "Play", false, video(C), true)); Pump(idle, "playback");
+        // Between recovery attempts nothing is running and the player has no session either.
+        OnUi(form, delegate { Set(player, "playing", false); Set(player, "session", Get<string>(form, "resumeSession")); Call(form, "RequestRecovery", "test"); Set(player, "session", null); Call(form, "AdvanceQueue", true, null); });
+        Pump(() => !Get<bool>(form, "recovering"), "recovery with an empty queue");
+        Check(player.Running && Get<string>(form, "mediaId") == C && Get<bool>(form, "miniPlayerVisible"), "Next on an empty queue does not cancel the recovery of the current video");
+        Set(player, "playing", false); // The next checks start with nothing playing.
     }
 
     static void ModeSwitchChecks(MainForm form, Player player, FakeMpv mpv) {

@@ -155,7 +155,10 @@ namespace LowTube {
             }
             if(Object.ReferenceEquals(prepared,item)){
                 prepared=null;
-                if(player.Session==item.Ticket)new Backend(settings).InvalidateStreamCache(entry.Video.Url);
+                if(player.Session==item.Ticket){
+                    new Backend(settings).InvalidateStreamCache(entry.Video.Url);
+                    if(resumeSession==item.Owner)resumeSession=""; // mpv has closed that video: if the reopen fails too, Play hides the mini-player.
+                }
             }
             return false;
         }
