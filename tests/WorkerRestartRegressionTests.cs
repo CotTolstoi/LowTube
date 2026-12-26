@@ -266,6 +266,8 @@ static class WorkerRestartRegressionTests {
         string data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "profile");
         typeof(Paths).GetField("Data").SetValue(null, data);
         if (Paths.Data != data) throw new Exception("test requires a disposable profile");
+        // Worker pipe readers block pool threads; without the app's reserve, timers fire seconds late on 2 CPUs.
+        typeof(Program).GetMethod("ReserveWorkerThreads", Any).Invoke(null, null);
 
         var browse = new Extractor();
         try {
