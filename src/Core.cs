@@ -561,6 +561,14 @@ namespace LowTube {
             if(auth && settings.Auth=="saved")a.AddRange(new[]{"--cookies","LOWTUBE_SAVED_SESSION"});
             return a;
         }
+        // With --verbose the reason sits between debug output and a Python traceback.
+        static string FailureMessage(RunResult result){
+            var lines=(result.Error??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+            var errors=lines.Where(line=>line.StartsWith("ERROR:",StringComparison.Ordinal)).Distinct().ToList();
+            if(errors.Count>0)return String.Join(Environment.NewLine,errors);
+            string last=lines.LastOrDefault(line=>!Char.IsWhiteSpace(line[0]) && !line.StartsWith("[debug]",StringComparison.Ordinal) && !line.StartsWith("Traceback ",StringComparison.Ordinal));
+            return last??L.T("yt-dlp exited with code ")+result.Code;
+        }
         async Task<RunResult> Execute(List<string> a,CancellationToken ct,int timeout,bool capture,Action<string> progress,bool partial=false) {
             var clock=Stopwatch.StartNew();
             RunResult r;
@@ -569,7 +577,7 @@ namespace LowTube {
             else r=await ExtractorRuntime.Run(a,ct,timeout,capture,progress,trace);
             StartupTrace.Mark("yt-dlp operation: "+clock.Elapsed.TotalSeconds.ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+" s");
             if(progress!=null)progress(L.T("yt-dlp operation: {0:0.0} s",clock.Elapsed.TotalSeconds));
-            if(r.Code!=0 && (!partial || String.IsNullOrWhiteSpace(r.Output))) throw new InvalidOperationException(String.IsNullOrWhiteSpace(r.Error)?L.T("yt-dlp exited with code ")+r.Code:r.Error);
+            if(r.Code!=0 && (!partial || String.IsNullOrWhiteSpace(r.Output))) throw new InvalidOperationException(FailureMessage(r));
             return r;
         }
         internal static bool ShouldWarmAuthenticated(Settings s){return s!=null && s.Auth!="none";}
@@ -940,13 +948,13 @@ namespace LowTube {
             RunResult result;
             if(RawExtractorOverride!=null){
                 result=await RawExtractorOverride(url,embedded,noJs,args,use,ct);
-                if(result.Code!=0)throw new InvalidOperationException(String.IsNullOrWhiteSpace(result.Error)?L.T("yt-dlp exited with code ")+result.Code:result.Error);
+                if(result.Code!=0)throw new InvalidOperationException(FailureMessage(result));
             }else{
                 result=await GuestExtractor.Shared.TryExtract(args,use,ct,noJs?12:240,trace);
                 if(result==null)result=await Execute(args,ct,noJs?12:240,true,progress);
                 else{
                     if(trace!=null)trace.Event("extractor worker returned; code="+result.Code+"; elapsed="+clock.Elapsed.TotalSeconds.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture)+" s");
-                    if(result.Code!=0)throw new InvalidOperationException(String.IsNullOrWhiteSpace(result.Error)?L.T("yt-dlp exited with code ")+result.Code:result.Error);
+                    if(result.Code!=0)throw new InvalidOperationException(FailureMessage(result));
                 }
             }
             if(trace!=null)trace.Event("metadata parsing started");
