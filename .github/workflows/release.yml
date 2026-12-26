@@ -1,0 +1,160 @@
+name: Release
+
+# Pushing a tag vX.Y.Z builds both packages and publishes the GitHub Release.
+# A change of this file on lowtube-main publishes the current version if its tag has no release yet.
+on:
+  push:
+    tags:
+      - "v*"
+    branches:
+      - lowtube-main
+    paths:
+      - .github/workflows/release.yml
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing Git tag to publish (e.g. v1.3.2)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  PYTHONUTF8: "1"
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve target tag
+        id: resolve
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v$(sed -n 's/.*Current = "\([0-9.]*\)".*/\1/p' src/AppVersion.cs)"
+          fi
+          if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::notice::Not a release tag: nothing to publish."
+          elif ! git ls-remote --exit-code origin "refs/tags/${TAG}" >/dev/null; then
+            echo "::notice::${TAG} is not tagged: nothing to publish."
+          elif gh release view "${TAG}" >/dev/null 2>&1; then
+            # Published packages are never replaced: people may already have verified them.
+            echo "::notice::${TAG} is already published."
+          else
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    runs-on: windows-latest
+    env:
+      TAG: ${{ needs.tag.outputs.tag }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.tag.outputs.tag }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Lua test dependency (wheel only)
+        run: |
+          python -m pip install --only-binary=:all: lupa
+
+      - name: Run offline verification suite
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\Run-Checks.ps1
+
+      # The Full package keeps the components of the previous release. Fresh downloads would publish untested ones.
+      - name: Download and verify the previous Full package
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --dir "$env:RUNNER_TEMP\previous" --pattern '*-win-x64-full.zip' --pattern 'SHA256SUMS.txt'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the previous release.' }
+          $zip = @(Get-ChildItem "$env:RUNNER_TEMP\previous" -Filter '*.zip')
+          if ($zip.Count -ne 1) { throw "Expected one Full package, found $($zip.Count)." }
+          $line = (Get-FileHash -LiteralPath $zip[0].FullName -Algorithm SHA256).Hash + '  ' + $zip[0].Name
+          if ($line -notin @(Get-Content "$env:RUNNER_TEMP\previous\SHA256SUMS.txt")) { throw "SHA-256 mismatch: $($zip[0].Name)" }
+          "PREVIOUS=$($zip[0].FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build packages
+        run: |
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\scripts\Build-Release.ps1 -Mode All -OutputDir "$env:RUNNER_TEMP\dist" -ReuseToolsFrom $env:PREVIOUS
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "$env:RUNNER_TEMP\dist\LowTube-$($env:TAG.Substring(1))-win-x64.zip")) { throw 'The tag differs from src\AppVersion.cs.' }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: |
+            ${{ runner.temp }}/dist/*.zip
+            ${{ runner.temp }}/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: [tag, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.tag.outputs.tag }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+
+      - name: Verify checksums
+        run: cd dist && tr -d '\r' < SHA256SUMS.txt | sha256sum --check --strict
+
+      - name: Extract release notes from Change_log.txt
+        run: |
+          python3 - << 'EOF'
+          import os
+          import re
+          from pathlib import Path
+
+          version = os.environ["TAG"][1:]
+          changelog = Path("Change_log.txt").read_text(encoding="utf-8")
+          match = re.search(rf"^## {re.escape(version)}\n(.*?)(?=^## |\Z)", changelog, flags=re.MULTILINE | re.DOTALL)
+          if not match:
+              raise SystemExit(f"Change_log.txt has no section for {version}.")
+          # GitHub shows every line break, so wrapped lines are joined. Top-level items become headings.
+          body = re.sub(r"\n +(?=\S)(?!- )", " ", match.group(1).strip())
+          body = re.sub(r"^- (.+):$", r"\n### \1", body, flags=re.MULTILINE)
+          body = re.sub(r"^  - ", "- ", body, flags=re.MULTILINE).strip()
+          body += "\n\n### SHA-256\n```\n" + Path("dist/SHA256SUMS.txt").read_text(encoding="utf-8").strip() + "\n```\n"
+          Path("notes.md").write_text(body, encoding="utf-8")
+          EOF
+          cat notes.md
+
+      - name: Publish GitHub Release
+        run: |
+          # checkout replaces an annotated tag with its commit; the title is the tag's message.
+          git fetch --force --depth=1 origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          TITLE="LowTube ${TAG}"
+          if [ "$(git cat-file -t "${TAG}")" = "tag" ]; then TITLE="$(git for-each-ref --format='%(contents:subject)' "refs/tags/${TAG}")"; fi
+          gh release create "${TAG}" dist/*.zip dist/SHA256SUMS.txt --verify-tag --title "${TITLE}" --notes-file notes.md
