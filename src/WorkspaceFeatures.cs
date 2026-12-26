@@ -140,6 +140,12 @@ namespace LowTube {
                 if(pos>=0){ResumeRules.Record(resumePoints,url,title,pos,duration,live);RecordWatched(pos,duration);SaveResume();}
             }catch(Exception){/* Periodic checkpoint remains available if IPC is already closed. */}
         }
+        // The last sample also covers a video that has ended: an idle mpv no longer has its speed.
+        async Task<double> CurrentSpeed(){
+            double last=Number(Json.Str(latestPlayback,"speed"),1);
+            if(!player.Running)return last;
+            try{return Number(await player.Command("get_property","speed"),last);}catch(Exception){return last;}
+        }
         async Task CloseWorkspace(FormClosingEventArgs e){
             if(closing)return;e.Cancel=true;if(closePending)return;closePending=true;if(startupSessionRefresh!=null)startupSessionRefresh.Cancel();
             featureTimer.Stop();extractorWarmup.Stop();extractorWarmup.Dispose();CancelSelectedPreload();CancelRecovery();await InvalidatePrepared();if(recovering){player.Stop();await recoveryTask;}StopFeeds();if(operation!=null)operation.Cancel();
@@ -211,6 +217,8 @@ namespace LowTube {
             if(!explicitRequest && !settings.AutoNext)return;
             advancingQueue=true;CancelSelectedPreload();queueCancelled=false;int failures=0,emptyPages=0;
             try{
+                // The next video keeps the speed of the one it follows, as a prepared one does. A newly started list names its mode.
+                double speed=!audio.HasValue && (!explicitRequest || resumeSession.Length>0)?await CurrentSpeed():1;
                 while(!closing && !closePending && !queueCancelled){
                     var entry=watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error));
                     if(entry==null){Notify(L.T("No playable items left in the queue."));return;}
@@ -235,7 +243,7 @@ namespace LowTube {
                     }
                     if(explicitRequest && (audio??mediaAudio)==mediaAudio && await AdvancePrepared(entry))return;
                     if(queueCancelled || closing || closePending)return;
-                    string before=player.Session;queuePlaybackCancelled=false;await Play(audio??mediaAudio,entry.Video,true);
+                    string before=player.Session;queuePlaybackCancelled=false;await PlayFrom(audio??mediaAudio,entry.Video,true,speed);
                     if(queuePlaybackCancelled || queueCancelled)return;
                     if(player.Running && player.Session!=before){watchQueue.Remove(entry);SaveQueue();return;}
                     entry.Error=L.T("Could not play this item. Select it and retry.");SaveQueue();

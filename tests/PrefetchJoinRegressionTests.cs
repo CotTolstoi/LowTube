@@ -126,7 +126,7 @@ static class PrefetchJoinRegressionTests {
 
     static void PlayUsesRelease() {
         string source = File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "src", "MainForm.cs"), Encoding.UTF8);
-        int play = source.IndexOf("async Task Play(", StringComparison.Ordinal), end = source.IndexOf("string PlaybackDetails(", play, StringComparison.Ordinal);
+        int play = source.IndexOf("Task Play(", StringComparison.Ordinal), end = source.IndexOf("string PlaybackDetails(", play, StringComparison.Ordinal);
         string body = source.Substring(play, end - play);
         Check(body.Contains("ReleaseSelectedPreload(url,audio,resolution)") && !body.Contains("CancelSelectedPreload("), "Play releases the prefetch through the joining helper only");
     }

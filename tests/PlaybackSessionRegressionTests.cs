@@ -369,6 +369,31 @@ public static class PlaybackSessionRegressionTests {
         Check(!player.Running && !Get<bool>(form, "miniPlayerVisible") && Get<string>(form, "resumeSession") == "", "a finished broadcast without a next video closes the mini-player");
     }
 
+    static void SpeedChecks(MainForm form, Player player, FakeMpv mpv) {
+        var queue = Get<List<WatchEntry>>(form, "watchQueue"); queue.Clear();
+        Func<bool> idle = () => Get<object>(form, "operation") == null && !Get<bool>(form, "advancingQueue");
+        Open(form, C); mpv.Properties["speed"] = 1.5;
+        queue.Add(new WatchEntry { Video = VideoOf(B) });
+        OnUi(form, () => Call(form, "AdvanceQueue", true, null)); Pump(idle, "manual next");
+        Check(Get<string>(form, "mediaId") == B && LoadOption(mpv, "speed") == "1.5", "Next onto a video that was not prepared keeps the speed");
+        queue.Add(new WatchEntry { Video = VideoOf(A) }); mpv.Properties["speed"] = 1; // Idle mpv is back at the default.
+        End(form, player, 599, "speed", 1.5, "ending", true);
+        Check(Get<string>(form, "mediaId") == A && LoadOption(mpv, "speed") == "1.5", "automatic advance keeps the speed of the video that ended");
+        mpv.Properties["speed"] = 1.5; OnAir(form);
+        queue.Add(new WatchEntry { Video = VideoOf(Live) });
+        OnUi(form, () => Call(form, "AdvanceQueue", true, null)); Pump(idle, "next live");
+        Check(Get<string>(form, "mediaId") == Live && LoadOption(mpv, "speed") == "1", "a live stream starts at normal speed");
+        Open(form, C);
+        Check(LoadOption(mpv, "speed") == "1", "a video the user opens starts at normal speed");
+        queue.Add(new WatchEntry { Video = VideoOf(B) });
+        OnUi(form, () => Call(form, "AdvanceQueue", true, false)); Pump(idle, "new list");
+        Check(LoadOption(mpv, "speed") == "1", "a newly started list starts at normal speed");
+        Open(form, C, true); mpv.Properties["pause"] = true;
+        OnUi(form, Get<Action>(Get<MiniPlayerBar>(form, "miniPlayer"), "SwitchToVideoRequested")); Pump(idle, "switch to video");
+        Check(!Get<bool>(form, "mediaAudio") && LoadOption(mpv, "speed") == "1.5" && LoadOption(mpv, "pause") == "yes", "switching the playing audio to video keeps its speed and pause");
+        mpv.Properties["pause"] = false; mpv.Properties["speed"] = 1;
+    }
+
     static void RecoveryBudgetChecks(MainForm form, Player player, FakeMpv mpv) {
         Open(form, C);
         Func<double, bool> breaks = position => {
@@ -506,6 +531,7 @@ public static class PlaybackSessionRegressionTests {
                 IdleVolumeChecks(form, player, mpv);
                 RecoveryBudgetChecks(form, player, mpv);
                 LiveEndChecks(form, player, mpv);
+                SpeedChecks(form, player, mpv);
                 StopChecks(form, player, mpv);
                 QueueListChecks(form);
             } finally {

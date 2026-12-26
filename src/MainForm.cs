@@ -884,7 +884,8 @@ namespace LowTube {
             }
             CancelSelectedPreload();
         }
-        async Task Play(bool audio,Video requested=null,bool continuing=false) {
+        Task Play(bool audio,Video requested=null,bool continuing=false){return PlayFrom(audio,requested,continuing,1);}
+        async Task PlayFrom(bool audio,Video requested,bool continuing,double speed) {
             if(stoppingPlayer || closing || closePending || initializing || (operation!=null && (activePlay==null || !playbackStarting)))return;
             var selected=requested??SelectedVideo();string selectedUrl=selected==null?search.Text:selected.Url;
             int request=++playRequest;
@@ -924,8 +925,13 @@ namespace LowTube {
                 bool switching=player.Running && player.Session==resumeSession && url==mediaUrl && audio!=mediaAudio;
                 var media=Media.From(info,audio,settings);await CapturePosition();FlushWatched();
                 double resume=settings.ResumePlayback || switching?ResumeRules.Position(resumePoints,url,media.IsLive):0;
+                bool paused=false;
+                if(switching){
+                    speed=await CurrentSpeed();
+                    try{paused=await player.PausedByUser();}catch(Exception){/* The old stream has just closed. */}
+                }
                 resumeSession="";status.Text=L.T("Starting mpv…");
-                info=await StreamOpenRecovery.Open(info,settings.AutoRecover,current=>backend.AlternatePlayback(current,audio),backend.CanRefreshPlayback?(Func<Dictionary<string,object>,Task<Dictionary<string,object>>>)(current=>backend.RefreshPlayback(url,audio,current,ct,Append)):null,async refreshed=>{var next=Media.From(refreshed,audio,settings);await player.Start(settings,next,audio,Append,next.IsLive?0:resume,false,1,trace,ct);if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}},()=>backend.InvalidateStreamCache(url),ct,()=>{trace.Event("stream open failed; trying alternate playback");Append(L.T("Stream opening failed. Trying another stream…"));},Backend.IsGuestFast,Backend.RecordStreamOpenResult);
+                info=await StreamOpenRecovery.Open(info,settings.AutoRecover,current=>backend.AlternatePlayback(current,audio),backend.CanRefreshPlayback?(Func<Dictionary<string,object>,Task<Dictionary<string,object>>>)(current=>backend.RefreshPlayback(url,audio,current,ct,Append)):null,async refreshed=>{var next=Media.From(refreshed,audio,settings);await player.Start(settings,next,audio,Append,next.IsLive?0:resume,paused,next.IsLive?1:speed,trace,ct);if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}},()=>backend.InvalidateStreamCache(url),ct,()=>{trace.Event("stream open failed; trying alternate playback");Append(L.T("Stream opening failed. Trying another stream…"));},Backend.IsGuestFast,Backend.RecordStreamOpenResult);
                 backend.RememberOpenedPlayback(url,audio,info);
                 media=Media.From(info,audio,settings);playbackDetails=PlaybackDetails(info);Append(playbackDetails);
                 mediaId=Json.Str(info,"id");mediaChannel=Json.Str(info,"channel",Json.Str(info,"uploader"));mediaTitle=media.Title;mediaAudio=audio;mediaUrl=url;mediaLive=media.IsLive;mediaTracksUrl=url;mediaSubtitleTracks=media.SubtitleTracks;mediaAudioTracks=media.AudioTracks;latestPlayback.Clear();resumeSession=player.Session;
