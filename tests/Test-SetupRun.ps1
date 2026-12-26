@@ -153,6 +153,56 @@ try {
     $last = 'Exit ' + (Read-Fixture "$app\exit.txt")
     Assert ([IO.File]::Exists("$app\waiting.txt") -and (Read-Fixture "$app\exit.txt") -eq '1') 'setup run stopped by Ctrl+C does not report success'
     Assert (-not @(Get-ChildItem -LiteralPath $app -Force | Where-Object { $_.Name -like '.setup*' -or $_.Name -eq 'tools' })) 'setup run stopped by Ctrl+C removes its stage and lock'
+
+    $id = @('0','1','2','3','4' | ForEach-Object { $_ * 32 })
+    $failing = 'function CheckComponent([string]$exe,[string]$argument) { throw "component fixture failed" }'
+    $app = New-Install 'leftovers'
+    Write-Fixture "$app\tools\mpv\mpv.exe" 'old mpv'
+    Write-Fixture "$app\.setup-$($id[0])\mpv.7z" 'killed stage'
+    Write-Fixture "$app\.setup-notes\mine.txt" 'user file'
+    Write-Fixture "$app\download-cache\$($id[0])$($id[1])-mpv.7z.part" 'killed download'
+    Write-Fixture "$app\download-cache\$($id[0])$($id[1])-mpv.7z" 'cached download'
+    Write-Fixture "$app\download-cache\mpv.7z.part" 'user download'
+    Write-Fixture "$app\tools.previous-$($id[2])\mpv\mpv.exe" 'older mpv'
+    Write-Fixture "$app\tools.previous-mine\mpv.exe" 'user copy'
+    Write-Fixture "$app\tools\yt-dlp.previous-$($id[3])\marker.txt" 'older yt-dlp'
+    $run = Run-Setup $app '-YtDlpOnly'
+    Assert ($run.code -eq 0 -and -not (Test-Path "$app\.setup-$($id[0])") -and -not (Test-Path "$app\download-cache\$($id[0])$($id[1])-mpv.7z.part")) 'setup run removes the stage and partial download of a killed run'
+    Assert (-not (Test-Path "$app\tools\yt-dlp.previous-$($id[3])")) 'setup run removes an old yt-dlp backup after a yt-dlp update'
+    Assert ((Read-Fixture "$app\tools.previous-$($id[2])\mpv\mpv.exe") -eq 'older mpv' -and (Read-Fixture "$app\tools\mpv\mpv.exe") -eq 'old mpv') 'setup run keeps an old tools backup after a yt-dlp update'
+    $app2 = New-Install 'failed update' @{ CheckComponent=$failing }
+    Write-Fixture "$app2\tools\mpv\mpv.exe" 'old mpv'
+    Write-Fixture "$app2\tools.previous-$($id[2])\mpv\mpv.exe" 'older mpv'
+    $run = Run-Setup $app2
+    Assert ($run.code -eq 1 -and (Read-Fixture "$app2\tools.previous-$($id[2])\mpv\mpv.exe") -eq 'older mpv' -and (Read-Fixture "$app2\tools\mpv\mpv.exe") -eq 'old mpv') 'setup run keeps an old tools backup when the update fails'
+    $run = Run-Setup $app
+    Assert ($run.code -eq 0 -and -not (Test-Path "$app\tools.previous-$($id[2])") -and (Read-Fixture "$app\tools\mpv\mpv.exe") -eq 'new mpv') 'setup run removes an old tools backup after a full update'
+    Assert ((Read-Fixture "$app\.setup-notes\mine.txt") -and (Read-Fixture "$app\tools.previous-mine\mpv.exe") -and (Read-Fixture "$app\download-cache\mpv.7z.part") -and
+        (Read-Fixture "$app\download-cache\$($id[0])$($id[1])-mpv.7z")) 'setup run never removes files that it did not name itself'
+
+    $app = New-Install 'killed swap'
+    Write-Fixture "$app\tools.previous-$($id[2])\mpv\mpv.exe" 'only mpv'
+    $run = Run-Setup $app '-YtDlpOnly'
+    Assert ($run.code -eq 0 -and (Read-Fixture "$app\tools\mpv\mpv.exe") -eq 'only mpv' -and (Read-Fixture "$app\tools\yt-dlp\marker.txt") -eq 'new yt-dlp' -and
+        -not (Test-Path "$app\tools.previous-$($id[2])")) 'setup run restores the only copy of the tools after a killed swap'
+    $app = New-Install 'two backups'
+    foreach ($n in 2,3) { Write-Fixture "$app\tools.previous-$($id[$n])\mpv\mpv.exe" "mpv $n" }
+    $run = Run-Setup $app '-YtDlpOnly'
+    Assert ($run.code -eq 0 -and (Read-Fixture "$app\tools.previous-$($id[2])\mpv\mpv.exe") -eq 'mpv 2' -and (Read-Fixture "$app\tools.previous-$($id[3])\mpv\mpv.exe") -eq 'mpv 3' -and
+        -not (Test-Path "$app\tools\mpv")) 'setup run does not guess between two tools backups and keeps both'
+
+    $app = New-Install 'locked leftovers'
+    Write-Fixture "$app\tools\mpv\mpv.exe" 'old mpv'
+    $locked = @("$app\.setup-$($id[0])","$app\tools.previous-$($id[2])")
+    $holds = @()
+    try {
+        foreach ($folder in $locked) {
+            Write-Fixture "$folder\busy.dll" 'busy'
+            $holds += [IO.File]::Open("$folder\busy.dll",'Open','Read','Read')
+        }
+        $run = Run-Setup $app
+        Assert ($run.code -eq 0 -and (Read-Fixture "$app\tools\mpv\mpv.exe") -eq 'new mpv' -and $run.text.Contains("Could not delete $($locked[0])") -and $run.text.Contains("Could not delete $($locked[1])")) 'setup run only warns about leftovers that are in use'
+    } finally { $holds | ForEach-Object { $_.Dispose() } }
 } finally {
     $tempParent = [IO.Path]::GetTempPath().TrimEnd('\')
     if ((Split-Path -Parent ([IO.Path]::GetFullPath($sandbox))) -eq $tempParent -and [IO.Directory]::Exists($sandbox)) {

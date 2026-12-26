@@ -194,6 +194,24 @@ function CommitToolsDirectory([string]$source,[string]$destination) {
         catch { Write-Host "New components are installed, but the old copy could not be deleted: $($_.Exception.Message)`nClose any program still using it, then delete this folder: $backup" -ForegroundColor Yellow }
     }
 }
+function Leftovers([string]$directory,[string]$pattern) {
+    Get-ChildItem -LiteralPath $directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $pattern }
+}
+function RemoveLeftovers($items) {
+    foreach ($item in $items) {
+        try { Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop }
+        catch { Write-Host "Could not delete $($item.FullName), left by an earlier Setup run: $($_.Exception.Message)" -ForegroundColor Yellow }
+    }
+}
+function RestoreTools([string]$tools) {
+    # Setup was killed between the two moves of a swap: the backup is the only copy.
+    if (Test-Path -LiteralPath $tools) { return }
+    $backups = @(Leftovers $root '^tools\.previous-[0-9a-f]{32}$')
+    if ($backups.Count -ne 1) { return }
+    try { [IO.Directory]::Move($backups[0].FullName,$tools) }
+    catch { throw "An earlier Setup run was interrupted. Rename $($backups[0].FullName) to tools, then run Setup again. Automatic restore failed: $($_.Exception.Message)" }
+    Write-Host 'Restored the components saved by an interrupted Setup run.'
+}
 function FfmpegBin([string]$directory) {
     $ffmpeg = FindOne $directory 'ffmpeg.exe'
     $bin = Split-Path -Parent $ffmpeg
@@ -311,16 +329,22 @@ try {
     Write-Host 'Uses baseline x86_64 builds, never x86_64-v3. SHA256 is verified before execution.'
     if (-not $YtDlpOnly) { Write-Host 'Checks the Vulkan loader required by mpv. Verified downloads are cached.' }
     @('LowTube setup diagnostics', ('UTC: ' + [DateTime]::UtcNow.ToString('o')), ('OS: ' + [Environment]::OSVersion.VersionString)) | Set-Content -LiteralPath $diagnostic -Encoding UTF8
+    $tools = Join-Path $root 'tools'
+    RestoreTools $tools
+    # The install lock is held, so no running Setup owns these.
+    RemoveLeftovers (Leftovers $root '^\.setup-[0-9a-f]{32}$')
+    RemoveLeftovers (Leftovers $cache '^[0-9a-f]{64}-.+\.part$')
     New-Item -ItemType Directory -Force -Path $toolStage | Out-Null
     $vulkanDll = $null
     if (-not $YtDlpOnly) { $vulkanDll = PrepareVulkan }
     InstallExtractor (Join-Path $toolStage 'yt-dlp')
     if ($YtDlpOnly) {
         $versions | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $toolStage 'yt-dlp\lowtube-version.json') -Encoding UTF8
-        $tools = Join-Path $root 'tools'
         New-Item -ItemType Directory -Force -Path $tools | Out-Null
+        $oldBackups = Leftovers $tools '^yt-dlp\.previous-[0-9a-f]{32}$'
         CommitToolsDirectory (Join-Path $toolStage 'yt-dlp') (Join-Path $tools 'yt-dlp')
         $done = $true
+        RemoveLeftovers $oldBackups
         Write-Host 'Ready. Portable yt-dlp installed. mpv, FFmpeg and Node.js were not changed.' -ForegroundColor Green
         return
     }
@@ -372,8 +396,11 @@ try {
         if (-not (Test-Path -LiteralPath $client -PathType Leaf)) { throw 'Client build did not produce LowTube.exe.' }
     } elseif ($canBuild) { Write-Host 'Keeping the packaged LowTube.exe. Pass -Rebuild to compile from source.' }
     else { Write-Host 'Keeping the packaged LowTube.exe.' }
-    CommitToolsDirectory $toolStage (Join-Path $root 'tools')
+    # Only a complete new set of tools makes older backups worthless.
+    $oldBackups = Leftovers $root '^tools\.previous-[0-9a-f]{32}$'
+    CommitToolsDirectory $toolStage $tools
     $done = $true
+    RemoveLeftovers $oldBackups
     Write-Host 'Ready. Start LowTube.exe or START.cmd.' -ForegroundColor Green
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
