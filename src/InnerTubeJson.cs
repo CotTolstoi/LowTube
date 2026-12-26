@@ -17,6 +17,7 @@ namespace LowTube {
     public static class InnerTubeJson {
         static readonly HashSet<string> containers=new HashSet<string>{"richGridRenderer","sectionListRenderer","itemSectionRenderer","gridRenderer","playlistVideoListRenderer","playlistPanelRenderer","richGridContinuation","sectionListContinuation","itemSectionContinuation","gridContinuation","playlistVideoListContinuation","messageRenderer","backgroundPromoRenderer"};
         static readonly HashSet<string> legacyVideoRenderers=new HashSet<string>(StringComparer.Ordinal){"videoRenderer","gridVideoRenderer","playlistVideoRenderer","playlistPanelVideoRenderer","reelItemRenderer"};
+        static readonly HashSet<string> playlistLabels=new HashSet<string>(StringComparer.Ordinal){"Playlist","Course","Podcast","Show"};
         public static Dictionary<string,object> Map(object value){return value as Dictionary<string,object>??new Dictionary<string,object>();}
         public static object At(object value,params string[] path){foreach(string key in path){var map=value as Dictionary<string,object>;object next;if(map==null || !map.TryGetValue(key,out next))return null;value=next;}return value;}
         public static string StringAt(object value,params string[] path){return Convert.ToString(At(value,path),CultureInfo.InvariantCulture)??"";}
@@ -244,6 +245,8 @@ namespace LowTube {
         static Video Lockup(Dictionary<string,object> r){
             string type=Json.Str(r,"contentType"),id=Json.Str(r,"contentId");
             bool playlist=type.IndexOf("PLAYLIST",StringComparison.OrdinalIgnoreCase)>=0 || type.IndexOf("PODCAST",StringComparison.OrdinalIgnoreCase)>=0;
+            // Courses and shows can be ordinary playlists. Paid ones have other IDs.
+            if((type.IndexOf("COURSE",StringComparison.OrdinalIgnoreCase)>=0 || type.IndexOf("SHOW",StringComparison.OrdinalIgnoreCase)>=0) && id.StartsWith("PL",StringComparison.Ordinal))playlist=true;
             // YouTube has shipped lockup cards with an omitted or newly named
             // contentType. A valid video ID is enough to preserve a normal feed
             // recommendation; Shorts use their own shortsLockupViewModel renderer.
@@ -262,8 +265,9 @@ namespace LowTube {
                 if(LocalFeeds.ValidChannelId(channel) || baseUrl.Length>0){
                     if(LocalFeeds.ValidChannelId(channel))v.ChannelId=channel;
                     if(baseUrl.Length>0)v.ChannelUrl=baseUrl;
-                    v.Channel=Text(text);
-                }else if(Text(text).Length>0)v.Date=Text(text);
+                    // A playlist card links the channel name first and then its type label, or only the label.
+                    if(!playlist || (v.Channel.Length==0 && !playlistLabels.Contains(Text(text))))v.Channel=Text(text);
+                }else if(Text(text).Length>0 && (!playlist || Regex.IsMatch(Text(text),@"^Updated [^\r\n]{1,40}$")))v.Date=Text(text);
             }
             var avatarVm=At(md,"image","decoratedAvatarViewModel");
             var avatarTap=At(avatarVm,"rendererContext","commandContext","onTap","innertubeCommand","browseEndpoint");

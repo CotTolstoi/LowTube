@@ -171,9 +171,32 @@ public static class InnerTubeRegressionTests {
         Check(rows[1].Kind=="playlist" && rows[1].ChannelId=="","playlist cards are not attributed to a collaborator");
     }
 
+    static object Linked(string text){
+        return Obj("text",Obj("content",text,"commandRuns",new object[]{Obj("onTap",Obj("innertubeCommand",Obj("browseEndpoint",Obj("browseId",ChannelId,"canonicalBaseUrl","/@fixture"))))}));
+    }
+    static object Card(string type,string id,params object[] parts){
+        return Obj("lockupViewModel",Obj("contentType","LOCKUP_CONTENT_TYPE_"+type,"contentId",id,"metadata",Obj("lockupMetadataViewModel",Obj("title",Obj("content",id),
+            "metadata",Obj("contentMetadataViewModel",Obj("metadataRows",parts.Select(x=>Obj("metadataParts",new object[]{x})).ToArray()))))));
+    }
+    static Task<List<Video>> Cards(params object[] cards){return Client(new List<string>(),token=>Page(Tab(null,Section(cards)))).Browse("https://www.youtube.com/@fixture",0,25,false,CancellationToken.None,null);}
+    static async Task PlaylistCards(){
+        var rows=await Cards(
+            Card("PLAYLIST","PLsearch",Linked("Real name"),Linked("Playlist"),Part("A long\ndescription"),Part("View full playlist")),
+            Card("PLAYLIST","PLtab",Linked("Playlist"),Part("Updated 3 days ago"),Part("View full playlist")),
+            Card("VIDEO",Id("v",1),Linked("Playlist"),Part("1K views"),Part("2 days ago")));
+        Check(rows[0].Channel=="Real name" && rows[0].ChannelId==ChannelId && rows[0].Date=="","playlist card shows its channel, not its type or description");
+        Check(rows[1].Channel=="" && rows[1].ChannelId==ChannelId && rows[1].ChannelUrl=="https://www.youtube.com/@fixture" && rows[1].Date=="Updated 3 days ago","type label is not a channel name, but its link and the update time are kept");
+        Check(rows[2].Channel=="Playlist" && rows[2].Date=="2 days ago","video cards are read as before");
+    }
+    static async Task CourseCards(){
+        var rows=await Cards(Card("COURSE","PLcourse",Linked("Real name"),Linked("Course"),Part("View full course")),Card("SHOW","PLshow",Part("View full playlist")),Card("SHOW","SCpaid"),Card("COURSE","ELpaid"));
+        Check(String.Join(",",rows.Select(x=>x.Url.Split('=')[1]))=="PLcourse,PLshow" && rows.All(x=>x.Kind=="playlist"),"courses and shows with a playlist ID are listed as playlists");
+        Check(rows[0].Channel=="Real name" && rows[0].Date=="" && rows[1].Date=="","course card shows its channel");
+    }
+
     public static int Main(){
         L.Set("en");int failed=0;
-        foreach(var test in new Func<Task>[]{CommandExecutorTokens,PlaylistOwnsItsToken,MissingChannelTab,OldChannelCache,MixLinks,CollaborationCards}){
+        foreach(var test in new Func<Task>[]{CommandExecutorTokens,PlaylistOwnsItsToken,MissingChannelTab,OldChannelCache,MixLinks,CollaborationCards,PlaylistCards,CourseCards}){
             try{test().GetAwaiter().GetResult();}catch(Exception error){failed++;Console.WriteLine("FAIL: "+test.Method.Name+": "+error.Message);}
         }
         if(failed==0)Console.WriteLine("TOTAL: "+count+" InnerTube regression checks passed");
