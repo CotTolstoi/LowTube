@@ -131,7 +131,7 @@ namespace LowTube {
             foreach(Control c in new Control[]{quality,avc,fps,decoder,renderer}) locked.Add(c);
             videos=new ListView { Dock=DockStyle.Fill,View=View.Details,FullRowSelect=true,MultiSelect=false,HideSelection=false,BorderStyle=BorderStyle.FixedSingle };
             videos.Columns.Add(L.T("Video"),570);videos.Columns.Add(L.T("Channel"),210);videos.Columns.Add(L.T("Duration"),85);videos.Columns.Add(L.T("Date"),145);
-            videos.DoubleClick+=async delegate { await Play(false); };
+            videos.ItemActivate+=async delegate { if(videos.SelectedItems.Count>0)await Play(false); };
             videoHost=new Panel{Dock=DockStyle.Fill};videoHost.Controls.Add(videos);
             cards=new VideoGrid{Dock=DockStyle.Fill};cards.ThumbnailConcurrency=VideoGrid.ThumbnailConcurrencyFor(settings);cards.Activated+=async delegate{await Play(false);};videoHost.Controls.Add(cards);
             cards.SelectionChanged+=delegate{if(cards.Focused)WarmSelectedVideo();};

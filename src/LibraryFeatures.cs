@@ -138,7 +138,7 @@ namespace LowTube {
             bottom.Controls.Add(Ui.Button("Remove",delegate{var p=SelectedLocalPlaylist();if(p==null || localPlaylistItems.SelectedIndices.Count==0)return;int i=localPlaylistItems.SelectedIndices[0];p.Items.RemoveAt(i);SaveLocalPlaylists();RefreshLocalPlaylistRows(Math.Min(i,p.Items.Count-1));}));
             var url=new TextBox{Width=430,MaxLength=2048};bottom.Controls.Add(url);
             bottom.Controls.Add(Ui.Button("Add video URL",delegate{try{var p=SelectedLocalPlaylist();if(p==null)return;string clean=Rules.YouTubeUrl(url.Text);if(ResumeRules.Key(clean).Length==0)throw new ArgumentException(L.T("Enter a video URL, not a playlist URL."));AddLocalVideo(p,new Video{Url=clean,Id=ResumeRules.Key(clean),Title=clean});url.Clear();}catch(Exception e){Error(e);}}));
-            localPlaylistItems.DoubleClick+=async delegate{if(localPlaylistItems.SelectedItems.Count>0)await Play(false,localPlaylistItems.SelectedItems[0].Tag as Video);};
+            localPlaylistItems.ItemActivate+=async delegate{if(localPlaylistItems.SelectedItems.Count>0)await Play(false,localPlaylistItems.SelectedItems[0].Tag as Video);};
             localPlaylistItems.MouseUp+=(sender,e)=>{if(e.Button==MouseButtons.Right){var hit=localPlaylistItems.GetItemAt(e.X,e.Y);if(hit!=null)ShowVideoContext(hit.Tag as Video,localPlaylistItems,e.Location);}};
             f.FormClosed+=delegate{localPlaylistWindow=null;localPlaylistItems=null;localPlaylistNames=null;};RefreshLocalPlaylistNames();Ui.Attach(f);f.Show(this);
         }

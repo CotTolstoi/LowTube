@@ -212,6 +212,36 @@ static class DialogUiRegressionTests {
         });
     }
 
+    static void EnterPlaysTheSelectedRow() {
+        // With another start in progress Play only cancels it and waits, so this needs no network.
+        using (var form = Create(new Settings { Language = "en", CardView = false, AuthMedia = true, Auth = "file" })) {
+            Set(form, "initializing", false); // Cleared by Shown, which never fires here.
+            Action<ListView, string> check = delegate(ListView list, string name) {
+                Set(form, "activePlay", new TaskCompletionSource<bool>().Task);
+                Set(form, "playbackStarting", true);
+                Set(form, "operation", new CancellationTokenSource());
+                int before = Field<int>(form, "playRequest");
+                var handle = list.Handle;
+                SendMessage(handle, WM_KEYDOWN, new IntPtr((int)Keys.Enter), IntPtr.Zero);
+                Check(Field<int>(form, "playRequest") == before, name + ": Enter without a selected row starts nothing");
+                list.Items[0].Selected = list.Items[0].Focused = true;
+                SendMessage(handle, WM_KEYDOWN, new IntPtr((int)Keys.Enter), IntPtr.Zero);
+                Check(Field<int>(form, "playRequest") == before + 1, name + ": Enter plays the selected row once");
+            };
+            var video = new Video { Id = "synth000001", Title = "Synthetic", Kind = "video", Url = "https://www.youtube.com/watch?v=synth000001" };
+            Call(form, "ShowVideos", new List<Video> { video }, "Test");
+            check(Field<ListView>(form, "videos"), "List view");
+
+            var playlist = new LocalPlaylist { Name = "Mix" };
+            playlist.Items.Add(video);
+            Field<List<LocalPlaylist>>(form, "localPlaylists").Add(playlist);
+            Call(form, "OpenLocalPlaylists");
+            check(Field<ListView>(form, "localPlaylistItems"), "Local playlists");
+            Field<Form>(form, "localPlaylistWindow").Close();
+            Set(form, "operation", null);
+        }
+    }
+
     static void Run(string[] args) {
         // Otherwise the first DoEvents drops the context and the form's continuations run on pool threads.
         WindowsFormsSynchronizationContext.AutoInstall = false;
@@ -226,7 +256,8 @@ static class DialogUiRegressionTests {
                 { "amp", ExternalTextKeepsAmpersands },
                 { "theme", FeatureWindowsFollowTheTheme },
                 { "wheel", WheelKeepsOptions },
-                { "fit", WindowsFitTheWorkingArea }
+                { "fit", WindowsFitTheWorkingArea },
+                { "enter", EnterPlaysTheSelectedRow }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
