@@ -23,6 +23,8 @@ static class WorkerRestartRegressionTests {
     }
 
     static int StubWorker() {
+        // Keeps a below-normal stub level with other programs, or two busy CPUs starve it. The process class stays as set.
+        Thread.CurrentThread.Priority = ThreadPriority.Highest;
         Console.ReadLine();
         Console.WriteLine("ready 1");
         string request = Console.ReadLine();
