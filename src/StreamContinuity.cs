@@ -221,7 +221,7 @@ namespace LowTube {
                         var media=Media.From(info,audio);
                         await player.Start(settings,media,audio,Append,live?0:position,paused,speed,StartupTrace.StartAttempt("stream recovery",settings,audio),own.Token);
                         if(own.IsCancellationRequested || generation!=continuityGeneration || owner!=resumeSession){player.Stop();own.Token.ThrowIfCancellationRequested();return;}
-                        resumeSession=player.Session;mediaTitle=media.Title;mediaLive=media.IsLive;latestPlayback.Clear();preloadAttempt="";stalledSince=DateTime.MinValue;
+                        resumeSession=player.Session;mediaAudio=audio;mediaTitle=media.Title;mediaLive=media.IsLive;latestPlayback.Clear();preloadAttempt="";stalledSince=DateTime.MinValue;
                         OpenCompactPlayer(info);
                         StartSponsorBlockForCurrent(player.Session); // The new load cleared the segments in mpv.
                         EventNote("recovery succeeded");Notify(L.T("Stream restored."));return;

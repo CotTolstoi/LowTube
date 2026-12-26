@@ -227,6 +227,15 @@ public static class PlaybackSessionRegressionTests {
         OnUi(form, () => Call(form, "Play", true, playlist, false));
         Pump(idle, "failing audio playlist");
         Check(player.Running && player.Session == session && !Get<bool>(form, "mediaAudio"), "an audio playlist that fails to load leaves the playing video in video mode");
+        // The stream breaks while the audio playlist is still loading; recovery waits for that request.
+        queue.Clear(); Get<RecoveryBudget>(form, "recoveryBudget").Reset();
+        OnUi(form, () => Call(form, "Play", true, playlist, false));
+        Pump(() => Get<object>(form, "operation") != null, "audio playlist request");
+        OnUi(form, delegate { Set(player, "playing", false); Call(form, "RequestRecovery", "test"); });
+        Pump(() => idle() && !Get<bool>(form, "recovering"), "recovery after a failing audio playlist");
+        Check(player.Running && LoadOption(mpv, "vid") == "auto" && !Get<bool>(form, "mediaAudio"), "a video recovered after a failed audio playlist stays in video mode");
+        Recover(form, "second recovery");
+        Check(LoadOption(mpv, "vid") == "auto", "the next recovery keeps the picture");
         queue.Clear(); queue.Add(new WatchEntry { Video = new Video { Id = B, Url = Url(B), Title = "Video B" } });
         OnUi(form, () => Call(form, "AdvanceQueue", true, true));
         Pump(() => queue.Count == 0 && !Get<bool>(form, "advancingQueue"), "audio queue");
