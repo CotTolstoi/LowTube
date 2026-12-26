@@ -242,6 +242,44 @@ public static class AccountRegressionTests {
         SavedSession.Remove();
     }
 
+    sealed class ExtractorStub<TUse> {
+        public Task<RunResult> Invoke(string url, bool embedded, bool noJs, List<string> args, TUse use, CancellationToken ct) {
+            return Task.FromResult(new RunResult { Code = 0, Output = "{\"id\":\"AAAAAAAAAAA\",\"formats\":[]}", Error = "ERROR: [youtube] AAAAAAAAAAA: Sign in to confirm your age" });
+        }
+    }
+    // What the user reads when YouTube asks a guest to sign in for a video, its formats or its download.
+    static string SignInMessage(string auth) {
+        Backend.ClearMetadataCache();
+        var backend = new Backend(new Settings { Auth = auth });
+        var target = typeof(Backend).GetField("RawExtractorOverride", BindingFlags.Instance | BindingFlags.NonPublic);
+        var stub = typeof(ExtractorStub<>).MakeGenericType(typeof(Backend).Assembly.GetType("LowTube.GuestExtractor").GetNestedType("Use", BindingFlags.NonPublic));
+        target.SetValue(backend, Delegate.CreateDelegate(target.FieldType, Activator.CreateInstance(stub), stub.GetMethod("Invoke")));
+        try { backend.Resolve("https://www.youtube.com/watch?v=AAAAAAAAAAA", false, CancellationToken.None, null, true).GetAwaiter().GetResult(); }
+        catch (InvalidOperationException e) { return e.Message; }
+        return "";
+    }
+    static void SignInMessagesNameTheMissingStep() {
+        // Extraction refuses to start without these files; the stub above replaces the extraction itself.
+        foreach (string tool in new[] { Path.Combine(Paths.Root, "tools", "ffmpeg.exe"), JavaScriptRuntime.Executable }) {
+            Directory.CreateDirectory(Path.GetDirectoryName(tool));
+            File.WriteAllText(tool, "");
+        }
+        const string connect = "Connect a browser session in Account first.", save = "Save a YouTube session in Account first.",
+            enable = "This video requires your YouTube account. In Account, open the advanced session settings, turn on “Use this session for search, playback and downloads too” and save.";
+        try {
+            foreach (string language in new[] { "en", "uk", "ru" }) {
+                L.Set(language);
+                SavedSession.Remove();
+                Check(SignInMessage("none") == L.Get(connect, language), "without an account the user is asked to connect one (" + language + ")");
+                Check(SignInMessage("saved") == L.Get(save, language), "without the saved session the user is asked to save one (" + language + ")");
+                SavedSession.Save(Session("FAKE_A"));
+                foreach (string auth in new[] { "saved", "browser", "file" })
+                    Check(SignInMessage(auth) == L.Get(enable, language), "a connected account in mode " + auth + " is told to allow its use (" + language + ")");
+                Check(L.Get(enable, language).Contains(L.Get("Use this session for search, playback and downloads too", language)), "the hint quotes the Account checkbox as it is shown (" + language + ")");
+            }
+        } finally { L.Set("en"); SavedSession.Remove(); }
+    }
+
     // Raises the real Shown handler without showing the window. No account, so nothing else creates a lease.
     static void StartupRemovesInterruptedLeases() {
         string orphan = Orphan();
@@ -321,6 +359,7 @@ public static class AccountRegressionTests {
             SynchronizeAsksBeforeReplacingAnotherAccount();
             SynchronizeKeepsUnmarkedImports();
             StartupRemovesInterruptedLeases();
+            SignInMessagesNameTheMissingStep();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
         Console.WriteLine("TOTAL: " + count + " account checks passed");
         return 0;
