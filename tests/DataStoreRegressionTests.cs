@@ -113,6 +113,11 @@ public static class DataStoreRegressionTests {
             Call(form,"SaveSettings");Call(form,"SaveResume");Call(form,"SaveResume");Call(form,"FlushWatched");Call(form,"SaveQueue");Call(form,"SaveLocalPlaylists");
             var writes=Field(form,"playbackWrites");((Task)Call(writes,"Flush")).Wait();
             foreach(var file in files)Check(File.ReadAllBytes(file.Key).SequenceEqual(file.Value),Path.GetFileName(file.Key)+" is unchanged when it could not be read at startup");
+            var handle=form.Handle;var log=(TextBoxBase)Field(form,"log");Application.DoEvents(); // Messages are posted to the window.
+            foreach(string edit in new[]{"first","second"}){
+                int before=log.TextLength;Call(form,"SaveLocalPlaylists");((Task)Call(writes,"Flush")).Wait();Application.DoEvents();
+                Check(log.Text.Substring(before).Contains("local-playlists.json"),"the "+edit+" playlist edit that cannot be saved is reported");
+            }
             UserData.Forget(At("resume.json"));Call(form,"SaveResume");((Task)Call(writes,"Flush")).Wait();
             Check(Json.Load<List<ResumePoint>>(At("resume.json"),null).Count==0,"clearing history still erases a file that could not be read");
         }

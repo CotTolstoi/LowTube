@@ -89,13 +89,15 @@ namespace LowTube {
             string name=AskText("New playlist","");if(name==null)return null;
             try{var p=new LocalPlaylist{Name=LocalPlaylistRules.Name(name)};localPlaylists.Add(p);SaveLocalPlaylists();RefreshLocalPlaylistNames(p.Id);return p;}catch(Exception e){Error(e);return null;}
         }
-        void SaveLocalPlaylists(){
+        bool SaveLocalPlaylists(){
+            // The write queue reports a refused file once; an edit made by the user is reported every time.
+            try{UserData.RequireLoaded(LocalPlaylistsPath);}catch(UnreadDataException e){Error(e);return false;}
             string path=LocalPlaylistsPath,snapshot=Json.Serializer().Serialize(localPlaylists);
-            playbackWrites.Queue(path,()=>Json.SaveSerialized(path,snapshot,true));
+            playbackWrites.Queue(path,()=>Json.SaveSerialized(path,snapshot,true));return true;
         }
         void AddLocalVideo(LocalPlaylist p,Video v){
             if(p==null)return;if(p.Items.Count>=1000){Notify(L.T("A local playlist can contain up to 1000 videos."));return;}
-            p.Items.Add(v);SaveLocalPlaylists();RefreshLocalPlaylistRows();Notify(L.T("Added to local playlist: {0}",p.Name));
+            p.Items.Add(v);bool saved=SaveLocalPlaylists();RefreshLocalPlaylistRows();if(saved)Notify(L.T("Added to local playlist: {0}",p.Name));
         }
         void ChooseLocalPlaylist(Video video){
             if(localPlaylists.Count==0){AddLocalVideo(NewLocalPlaylist(),video);return;}
