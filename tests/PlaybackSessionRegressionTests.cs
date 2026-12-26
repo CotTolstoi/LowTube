@@ -367,6 +367,10 @@ public static class PlaybackSessionRegressionTests {
         start("was_live"); queue.Clear();
         End(form, player, 200);
         Check(!player.Running && !Get<bool>(form, "miniPlayerVisible") && Get<string>(form, "resumeSession") == "", "a finished broadcast without a next video closes the mini-player");
+        start("was_live"); Get<Settings>(form, "settings").AutoNext = false;
+        End(form, player, 200);
+        Check(!player.Running && queue.Count == 1 && Get<Control>(form, "status").Text == L.T("Player stopped"), "without automatic advance a finished broadcast does not look like it is still being restored");
+        Get<Settings>(form, "settings").AutoNext = true;
     }
 
     static void SpeedChecks(MainForm form, Player player, FakeMpv mpv) {

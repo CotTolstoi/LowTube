@@ -196,6 +196,7 @@ namespace LowTube {
                 await recoveryTask;
                 if(closing || closePending || stoppingPlayer || generation!=continuityGeneration || resumeSession!=endedSession || player.Running)return;
                 endedSession=player.Session; // A failed attempt closes the ended session.
+                Notify(L.T("Player stopped")); // Replaces the text about restoring the stream.
             }
             FinishCurrent();
             if(preloaded){waitingPrepared=endedSession;preparedDeadline=DateTime.UtcNow.AddSeconds(8);return;}
