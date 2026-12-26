@@ -89,7 +89,10 @@ namespace LowTube {
             string name=AskText("New playlist","");if(name==null)return null;
             try{var p=new LocalPlaylist{Name=LocalPlaylistRules.Name(name)};localPlaylists.Add(p);SaveLocalPlaylists();RefreshLocalPlaylistNames(p.Id);return p;}catch(Exception e){Error(e);return null;}
         }
-        void SaveLocalPlaylists(){try{Json.SaveDurable(LocalPlaylistsPath,localPlaylists);}catch(Exception e){Error(e);}}
+        void SaveLocalPlaylists(){
+            string path=LocalPlaylistsPath,snapshot=Json.Serializer().Serialize(localPlaylists);
+            playbackWrites.Queue(path,()=>Json.SaveSerialized(path,snapshot,true));
+        }
         void AddLocalVideo(LocalPlaylist p,Video v){
             if(p==null)return;if(p.Items.Count>=1000){Notify(L.T("A local playlist can contain up to 1000 videos."));return;}
             p.Items.Add(v);SaveLocalPlaylists();RefreshLocalPlaylistRows();Notify(L.T("Added to local playlist: {0}",p.Name));

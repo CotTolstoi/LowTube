@@ -132,12 +132,28 @@ public static class DataStoreRegressionTests {
         Json.SaveDurable(At("durable.json"),new Settings{Height=480});Json.SaveDurable(At("durable.json"),new Settings{Height=360});
         Check(Json.Load(At("durable.json"),new Settings()).Height==360 && !File.Exists(At("durable.json.tmp")),"durable save replaces the file atomically");
     }
+    static void PlaylistsDoNotWaitForTheDisk(){
+        Clean();string path=At("local-playlists.json");
+        using(var form=new MainForm())using(var disk=new ManualResetEvent(false)){
+            var handle=form.Handle;var writes=Field(form,"playbackWrites");
+            var lists=(List<LocalPlaylist>)Field(form,"localPlaylists");
+            try{
+                Call(writes,"Queue",At("slow-disk"),new Action(()=>disk.WaitOne(10000)));
+                lists.Add(new LocalPlaylist{Name="First"});Call(form,"SaveLocalPlaylists");
+                lists.Add(new LocalPlaylist{Name="Second"});Call(form,"SaveLocalPlaylists");
+                Check(!File.Exists(path),"editing a local playlist does not write to the disk on the UI thread");
+                lists[1].Name="Not saved yet";
+            }finally{disk.Set();}
+            ((Task)Call(writes,"Flush")).Wait();
+            Check(String.Join(",",Json.Load(path,new List<LocalPlaylist>()).Select(p=>p.Name))=="First,Second","the last saved state of the local playlists is written, unchanged by later edits");
+        }
+    }
     [STAThread] public static int Main(){
         data=Path.Combine(Path.GetTempPath(),"lowtube-store-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(data);
         typeof(Paths).GetField("Data").SetValue(null,data);
         try{
             if(Paths.Data!=data)throw new Exception("profile is not isolated");
-            L.Set("en");Damaged();Locked();Subscriptions();Workspace();return 0;
+            L.Set("en");Damaged();Locked();Subscriptions();Workspace();PlaylistsDoNotWaitForTheDisk();return 0;
         }catch(Exception e){Console.WriteLine(e);return 1;}
         finally{Directory.Delete(data,true);}
     }
