@@ -148,16 +148,16 @@ public static class TrackSelectionTests {
         Check(!ukSub.IsAuto && ukSub.Url.Contains("fmt=srt"), "ExtractSubtitles falls back to srt when vtt absent");
         Check(deSub.IsAuto, "ExtractSubtitles keeps automatic_captions when manual absent");
 
-        // Cap check: 120 subtitles, 60 audio tracks
+        // Cap check: 256 subtitles, 60 audio tracks
         var manySubDict = new Dictionary<string, object>();
         var manyAudioFormats = new List<object>();
-        for (int i = 0; i < 140; i++) {
+        for (int i = 0; i < 300; i++) {
             string code = ((char)('a' + (i / 26))).ToString() + ((char)('a' + (i % 26))).ToString() + "-" + i;
             manySubDict[code] = new object[] { new Dictionary<string, object> { { "ext", "vtt" }, { "url", "https://www.youtube.com/api/timedtext?lang=" + code + "&fmt=vtt" } } };
             manyAudioFormats.Add(MakeAudio("a" + i, code));
         }
         var cappedRoot = new Dictionary<string, object> { { "subtitles", manySubDict }, { "formats", manyAudioFormats.ToArray() } };
-        Check(TrackSelection.ExtractSubtitles(cappedRoot).Count == TrackSelection.MaxSubtitleTracks, "ExtractSubtitles caps at 120 tracks");
+        Check(TrackSelection.ExtractSubtitles(cappedRoot).Count == TrackSelection.MaxSubtitleTracks, "ExtractSubtitles caps at 256 tracks");
         Check(TrackSelection.ExtractAudioTracks(cappedRoot).Count == TrackSelection.MaxAudioTracks, "ExtractAudioTracks caps at 60 languages");
 
         // 6. Subtitle selection rules (off, exact, base fallback, no unrelated fallback)

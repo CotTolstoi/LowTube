@@ -542,8 +542,9 @@ namespace LowTube {
                     }
                     string displayName=Json.Str(audioTrack,"displayName");
                     if(displayName.Length>0)mapped["audio_track_name"]=TrackSelection.SanitizeLabel(displayName,Json.Str(mapped,"language"));
-                    bool isDefault=IsTrue(audioTrack,"audioIsDefault") || displayName.IndexOf("original",StringComparison.OrdinalIgnoreCase)>=0;
-                    mapped["language_preference"]=isDefault?10:0;
+                    // Same scale as yt-dlp, so both extractors choose the same track.
+                    mapped["language_preference"]=displayName.IndexOf("descriptive",StringComparison.OrdinalIgnoreCase)>=0?-10:
+                        displayName.IndexOf("original",StringComparison.OrdinalIgnoreCase)>=0?10:IsTrue(audioTrack,"audioIsDefault")?5:-1;
                 }
             }
 

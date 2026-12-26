@@ -87,8 +87,9 @@ namespace LowTube {
                 quality.Items.Add(new Entry{Data=f,Caption=caption});
             }
             var entries=quality.Items.Cast<Entry>().ToList();
+            var preferred=Audio?TrackSelection.MatchAudioCandidates(list,settings.AudioLanguage):null;
             var chosen=entries.FirstOrDefault(e=>Json.Str(e.Data,"format_id")==old)??
-                entries.LastOrDefault(e=>Audio || Rules.Number(e.Data,"height")<=settings.DownloadHeight)??entries.FirstOrDefault();
+                entries.LastOrDefault(e=>Audio?preferred.Contains(e.Data):Rules.Number(e.Data,"height")<=settings.DownloadHeight)??entries.FirstOrDefault();
             if(chosen!=null)quality.SelectedItem=chosen;
             quality.EndUpdate();UpdateHint();
         }
