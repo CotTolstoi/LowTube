@@ -80,10 +80,14 @@ static class VideoGridRegressionTests {
         }).ToList();
     }
 
-    static void Repaint(VideoGrid grid) {
+    static void Repaint(VideoGrid grid) { Repaint(grid, grid.ClientRectangle); }
+
+    static void Repaint(VideoGrid grid, Rectangle region) {
+        // Leaving DoEvents removes the context; without it a request would finish on a pool thread, unlike in the app.
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         using (var surface = new Bitmap(grid.Width, grid.Height))
         using (var g = Graphics.FromImage(surface))
-        using (var e = new PaintEventArgs(g, grid.ClientRectangle))
+        using (var e = new PaintEventArgs(g, region))
             typeof(VideoGrid).GetMethod("OnPaint", Hidden).Invoke(grid, new object[] { e });
     }
 
@@ -168,6 +172,88 @@ static class VideoGridRegressionTests {
         }
     }
 
+    static System.Windows.Forms.Timer RetryTimer(VideoGrid grid) { return Field<System.Windows.Forms.Timer>(grid, "retryTimer"); }
+
+    // Lets the retry timer tick now and paints only what the grid itself invalidates, like Windows does.
+    static List<Rectangle> RetryTick(VideoGrid grid) {
+        var regions = new List<Rectangle>();
+        InvalidateEventHandler record = (sender, e) => regions.Add(e.InvalidRect);
+        grid.Invalidated += record;
+        bool ticked = false;
+        EventHandler tick = delegate { ticked = true; };
+        var timer = RetryTimer(grid);
+        timer.Tick += tick; // Runs after the grid's own handler.
+        if (timer.Enabled) timer.Interval = 1;
+        var limit = DateTime.UtcNow.AddSeconds(5);
+        while (!ticked && DateTime.UtcNow < limit) { Application.DoEvents(); Thread.Sleep(5); }
+        timer.Tick -= tick;
+        foreach (var region in regions.ToList()) Repaint(grid, region);
+        Settle(grid);
+        grid.Invalidated -= record;
+        return regions;
+    }
+
+    static void FailedThumbnailsRetryAlone() {
+        using (var font = new Font("Segoe UI", 9f))
+        using (var grid = new VideoGrid { Size = new Size(1100, 700), Font = font }) {
+            var handle = grid.Handle;
+            var images = Field<Dictionary<string, Image>>(grid, "images");
+            var avatars = Field<ChannelAvatarCache>(grid, "avatarCache");
+            var failed = Field<Dictionary<string, DateTime>>(grid, "failed");
+            var avatarFailed = Field<Dictionary<string, DateTime>>(grid, "avatarFailed");
+            var rows = Videos(6);
+            foreach (var video in rows) video.ChannelAvatarUrl = "https://avatar.invalid/alone/" + video.Id;
+            server.Status = 0;
+            grid.SetVideos(rows);
+            Check(!RetryTimer(grid).Enabled, "no retry is scheduled before anything failed");
+            RequestsAfterRepaint(grid);
+            Check(RetryTimer(grid).Enabled && RetryTimer(grid).Interval > 25000 && RetryTimer(grid).Interval < 40000, "a failed thumbnail schedules one repaint for its retry time");
+
+            server.Status = 200;
+            foreach (var video in rows.Take(2)) failed[video.Id] = DateTime.UtcNow.AddSeconds(-1);
+            avatarFailed[rows[2].ChannelAvatarUrl] = DateTime.UtcNow.AddSeconds(-1);
+            int before = server.Requests;
+            var painted = RetryTick(grid);
+            Check(painted.Count >= 3 && painted.All(r => r.Width < grid.Width / 2), "the retry repaints only the cards that wait for an image");
+            Check(server.Requests == before + 3 && images.Count == 2 && avatars.Count == 1, "only the images whose delay has passed are requested");
+            Check(RetryTimer(grid).Enabled, "images that failed later get their own retry");
+            PassRetryDelay(grid);
+            RetryTick(grid);
+            Check(images.Count == 6 && avatars.Count == 6, "all visible thumbnails and avatars return without any interaction");
+            Check(!RetryTimer(grid).Enabled, "the timer is off when nothing is missing");
+
+            server.Status = 0;
+            rows = Videos(6);
+            foreach (var video in rows) video.Id = "again" + video.Id.Substring(5);
+            grid.SetVideos(rows);
+            RequestsAfterRepaint(grid);
+            PassRetryDelay(grid);
+            RetryTick(grid);
+            Check(RetryTimer(grid).Enabled && RetryTimer(grid).Interval > 50000, "the automatic retry waits longer after every failure");
+            Check(rows.All(v => failed[v.Id] < DateTime.UtcNow.AddSeconds(31)), "a repaint can still retry after 30 seconds");
+
+            grid.Visible = false;
+            Check(!RetryTimer(grid).Enabled, "a hidden grid schedules nothing");
+            grid.Visible = true;
+            Check(RequestsAfterRepaint(grid) == 0 && RetryTimer(grid).Enabled, "a grid shown again before the retry time schedules it again");
+
+            server.Status = 404;
+            rows = Videos(6);
+            foreach (var video in rows) video.Id = "gone0" + video.Id.Substring(5);
+            grid.SetVideos(rows);
+            Check(RequestsAfterRepaint(grid) == 6 && !RetryTimer(grid).Enabled, "missing thumbnails schedule no retry");
+        }
+        server.Status = 0;
+        System.Windows.Forms.Timer left;
+        using (var grid = new VideoGrid { Size = new Size(1100, 700) }) {
+            grid.SetVideos(Videos(6));
+            RequestsAfterRepaint(grid);
+            left = RetryTimer(grid);
+            Repaint(grid);
+        }
+        Check(!left.Enabled, "closing the grid stops a scheduled retry");
+    }
+
     static void ColumnsFollowScaling() {
         foreach (int logicalWidth in new[] { 1100, 1450, 1700, 2300 }) {
             int expected = 0;
@@ -239,6 +325,7 @@ static class VideoGridRegressionTests {
             var cases = new Dictionary<string, Action> {
                 { "cache", ThumbnailCacheFitsViewport },
                 { "retry", FailedThumbnailsRetry },
+                { "alone", FailedThumbnailsRetryAlone },
                 { "columns", ColumnsFollowScaling },
                 { "hover", ScrollingUpdatesHover }
             };

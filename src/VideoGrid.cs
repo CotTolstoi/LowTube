@@ -177,6 +177,10 @@ namespace LowTube {
         HashSet<string> pending=new HashSet<string>();
         // When a failed request may be repeated: MaxValue for a definitive answer, soon for a network error.
         readonly Dictionary<string,DateTime> failed=new Dictionary<string,DateTime>();
+        readonly Dictionary<string,int> attempts=new Dictionary<string,int>();
+        // One-shot: nothing else repaints a card whose image failed. Off while no visible card waits for a retry.
+        readonly System.Windows.Forms.Timer retryTimer=new System.Windows.Forms.Timer();
+        DateTime retryDue;
         readonly object thumbnailSlotGate=new object();
         readonly Queue<TaskCompletionSource<bool>> thumbnailWaiters=new Queue<TaskCompletionSource<bool>>();
         int maxThumbnailSlots=4, activeThumbnailSlots;
@@ -271,14 +275,15 @@ namespace LowTube {
                 throw;
             }
         }
-        public VideoGrid(){DoubleBuffered=true;AutoScroll=true;TabStop=true;SetStyle(ControlStyles.Selectable,true);}
+        public VideoGrid(){DoubleBuffered=true;AutoScroll=true;TabStop=true;SetStyle(ControlStyles.Selectable,true);retryTimer.Tick+=delegate{RetryVisible();};}
         public void SetVideos(IEnumerable<Video> source){
             CancelPageRequests();
             ClearHoverState(false);
-            items=source.Where(v=>v!=null).ToList();selected=-1;failed.Clear();avatarFailed.Clear();
+            items=source.Where(v=>v!=null).ToList();selected=-1;failed.Clear();avatarFailed.Clear();attempts.Clear();
             AutoScrollPosition=Point.Empty;Arrange();
         }
         void CancelPageRequests(){
+            retryTimer.Stop();
             pageRequests.Cancel();pageRequests.Dispose();
             pageRequests=new CancellationTokenSource();
             pending=new HashSet<string>();
@@ -559,8 +564,42 @@ namespace LowTube {
             }
             return final?DateTime.MaxValue:DateTime.UtcNow.AddSeconds(30);
         }
+        void RecordFailure(Dictionary<string,DateTime> failures,string key,DateTime until){
+            int count;attempts.TryGetValue(key,out count);
+            attempts[key]=count+1;failures[key]=until;
+            ScheduleRetry(RetryDue(failures,key));
+        }
+        // Any repaint may retry after 30 seconds. The automatic one waits up to 4 minutes when requests keep failing.
+        DateTime RetryDue(Dictionary<string,DateTime> failures,string key){
+            DateTime until;int count;
+            if(String.IsNullOrEmpty(key) || !failures.TryGetValue(key,out until) || until==DateTime.MaxValue)return DateTime.MaxValue;
+            attempts.TryGetValue(key,out count);
+            return until.AddSeconds(30*((1<<Math.Max(0,Math.Min(3,count-1)))-1));
+        }
+        void ScheduleRetry(DateTime due){
+            if(disposed || due==DateTime.MaxValue || (retryTimer.Enabled && retryDue<=due))return;
+            retryTimer.Stop();retryDue=due;
+            // The margin keeps a slightly early tick from repainting while the image is still blocked.
+            retryTimer.Interval=(int)Math.Max(1,Math.Min(300000,(due-DateTime.UtcNow).TotalMilliseconds+500));
+            retryTimer.Start();
+        }
+        void RetryVisible(){
+            retryTimer.Stop();
+            DateTime now=DateTime.UtcNow,next=DateTime.MaxValue;
+            int first,end;CardRange(ClientRectangle,out first,out end);
+            for(int i=first;i<end;i++){
+                string id=items[i].Id,url=items[i].ChannelAvatarUrl;
+                foreach(var due in new[]{images.ContainsKey(id)?DateTime.MaxValue:RetryDue(failed,id),
+                    String.IsNullOrEmpty(url) || avatarCache.Get(url)!=null?DateTime.MaxValue:RetryDue(avatarFailed,url)}){
+                    if(due<=now)Invalidate(Card(i));else if(due<next)next=due;
+                }
+            }
+            ScheduleRetry(next);
+        }
         async void Queue(string id){
-            if(disposed || !Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{11}$") || Blocked(failed,id) || !pending.Add(id))return;
+            if(disposed || !Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{11}$"))return;
+            if(Blocked(failed,id)){ScheduleRetry(RetryDue(failed,id));return;}
+            if(!pending.Add(id))return;
             var requests=pending;var ct=pageRequests.Token;Image image=null;
             try{
                 await AcquireThumbnailSlot(ct);
@@ -574,11 +613,11 @@ namespace LowTube {
                 if(image==null){failed[id]=DateTime.MaxValue;return;}
                 int start,stop;CardRange(ClientRectangle,out start,out stop);
                 TrimThumbnails(start,stop);
-                images[id]=image;order.AddLast(id);image=null;
+                images[id]=image;order.AddLast(id);image=null;attempts.Remove(id);
                 for(int i=start;i<stop;i++)if(items[i].Id==id)Invalidate(Card(i));
             }catch(Exception e){
                 var retry=RetryTime(e);
-                if(!disposed && !ct.IsCancellationRequested)failed[id]=retry;
+                if(!disposed && !ct.IsCancellationRequested)RecordFailure(failed,id,retry);
             }finally{
                 requests.Remove(id);
                 if(image!=null)image.Dispose();
@@ -605,7 +644,8 @@ namespace LowTube {
             }
         }
         async void QueueAvatar(string url,int size){
-            if(disposed || String.IsNullOrEmpty(url) || Blocked(avatarFailed,url) || avatarCache.Get(url)!=null)return;
+            if(disposed || String.IsNullOrEmpty(url) || avatarCache.Get(url)!=null)return;
+            if(Blocked(avatarFailed,url)){ScheduleRetry(RetryDue(avatarFailed,url));return;}
             Uri uri;
             if(!Uri.TryCreate(url,UriKind.Absolute,out uri) || !uri.Scheme.Equals("https",StringComparison.OrdinalIgnoreCase) || !String.IsNullOrEmpty(uri.UserInfo))return;
             if(!avatarPending.Add(url))return;
@@ -623,12 +663,12 @@ namespace LowTube {
                     return;
                 }
                 if(avatar==null){avatarFailed[url]=DateTime.MaxValue;return;}
-                avatarCache.Put(url,avatar);avatar=null;
+                avatarCache.Put(url,avatar);avatar=null;attempts.Remove(url);
                 int start,stop;CardRange(ClientRectangle,out start,out stop);
                 for(int i=start;i<stop;i++)if(items[i].ChannelAvatarUrl==url)Invalidate(Card(i));
             }catch(Exception e){
                 var retry=RetryTime(e);
-                if(!disposed && !ct.IsCancellationRequested)avatarFailed[url]=retry;
+                if(!disposed && !ct.IsCancellationRequested)RecordFailure(avatarFailed,url,retry);
             }finally{
                 requests.Remove(url);
                 if(avatar!=null)avatar.Dispose();
@@ -719,7 +759,7 @@ namespace LowTube {
                     for(int i=0;i<pendingWaiters.Count;i++)pendingWaiters[i].TrySetCanceled();
                 }
                 pageRequests.Cancel();pageRequests.Dispose();
-                actionTip.Dispose();
+                actionTip.Dispose();retryTimer.Dispose();
                 avatarCache.Dispose();avatarSlots.Dispose();
                 foreach(var img in images.Values)img.Dispose();
                 images.Clear();order.Clear();
