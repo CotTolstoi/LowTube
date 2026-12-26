@@ -188,6 +188,30 @@ static class DialogUiRegressionTests {
             Modal(() => Call(form, "Preferences"), dialog => WheelScrollsInsteadOfChanging(dialog, "Preferences"));
     }
 
+    static void WindowsFitTheWorkingArea() {
+        L.Set("uk");
+        // Doubled sizes stand in for a 200% screen.
+        foreach (var form in new Form[] { new VideoSettingsForm(new Settings(), 1.0), new AccountForm(new Settings()) }) using (form) {
+            string name = form.GetType().Name;
+            form.Scale(new SizeF(2F, 2F));
+            form.Show();
+            var area = Screen.FromControl(form).WorkingArea;
+            Check(area.Contains(form.Bounds), name + " fits the working area: " + form.Bounds + " in " + area);
+            var accept = form.AcceptButton as Control;
+            if (accept != null) Check(area.Contains(accept.RectangleToScreen(accept.ClientRectangle)), name + ": the button that saves is visible");
+        }
+        using (var form = Create(new Settings { Language = "uk" })) Modal(() => Call(form, "Preferences"), delegate(Form dialog) {
+            // A small second screen to the left.
+            var area = new Rectangle(-1366, 100, 640, 600);
+            Ui.FitWorkingArea(dialog, area);
+            var save = Button(dialog, "Save");
+            Check(area.Contains(dialog.Bounds) && area.Contains(save.RectangleToScreen(save.ClientRectangle)), "Preferences shows Save on a small screen");
+            var before = dialog.Bounds;
+            Ui.FitWorkingArea(dialog, new Rectangle(-1400, 0, 1400, 1000));
+            Check(dialog.Bounds == before, "a window that fits is not moved or resized");
+        });
+    }
+
     static void Run(string[] args) {
         // Otherwise the first DoEvents drops the context and the form's continuations run on pool threads.
         WindowsFormsSynchronizationContext.AutoInstall = false;
@@ -201,7 +225,8 @@ static class DialogUiRegressionTests {
             var cases = new Dictionary<string, Action> {
                 { "amp", ExternalTextKeepsAmpersands },
                 { "theme", FeatureWindowsFollowTheTheme },
-                { "wheel", WheelKeepsOptions }
+                { "wheel", WheelKeepsOptions },
+                { "fit", WindowsFitTheWorkingArea }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }

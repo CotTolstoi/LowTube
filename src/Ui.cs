@@ -107,6 +107,7 @@ namespace LowTube {
             Theme.Attach(form);
             ScrollWithWheel(form);
             Action update=delegate { if(!form.IsDisposed)Relocalize(form); };
+            form.Load+=delegate { FitWorkingArea(form,Screen.FromControl(form).WorkingArea); };
             L.Changed+=update;
             form.Disposed+=delegate { L.Changed-=update; };
         }
@@ -124,6 +125,12 @@ namespace LowTube {
                 };
                 else ScrollWithWheel(child);
             }
+        }
+        // A scaled window can be larger than the screen, with its buttons below the visible part.
+        public static void FitWorkingArea(Form form,Rectangle area) {
+            form.MinimumSize=new Size(Math.Min(form.MinimumSize.Width,area.Width),Math.Min(form.MinimumSize.Height,area.Height));
+            int width=Math.Min(form.Width,area.Width),height=Math.Min(form.Height,area.Height);
+            form.Bounds=new Rectangle(Math.Max(area.Left,Math.Min(form.Left,area.Right-width)),Math.Max(area.Top,Math.Min(form.Top,area.Bottom-height)),width,height);
         }
         public static void Relocalize(Control control) {
             // Only application captions are translated. User input, titles and reports are data.
