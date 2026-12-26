@@ -394,6 +394,23 @@ public static class PlaybackSessionRegressionTests {
         mpv.Properties["pause"] = false; mpv.Properties["speed"] = 1;
     }
 
+    static void InterruptedPlayChecks(MainForm form, Player player, FakeMpv mpv) {
+        var play = Get<Action>(Get<MiniPlayerBar>(form, "miniPlayer"), "PlayPauseRequested");
+        var settings = Get<Settings>(form, "settings");
+        Open(form, C); Extractor("offline"); int loads = mpv.Loads;
+        End(form, player, 200, "speed", 1.5);
+        Check(!player.Running && Get<bool>(form, "miniPlayerVisible") && mpv.Loads == loads, "a video that cannot be restored stays in the mini-player");
+        OnUi(form, play); Pump(() => Get<object>(form, "operation") == null, "play while offline"); Settle();
+        Check(!player.Running && Get<bool>(form, "miniPlayerVisible") && mpv.Loads == loads, "Play while still offline keeps the video in the mini-player");
+        Extractor(""); settings.ResumePlayback = false;
+        OnUi(form, delegate { play(); play(); }); Pump(() => Get<object>(form, "operation") == null, "play after the connection returned"); Settle();
+        Check(player.Running && Get<string>(form, "mediaId") == C && mpv.Loads == loads + 1 && LoadOption(mpv, "start") == "200" && LoadOption(mpv, "speed") == "1.5" && LoadOption(mpv, "pause") == "no",
+            "Play in the mini-player opens the interrupted video once, at its position and speed");
+        settings.ResumePlayback = true; loads = mpv.Loads; lock (mpv.Commands) mpv.Commands.Clear();
+        OnUi(form, play); Settle();
+        lock (mpv.Commands) Check(mpv.Loads == loads && mpv.Commands.Contains("cycle pause"), "Play in the mini-player still pauses a running video");
+    }
+
     static void RecoveryBudgetChecks(MainForm form, Player player, FakeMpv mpv) {
         Open(form, C);
         Func<double, bool> breaks = position => {
@@ -532,6 +549,7 @@ public static class PlaybackSessionRegressionTests {
                 RecoveryBudgetChecks(form, player, mpv);
                 LiveEndChecks(form, player, mpv);
                 SpeedChecks(form, player, mpv);
+                InterruptedPlayChecks(form, player, mpv);
                 StopChecks(form, player, mpv);
                 QueueListChecks(form);
             } finally {

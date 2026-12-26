@@ -193,6 +193,14 @@ namespace LowTube {
             CancelSelectedPreload();
             recoveryTask=RecoverStream();
         }
+        Video CurrentVideo(){return new Video{Id=mediaId,Url=mediaUrl,Title=mediaTitle,Channel=mediaChannel,LiveStatus=mediaLive?"is_live":""};}
+        // Recovery has given up: the mini-player still shows the video, but mpv is idle. Play opens it again where it stopped.
+        bool CanReopenInterrupted {get{return !player.Running && !recovering && !advancingQueue && !stoppingPlayer && operation==null && resumeSession.Length>0 && mediaUrl.Length>0;}}
+        async Task ReopenInterrupted(){
+            double position=mediaLive?0:Number(Json.Str(latestPlayback,"time-pos"),ResumeRules.Position(resumePoints,mediaUrl,false));
+            new Backend(settings).InvalidateStreamCache(mediaUrl);
+            await PlayFrom(mediaAudio,CurrentVideo(),true,await CurrentSpeed(),position);
+        }
         static bool PausedByUser(Dictionary<string,object> sample){return Json.Str(sample,"pause-intent",Json.Str(sample,"pause"))=="True";}
         // liveEnded: a live stream ended by itself. OnEnded finishes it if it is over or cannot be restored.
         async Task RecoverStream(bool liveEnded=false){

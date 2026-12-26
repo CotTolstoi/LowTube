@@ -140,7 +140,7 @@ namespace LowTube {
             miniPlayer=new MiniPlayerBar{Visible=false,Height=0};
             layout.Controls.Add(miniPlayer,0,5);
             layout.RowStyles[5]=new RowStyle(SizeType.Absolute,0);
-            miniPlayer.PlayPauseRequested+=async delegate{await Control("cycle","pause");};
+            miniPlayer.PlayPauseRequested+=async delegate{if(CanReopenInterrupted)await ReopenInterrupted();else await Control("cycle","pause");};
             miniPlayer.SeekDeltaRequested+=async delegate(int delta){await Control("seek",delta,"relative");};
             miniPlayer.SeekAbsoluteRequested+=async delegate(double pos){await Control("seek",pos,"absolute");};
             miniPlayer.NextRequested+=async delegate{await AdvanceQueue(true);};
@@ -150,8 +150,7 @@ namespace LowTube {
             miniPlayer.FocusPlayerRequested+=delegate{player.FocusWindow();};
             miniPlayer.SwitchToVideoRequested+=async delegate{
                 if(!mediaAudio || String.IsNullOrEmpty(mediaUrl))return;
-                var target=new Video{Id=mediaId,Url=mediaUrl,Title=mediaTitle,Channel=mediaChannel,LiveStatus=mediaLive?"is_live":""};
-                await Play(false,target);
+                await Play(false,CurrentVideo());
             };
             miniPlayer.OnTopChanged+=async delegate(bool onTop){
                 try{settings.PlayerOnTop=onTop;SaveSettings();if(player.Running && !mediaAudio)await player.Command("set_property","ontop",onTop);}
@@ -885,7 +884,7 @@ namespace LowTube {
             CancelSelectedPreload();
         }
         Task Play(bool audio,Video requested=null,bool continuing=false){return PlayFrom(audio,requested,continuing,1);}
-        async Task PlayFrom(bool audio,Video requested,bool continuing,double speed) {
+        async Task PlayFrom(bool audio,Video requested,bool continuing,double speed,double position=-1) {
             if(stoppingPlayer || closing || closePending || initializing || (operation!=null && (activePlay==null || !playbackStarting)))return;
             var selected=requested??SelectedVideo();string selectedUrl=selected==null?search.Text:selected.Url;
             int request=++playRequest;
@@ -924,7 +923,7 @@ namespace LowTube {
                 // Switching the running item between audio and video is not a new start: always continue.
                 bool switching=player.Running && player.Session==resumeSession && url==mediaUrl && audio!=mediaAudio;
                 var media=Media.From(info,audio,settings);await CapturePosition();FlushWatched();
-                double resume=settings.ResumePlayback || switching?ResumeRules.Position(resumePoints,url,media.IsLive):0;
+                double resume=position>=0?(media.IsLive?0:position):settings.ResumePlayback || switching?ResumeRules.Position(resumePoints,url,media.IsLive):0;
                 bool paused=false;
                 if(switching){
                     speed=await CurrentSpeed();
