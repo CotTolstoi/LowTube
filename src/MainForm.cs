@@ -681,11 +681,12 @@ namespace LowTube {
         async Task<int> SyncFeeds(CancellationToken ct){
             var data=ContentFeeds.Load(settings);var backend=new Backend(settings);int failed=0;
             try{data.Channels=await backend.SessionChannels(ct,Append);}catch(OperationCanceledException){throw;}catch(Exception e){failed++;Append(L.T("YouTube channels could not be synchronized: {0}",e.Message));}
-            ct.ThrowIfCancellationRequested();ContentFeeds.Save(data);
+            // A list that could not be downloaded stays as it was saved before.
+            ct.ThrowIfCancellationRequested();bool channelsFailed=failed>0;
+            if(!channelsFailed){ContentFeeds.Save(data);Append(L.T("YouTube channels saved: {0}",data.Channels.Count));}
             try{data.Subscriptions=await backend.Browse(":ytsubs",0,true,ct,Append);}catch(OperationCanceledException){throw;}catch(Exception e){failed++;Append(L.T("YouTube subscriptions could not be synchronized: {0}",e.Message));}
-            ct.ThrowIfCancellationRequested();ContentFeeds.Save(data);
+            ct.ThrowIfCancellationRequested();if(failed==(channelsFailed?1:0))ContentFeeds.Save(data);
             recommendationCache.Clear();QueueFeedRefresh();
-            Append(L.T("YouTube channels saved: {0}",data.Channels.Count));
             return failed;
         }
         // Called after the lists are shown, because showing them sets the status line.
@@ -720,11 +721,12 @@ namespace LowTube {
                         import=false;
                     }else{browser=choice.Browser;profile=choice.Profile;stored=false;Append(L.T("Importing from: {0}",choice.Label));}
                 }
+                var keepLists=KeepListsOfSameAccount();
                 if(import)try{replaced=await SavedSession.CaptureBrowser(browser,profile,ct,true,confirmReplace);}
                 catch(OperationCanceledException){throw;}
                 catch(Exception e){if(!keepSaved || !stored)throw;importError=e;import=false;}
                 ct.ThrowIfCancellationRequested();
-                if(replaced)AccountForm.ApplySavedSession(settings,browser,profile);
+                if(replaced){AccountForm.ApplySavedSession(settings,browser,profile);await keepLists();}
                 else if(!import){if(importError!=null)Append(importError.Message);Append(L.T("Synchronizing with the saved session."));}
                 else{settings.Auth="saved";Append(L.T("Import cancelled. Your saved session was not changed."));}
                 SaveSettings();UpdateAccountLabel();
@@ -1113,10 +1115,10 @@ namespace LowTube {
         internal Action<AccountForm> AccountDialogOverride;
         async void Account(){
             feedModal=true;CancelSelectedPreload();await CancelStartupRefresh();
-            string oldStamp=SavedSession.Stamp;await PauseFeeds();
+            string oldStamp=SavedSession.Stamp;await PauseFeeds();var keepLists=KeepListsOfSameAccount();
             // A player quick setting may replace settings while the dialog is open.
             try{var edited=settings;using(var dialog=new AccountForm(edited)){if(AccountDialogOverride!=null)AccountDialogOverride(dialog);else dialog.ShowDialog(this);AccountForm.CopyAccount(edited,settings);Backend.ClearMetadataCache();SaveSettings();UpdateAccountLabel();}}finally{feedModal=false;recommendationCache.Clear();QueueFeedRefresh();}
-            if(settings.Auth!="none" && SavedSession.Exists && oldStamp!=SavedSession.Stamp)await Work(L.T("Synchronizing..."),async ct=>{ReportLists(await SyncFeeds(ct));});
+            if(settings.Auth!="none" && SavedSession.Exists && oldStamp!=SavedSession.Stamp)await Work(L.T("Synchronizing..."),async ct=>{await keepLists();ReportLists(await SyncFeeds(ct));});
         }
         void OpenEqualizer(){
             feedModal=true;if(feedRequest!=null)feedRequest.Cancel();

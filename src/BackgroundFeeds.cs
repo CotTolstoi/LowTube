@@ -62,14 +62,29 @@ namespace LowTube {
         }
         // Renewed cookies change the session stamp, but the account is the same: keep its
         // channels, saved rows and queued work until the lists have been downloaded again.
-        async Task AdoptRefreshedSession(){
-            string from=SessionScope(sessionBeforeRefresh),to=SessionScope(sessionAfterRefresh);
-            if(sessionBeforeRefresh.Length>0 && from!=to && await Task.Run(()=>ContentFeeds.Adopt(sessionBeforeRefresh,sessionAfterRefresh))){
+        Task AdoptRefreshedSession(){return AdoptSession(sessionBeforeRefresh,sessionAfterRefresh,SessionScope(sessionBeforeRefresh),SessionScope(sessionAfterRefresh));}
+        async Task AdoptSession(string before,string after,string from,string to){
+            if(before.Length>0 && from!=to && await Task.Run(()=>ContentFeeds.Adopt(before,after))){
                 foreach(var job in feedJobs.Concat(activeFeedBatch).Where(x=>x.Account && x.Scope==from)){
                     bool running=runningFeedKeys.Remove(job.Key);job.Scope=to;job.Key=to+job.Key.Substring(from.Length);if(running)runningFeedKeys.Add(job.Key);
                 }
-                await Task.Run(()=>{feedCache.Rescope(from,to);feedCache.Flush();});
+                // Saving a cache that has not been loaded yet would erase it.
+                if(feedsReady)await Task.Run(()=>{feedCache.Rescope(from,to);feedCache.Flush();});
             }
+        }
+        // Call it before the saved session can be replaced, and the result afterwards. The lists
+        // are kept only when both sessions share a sign-in; the scope also contains the mode and profile.
+        Func<Task> KeepListsOfSameAccount(){
+            string before=SavedSession.Stamp,from=FeedScope(true),earlier=SessionCookies();
+            return async delegate{
+                string after=SavedSession.Stamp,current=SessionCookies();
+                if(settings.Auth!="saved" || before==after || earlier==null || current==null || !SavedSession.SameSignIn(earlier,current))return;
+                try{await AdoptSession(before,after,from,FeedScope(true));}catch(Exception e){Append(L.T("Background update failed: {0}",e.Message));}
+            };
+        }
+        static string SessionCookies(){
+            try{return SavedSession.Exists?SavedSession.ReadCookies():null;}
+            catch(InvalidOperationException){return null;}catch(InvalidDataException){return null;}catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
         }
         // Work queued for another session can only be thrown away, so it must not use the background allowance.
         void RemoveStaleFeedJobs(){

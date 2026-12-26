@@ -269,6 +269,8 @@ public static class AccountRegressionTests {
                 var jobs = (System.Collections.IList)Field<object>(form, "feedJobs");
                 Set(form, "feedsReady", true); typeof(MainForm).GetMethod("QueueFeedRefresh", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, null); Set(form, "feedsReady", false);
                 Check(jobs.Count == 0, "background updates do not request the channels of another account");
+                PauseCatalogue(true); Pump(Call(form, "Synchronize")); PauseCatalogue(false);
+                Check(open("saved", "") == "B" && open("file", fileA) == "", "a failed Synchronize of a cookies.txt account does not erase the channels of the saved session");
                 catalogue.Letter = "A"; Pump(Call(form, "Synchronize"));
                 File.SetLastWriteTimeUtc(fileA, DateTime.UtcNow.AddMinutes(1));
                 Check(open("file", fileA) == "A", "channels of a cookies.txt account stay when yt-dlp updates the file");
@@ -325,6 +327,59 @@ public static class AccountRegressionTests {
             SavedSession.Save(Session("ACCOUNT_B").Replace("4000000000", "1000000000"));
             run(null, "ACCOUNT_A", 0, "Synchronize replaces an expired session without a question in mode " + mode);
         }
+        SavedSession.Remove();
+    }
+
+    static void RenewedSessionsKeepTheirLists() {
+        string profile = Path.Combine(Paths.Data, "account-renewed"), renewed = "PREF_RENEWED";
+        Directory.CreateDirectory(profile);
+        Action<string> browser = value => File.WriteAllText(Path.Combine(profile, "cookies.txt"), Session(value) + ".youtube.com\tTRUE\t/\tTRUE\t4000000000\tPREF\t" + renewed + "\n");
+        foreach (string mode in new[] { "saved", "browser" }) {
+            SavedSession.Save(Session("ACCOUNT_A")); browser("ACCOUNT_A");
+            using (var form = NewForm(new Settings { Auth = mode, BrowserName = "firefox", BrowserProfile = profile })) {
+                Set(form, "feedsReady", true);
+                var cache = Field<FeedCache>(form, "feedCache");
+                Func<string> scope = () => (string)typeof(MainForm).GetMethod("FeedScope", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, new object[] { true });
+                string channel = Catalogue.Channel("A");
+                Func<string> kept = () => ContentFeeds.Load().Channels.Count + "|" + ContentFeeds.Load().Subscriptions.Count + "|" + cache.Read(scope(), new[] { channel }, "video").Count;
+                Action store = delegate {
+                    var row = new Video { Id = "abcdefghijk", Url = "https://www.youtube.com/watch?v=abcdefghijk", ChannelId = channel };
+                    ContentFeeds.Save(new YouTubeSnapshot { SessionStamp = SavedSession.Stamp, Channels = new List<LocalChannel> { new LocalChannel { Id = channel, Title = "A" } }, Subscriptions = new List<Video> { row } });
+                    cache.Add(scope(), channel, "video", 0, new List<Video> { row }, false);
+                };
+                store();
+                Pump(Call(form, "Synchronize"));
+                Check(SessionIs(renewed) && kept() == "1|1|1", "Synchronize keeps the lists of the same account when YouTube cannot be reached in mode " + mode);
+                if (mode == "browser") continue;
+
+                Set(form, "AccountDialogOverride", new Action<AccountForm>(dialog => { Thread.Sleep(20); SavedSession.Save(Session("ACCOUNT_A")); }));
+                typeof(MainForm).GetMethod("Account", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, null);
+                for (var clock = Stopwatch.StartNew(); Field<object>(form, "operation") != null && clock.Elapsed.TotalSeconds < 30; Thread.Sleep(5)) Application.DoEvents();
+                Check(!SessionIs(renewed) && kept() == "1|1|1", "connecting the same account again keeps its lists");
+
+                PauseCatalogue(false);
+                try {
+                    catalogue.Letter = "B";
+                    catalogue.Failing = "FEsubscriptions"; Pump(Call(form, "Synchronize"));
+                    Check(ContentFeeds.Load().Channels.Single().Title == "B" && ContentFeeds.Load().Subscriptions.Single().Id == "abcdefghijk", "a failed subscriptions request keeps the saved videos and stores the new channels");
+                    store(); catalogue.Failing = "FEchannels"; Pump(Call(form, "Synchronize"));
+                    Check(ContentFeeds.Load().Channels.Single().Title == "A" && ContentFeeds.Load().Subscriptions.Single().Id == "video-of-B-", "a failed channels request keeps the saved channels and stores the new videos");
+                } finally { catalogue.Failing = ""; PauseCatalogue(true); }
+
+                Thread.Sleep(20); browser("ACCOUNT_B"); Set(form, "ReplaceSessionOverride", new Func<bool>(() => true));
+                Pump(Call(form, "Synchronize"));
+                Check(SessionIs("ACCOUNT_B") && kept() == "0|0|0", "another account does not take over the saved lists");
+            }
+        }
+        // The cache file is read in the background at startup; until then it must not be written.
+        SavedSession.Save(Session("ACCOUNT_A")); browser("ACCOUNT_A");
+        string file = Path.Combine(Paths.Data, "channel-cache-v1.json"); File.WriteAllText(file, "[]untouched");
+        using (var form = NewForm(new Settings { Auth = "saved", BrowserName = "firefox", BrowserProfile = profile })) {
+            ContentFeeds.Save(new YouTubeSnapshot { SessionStamp = SavedSession.Stamp });
+            Pump(Call(form, "Synchronize"));
+            Check(SessionIs(renewed) && File.ReadAllText(file) == "[]untouched", "Synchronize does not write a channel cache that is not loaded yet");
+        }
+        File.Delete(file);
         SavedSession.Remove();
     }
 
@@ -444,6 +499,7 @@ public static class AccountRegressionTests {
             UseFakeTools();
             SynchronizeAsksBeforeReplacingAnotherAccount();
             SynchronizeKeepsUnmarkedImports();
+            RenewedSessionsKeepTheirLists();
             StartupRemovesInterruptedLeases();
         } finally { catalogue.Dispose(); try { Directory.Delete(profile, true); } catch (IOException) { } }
         Console.WriteLine("TOTAL: " + count + " account checks passed");
