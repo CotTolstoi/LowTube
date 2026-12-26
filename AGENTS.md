@@ -16,7 +16,7 @@ Single source of truth for AI coding agents working on Windows **LowTube** (`v1.
 
 - Build all four first-party executables together:
   `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-All.ps1`
-- Full offline verification (`>= 1413` `^PASS\b`, `0 FAIL`, `0 Skipped` locally with `tools\mpv\mpv.exe`):
+- Full offline verification (`>= 2040` `^PASS\b` and `0 FAIL` locally with `tools\mpv\mpv.exe`, measured without `lupa`; `lupa` adds more, and `0 Skipped` needs both):
   `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Run-Checks.ps1`
 - EN/UK/RU localization audit:
   `python .\tests\validate_localization.py`

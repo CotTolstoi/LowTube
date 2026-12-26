@@ -20,18 +20,18 @@ Keep source code **C# 5 compatible** (no string interpolation, `?.`, `nameof`, e
 
 ## Offline Verification
 
-Run the full offline test suite (every check must pass; nothing is skipped when Python with `lupa` and `tools\mpv\mpv.exe` are installed):
+Run the full offline test suite (every check must pass; nothing is skipped when Python with `lupa` and `tools\mpv\mpv.exe` are installed; at least `2040` `PASS` lines with `mpv.exe` and without `lupa`):
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Run-Checks.ps1
 ```
 
 What `Run-Checks.ps1` executes:
-1. `tests\Test-VersionSource.ps1` (ensures no hardcoded `0.12.x` versions outside `src\AppVersion.cs`).
+1. `tests\Test-VersionSource.ps1` (ensures the current `AppVersion.Current` value, also with a trailing `.0`, is not hardcoded in `src\` outside `AppVersion.cs`).
 2. PowerShell AST checks for `Setup.ps1` and `scripts\Build-Release.ps1`.
 3. Offline Setup checks: `tests\Test-SetupLock.ps1` (sandbox lock & rollback), `tests\Test-Installer.ps1`, `tests\Test-NodeSetup.ps1`.
 4. `Build-All.ps1` (all 4 executables), then `tests\Test-SetupDependencies.ps1`, which reads the built `LowTube.exe`.
-5. Compiled C# test suites: the 24 named in `$testNames` (`CoreTests`, `AppVersionTests`, `StartupFatalTests`, `StandaloneTests`, `ThemeTests`, `FeatureTests`, `GoogleTests`, `ContinuityTests`, `CheckpointTests`, `WorkerTransportTests`, `InnerTubeTests`, `InnerTubeReliabilityTests`, `VisiblePagingTests`, `SessionRefreshTests`, `StreamOpenTests`, `PlaybackSelectionTests`, `Stage0ExtractorTests`, `ResourceProfileTests`, `ChaptersAndShortcutsTests`, `PlayerPrewarmTests`, `TrackSelectionTests`, `FastInnerTubeTests`, `SponsorBlockTests`, `BenchPlanTests`), plus every `tests\*RegressionTests.cs`, which is found automatically. A new regression suite needs only that file name, not an entry in the script.
+5. Compiled C# test suites: the 24 named in `$testNames` (`CoreTests`, `AppVersionTests`, `StartupFatalTests`, `StandaloneTests`, `ThemeTests`, `FeatureTests`, `GoogleTests`, `ContinuityTests`, `CheckpointTests`, `WorkerTransportTests`, `InnerTubeTests`, `InnerTubeReliabilityTests`, `VisiblePagingTests`, `SessionRefreshTests`, `StreamOpenTests`, `PlaybackSelectionTests`, `Stage0ExtractorTests`, `ResourceProfileTests`, `ChaptersAndShortcutsTests`, `PlayerPrewarmTests`, `TrackSelectionTests`, `FastInnerTubeTests`, `SponsorBlockTests`, `BenchPlanTests`), plus every `tests\*RegressionTests.cs`, which is found automatically. A new regression suite needs only that file name, not an entry in the script. `CoreTests` runs a second time with `--process-monitor`.
 6. `tests\validate_localization.py` and `tests\test_worker_warm_node.py` (if Python 3 is on `PATH`).
 7. Lua regression checks:
    - If Python package `lupa` is installed (`pip install --only-binary=:all: lupa`): runs `tests\test_seek_guard.py` and `benchmark\tests\test_sample.py`.
@@ -58,7 +58,7 @@ The audit follows `L.T`, `Ui.Label` and `Ui.Button`, plus the caption helpers an
 
 ## Release Packaging
 
-`scripts\Build-Release.ps1` reads the version from `src\AppVersion.cs`, stages the allowlist in `scripts\Standalone-Files.txt`, builds **Standard** and/or **Full Offline** ZIP archives, verifies `vulkan-1.dll` SHA-256, runs relocation smoke checks, and emits `SHA256SUMS.txt` and `release-summary.json` into `%TEMP%\LowTube-release-out` (must be run in 64-bit Windows PowerShell 5.1).
+`scripts\Build-Release.ps1` reads the version from `src\AppVersion.cs`, stages the allowlist in `scripts\Standalone-Files.txt` (including the `docs\README_EN|UK|RU.txt` guides behind **Open instructions**), builds **Standard** and/or **Full Offline** ZIP archives, verifies `vulkan-1.dll` SHA-256, runs relocation smoke checks, and emits `SHA256SUMS.txt` and `release-summary.json` into `%TEMP%\LowTube-release-out` (must be run in 64-bit Windows PowerShell 5.1).
 
 ```powershell
 # Default: both Standard and Full archives
@@ -73,5 +73,6 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\script
 ## Notes
 
 - To run anything that touches user data, set `USERPROFILE` to a scratch folder that contains `AppData\Local`. Setting `LOCALAPPDATA` does not redirect `Paths.Data`.
+- Offline suites must pass without `tools\` and on a busy 2-core runner. A test that blocks pool threads calls `Program.ReserveWorkerThreads`. A test that waits with `Application.DoEvents` for UI continuations sets `WindowsFormsSynchronizationContext.AutoInstall = false` first; otherwise `DoEvents` removes the UI context and they run on pool threads.
 - Offline checks and unit tests do not validate real D3D11VA/DXVA2/OpenGL rendering or live YouTube behavior. Test playback changes manually on target Windows hardware.
 - Never commit user data, cookies, saved browser sessions, `tools\`, `_local_artifacts\`, compiled binaries, or release archives.
