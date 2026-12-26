@@ -54,7 +54,7 @@ namespace LowTube {
         internal Func<DateTime> Clock;
         DateTime UtcNow(){return Clock!=null?Clock():DateTime.UtcNow;}
         sealed class ListState {
-            public string Api,Continuation="";public bool Ended,Incomplete;
+            public string Api,Continuation="";public bool Ended,Incomplete,Playlist,VideosOnly;
             public long Offset;
             public DateTime Created=DateTime.UtcNow;
             public readonly List<Video> Items=new List<Video>();
@@ -212,13 +212,18 @@ namespace LowTube {
             return BrowsePage(target,page,size,account,ct,progress,fresh,null);
         }
         public Task<PlaylistBatch> BrowsePage(string target,int page,int size,bool account,CancellationToken ct,Action<string> progress,bool fresh,Action<PlaylistBatch> onPartial){
+            return BrowsePage(target,page,size,account,ct,progress,fresh,onPartial,false);
+        }
+        // channelFeed: the caller files every row under the requested tab's kind.
+        internal Task<PlaylistBatch> BrowsePage(string target,int page,int size,bool account,CancellationToken ct,Action<string> progress,bool fresh,Action<PlaylistBatch> onPartial,bool channelFeed){
             return Operation(ct,progress,async token=>{
                 if(account)RequireAccount();
                 string videoId=ResumeRules.Key(target);
                 if(videoId.Length>0 && QueueRules.PlaylistUrl(target).Length==0){return new PlaylistBatch{Items=page>0?new List<Video>():new List<Video>{Video.From(await GetMetadata(target,token))},HasMore=false};}
-                ListState previous;if(fresh && (!lists.TryGetValue(target,out previous) || !previous.Incomplete))lists.Remove(target);
+                string key=channelFeed?VisibleKey(target,"channel"):target;
+                ListState previous;if(fresh && (!lists.TryGetValue(key,out previous) || !previous.Incomplete))lists.Remove(key);
                 long first=(long)Math.Max(0,page)*Paging.Size(size);
-                var state=await List(target,first,Paging.Size(size),account,token,null,onPartial);
+                var state=await List(target,first,Paging.Size(size),account,token,null,onPartial,channelFeed);
                 return new PlaylistBatch{Items=first>=state.Offset+state.Items.Count?new List<Video>():state.Items.Skip((int)(first-state.Offset)).Take(Paging.Size(size)).Where(x=>x!=null).Select(CopyVideo).ToList(),HasMore=state.Offset+state.Items.Count>first+Paging.Size(size) || !state.Ended};
             });
         }
@@ -286,9 +291,9 @@ namespace LowTube {
             onPartial(new PlaylistBatch{Items=items,HasMore=true});
             return true;
         }
-        async Task<ListState> List(string target,long first,int size,bool account,CancellationToken ct,string visibleKind=null,Action<PlaylistBatch> onPartial=null){
+        async Task<ListState> List(string target,long first,int size,bool account,CancellationToken ct,string visibleKind=null,Action<PlaylistBatch> onPartial=null,bool channelFeed=false){
             if(first<0 || first+size<first)throw new ArgumentOutOfRangeException("first");
-            string key=visibleKind==null?target:VisibleKey(target,visibleKind);
+            string key=channelFeed?VisibleKey(target,"channel"):visibleKind==null?target:VisibleKey(target,visibleKind);
             ListState state;lists.TryGetValue(key,out state);
             if(state!=null && DateTime.UtcNow-state.Created>TimeSpan.FromMinutes(10)){lists.Remove(key);state=null;}
             if(state!=null && first<state.Offset){lists.Remove(key);state=null;}
@@ -309,7 +314,10 @@ namespace LowTube {
                     if(search.Length>0){state.Api="search";body=new Dictionary<string,object>{{"query",search}};if(parameters.Length>0)body["params"]=parameters;}
                     else{
                         string playlist=QueueRules.PlaylistUrl(target);state.Api="browse";
-                        if(playlist.Length>0)body=new Dictionary<string,object>{{"browseId","VL"+Query(new Uri(playlist),"list")}};
+                        if(playlist.Length>0){
+                            string list=Query(new Uri(playlist),"list");if(QueueRules.IsMix(list))throw new InvalidOperationException(L.T("YouTube Mixes cannot be opened as a list. Open one of the videos instead."));
+                            state.Playlist=true;body=new Dictionary<string,object>{{"browseId","VL"+list}};
+                        }
                         else{
                             Dictionary<string,object> endpoint;
                             if(!browseEndpoints.TryGetValue(target,out endpoint)){
@@ -322,7 +330,11 @@ namespace LowTube {
                         }
                     }
                     fetch:
-                    var root=await Api(state.Api,body,ct,ListSkipKeys);requests++;if(account)RequireAccount();Append(state,root,visibleKind,first);
+                    var root=await Api(state.Api,body,ct,ListSkipKeys);requests++;if(account)RequireAccount();
+                    string missing=InnerTubeJson.MissingChannelTab(root,target);
+                    // Topic channels have no Videos tab, their Home tab lists the uploads.
+                    if(missing.Length>0 && missing!="videos")state.Ended=true;
+                    else{state.VideosOnly=channelFeed && missing.Length>0;Append(state,root,visibleKind,first);}
                     if(resolvedEndpoint!=null){
                         if(endpointOrder.Count>=64)browseEndpoints.Remove(endpointOrder.Dequeue());
                         browseEndpoints.Add(target,resolvedEndpoint);
@@ -347,8 +359,9 @@ namespace LowTube {
             }
         }
         static void Append(ListState state,Dictionary<string,object> root,string visibleKind,long first){
-            var page=InnerTubeJson.Parse(root);
+            var page=InnerTubeJson.Parse(root,state.Playlist);
             if(!page.Recognized)throw InnerTubeException.InvalidResponse();
+            if(state.VideosOnly)page.Items.RemoveAll(v=>v==null || v.Kind!="video");
             if(page.Items.Count>MaxItems)throw new InvalidOperationException(L.T("InnerTube list limit reached. Refine the search or open a smaller list."));
             if(page.Continuation.Length>0 && !state.Seen.Add(page.Continuation))throw new InvalidOperationException(L.T("InnerTube repeated a page token. Reopen this list to retry."));
             if(page.Continuation.Length>0){state.Tokens.Enqueue(page.Continuation);if(state.Tokens.Count>256)state.Seen.Remove(state.Tokens.Dequeue());}

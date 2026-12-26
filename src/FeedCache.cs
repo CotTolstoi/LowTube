@@ -31,7 +31,7 @@ namespace LowTube {
     }
     public sealed class ChannelCacheEntry {
         public string Scope="",Channel="",Kind="";
-        public int Depth;
+        public int Depth,Format; // Format 0: written before channel tabs were verified
         public long Checked,Used;
         public bool End;
         public List<Video> Rows=new List<Video>();
@@ -41,8 +41,15 @@ namespace LowTube {
         readonly object gate=new object();readonly string path;
         List<ChannelCacheEntry> entries=new List<ChannelCacheEntry>();
         public FeedCache(string file){path=file;}
-        public void Load(){lock(gate){entries=(Json.Load(path,new List<ChannelCacheEntry>())??new List<ChannelCacheEntry>()).Where(x=>x!=null && x.Rows!=null && LocalFeeds.ValidChannelId(x.Channel)).Take(2000).ToList();foreach(var e in entries.OrderBy(x=>x.Kind=="video"?0:1)){FeedDates.Estimate(e.Rows,new DateTime(Math.Max(0,Math.Min(e.Checked,DateTime.UtcNow.Ticks)),DateTimeKind.Utc),0,null,VideoRows(e));e.Rows=Merge(new Video[0],e.Rows).Take(5000).ToList();}}}
+        public void Load(){lock(gate){entries=(Json.Load(path,new List<ChannelCacheEntry>())??new List<ChannelCacheEntry>()).Where(x=>x!=null && x.Rows!=null && LocalFeeds.ValidChannelId(x.Channel)).Take(2000).ToList();foreach(var e in entries)Repair(e);foreach(var e in entries.OrderBy(x=>x.Kind=="video"?0:1)){FeedDates.Estimate(e.Rows,new DateTime(Math.Max(0,Math.Min(e.Checked,DateTime.UtcNow.Ticks)),DateTimeKind.Utc),0,null,VideoRows(e));e.Rows=Merge(new Video[0],e.Rows).Take(5000).ToList();}}}
         List<Video> VideoRows(ChannelCacheEntry e){var videos=e.Kind=="video"?null:Find(e.Scope,e.Channel,"video");return videos==null?null:videos.Rows;}
+        // Older versions filed a channel's Home videos under a tab the channel did not
+        // have. A refresh merges with saved rows, so they have to be removed here.
+        static void Repair(ChannelCacheEntry e){
+            bool old=e.Format<1;e.Format=1;
+            int removed=e.Rows.RemoveAll(v=>ContentFeeds.IsPlaylist(v.Url)!=(e.Kind=="playlist") || (old && (e.Kind=="live"?String.IsNullOrEmpty(v.LiveStatus):e.Kind!="playlist" && (v.Url.IndexOf("/shorts/",StringComparison.OrdinalIgnoreCase)>=0)!=(e.Kind=="shorts"))));
+            if(removed>0){e.Depth=0;e.Checked=0;e.End=false;}
+        }
         ChannelCacheEntry Find(string scope,string channel,string kind){return entries.FirstOrDefault(x=>x.Scope==scope && x.Channel==channel && x.Kind==kind);}
         public int Depth(string scope,string channel,string kind){lock(gate){var e=Find(scope,channel,kind);return e==null?0:e.Depth;}}
         public bool Fresh(string scope,string channel,string kind,int minutes){lock(gate){var e=Find(scope,channel,kind);return e!=null && DateTime.UtcNow.Ticks-e.Checked<TimeSpan.FromMinutes(minutes).Ticks;}}
@@ -50,7 +57,7 @@ namespace LowTube {
         public List<Video> Read(string scope,IEnumerable<string> channels,string kind){lock(gate){var ids=new HashSet<string>(channels);return Merge(new Video[0],entries.Where(e=>e.Scope==scope && ids.Contains(e.Channel) && (kind=="all" || e.Kind==kind)).SelectMany(e=>e.Rows));}}
         // Returns whether a refresh must continue to find overlap with the saved head.
         public bool Add(string scope,string channel,string kind,int page,List<Video> rows,bool save=true){lock(gate){
-            var e=Find(scope,channel,kind);if(e==null){e=new ChannelCacheEntry{Scope=scope,Channel=channel,Kind=kind};entries.Add(e);}
+            var e=Find(scope,channel,kind);if(e==null){e=new ChannelCacheEntry{Scope=scope,Channel=channel,Kind=kind,Format=1};entries.Add(e);}
             FeedDates.Estimate(rows,DateTime.UtcNow,page*25,e.Rows,VideoRows(e));
             e.Used=DateTime.UtcNow.Ticks;var old=new HashSet<string>(e.Rows.Select(Key));bool continueHead=old.Count>0 && rows.Count>=25 && !rows.Any(v=>old.Contains(Key(v)));
             e.Rows=Merge(page==0?rows:e.Rows,page==0?e.Rows:rows).Take(5000).ToList();if(page==0){e.End=false;e.Checked=DateTime.UtcNow.Ticks;}

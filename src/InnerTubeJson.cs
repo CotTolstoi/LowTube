@@ -12,6 +12,7 @@ namespace LowTube {
         public readonly List<LocalChannel> Channels=new List<LocalChannel>();
         public string Continuation="";
         public bool Recognized;
+        internal bool Playlist,Complete; // Complete: the playlist's own rows and token were found
     }
     public static class InnerTubeJson {
         static readonly HashSet<string> containers=new HashSet<string>{"richGridRenderer","sectionListRenderer","itemSectionRenderer","gridRenderer","playlistVideoListRenderer","playlistPanelRenderer","richGridContinuation","sectionListContinuation","itemSectionContinuation","gridContinuation","playlistVideoListContinuation","messageRenderer","backgroundPromoRenderer"};
@@ -43,16 +44,13 @@ namespace LowTube {
             }
             return new Dictionary<string,object>();
         }
-        public static InnerTubePage Parse(Dictionary<string,object> root){
-            var page=new InnerTubePage();
+        public static InnerTubePage Parse(Dictionary<string,object> root){return Parse(root,false);}
+        internal static InnerTubePage Parse(Dictionary<string,object> root,bool playlist){
+            var page=new InnerTubePage{Playlist=playlist};
             var contents=Map(At(root,"contents"));bool selected=false;
             foreach(string layout in new[]{"twoColumnBrowseResultsRenderer","singleColumnBrowseResultsRenderer"}){
-                foreach(var tab in Json.Items(Map(At(contents,layout)),"tabs")){
-                    var renderer=Map(At(tab,"tabRenderer"));
-                    if(Json.Str(renderer,"selected").Equals("true",StringComparison.OrdinalIgnoreCase)){
-                        Scan(At(renderer,"content"),page,0);selected=true;break;
-                    }
-                }
+                var tab=SelectedTab(contents,layout);
+                if(tab!=null){Scan(At(tab,"content"),page,0);selected=true;}
             }
             if(!selected){
                 object primary=At(contents,"twoColumnSearchResultsRenderer","primaryContents");
@@ -66,17 +64,42 @@ namespace LowTube {
             object continuation=At(root,"continuationContents");if(continuation!=null)Scan(continuation,page,0);
             return page;
         }
+        static Dictionary<string,object> SelectedTab(Dictionary<string,object> contents,string layout){
+            return Json.Items(Map(At(contents,layout)),"tabs").Select(x=>Map(At(x,"tabRenderer"))).FirstOrDefault(x=>Json.Str(x,"selected").Equals("true",StringComparison.OrdinalIgnoreCase));
+        }
+        // YouTube answers a request for a tab the channel does not have with another
+        // tab, usually Home. Returns the missing tab's name; a tab without an address is trusted.
+        internal static string MissingChannelTab(Dictionary<string,object> root,string target){
+            var wanted=Regex.Match(target,@"youtube\.com/(?:@[^/?#]+|(?:channel|c|user)/[^/?#]+)/(videos|shorts|streams|playlists)/?(?:[?#]|$)",RegexOptions.IgnoreCase);if(!wanted.Success)return "";
+            var contents=Map(At(root,"contents"));
+            string url=StringAt(SelectedTab(contents,"twoColumnBrowseResultsRenderer")??SelectedTab(contents,"singleColumnBrowseResultsRenderer"),"endpoint","commandMetadata","webCommandMetadata","url");
+            string tab=wanted.Groups[1].Value.ToLowerInvariant();
+            return url.Length==0 || Regex.IsMatch(url,"/"+tab+"/?(?:[?#]|$)",RegexOptions.IgnoreCase)?"":tab;
+        }
         static void Scan(object value,InnerTubePage page,int depth){
-            if(depth>100)return;
+            if(depth>100 || page.Complete)return;
             var array=value as object[];if(array!=null){foreach(var item in array)Scan(item,page,depth+1);return;}
             var map=value as Dictionary<string,object>;if(map==null)return;
             foreach(var pair in map){
+                if(page.Complete)return;
                 string key=pair.Key;var r=pair.Value as Dictionary<string,object>;
                 if(containers.Contains(key))page.Recognized=true;
-                if(key=="continuationItemRenderer"){
+                // Sections around a playlist hold suggestions with a token of their own.
+                if(key=="playlistVideoListRenderer" || key=="playlistVideoListContinuation"){
+                    page.Items.Clear();page.Channels.Clear();page.Continuation="";
+                    Scan(r,page,depth+1);page.Complete=true;return;
+                }
+                if(page.Playlist && key=="itemSectionRenderer"){
+                    int before=page.Items.Count;string outer=page.Continuation;page.Continuation="";
+                    Scan(r,page,depth+1);if(page.Complete)return;
+                    if(page.Items.Count>before && page.Continuation.Length>0){page.Complete=true;return;}
+                    if(page.Continuation.Length==0)page.Continuation=outer;continue;
+                }
+                if(key=="continuationItemRenderer" || key=="continuationItemViewModel"){
                     page.Recognized=true;
-                    string token=StringAt(r,"continuationEndpoint","continuationCommand","token");
-                    if(token.Length==0)token=StringAt(r,"button","buttonRenderer","command","continuationCommand","token");
+                    string token=CommandToken(At(r,"continuationEndpoint"));
+                    if(token.Length==0)token=CommandToken(At(r,"button","buttonRenderer","command"));
+                    if(token.Length==0)token=CommandToken(At(r,"continuationCommand","innertubeCommand"));
                     if(token.Length==0)throw InnerTubeException.InvalidResponse();page.Continuation=token;continue;
                 }
                 if(key=="nextContinuationData"){string token=Json.Str(r,"continuation");if(token.Length==0)throw InnerTubeException.InvalidResponse();page.Continuation=token;continue;}
@@ -114,6 +137,12 @@ namespace LowTube {
                 if(key=="menu" || key=="navigationEndpoint" || key=="header" || key=="sidebar" || key=="secondaryContents" || key=="engagementPanels" || key=="frameworkUpdates" || key.IndexOf("promoted",StringComparison.OrdinalIgnoreCase)>=0 || key.IndexOf("adSlot",StringComparison.OrdinalIgnoreCase)>=0)continue;
                 Scan(pair.Value,page,depth+1);
             }
+        }
+        // The token is either in the command itself or in one of the commands of an executor.
+        static string CommandToken(object command){
+            string token=StringAt(command,"continuationCommand","token");if(token.Length>0)return token;
+            foreach(var item in Json.Items(Map(At(command,"commandExecutorCommand")),"commands")){token=StringAt(item,"continuationCommand","token");if(token.Length>0)return token;}
+            return "";
         }
         static bool ValidVideo(string id){return Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{11}$");}
         static bool ValidPlaylist(string id){return Regex.IsMatch(id??"",@"^[A-Za-z0-9_-]{1,256}$");}
@@ -240,9 +269,25 @@ namespace LowTube {
             if(v.ChannelId.Length==0){string chId=StringAt(avatarTap,"browseId");if(LocalFeeds.ValidChannelId(chId))v.ChannelId=chId;}
             if(v.ChannelUrl.Length==0)v.ChannelUrl=NormalizeChannelUrl(StringAt(avatarTap,"canonicalBaseUrl"));
             v.ChannelAvatarUrl=FirstAvatarUrl(At(avatarVm,"avatar","avatarViewModel","image","sources"),At(md,"image","avatarViewModel","image","sources"));
+            if(!playlist && v.ChannelId.Length==0 && v.ChannelUrl.Length==0)FirstCollaborator(At(md,"image","avatarStackViewModel"),v);
             FindBadges(At(r,"contentImage"),v,0);
             if(!playlist && v.Date.IndexOf("streamed",StringComparison.OrdinalIgnoreCase)>=0){v.LiveStatus="was_live";v.Kind="live";}
             return v;
+        }
+        // A video credited to several channels has no channel link in its byline, only in the dialog behind the avatars.
+        static void FirstCollaborator(object stack,Video v){
+            object list=At(stack,"rendererContext","commandContext","onTap","innertubeCommand","showDialogCommand","panelLoadingStrategy","inlineContent","dialogViewModel","customContent","listViewModel");
+            foreach(var item in Json.Items(Map(list),"listItems")){
+                var title=Map(At(item,"listItemViewModel","title"));
+                foreach(var run in Json.Items(title,"commandRuns")){
+                    var be=At(run,"onTap","innertubeCommand","browseEndpoint");string id=StringAt(be,"browseId"),url=NormalizeChannelUrl(StringAt(be,"canonicalBaseUrl"));
+                    if(!LocalFeeds.ValidChannelId(id) && url.Length==0)continue;
+                    if(LocalFeeds.ValidChannelId(id))v.ChannelId=id;
+                    v.ChannelUrl=url;v.Channel=Text(title);
+                    if(v.ChannelAvatarUrl.Length==0)v.ChannelAvatarUrl=FirstAvatarUrl(Json.Items(Map(stack),"avatars").Select(x=>At(x,"avatarViewModel","image","sources")).FirstOrDefault());
+                    return;
+                }
+            }
         }
         static void FindBadges(object value,Video video,int depth){
             if(depth>25)return;var array=value as object[];if(array!=null){foreach(var item in array)FindBadges(item,video,depth+1);return;}
