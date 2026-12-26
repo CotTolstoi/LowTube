@@ -295,6 +295,18 @@ local function run_all()
     props['time-pos'] = nil; events['end-file']()
     check(diagnostic_values['time-pos'] == 120, 'end-file repeats the final position instead of the one before the seek')
 
+    -- mpv's built-in Ctrl+R reopens the same entry: no host load, same session
+    fixture()
+    props['time-pos'] = 20; props['duration'] = 60; props['path'] = 'stream-reopen'; props['pause'] = false
+    payload = { session = 'reopen-a', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-reopen', options = {} }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    hooks['on_unload'](); props['time-pos'] = nil; events['end-file']()
+    check(diagnostic_values['time-pos'] == 20 and diagnostic_values['ending'] == true, 'reopening the same file reports the position it was left at')
+    hooks['on_load'](); props['time-pos'] = 21; events['file-loaded']()
+    check(diagnostic_values['time-pos'] == 21 and diagnostic_values['ending'] == nil and diagnostic_values['session'] == 'reopen-a', 'the reopened file reports new positions')
+    props['time-pos'] = 59; hooks['on_unload'](); props['time-pos'] = nil; events['end-file']()
+    check(diagnostic_values['time-pos'] == 59 and diagnostic_values['ending'] == true, 'the end of the reopened file is not an early EOF')
+
     -- Sub-pixel rounding edge correction
     fixture()
     props['osd-dimensions'] = { w = 800, h = 450, mt = 1 }
@@ -368,6 +380,31 @@ local function run_all()
     check(props['pause'] == true, 'forward seek engages temporary safe_seek pause')
     native_command = nil; props['time-pos'] = 1.0; events['seek']()
     check(native_command ~= nil and native_command['options']['pause'] == 'no', 'fMP4 backward seek during active safe_seek guard preserves playing intent (pause=no)')
+
+    -- A second seek or the periodic sample can come after the guard is dropped and before the old file ends
+    for _, user_paused in ipairs({ false, true }) do
+        local kind = user_paused and 'user pause' or 'playing state'
+        fixture({ paused = user_paused })
+        props['file-format'] = 'mov,mp4,m4a,3gp,3g2,mj2'; props['duration'] = 242
+        payload = { session = 'fmp4-c', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-a', options = { start = '50' } }
+        messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+        props['time-pos'] = 60; events['seek'](); props['time-pos'] = 35; events['seek']()
+        props['time-pos'] = 10; events['seek']()
+        check(diagnostic_values['time-pos'] == 10 and diagnostic_values['pause-intent'] == user_paused, 'a second seek during a reload reports the ' .. kind)
+        messages['lowtube-status-visible']('yes')
+        check(diagnostic_values['pause-intent'] == user_paused, 'a periodic sample during a reload reports the ' .. kind)
+        events['end-file'](); hooks['on_load'](); props['pause'] = not user_paused; props['time-pos'] = 35; events['file-loaded']()
+        check(native_command['options']['pause'] == (user_paused and 'no' or 'yes'), 'the remembered ' .. kind .. ' ends with the old file')
+    end
+    fixture()
+    props['file-format'] = 'mov,mp4,m4a,3gp,3g2,mj2'; props['duration'] = 242
+    payload = { session = 'fmp4-d', debug = false, safe_seek = true, language = 'en', audio = '', url = 'stream-a', options = { start = '50' } }
+    messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    local command_native = mp.command_native
+    mp.command_native = function() return nil, 'refused' end
+    props['time-pos'] = 10; events['seek'](); mp.command_native = command_native
+    props['pause'] = true; messages['lowtube-status-visible']('yes')
+    check(diagnostic_values['pause-intent'] == true, 'a reload that mpv refuses does not hide a later user pause')
 
     -- Equalizer, always-on-top and borderless changed during playback survive a reload and a prepared transition
     fixture()

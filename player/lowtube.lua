@@ -21,7 +21,10 @@ local sponsor_labels = {
 local copy_options, is_fmp4_vod, reload_at, report_target
 -- The seek guard pauses on its own. Everything that opens another stream needs the user's choice, so
 -- the host reads the held state from user-data/lowtube-seek-hold next to the raw pause property.
+-- A reload in place drops the guard before the old file ends; reload_paused keeps the choice until then.
+local reload_paused
 local function paused_intent()
+ if reload_paused ~= nil then return reload_paused end
  if guard and guard.resume then return false end
  return mp.get_property_native('pause') == true
 end
@@ -94,7 +97,7 @@ mp.register_event('seek', function()
  end)
 end)
 mp.register_event('playback-restart', function() if guard then guard.ready = true end end)
-mp.register_event('end-file', clear)
+mp.register_event('end-file', function() reload_paused = nil; clear() end)
 mp.register_event('shutdown', clear)
 mp.register_event('file-loaded', function() mp.osd_message(text[3], 3) end)
 
@@ -206,11 +209,11 @@ reload_at = function(target)
  reload_opts['speed'] = tostring(speed)
  for _, name in ipairs(live_controls) do reload_opts[name] = mp.get_property(name) or reload_opts[name] end
  min_parsed_pos = target
- seek_reload_active = true
+ seek_reload_active = true; reload_paused = paused
  pending_load = {url = active_media.url, audio = active_media.audio, chapters_file = active_media.chapters_file, subtitle = active_media.subtitle}
  mp.commandv('script-message', 'lowtube-seek-reload', progress_session)
  local result, err = mp.command_native({name='loadfile', url=active_media.url, flags='replace', options=reload_opts})
- if result == nil and err then pending_load = nil; seek_reload_active = false end
+ if result == nil and err then pending_load = nil; seek_reload_active = false; reload_paused = nil end
 end
 mp.register_script_message('lowtube-cancel-next',function(ticket) cancel_next(ticket);mp.commandv('script-message','lowtube-next-cancelled',ticket) end)
 mp.register_script_message('lowtube-play-next',function(owner,ticket)
@@ -274,6 +277,8 @@ mp.register_event('file-loaded',function()
   mp.set_property_native('demuxer-max-back-bytes',restore_cache.back_mib*1024*1024)
   restore_cache=nil
  end
+ -- The same entry was reopened (Ctrl+R in mpv): its final sample must not block the new ones.
+ if last_progress and last_progress.ending then last_progress=nil end
  progress_active=true
  -- The finished video is still the previous playlist entry. mpv would reopen it without its audio and under this session.
  if not pending_next and mp.get_property_number('playlist-count',0)>1 then mp.commandv('playlist-clear') end

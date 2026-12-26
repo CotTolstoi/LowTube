@@ -106,6 +106,23 @@ static class MainFormUiRegressionTests {
         }
     }
 
+    static void LanguageSwitchUpdatesFilters() {
+        Json.Save(Path.Combine(Paths.Data, "settings.json"), new Settings { Language = "en" });
+        L.Set("en");
+        using (var form = new MainForm()) {
+            var channels = Field<ComboBox>(form, "channelFilter");
+            var types = Field<ComboBox>(form, "contentType");
+            channels.Items.Add(new LocalChannel { Id = "UC0000000000000000000000", Title = "All channels" });
+            foreach (int selected in new[] { 0, 1 }) foreach (string language in new[] { "ru", "uk", "en" }) {
+                channels.SelectedIndex = selected;
+                L.Set(language);
+                Check(((LocalChannel)channels.Items[0]).Title == L.Get("All channels", language) && types.GetItemText(types.Items[0]) == L.Get("All content", language),
+                    "both feed filters follow the language to " + language + " with channel " + selected + " selected");
+                Check(channels.SelectedIndex == selected && channels.Items.Count == 2 && ((LocalChannel)channels.Items[1]).Title == "All channels", "the channel choice and channel names stay in " + language);
+            }
+        }
+    }
+
     static void ColumnHeadersKeepTheirKey() {
         // "Video" and "Videos" share both translations.
         Json.Save(Path.Combine(Paths.Data, "settings.json"), new Settings { Language = "en" });
@@ -166,6 +183,7 @@ static class MainFormUiRegressionTests {
             var cases = new Dictionary<string, Action> {
                 { "progress", ProgressRepaintsOnlyItsBar },
                 { "language", LanguageSwitchUpdatesOpenList },
+                { "filters", LanguageSwitchUpdatesFilters },
                 { "columns", ColumnHeadersKeepTheirKey },
                 { "status", FinishedWorkKeepsItsNotice }
             };

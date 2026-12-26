@@ -610,12 +610,13 @@ namespace LowTube {
             if (host != null && host.WindowState == FormWindowState.Minimized) return;
 
             currentPos = position >= 0 && !Double.IsNaN(position) && !Double.IsInfinity(position) ? position : 0;
+            int laidOut = Ui.Time(currentDuration).Length;
             currentDuration = duration > 0 && !Double.IsNaN(duration) && !Double.IsInfinity(duration) ? duration : 0;
             SetPaused(isPaused);
 
             string nextCur = Ui.Time(currentPos);
             string nextTotal = isLive ? L.T("LIVE") : (currentDuration > 0 ? Ui.Time(currentDuration) : "--:--");
-            bool relayout = nextCur.Length != currentTimeLabel.Text.Length || nextTotal.Length != totalTimeLabel.Text.Length;
+            bool relayout = nextCur.Length != currentTimeLabel.Text.Length || nextTotal.Length != totalTimeLabel.Text.Length || Ui.Time(currentDuration).Length != laidOut;
             if (!seekBar.IsDragging && currentTimeLabel.Text != nextCur) currentTimeLabel.Text = nextCur;
             if (totalTimeLabel.Text != nextTotal) totalTimeLabel.Text = nextTotal;
             seekBar.SetState(currentPos, currentDuration, isLive);
@@ -722,6 +723,8 @@ namespace LowTube {
             Size checkPref = onTopCheck.GetPreferredSize(Size.Empty);
             int checkW = Math.Max(btnH, checkPref.Width + 2);
             int curTimeW = Math.Max(TextRenderer.MeasureText("0:00", Font).Width, TextRenderer.MeasureText(currentTimeLabel.Text, Font).Width) + 2;
+            // Room for any preview up to the end: a wider label during a drag would move the seek bar under the pointer.
+            if (!isLive && currentDuration > 0) curTimeW = Math.Max(curTimeW, TextRenderer.MeasureText(Ui.Time(currentDuration), Font).Width + 2);
             int totTimeW = Math.Max(TextRenderer.MeasureText("0:00", Font).Width, TextRenderer.MeasureText(totalTimeLabel.Text, Font).Width) + 2;
 
             // Narrow scaled windows: give up "on top", then +/-10 s, the time labels and the seek bar,

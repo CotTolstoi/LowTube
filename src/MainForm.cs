@@ -225,7 +225,8 @@ namespace LowTube {
             Disposed+=delegate{CancelSponsorBlock();};
             Action languageChanged=delegate{
                 Text=L.WindowTitle;
-                changingFilters=true;int typeIndex=contentType.SelectedIndex;contentType.Items.Clear();foreach(string name in ContentFeeds.Labels)contentType.Items.Add(L.T(name));contentType.SelectedIndex=typeIndex;changingFilters=false;
+                changingFilters=true;int typeIndex=contentType.SelectedIndex;contentType.Items.Clear();foreach(string name in ContentFeeds.Labels)contentType.Items.Add(L.T(name));contentType.SelectedIndex=typeIndex;
+                int channelIndex=channelFilter.SelectedIndex;channelFilter.Items[0]=new LocalChannel{Title=L.T("All channels")};channelFilter.SelectedIndex=channelIndex;changingFilters=false;
                 UpdateAccountLabel();status.Text=L.T("Ready");
                 currentLabel=L.Relocalize(currentLabel);RelocalizeFeed();
             };
@@ -1067,7 +1068,8 @@ namespace LowTube {
                 own.Dispose();
             }
         }
-        async void StopPlayer(){if(stoppingPlayer)return;stoppingPlayer=true;try{CancelPlaybackWork();CancelSponsorBlock();await CapturePosition();FlushWatched();await FlushPlayerSettings();resumeSession="";statusVisibleSent=false;mediaTracksUrl="";mediaSubtitleTracks=new List<SubtitleTrack>();mediaAudioTracks=new List<AudioTrackOption>();player.Stop();SetMiniPlayerVisible(false);await InvalidatePrepared();if(recovering)await recoveryTask;}finally{stoppingPlayer=false;}}
+        // The writes are only queued before Stop: a slow disk must not keep the video playing.
+        async void StopPlayer(){if(stoppingPlayer)return;stoppingPlayer=true;try{CancelPlaybackWork();CancelSponsorBlock();await CapturePosition();FlushWatched();player.CaptureWindowSize(settings);SaveSettings();resumeSession="";statusVisibleSent=false;mediaTracksUrl="";mediaSubtitleTracks=new List<SubtitleTrack>();mediaAudioTracks=new List<AudioTrackOption>();player.Stop();SetMiniPlayerVisible(false);await playbackWrites.Flush();await InvalidatePrepared();if(recovering)await recoveryTask;}finally{stoppingPlayer=false;}}
         async Task Download(Video requested=null) {
             var selected=requested??SelectedVideo();if(selected!=null && selected.Kind=="playlist"){await Play(false);return;}
             await Work(L.T("Loading download options…"),async delegate(CancellationToken ct){

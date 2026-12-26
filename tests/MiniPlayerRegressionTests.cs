@@ -131,6 +131,56 @@ static class MiniPlayerRegressionTests {
         }
     }
 
+    // Presses the seek bar, lets one progress sample arrive and releases at the same screen point.
+    static string HeldSeekErrors(float scale, double position, double duration) {
+        var wrong = new List<string>();
+        using (var font = new Font("Segoe UI", 9f * scale))
+        using (var bar = new MiniPlayerBar()) {
+            var handle = bar.Handle;
+            bar.ApplyFontMetrics(font);
+            var seek = bar.Controls.Find("MiniPlayerSeek", false).Single();
+            var time = bar.Controls.Find("MiniPlayerCurrentTime", false).Single();
+            double committed = -1;
+            bar.SeekAbsoluteRequested += delegate(double target) { committed = target; };
+            for (int width = (int)(400 * scale); width <= 1300 * scale; width += (int)(12 * scale)) {
+                bar.Size = new Size(width, bar.PreferredHeight(font));
+                bar.SetTrack("dQw4w9WgXcQ", "Title", "Channel", false, false, null);
+                bar.UpdateProgress(0, 0, false);
+                bar.UpdateProgress(position, duration, false);
+                if (!Shown(seek)) continue;
+                int pressed = seek.Left + seek.Width * 62 / 100;
+                committed = -1;
+                Mouse(seek, WM_LBUTTONDOWN, pressed - seek.Left);
+                string preview = time.Text;
+                bar.UpdateProgress(position + 1, duration, false);
+                Mouse(seek, WM_LBUTTONUP, pressed - seek.Left);
+                if (Ui.Time(committed) != preview) wrong.Add(width + " px: " + preview + " became " + Ui.Time(committed));
+            }
+        }
+        return wrong.Count == 0 ? "" : " (" + wrong.Count + " widths, " + wrong[0] + ")";
+    }
+
+    static void HeldSeekKeepsItsPosition() {
+        foreach (float scale in new[] { 1f, 1.5f, 2f }) {
+            string errors = HeldSeekErrors(scale, 600, 7200);
+            Check(errors.Length == 0, "a seek held past 1:00:00 commits the previewed time at " + (int)(scale * 100) + "%" + errors);
+            errors = HeldSeekErrors(scale, 5, 1800);
+            Check(errors.Length == 0, "a seek held past 10:00 in a new video commits the previewed time at " + (int)(scale * 100) + "%" + errors);
+        }
+        using (var bar = new MiniPlayerBar()) {
+            bar.Size = new Size(1200, 60);
+            var handle = bar.Handle;
+            bar.SetTrack("dQw4w9WgXcQ", "Title", "Channel", false, false, null);
+            var seek = bar.Controls.Find("MiniPlayerSeek", false).Single();
+            var time = bar.Controls.Find("MiniPlayerCurrentTime", false).Single();
+            bar.UpdateProgress(6100, 7200, false);
+            Mouse(seek, WM_LBUTTONDOWN, seek.Width / 20);
+            bar.UpdateProgress(6101, 7200, false);
+            SendMessage(seek.Handle, WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero);
+            Check(time.Text == "1:41:41" && time.Width >= TextRenderer.MeasureText(time.Text, bar.Font).Width, "the time label fits its text again after a cancelled drag");
+        }
+    }
+
     [STAThread]
     static void Main(string[] args) {
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
@@ -140,6 +190,7 @@ static class MiniPlayerRegressionTests {
         Directory.CreateDirectory(profile);
         try {
             if (args.Length == 0 || args.Contains("capture")) LostCaptureEndsDrag();
+            if (args.Length == 0 || args.Contains("drag")) HeldSeekKeepsItsPosition();
             if (args.Length == 0 || args.Contains("layout")) foreach (string language in new[] { "en", "uk", "ru" })
                 foreach (float scale in new[] { 1.25f, 1.5f, 1.75f, 2f }) NarrowScaledWindow(language, scale);
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
