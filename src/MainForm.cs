@@ -225,7 +225,8 @@ namespace LowTube {
             Disposed+=delegate{CancelSponsorBlock();};
             Action languageChanged=delegate{
                 Text=L.WindowTitle;
-                changingFilters=true;int typeIndex=contentType.SelectedIndex;contentType.Items.Clear();foreach(string name in ContentFeeds.Labels)contentType.Items.Add(L.T(name));contentType.SelectedIndex=typeIndex;changingFilters=false;
+                changingFilters=true;int typeIndex=contentType.SelectedIndex;contentType.Items.Clear();foreach(string name in ContentFeeds.Labels)contentType.Items.Add(L.T(name));contentType.SelectedIndex=typeIndex;
+                int channelIndex=channelFilter.SelectedIndex;channelFilter.Items[0]=new LocalChannel{Title=L.T("All channels")};channelFilter.SelectedIndex=channelIndex;changingFilters=false;
                 UpdateAccountLabel();status.Text=L.T("Ready");
                 currentLabel=L.Relocalize(currentLabel);RelocalizeFeed();
             };
