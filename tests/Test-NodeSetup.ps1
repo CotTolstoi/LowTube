@@ -22,6 +22,8 @@ try {
  } finally {$edit.Dispose()}
  New-Item -ItemType Directory -Force (Join-Path $toolStage 'js/node22') | Out-Null
  [IO.File]::WriteAllText((Join-Path $toolStage 'js/node22/node.exe'),'previous version')
+ # Setup copies the installed runtime here with its attributes, e.g. from a restored backup.
+ Set-ItemProperty -LiteralPath (Join-Path $toolStage 'js/node22/node.exe') -Name IsReadOnly -Value $true
  $checksum=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
  function Invoke-RestMethod {param($Uri,$TimeoutSec) return @(@{version='v24.0.0'},@{version='v22.23.3'})}
  function Invoke-WebRequest {
@@ -36,6 +38,7 @@ try {
  if(-not (Test-Path (Join-Path $toolStage 'js/node22/node.exe'))){throw 'node.exe missing'}
  if(-not (Test-Path (Join-Path $toolStage 'js/node22/LICENSE'))){throw 'license missing'}
  if([IO.File]::ReadAllText((Join-Path $toolStage 'js/node22/node.exe')) -ne 'fake test executable - not run'){throw 'previous node.exe was not replaced'}
+ Write-Host 'PASS: Node22 setup replaces a read-only node.exe'
  $unpacked=@(Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object {$_.FullName -notlike "$stage\fixture*" -and $_.FullName -notlike "$cache\*" -and $_.Name -ne 'node22.zip'} | ForEach-Object {$_.FullName.Substring($stage.Length+1)} | Sort-Object)
  if(($unpacked -join '|') -ne 'tools\js\node22\LICENSE|tools\js\node22\node.exe'){throw ('Unexpected files unpacked: '+($unpacked -join ', '))}
  Write-Host 'PASS: Node22 setup unpacks only node.exe and LICENSE, never the deep npm tree'

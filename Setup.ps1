@@ -95,7 +95,10 @@ function InstallNode22 {
         foreach ($file in @('node.exe','LICENSE')) {
             $entries = @($package.Entries | Where-Object { $_.FullName.Replace('\','/') -eq "node-$version-win-x64/$file" })
             if ($entries.Count -ne 1) { throw "Expected one $file in $name; found $($entries.Count)." }
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0],(Join-Path $destination $file),$true)
+            # ExtractToFile cannot overwrite a read-only file copied from the installed tools.
+            $target = Join-Path $destination $file
+            if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0],$target)
         }
     } finally { $package.Dispose() }
 }
