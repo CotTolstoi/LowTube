@@ -306,6 +306,7 @@ namespace LowTube {
             var choice=Ui.Combo(new[]{QueueRepeat.Off,QueueRepeat.One,QueueRepeat.All},QueueRepeat.Mode(settings.QueueRepeat),150);choice.FormattingEnabled=true;
             choice.Format+=(sender,e)=>{string mode=e.ListItem as string;e.Value=L.T(mode==QueueRepeat.One?"One video":mode==QueueRepeat.All?"Whole queue":"Off");};
             choice.Width=SystemInformation.VerticalScrollBarWidth+12+choice.Items.Cast<object>().Max(x=>TextRenderer.MeasureText(choice.GetItemText(x),Font).Width);
+            choice.MouseWheel+=(sender,e)=>{if(!choice.DroppedDown)((HandledMouseEventArgs)e).Handled=true;};
             choice.SelectedIndexChanged+=delegate{
                 string mode=choice.SelectedItem as string;if(mode==null || mode==settings.QueueRepeat)return; // A language change selects the same item again.
                 settings.QueueRepeat=mode;SaveSettings();QueueChanged();

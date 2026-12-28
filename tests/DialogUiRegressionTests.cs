@@ -188,6 +188,8 @@ static class DialogUiRegressionTests {
             Call(form, "SelectQueue", queue[7]); Button(window, "Shuffle").PerformClick();
             Check(!queue.SequenceEqual(before) && queue.Count == 40 && queue.Intersect(before).Count() == 40 && Call(form, "ChosenQueueEntry") == before[7], name + "Shuffle reorders the queue once and keeps the selection");
             Check(Json.Load(Path.Combine(Paths.Data, "watch-queue.json"), new List<WatchEntry>()).Select(x => x.Id).SequenceEqual(queue.Select(x => x.Id)), name + "the new order is saved");
+            Wheel(repeat, -1);
+            Check((string)repeat.SelectedItem == "off", name + "the wheel does not change the repeat choice");
             repeat.SelectedItem = "all";
             Func<string> saved = () => Json.Load(Path.Combine(Paths.Data, "settings.json"), new Settings()).QueueRepeat;
             WaitFor(() => saved() == "all", "the settings are written");
