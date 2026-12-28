@@ -64,6 +64,33 @@ public static class UpdateCheckRegressionTests {
         finally { done.Set(); listener.Stop(); server.Wait(5000); }
     }
 
+    sealed class SlowProxy : IWebProxy {
+        public readonly ManualResetEventSlim Asked = new ManualResetEventSlim(), Answer = new ManualResetEventSlim();
+        public ICredentials Credentials { get; set; }
+        public bool IsBypassed(Uri host) { return false; }
+        public Uri GetProxy(Uri destination) { Asked.Set(); Answer.Wait(5000); return new Uri("http://127.0.0.1:1/"); }
+    }
+
+    // Windows can look for a proxy or an address for many seconds. Closing the settings cancels on the UI thread.
+    static void SlowLookup() {
+        var before = WebRequest.DefaultWebProxy;
+        var proxy = new SlowProxy();
+        WebRequest.DefaultWebProxy = proxy;
+        try {
+            using (var cancel = new CancellationTokenSource()) {
+                var asked = Task.Run(() => UpdateCheck.Ask("http://lowtube.invalid/", 15000, 4096, cancel.Token));
+                if (!proxy.Asked.Wait(10000)) throw new Exception("FAIL: the proxy was not asked");
+                var clock = Stopwatch.StartNew();
+                cancel.Cancel();
+                long took = clock.ElapsedMilliseconds;
+                proxy.Answer.Set();
+                bool cancelled = false;
+                try { asked.GetAwaiter().GetResult(); } catch (OperationCanceledException) { cancelled = true; }
+                Check(cancelled && took < 2000, "closing the window does not wait for a slow proxy lookup: " + took + " ms");
+            }
+        } finally { WebRequest.DefaultWebProxy = before; }
+    }
+
     static void Requests() {
         string request = "";
         Action<string> seen = text => request = text;
@@ -100,6 +127,7 @@ public static class UpdateCheckRegressionTests {
             Offline = L.T("Could not reach GitHub. Check the internet connection and try again.");
             Answers();
             Requests();
+            SlowLookup();
             Console.WriteLine("TOTAL: " + count + " update check checks passed");
             return 0;
         } catch (Exception e) {

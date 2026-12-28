@@ -42,8 +42,9 @@ namespace LowTube {
             request.AllowAutoRedirect=false;request.KeepAlive=false;
             using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct)) {
                 timeout.CancelAfter(timeoutMs);
-                // HttpWebRequest.Timeout does not cancel asynchronous calls.
-                using(timeout.Token.Register(request.Abort))try{
+                // HttpWebRequest.Timeout does not cancel asynchronous calls. Abort waits for a running proxy or address lookup,
+                // so it must not run on the thread that cancels: closing the settings would freeze the window.
+                using(timeout.Token.Register(()=>ThreadPool.QueueUserWorkItem(x=>request.Abort())))try{
                     using(var response=(HttpWebResponse)await request.GetResponseAsync().ConfigureAwait(false))
                     using(var stream=response.GetResponseStream())
                     using(var body=new MemoryStream()) {
