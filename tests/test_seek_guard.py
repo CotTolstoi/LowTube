@@ -15,6 +15,7 @@ def fixture(paused=False,video=True,enabled=True):
  function mp.get_property(k,d) local v=props[k];if type(v)=='boolean' then return v and 'yes' or 'no' end;return v~=nil and tostring(v) or d end
  observers={};function mp.observe_property(k,t,fn) observers[k]=fn end
  function mp.set_property_native(k,v) props[k]=v end
+ function mp.set_property(k,v) props[k]=v end
  function mp.get_property_number(k,d) return tonumber(props[k]) or d end
  function mp.get_osd_size() return 1280,720 end
  function mp.get_mouse_pos() return mouse_x or 0,mouse_y or 0 end

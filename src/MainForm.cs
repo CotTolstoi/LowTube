@@ -53,6 +53,9 @@ namespace LowTube {
         Button cancel,consoleToggle,previousPage,nextPageButton;
         readonly System.Windows.Forms.Timer extractorWarmup=new System.Windows.Forms.Timer{Interval=900};
         Task activePlay;
+        string openingKey="";
+        bool openingAudio;
+        int waitingPlays;
         int playRequest;
         int PageSize {get{return Paging.Size(settings.PageSize);}}
         readonly List<Control> locked=new List<Control>();
@@ -406,6 +409,9 @@ namespace LowTube {
         }
         // A replacement that failed or was cancelled after the previous video was closed raises no Stopped event.
         void HideIdleMiniPlayer(){if(!closing && !player.Running && resumeSession.Length==0){SetMiniPlayerVisible(false);LeaveQueueItem();}}
+        // mpv keeps the window between two streams. Close it once nothing is going to use it.
+        bool PlayerWindowUnused {get{return player.WindowHeld && operation==null && waitingPlays==0 && !playbackStarting && !recovering && !advancingQueue && !videoSettingsOpen && waitingPrepared.Length==0;}}
+        void CloseIdlePlayerWindow(){if(!closing && PlayerWindowUnused)player.CloseIdleWindow();}
         async void SyncStatusVisibility(){
             bool want=player.Alive && ((miniPlayerVisible && WindowState!=FormWindowState.Minimized) || playbackWindow!=null);
             if(want==statusVisibleSent)return;
@@ -904,21 +910,24 @@ namespace LowTube {
         async Task PlayFrom(bool audio,Video requested,bool continuing,double speed,double position=-1,bool keepPause=false) {
             if(stoppingPlayer || closing || closePending || initializing || (operation!=null && (activePlay==null || !playbackStarting)))return;
             var selected=requested??SelectedVideo();string selectedUrl=selected==null?search.Text:selected.Url;
-            int request=++playRequest;
             var previous=activePlay;
+            // The same video is already being opened: a second click must not begin again.
+            if(previous!=null && playbackStarting && operation!=null && !operation.IsCancellationRequested && position<0 && speed==1 && audio==openingAudio && openingKey.Length>0 && openingKey==ResumeRules.Key(selectedUrl)){await previous;return;}
+            int request=++playRequest;
             ReadPlaybackControls();
             var trace=StartupTrace.StartAttempt("play",settings,audio);
             if(!audio && (!settings.AuthMedia || settings.Auth=="none"))GuestExtractor.Shared.PromoteWarmup(trace);
             if(previous!=null && !previous.IsCompleted){
                 if(operation!=null)operation.Cancel();
-                await previous;
-                if(request!=playRequest || stoppingPlayer || closing || closePending || operation!=null)return;
+                waitingPlays++;
+                try{await previous;}finally{waitingPlays--;}
+                if(request!=playRequest || stoppingPlayer || closing || closePending || operation!=null){CloseIdlePlayerWindow();return;}
             }
             if((selected!=null && selected.Kind=="playlist") || ContentFeeds.IsPlaylist(selectedUrl)){
                 await ResetContinuity();await BeginPlaylist(selected,selectedUrl,audio);return;
             }
             var work=Work(audio?L.T("Resolving audio stream…"):L.T("Resolving video stream…"),async delegate(CancellationToken ct) {
-                playbackStarting=true;try{
+                playbackStarting=true;openingKey=ResumeRules.Key(selectedUrl);openingAudio=audio;try{
                 string url=selectedUrl;
                 status.Text=L.T("Getting video information…");
                 var backend=new Backend(settings,trace);
@@ -958,10 +967,10 @@ namespace LowTube {
                 OpenCompactPlayer(info);RememberVideo(info,url);
                 if(!audio && !media.IsLive && settings.SponsorBlock)StartSponsorBlockForCurrent(player.Session);
                 Append(L.T(audio?"Audio is playing in the mini-player.":"Video is playing in mpv. N: next video; F4 / right-click: settings; Space: pause; F: fullscreen; I: statistics."));
-                }catch(OperationCanceledException){queuePlaybackCancelled=true;throw;}catch(Exception e){trace.Failure(e);throw;}finally{playbackStarting=false;HideIdleMiniPlayer();StartupTrace.Flush();}
+                }catch(OperationCanceledException){queuePlaybackCancelled=true;throw;}catch(Exception e){trace.Failure(e);throw;}finally{playbackStarting=false;openingKey="";HideIdleMiniPlayer();StartupTrace.Flush();}
             },true);
             activePlay=work;
-            try{await work;}finally{if(activePlay==work)activePlay=null;}
+            try{await work;}finally{if(activePlay==work)activePlay=null;CloseIdlePlayerWindow();}
         }
         string PlaybackDetails(Dictionary<string,object> info){
             return L.T("Video ID: ")+Json.Str(info,"id")+L.T("\r\nSelected: ")+Rules.SelectedFormat(info)+

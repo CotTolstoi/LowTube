@@ -158,6 +158,23 @@ local pending_load, pending_next, restore_cache, transition_controls
 -- Per-file load options the user can change while playing. A reload or a prepared next video must
 -- carry the current values, not the ones captured when its options were built.
 local live_controls = {'af'}
+-- The window outlives one stream: while the host opens another one or retries, closing and creating
+-- it again would look like a restart of the player. Only a video that has opened sets the hold, and only
+-- Stop, a video without a picture or the host's lowtube-close-window releases it.
+local function hold_window(on)
+ local value=on and 'yes' or 'no'
+ if mp.get_property('force-window')~=value then mp.set_property('force-window',value) end
+end
+-- After an empty window mpv compares the new video with that window's default size, not with its real one,
+-- and can leave it in the shape of an older video. Any changed limit makes mpv fit the window again: here the smallest size, by one pixel.
+local refit=false
+mp.observe_property('idle-active','bool',function(_,idle) if idle then refit=true end end)
+mp.register_event('playback-restart',function()
+ if not refit then return end
+ refit=false
+ if not mp.get_property_native('current-tracks/video') or mp.get_property_native('fullscreen') or mp.get_property_native('window-maximized') then return end
+ mp.set_property('autofit-smaller',mp.get_property('autofit-smaller')=='480x270' and '480x271' or '480x270')
+end)
 local function attach_audio(data)
  local audio=data.audio
  mp.set_property_native('file-local-options/audio-files',audio and audio~='' and {audio} or {})
@@ -270,6 +287,8 @@ mp.register_script_message('lowtube-stage',function(payload)
  mp.commandv('script-message','lowtube-stage-ready',data.session)
 end)
 mp.add_hook('on_unload',50,function()
+ -- An idle mpv would give the held window its default size. Keep the one of the last video until the next opens.
+ mp.set_property('auto-window-resize','no')
  -- mpv delivers end-file to the host before a sample sent from that event. Send the final
  -- position while time-pos is still known, so a seek or skip to the end is not an early EOF.
  if not seek_reload_active then progress_sample(true,true) end
@@ -279,6 +298,7 @@ mp.add_hook('on_unload',50,function()
  end
 end)
 mp.add_hook('on_load',50,function()
+ mp.set_property('auto-window-resize','yes')
  local path=mp.get_property_native('path')
  -- loadfile's option map accepts strings. Set the external audio list before track selection.
  if pending_load and path==pending_load.url then
@@ -313,6 +333,7 @@ mp.register_event('file-loaded',function()
  -- The same entry was reopened (Ctrl+R in mpv): its final sample must not block the new ones.
  if last_progress and last_progress.ending then last_progress=nil end
  progress_active=true
+ hold_window(mp.get_property_native('current-tracks/video')~=nil)
  loaded_from=min_parsed_pos;loaded_to=min_parsed_pos
  -- The finished video is still the previous playlist entry. mpv would reopen it without its audio and under this session.
  if not pending_next and mp.get_property_number('playlist-count',0)>1 then mp.commandv('playlist-clear') end
@@ -360,24 +381,33 @@ mp.register_event('end-file',clear_edge_fit)
 mp.register_event('shutdown',function() progress_sample(true);clear_sponsorblock() end)
 
 -- Keep the idle process, not the previous stream or its demuxer buffer.
-local function stop_idle()
+local function stop_idle(keep_window)
  local stopped_session=progress_session
  pending_load=nil;active_media=nil;min_parsed_pos=0;seek_reload_active=false;seek_reload_pending=nil
  progress_sample(true);progress_active=false;progress_session='';last_progress=nil;restore_cache=nil
  clear();clear_sponsorblock()
  -- Identify the closed session before playlist changes can produce late EOF/errors.
  mp.commandv('script-message','lowtube-stopped',stopped_session)
+ if not keep_window then hold_window(false) end
  cancel_next();mp.commandv('stop')
 end
-mp.register_script_message('lowtube-stop',stop_idle)
-mp.add_forced_key_binding('CLOSE_WIN', 'lowtube-close', stop_idle)
-mp.add_forced_key_binding('q', 'lowtube-stop', stop_idle)
+-- Closing the window while nothing is loaded also has to cancel what the host is opening.
+local function user_stop()
+ stop_idle(false)
+ mp.commandv('script-message','lowtube-closed')
+end
+mp.register_script_message('lowtube-stop',function(mode) stop_idle(mode=='keep-window') end)
+mp.register_script_message('lowtube-close-window',function() if not pending_load and mp.get_property_native('idle-active') then hold_window(false) end end)
+mp.add_forced_key_binding('CLOSE_WIN', 'lowtube-close', user_stop)
+-- mpv also registers the binding name as a script message, so it must differ from the host's 'lowtube-stop'.
+mp.add_forced_key_binding('q', 'lowtube-stop-key', user_stop)
 mp.register_script_message('lowtube-load', function(payload)
  local data = require('mp.utils').parse_json(payload)
  if not data then return end
  cancel_next();restore_cache=nil
  progress_sample(true);progress_active=false;last_progress=nil;progress_session=data.session or '';progress_ticks=0
  clear();clear_sponsorblock()
+ if data.options and data.options.vid=='no' then hold_window(false) end
  diagnostic = data.debug == true
  opts.safe_seek = data.safe_seek
  opts.language = data.language

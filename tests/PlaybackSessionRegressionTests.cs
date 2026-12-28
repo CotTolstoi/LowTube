@@ -88,6 +88,8 @@ public static class PlaybackSessionRegressionTests {
             Write(new Dictionary<string, object> { { "event", "end-file" }, { "playlist_entry_id", id }, { "reason", "error" }, { "file_error", "loading failed" } });
         }
 
+        public void WindowClosed() { Host("lowtube-closed"); }
+
         public void SeekReload(string session) { Host("lowtube-seek-reload", session); Opened(); }
 
         void Serve() {
@@ -100,7 +102,7 @@ public static class PlaybackSessionRegressionTests {
                         var command = ((System.Collections.IEnumerable)message["command"]).Cast<object>().Select(Convert.ToString).ToArray();
                         string name = command.Length > 1 ? command[1] : "";
                         object data = null;
-                        lock (Commands) Commands.Add(String.Join(" ", command.Take(command[0] == "script-message" ? 2 : 3)));
+                        lock (Commands) Commands.Add(String.Join(" ", command.Take(command[0] == "script-message" && name != "lowtube-stop" ? 2 : 3)));
                         if (command[0] == "get_property") lock (Properties) Properties.TryGetValue(name, out data);
                         Write(new Dictionary<string, object> { { "request_id", message["request_id"] }, { "error", "success" }, { "data", data } });
                         if (command[0] != "script-message") continue;
@@ -317,6 +319,38 @@ public static class PlaybackSessionRegressionTests {
         OnUi(form, delegate { Set(player, "playing", false); Set(player, "session", Get<string>(form, "resumeSession")); Call(form, "RequestRecovery", "test"); Set(player, "session", null); Call(form, "AdvanceQueue", true, null); });
         Pump(() => !Get<bool>(form, "recovering"), "recovery with an empty queue");
         Check(player.Running && Get<string>(form, "mediaId") == C && Get<bool>(form, "miniPlayerVisible"), "Next on an empty queue does not cancel the recovery of the current video");
+        Set(player, "playing", false); // The next checks start with nothing playing.
+    }
+
+    // A window that closes and opens again looks like a restart of the player.
+    static void WindowHoldChecks(MainForm form, Player player, FakeMpv mpv) {
+        Func<bool> idle = () => Get<object>(form, "operation") == null && Get<Task>(form, "activePlay") == null;
+        Func<List<string>> window = () => { lock (mpv.Commands) return mpv.Commands.Where(x => x.StartsWith("script-message lowtube-stop") || x == "script-message lowtube-close-window").ToList(); };
+        Action clear = () => { lock (mpv.Commands) mpv.Commands.Clear(); };
+        Open(form, C); Settle(); clear();
+        int loads = mpv.Loads;
+        OnUi(form, () => Call(form, "Play", false, VideoOf(B), false)); Pump(idle, "switch"); Settle();
+        Check(mpv.Loads == loads + 1 && window().Count == 0, "another video replaces the playing one in the same window");
+        loads = mpv.Loads;
+        OnUi(form, delegate { Call(form, "Play", false, VideoOf(A), false); Call(form, "Play", false, VideoOf(A), false); Call(form, "Play", false, VideoOf(A), false); });
+        Pump(idle, "repeated clicks"); Settle();
+        Check(mpv.Loads == loads + 1 && window().Count == 0 && player.Running && Get<string>(form, "mediaId") == A, "repeated clicks on a video that is opening open it once");
+        mpv.RejectLoads = true; loads = mpv.Loads;
+        OnUi(form, () => Call(form, "Play", false, VideoOf(C), false)); Pump(idle, "failed start"); Settle();
+        var sent = window();
+        Check(mpv.Loads > loads + 1 && sent.Take(sent.Count - 1).All(x => x == "script-message lowtube-stop keep-window") && sent.Last() == "script-message lowtube-close-window", "all attempts use one window, which closes after the last one failed");
+        Check(!player.WindowHeld, "no empty window is left behind");
+        mpv.RejectLoads = false; Open(form, C); clear();
+        Set(form, "playingEntry", null); Get<List<WatchEntry>>(form, "watchQueue").Clear(); Get<Settings>(form, "settings").AutoNext = true;
+        Get<List<WatchEntry>>(form, "watchQueue").Add(new WatchEntry { Video = VideoOf(B) });
+        End(form, player, 599.9);
+        Check(player.Running && Get<string>(form, "mediaId") == B && window().Count == 0, "the next video of the queue opens in the window of the finished one");
+        End(form, player, 599.9);
+        Check(!player.Running && String.Join("|", window()) == "script-message lowtube-close-window", "the window closes when the queue has ended");
+        Open(form, C); clear(); int stops = 0; Action stopped = () => stops++; player.Stopped += stopped;
+        OnUi(form, delegate { Call(player, "CancelPlayback"); Call(form, "Play", false, VideoOf(B), false); });
+        Task.Run(() => mpv.WindowClosed()); Pump(idle, "closed between two streams"); Settle(); player.Stopped -= stopped;
+        Check(stops == 1 && !player.Running, "closing the empty window cancels the video that is being opened");
         Set(player, "playing", false); // The next checks start with nothing playing.
     }
 
@@ -697,6 +731,7 @@ public static class PlaybackSessionRegressionTests {
                     FailedPrefetchChecks(form, player, mpv);
                     PlaylistModeChecks(form, player, mpv);
                     FailedStartChecks(form, player, mpv);
+                    WindowHoldChecks(form, player, mpv);
                     ModeSwitchChecks(form, player, mpv);
                     IdleVolumeChecks(form, player, mpv);
                     RecoveryBudgetChecks(form, player, mpv);

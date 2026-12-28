@@ -38,6 +38,7 @@ local function install_mocks(opts)
     end
     function mock_mp.observe_property(k, t, fn) observers[k] = fn end
     function mock_mp.set_property_native(k, v) props[k] = v end
+    function mock_mp.set_property(k, v) props[k] = v end
     function mock_mp.get_property_number(k, d) return tonumber(props[k]) or d end
     function mock_mp.get_osd_size() return 1280, 720 end
     function mock_mp.get_mouse_pos() return mouse_x or 0, mouse_y or 0 end
@@ -715,6 +716,33 @@ local function run_all()
     sb_before = #commands
     observers['time-pos']('time-pos', 12.0)
     check(#commands == sb_before, 'lowtube-load clears SponsorBlock segments from previous video')
+
+    -- The window stays open between two streams
+    local function window_fixture(vid)
+        fixture({ video = vid ~= 'no' })
+        props['force-window'] = 'no'; props['auto-window-resize'] = 'yes'
+        payload = { session = 'w', url = 'stream-w', audio = '', options = { vid = vid } }; props['path'] = 'stream-w'
+        messages['lowtube-load']('{}'); hooks['on_load'](); events['file-loaded']()
+    end
+    window_fixture('auto')
+    check(props['force-window'] == 'yes', 'an opened video keeps its window for the next stream')
+    hooks['on_unload'](); events['end-file'](); props['idle-active'] = true
+    check(props['force-window'] == 'yes' and props['auto-window-resize'] == 'no', 'the window and its size stay after the video')
+    props['autofit-smaller'] = '480x270'; observers['idle-active']('idle-active', true)
+    messages['lowtube-load']('{}'); messages['lowtube-close-window']()
+    check(props['force-window'] == 'yes', 'closing an unused window is ignored once a load is under way')
+    hooks['on_load'](); check(props['auto-window-resize'] == 'yes', 'the next video sizes the window again')
+    events['file-loaded'](); events['playback-restart'](); check(props['autofit-smaller'] == '480x271', 'the window is fitted again after it was empty')
+    events['playback-restart'](); check(props['autofit-smaller'] == '480x271', 'a seek does not fit the window again')
+    messages['lowtube-stop']('keep-window'); check(props['force-window'] == 'yes' and commands[#commands][1] == 'stop', 'the host can stop a stream and keep the window')
+    props['idle-active'] = true; messages['lowtube-close-window'](); check(props['force-window'] == 'no', 'the host closes a window that nothing will use')
+    window_fixture('auto'); messages['lowtube-stop'](); check(props['force-window'] == 'no' and commands[#commands][1] == 'stop', 'a plain stop closes the window')
+    window_fixture('auto'); bindings['CLOSE_WIN']()
+    check(props['force-window'] == 'no' and commands[#commands][2] == 'lowtube-closed', 'closing the window is reported even when nothing is loaded')
+    check(binding_names['q'] ~= 'lowtube-stop', 'the q binding does not replace the lowtube-stop message of the host')
+    window_fixture('no'); check(props['force-window'] == 'no', 'sound alone does not hold a window')
+    window_fixture('auto'); payload = { session = 'x', url = 'stream-x', options = { vid = 'no' } }; messages['lowtube-load']('{}')
+    check(props['force-window'] == 'no', 'switching to sound alone closes the window')
 
     -- benchmark/sample.lua checks (ported from benchmark/tests/test_sample.py)
     install_mocks({ paused = false, video = true, enabled = true })

@@ -216,6 +216,9 @@ namespace LowTube {
         TaskCompletionSource<bool> ready,loaded;
         public string Session { get { return session; } }
         public bool Running {get{return playing && Alive;}}
+        // mpv keeps the video window after a stream has ended or failed, until the host opens another one or closes it.
+        volatile bool windowHeld;
+        public bool WindowHeld {get{return windowHeld && !playing && Alive;}}
 
         public bool Alive { get { try { var p=process; return p!=null && !p.HasExited; } catch(InvalidOperationException) { return false; } } }
         public static List<string> BuildArgs(Settings s,Media m,bool audio,string pipe,double position=0,bool paused=false,double volume=100,double speed=1) {
@@ -236,7 +239,7 @@ namespace LowTube {
                 a.Add("--sub-auto=no");
                 a.Add("--script="+Path.Combine(Paths.Root,"player","lowtube_osc.lua"));
                 a.Add("--script="+Path.Combine(Paths.Root,"player","lowtube.lua"));
-                a.Add("--script-opts=lowtube-safe_seek="+(s.SafeSeeking?"yes":"no")+",lowtube-language="+L.Language);
+                a.Add("--script-opts=lowtube-safe_seek="+(s.SafeSeeking?"yes":"no")+",lowtube-language="+L.Language+",osc-idlescreen=no");
                 a.Add("--hr-seek="+(s.SafeSeeking?"yes":"default"));
                 a.AddRange(new[]{"--vo=gpu","--gpu-context="+(effectiveRenderer=="opengl"?"win":"d3d11"),"--autofit="+SavedAutofit(s),"--autofit-smaller="+MinWindowWidth+"x"+MinWindowHeight,"--autofit-larger=95%x95%","--auto-window-resize=yes","--keepaspect-window=yes"});
                 if(effectiveRenderer=="d3d11") a.Add("--d3d11-flip="+(s.D3D11Flip?"yes":"no"));
@@ -568,7 +571,7 @@ namespace LowTube {
                 string nextSession=Guid.NewGuid().ToString("N");
                 string oldChapters=activeChaptersFile;
                 string newChapters=audio?"":Chapters.WriteTempFile(Chapters.TempDirectory(),nextSession,media.Chapters);
-                activeChaptersFile=newChapters;
+                activeChaptersFile=newChapters;windowHeld=!audio;
                 windowSizeReady=false;seekReloading=false;preparedOpening=false;replacingSession=session;loadPaused=paused;loaded=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);playing=true;session=nextSession;activeEntry=null;awaitingEntry=true;opening=true;
                 string payload=Json.Serializer().Serialize(new{session=session,url=media.VideoUrl,audio=media.AudioUrl,subtitle=newSubtitle,subtitle_label=activeSubLabel,subtitle_lang=activeSubLang,chapters_file=newChapters,options=opts,language=s.Language,safe_seek=s.SafeSeeking,debug=PlaybackTrace.Enabled});
                 await Command("script-message","lowtube-load",payload);
@@ -588,7 +591,8 @@ namespace LowTube {
             }catch(Exception e){failure=e;}
             if(failure!=null){
                 // Finish cleanup under this gate; a delayed async Stop must not stop a later Start.
-                if(opening){if(generation==stopGeneration)CancelPlayback();await StopCore();}
+                // Without a Stop from the user the window stays for the next attempt; the host closes it when there is none.
+                if(opening){bool keepWindow=generation==stopGeneration;if(keepWindow)CancelPlayback();await StopCore(keepWindow);}
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
             }}finally{replacingSession=null;gate.Release();}
         }
@@ -675,6 +679,11 @@ namespace LowTube {
                                     if(stoppedSession.Length>0 && (stoppedSession==session || stoppedSession==replacingSession)){
                                         NativeStopped();
                                     }
+                                }
+                                if(args!=null && args.Length==1 && Object.Equals(args[0],"lowtube-closed")){
+                                    // The window was closed between two streams: no session is left to report the stop.
+                                    bool between=windowHeld && session==null && replacingSession==null;windowHeld=false;
+                                    if(between && Stopped!=null)Stopped();
                                 }
                                 if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-seek-reload") && Object.Equals(args[1],session)){awaitingEntry=true;seekReloading=true;DropPrepared();}
                                 if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-load-error") && Object.Equals(args[1],session) && loaded!=null)loaded.TrySetException(new StreamOpenException("unknown"));
@@ -988,14 +997,22 @@ namespace LowTube {
             Chapters.CleanupFile(active);
             Chapters.CleanupFile(next);
         }
-        async Task StopCore(){try{if(Alive)await Command("script-message","lowtube-stop");}catch(Exception){}finally{ClearChaptersFiles();}}
+        async Task StopCore(bool keepWindow=false){
+            if(!keepWindow)windowHeld=false;
+            try{if(Alive){if(keepWindow)await Command("script-message","lowtube-stop","keep-window");else await Command("script-message","lowtube-stop");}}catch(Exception){}finally{ClearChaptersFiles();}
+        }
+        // The script ignores this when a load has already been sent.
+        public async void CloseIdleWindow(){
+            if(!WindowHeld || !gate.Wait(0))return;
+            try{if(WindowHeld){windowHeld=false;await Command("script-message","lowtube-close-window");}}catch(Exception){}finally{gate.Release();}
+        }
         public async void Stop(){
             CancelPlayback();int generation=stopGeneration;
             await gate.WaitAsync();try{if(generation==stopGeneration && session==null)await StopCore();}finally{gate.Release();}
         }
         void Shutdown() {
             lock(lifecycle){
-            playing=false;pipe=null;windowSizeReady=false;observedClientSize=System.Drawing.Size.Empty;appliedAutofit=null;fullscreen=false;FinishManualNext(false);var connection=ipc;ipc=null;if(connection!=null)connection.Dispose();if(ready!=null)ready.TrySetCanceled();if(loaded!=null)loaded.TrySetCanceled();if(events!=null){events.Dispose();events=null;}
+            playing=false;pipe=null;windowHeld=false;windowSizeReady=false;observedClientSize=System.Drawing.Size.Empty;appliedAutofit=null;fullscreen=false;FinishManualNext(false);var connection=ipc;ipc=null;if(connection!=null)connection.Dispose();if(ready!=null)ready.TrySetCanceled();if(loaded!=null)loaded.TrySetCanceled();if(events!=null){events.Dispose();events=null;}
             if(job!=null) { job.Dispose(); job=null; }
             if(process!=null) { try { if(!process.HasExited) process.Kill(); } catch(InvalidOperationException){} process.Dispose(); process=null; }
         }

@@ -29,6 +29,7 @@ namespace LowTube {
         }
         DateTime lastResumeWrite=DateTime.MinValue;
         Dictionary<string,object> latestPlayback=new Dictionary<string,object>();
+        bool playerWindowUnused;
         readonly System.Windows.Forms.Timer featureTimer=new System.Windows.Forms.Timer{Interval=1000};
         string ResumePath {get{return Path.Combine(Paths.Data,"resume.json");}}
         string QueuePath {get{return Path.Combine(Paths.Data,"watch-queue.json");}}
@@ -78,6 +79,8 @@ namespace LowTube {
                     try{await player.UpdateWindowAutofit(settings);}catch(IOException){}catch(InvalidOperationException){}catch(TimeoutException){}catch(OperationCanceledException){}
                 }
                 RefreshDownloadRows();RefreshPlaybackStatus();CheckPreparedTransition();
+                // Two ticks in a row, so that the moment between the end of a video and the next one does not count.
+                bool unused=PlayerWindowUnused;if(unused && playerWindowUnused)CloseIdlePlayerWindow();playerWindowUnused=unused;
             };featureTimer.Start();Disposed+=delegate{featureTimer.Dispose();};
         }
         int pendingVolume=-1;
@@ -228,7 +231,7 @@ namespace LowTube {
             watchQueue.Add(left);SaveQueue();
         }
         async Task ContinueQueue(string endedSession){
-            if(!settings.AutoNext && !RepeatsFinished){SetMiniPlayerVisible(false);return;}
+            if(!settings.AutoNext && !RepeatsFinished){SetMiniPlayerVisible(false);CloseIdlePlayerWindow();return;}
             // Next pressed at the very end comes first; the video repeats only if nothing else was opened.
             while((operation!=null || (advancingQueue && RepeatsFinished)) && !closing && !closePending && player.Session==endedSession)await Task.Delay(150);
             if(!closing && !closePending && player.Session==endedSession){
@@ -275,7 +278,7 @@ namespace LowTube {
                 }
             }catch(Exception e){Error(e);}finally{
                 HideIdleMiniPlayer(); // Play returns early while another operation runs.
-                advancingQueue=false;RefreshQueueRows();
+                advancingQueue=false;RefreshQueueRows();CloseIdlePlayerWindow();
                 // A video that is still playing keeps its own mode; otherwise a retry uses the requested one.
                 if(audio.HasValue && !player.Running)mediaAudio=audio.Value;
             }
