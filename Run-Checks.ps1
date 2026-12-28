@@ -89,6 +89,7 @@ foreach ($name in $testNames) {
     $compile += New-Check $name $compiler (($arguments | ForEach-Object { '"' + $_ + '"' }) -join ' ')
     $checks += New-Check $name $output ''
     if ($name -eq 'CoreTests') { $checks += New-Check 'Native process monitor check' $output '--process-monitor' }
+    if ($name -eq 'PlaybackSessionRegressionTests') { $checks += New-Check 'Queue session checks' $output '--queue' }
 }
 Invoke-Checks $compile 'Test compilation failed'
 $python = Get-Command python -ErrorAction SilentlyContinue
@@ -122,8 +123,8 @@ if ((Test-Path -LiteralPath $bundledMpv) -and (Test-Path -LiteralPath (Join-Path
 } else {
     Write-Host 'OSC Lua check skipped: bundled tools/mpv/mpv.exe or tests/test_osc_lua.lua not found.'
 }
-# By far the longest suite: started last, it would run alone at the end.
-$long = 'PlaybackSessionRegressionTests'
-$checks = @($checks | Where-Object { $_.Name -eq $long }) + @($checks | Where-Object { $_.Name -ne $long })
+# By far the longest suites: started last, they would run alone at the end.
+$long = 'PlaybackSessionRegressionTests','Queue session checks'
+$checks = @($checks | Where-Object { $_.Name -in $long }) + @($checks | Where-Object { $_.Name -notin $long })
 Invoke-Checks $checks 'Checks failed'
 Write-Host 'Checks completed. Windows playback/GPU performance and long benchmarks are separate manual validations.'

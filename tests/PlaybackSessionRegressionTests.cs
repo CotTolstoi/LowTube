@@ -623,7 +623,8 @@ public static class PlaybackSessionRegressionTests {
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    static void Run(string root) {
+    // The two parts share only the fixture and run as separate processes at the same time.
+    static void Run(string root, bool queue) {
         string data = Path.Combine(root, "data");
         typeof(Paths).GetField("Data").SetValue(null, data);
         typeof(Paths).GetField("Root").SetValue(null, root);
@@ -665,48 +666,52 @@ public static class PlaybackSessionRegressionTests {
                 Set(player, "session", "session-a"); Set(player, "playing", true);
                 Set(form, "mediaId", A); Set(form, "mediaUrl", Url(A)); Set(form, "mediaTitle", "Video A"); Set(form, "resumeSession", "session-a");
 
-                Stage(form, player, B, "session-b");
-                Task.Run(() => mpv.StartNext("session-b")); // The UI thread reads the pipe, so it must not also write to it.
-                Pump(() => Get<string>(form, "mediaId") == B, "automatic transition"); Settle();
-                Check(String.Join(",", requested) == B, "automatic transition looks up SponsorBlock segments for the new video only");
-                Check(mpv.Segments.Count == 1 && mpv.Segments[0].Contains("222") && !mpv.Segments[0].Contains("11,"), "the new session never receives the previous video's segments");
+                if (!queue) {
+                    Stage(form, player, B, "session-b");
+                    Task.Run(() => mpv.StartNext("session-b")); // The UI thread reads the pipe, so it must not also write to it.
+                    Pump(() => Get<string>(form, "mediaId") == B, "automatic transition"); Settle();
+                    Check(String.Join(",", requested) == B, "automatic transition looks up SponsorBlock segments for the new video only");
+                    Check(mpv.Segments.Count == 1 && mpv.Segments[0].Contains("222") && !mpv.Segments[0].Contains("11,"), "the new session never receives the previous video's segments");
 
-                var entry = Stage(form, player, C, "session-c");
-                requested.Clear(); mpv.Segments.Clear();
-                var advanced = (Task<bool>)Call(form, "AdvancePrepared", entry);
-                Pump(() => advanced.IsCompleted, "manual next"); Settle();
-                Check(advanced.Result && player.Session == "session-c", "manual next opens the prepared stream");
-                Check(String.Join(",", requested) == C && mpv.Segments.Count == 1 && mpv.Segments[0].Contains("333"), "manual next onto a prepared stream applies its SponsorBlock segments");
+                    var entry = Stage(form, player, C, "session-c");
+                    requested.Clear(); mpv.Segments.Clear();
+                    var advanced = (Task<bool>)Call(form, "AdvancePrepared", entry);
+                    Pump(() => advanced.IsCompleted, "manual next"); Settle();
+                    Check(advanced.Result && player.Session == "session-c", "manual next opens the prepared stream");
+                    Check(String.Join(",", requested) == C && mpv.Segments.Count == 1 && mpv.Segments[0].Contains("333"), "manual next onto a prepared stream applies its SponsorBlock segments");
 
-                requested.Clear(); mpv.Segments.Clear();
-                Call(form, "RequestRecovery", "mpv error");
-                Pump(() => !Get<bool>(form, "recovering"), "stream recovery"); Settle();
-                Check(mpv.Loads == 1 && player.Session != "session-c" && Get<string>(form, "resumeSession") == player.Session, "a broken stream is still recovered in a new session");
-                string sent; lock (mpv.Commands) sent = String.Join("|", mpv.Commands);
-                Check(sent.Contains("set_property border True") && sent.Contains("set_property ontop False") && sent.IndexOf("set_property ontop", StringComparison.Ordinal) < sent.IndexOf("lowtube-load", StringComparison.Ordinal)
-                    && LoadOption(mpv, "ontop") == "" && LoadOption(mpv, "border") == "", "window controls are set for the player before the load, not as options of one file");
-                Check(mpv.Segments.Count == 1 && mpv.Segments[0].Contains("333") && requested.Count == 0, "recovery re-applies the cached segments to the new session");
+                    requested.Clear(); mpv.Segments.Clear();
+                    Call(form, "RequestRecovery", "mpv error");
+                    Pump(() => !Get<bool>(form, "recovering"), "stream recovery"); Settle();
+                    Check(mpv.Loads == 1 && player.Session != "session-c" && Get<string>(form, "resumeSession") == player.Session, "a broken stream is still recovered in a new session");
+                    string sent; lock (mpv.Commands) sent = String.Join("|", mpv.Commands);
+                    Check(sent.Contains("set_property border True") && sent.Contains("set_property ontop False") && sent.IndexOf("set_property ontop", StringComparison.Ordinal) < sent.IndexOf("lowtube-load", StringComparison.Ordinal)
+                        && LoadOption(mpv, "ontop") == "" && LoadOption(mpv, "border") == "", "window controls are set for the player before the load, not as options of one file");
+                    Check(mpv.Segments.Count == 1 && mpv.Segments[0].Contains("333") && requested.Count == 0, "recovery re-applies the cached segments to the new session");
 
-                Get<List<WatchEntry>>(form, "watchQueue").Add(new WatchEntry { Video = new Video { Id = A, Url = Url(A), Title = "Video A" } });
-                Call(form, "OnPlaybackProgress", new Dictionary<string, object> { { "session", player.Session }, { "time-pos", 599.9 }, { "duration", 600 }, { "pause", false }, { "seeking", false }, { "paused-for-cache", false }, { "ending", true } });
-                Check(Get<string>(form, "preloadAttempt") == "" && !Get<bool>(form, "preparingNext"), "the final sample does not start a prefetch that the ending video can no longer use");
-                PauseIntentChecks(form, player, mpv);
-                DroppedPrefetchChecks(form, player, mpv);
-                FailedPrefetchChecks(form, player, mpv);
-                PlaylistModeChecks(form, player, mpv);
-                FailedStartChecks(form, player, mpv);
-                ModeSwitchChecks(form, player, mpv);
-                IdleVolumeChecks(form, player, mpv);
-                RecoveryBudgetChecks(form, player, mpv);
-                LiveEndChecks(form, player, mpv);
-                SpeedChecks(form, player, mpv);
-                InterruptedPlayChecks(form, player, mpv);
-                RepeatOneChecks(form, player, mpv);
-                RepeatQueueChecks(form, player, mpv);
-                PreparedOrderChecks(form, player, mpv);
-                Open(form, C);
-                StopChecks(form, player, mpv);
-                QueueListChecks(form);
+                    Get<List<WatchEntry>>(form, "watchQueue").Add(new WatchEntry { Video = new Video { Id = A, Url = Url(A), Title = "Video A" } });
+                    Call(form, "OnPlaybackProgress", new Dictionary<string, object> { { "session", player.Session }, { "time-pos", 599.9 }, { "duration", 600 }, { "pause", false }, { "seeking", false }, { "paused-for-cache", false }, { "ending", true } });
+                    Check(Get<string>(form, "preloadAttempt") == "" && !Get<bool>(form, "preparingNext"), "the final sample does not start a prefetch that the ending video can no longer use");
+                    PauseIntentChecks(form, player, mpv);
+                    DroppedPrefetchChecks(form, player, mpv);
+                    FailedPrefetchChecks(form, player, mpv);
+                    PlaylistModeChecks(form, player, mpv);
+                    FailedStartChecks(form, player, mpv);
+                    ModeSwitchChecks(form, player, mpv);
+                    IdleVolumeChecks(form, player, mpv);
+                    RecoveryBudgetChecks(form, player, mpv);
+                    LiveEndChecks(form, player, mpv);
+                    SpeedChecks(form, player, mpv);
+                    InterruptedPlayChecks(form, player, mpv);
+                } else {
+                    Set(form, "initializing", false); // Normally cleared once the window is shown.
+                    RepeatOneChecks(form, player, mpv);
+                    RepeatQueueChecks(form, player, mpv);
+                    PreparedOrderChecks(form, player, mpv);
+                    Open(form, C);
+                    StopChecks(form, player, mpv);
+                    QueueListChecks(form);
+                }
             } finally {
                 Set(form, "closing", true);
                 player.Dispose(); job.Kill(); Settle();
@@ -731,6 +736,8 @@ public static class PlaybackSessionRegressionTests {
     [STAThread]
     static int Main(string[] args) {
         if (AppDomain.CurrentDomain.FriendlyName == "yt-dlp.exe") return Extract(args);
+        bool queue = args.Length == 1 && args[0] == "--queue";
+        if (args.Length > 0 && !queue) { Console.Error.WriteLine("Usage: [--queue]"); return 2; }
         string root = Path.Combine(Path.GetTempPath(), "lowtube-session-fixture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         // Chapter files and other temporary output stay inside the fixture as well.
@@ -738,7 +745,7 @@ public static class PlaybackSessionRegressionTests {
         // Otherwise the first DoEvents drops the context and the form's continuations run on pool threads.
         WindowsFormsSynchronizationContext.AutoInstall = false;
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
-        try { Run(root); Console.WriteLine("TOTAL: " + count + " playback session checks passed"); return 0; }
+        try { Run(root, queue); Console.WriteLine("TOTAL: " + count + " playback session checks passed"); return 0; }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
