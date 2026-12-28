@@ -1030,6 +1030,8 @@ namespace LowTube {
         public async Task<LocalChannel> ResolveChannel(string input,CancellationToken ct,Action<string> progress) {
             return await Catalogue(false).ResolveChannel(input,ct,progress);
         }
+        internal Task<VideoDetails> VideoDetails(string url,CancellationToken ct){return Catalogue(settings.Auth!="none" && settings.AuthMedia).Details(url,L.Language,ct);}
+        internal Task<CommentPage> VideoComments(string id,string continuation,CancellationToken ct){return Catalogue(settings.Auth!="none" && settings.AuthMedia).Comments(id,continuation,L.Language,ct);}
         public Task<Dictionary<string,object>> VideoMetadata(string url,CancellationToken ct,Action<string> progress){return Catalogue(settings.Auth!="none" && settings.AuthMedia).Metadata(url,ct,progress);}
     }
 }

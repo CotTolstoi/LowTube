@@ -46,10 +46,11 @@ namespace LowTube {
         }
         public void Forget(Predicate<SavedView> match){views.RemoveAll(match);}
     }
-    internal enum ListCommand { None,Back,Reload,Search }
+    internal enum ListCommand { None,Back,Reload,Search,About }
     internal static class ListKeys {
         public static ListCommand For(Keys keys,Control focused){
             if(keys==(Keys.Control|Keys.L) || keys==(Keys.Control|Keys.F))return ListCommand.Search;
+            if(keys==(Keys.Control|Keys.I))return ListCommand.About;
             if(keys==Keys.F5)return ListCommand.Reload;
             if(keys!=Keys.Back)return ListCommand.None;
             for(Control c=focused;c!=null;c=c.Parent)if(c is TextBoxBase || c is ComboBox || c is UpDownBase)return ListCommand.None;
@@ -90,6 +91,7 @@ namespace LowTube {
             if(command==ListCommand.None)return false;
             if(command==ListCommand.Search){search.Focus();search.SelectAll();}
             else if(repeated)return true; // A held key must not run through all lists.
+            else if(command==ListCommand.About)OpenVideoInfo(SelectedVideo());
             else if(command==ListCommand.Back)GoBack();
             else RunReload();
             return true;

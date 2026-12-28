@@ -53,6 +53,7 @@ namespace LowTube {
                 var tab=SelectedTab(contents,layout);
                 if(tab!=null){Scan(At(tab,"content"),page,0);selected=true;}
             }
+            var related=VideoPageJson.Related(root);if(related!=null){page.Recognized=true;Scan(related,page,0);selected=true;}
             if(!selected){
                 object primary=At(contents,"twoColumnSearchResultsRenderer","primaryContents");
                 if(primary!=null)Scan(primary,page,0);
@@ -141,7 +142,7 @@ namespace LowTube {
             }
         }
         // The token is either in the command itself or in one of the commands of an executor.
-        static string CommandToken(object command){
+        internal static string CommandToken(object command){
             string token=StringAt(command,"continuationCommand","token");if(token.Length>0)return token;
             foreach(var item in Json.Items(Map(At(command,"commandExecutorCommand")),"commands")){token=StringAt(item,"continuationCommand","token");if(token.Length>0)return token;}
             return "";
@@ -254,6 +255,11 @@ namespace LowTube {
             if((!playlist && (!video || !ValidVideo(id))) || (playlist && !ValidPlaylist(id)))return null;
             var md=Map(At(r,"metadata","lockupMetadataViewModel"));
             var v=new Video{Id=id,Title=Text(At(md,"title")),Kind=playlist?"playlist":"video",Url=playlist?"https://www.youtube.com/playlist?list="+id:"https://www.youtube.com/watch?v="+id,Duration="—"};
+            string firstRow="";int metadataRows=0;
+            foreach(var row in Json.Items(Map(At(md,"metadata","contentMetadataViewModel")),"metadataRows")){
+                var parts=Json.Items(row,"metadataParts").ToList();
+                if(metadataRows++==0 && parts.Count==1)firstRow=Text(At(parts[0],"text"));
+            }
             foreach(var row in Json.Items(Map(At(md,"metadata","contentMetadataViewModel")),"metadataRows"))foreach(var part in Json.Items(row,"metadataParts")){
                 var text=Map(At(part,"text"));string channel="",baseUrl="";
                 foreach(var run in Json.Items(text,"commandRuns")){
@@ -274,6 +280,8 @@ namespace LowTube {
             if(v.ChannelId.Length==0){string chId=StringAt(avatarTap,"browseId");if(LocalFeeds.ValidChannelId(chId))v.ChannelId=chId;}
             if(v.ChannelUrl.Length==0)v.ChannelUrl=NormalizeChannelUrl(StringAt(avatarTap,"canonicalBaseUrl"));
             v.ChannelAvatarUrl=FirstAvatarUrl(At(avatarVm,"avatar","avatarViewModel","image","sources"),At(md,"image","avatarViewModel","image","sources"));
+            // Cards beside a video name the channel without a link; only the avatar leads to it.
+            if(!playlist && v.Channel.Length==0 && metadataRows>1 && (v.ChannelId.Length>0 || v.ChannelUrl.Length>0))v.Channel=firstRow;
             if(!playlist && v.ChannelId.Length==0 && v.ChannelUrl.Length==0)FirstCollaborator(At(md,"image","avatarStackViewModel"),v);
             FindBadges(At(r,"contentImage"),v,0);
             if(!playlist && v.Date.IndexOf("streamed",StringComparison.OrdinalIgnoreCase)>=0){v.LiveStatus="was_live";v.Kind="live";}

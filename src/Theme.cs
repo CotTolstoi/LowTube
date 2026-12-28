@@ -26,6 +26,7 @@ namespace LowTube {
         static readonly Color DarkDisabledButtonBorder=Color.FromArgb(36,36,36);
         public static Color EnabledButtonBorder { get { return dark?DarkButtonBorder:Border; } }
         public static Color DisabledButtonBorder { get { return dark?DarkDisabledButtonBorder:Color.FromArgb(213,219,227); } }
+        public static Color Link { get { return dark?Color.LightSkyBlue:Color.RoyalBlue; } }
         static Color Selected { get { return dark?Color.FromArgb(39,79,125):SystemColors.Highlight; } }
         public static void Set(string value){bool next=value=="dark";if(next==dark)return;dark=next;if(Changed!=null)Changed();}
         public static void Attach(Form form){
@@ -138,7 +139,7 @@ namespace LowTube {
             if(button!=null)StyleButton(button);
             else if(control is Panel && (control.Tag as string)=="divider")control.BackColor=Divider;
             else if(control is Label && (control.Tag as string)=="nav-header")control.ForeColor=DisabledButtonText;
-            var link=control as LinkLabel;if(link!=null){link.LinkColor=dark?Color.LightSkyBlue:Color.RoyalBlue;link.VisitedLinkColor=link.LinkColor;}
+            var link=control as LinkLabel;if(link!=null){link.LinkColor=Link;link.VisitedLinkColor=link.LinkColor;}
             object unused;
             if(!hooked.TryGetValue(control,out unused)) {
                 hooked.Add(control,new object());

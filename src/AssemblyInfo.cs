@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Test.CheckpointTests")]
 [assembly: InternalsVisibleTo("Test.ListNavigationRegressionTests")]
 [assembly: InternalsVisibleTo("Test.StartupFatalTests")]
+[assembly: InternalsVisibleTo("Test.VideoPageRegressionTests")]
 [assembly: InternalsVisibleTo("Test.WorkerTransportTests")]
 [assembly: AssemblyTitle("LowTube")]
 [assembly: AssemblyDescription("Lightweight native Windows YouTube client")]

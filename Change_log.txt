@@ -4,6 +4,21 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
+## 1.5.0
+- "About video" in the video menu, in the mini-player menu and with Ctrl+I:
+  - Description, views, date and length. Links to videos, playlists, channels
+    and hashtags open inside LowTube, other links in the browser at their own
+    address instead of the YouTube redirect.
+  - Chapters and times start the video there, or move it if it is playing.
+  - Comments, read only. They are requested only when their tab is opened, and
+    the next ones only with "Load more".
+  - Nothing is requested before the window is opened, and playback does not wait
+    for it.
+- "Similar videos" opens as an ordinary list with the queue, pages and Back.
+- Appearance:
+  - The headings of the side panel could lose their font after the layout was
+    measured again.
+
 ## 1.4.0
 - Playback:
   - The player window no longer closes and opens again while a video is being

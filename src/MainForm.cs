@@ -429,6 +429,8 @@ namespace LowTube {
             };
             add("Start over",async delegate{await RestartPlayback();},player.Running);
             add("Video settings",async delegate{await VideoSettings();},player.Running && !mediaAudio);
+            add("About video",delegate{OpenVideoInfo(CurrentVideo());},HasVideoPage(CurrentVideo()));
+            add("Similar videos",async delegate{await OpenSimilar(CurrentVideo());},HasVideoPage(CurrentVideo()));
             add("Playback status",delegate{OpenPlaybackStatus();},true);
             add("Equalizer",delegate{OpenEqualizer();},true);
             menu.Closed+=delegate{BeginInvoke(new Action(menu.Dispose));};
@@ -487,6 +489,8 @@ namespace LowTube {
         void UpdateNavHeaderFont(){
             var next=new Font(Font.FontFamily,Math.Max(7.5f,Font.SizeInPoints*0.85f),FontStyle.Bold);
             var old=navHeaderFont;
+            // A label keeps its font when an equal one is assigned, so the old font would be disposed while in use.
+            if(old!=null && next.Equals(old)){next.Dispose();next=old;}
             navHeaderFont=next;
             cachedHeaderHeight=Math.Max(18,TextRenderer.MeasureText("Agpq",next).Height+4);
             if(nav!=null){
@@ -646,7 +650,7 @@ namespace LowTube {
         }
         static bool IsProgressiveListTarget(string target){
             if(String.IsNullOrEmpty(target))return false;
-            return target==":ythistory"
+            return target==":ythistory" || VideoPageJson.RelatedId(target).Length>0
                 || target.StartsWith("ytsearch",StringComparison.Ordinal)
                 || target.IndexOf("/results?",StringComparison.OrdinalIgnoreCase)>=0
                 || target.EndsWith("/results",StringComparison.OrdinalIgnoreCase);

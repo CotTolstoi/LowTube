@@ -64,6 +64,8 @@ namespace LowTube {
             if(video.Kind=="playlist" || ContentFeeds.IsPlaylist(video.Url)){
                 item("Browse playlist",async delegate{changingFilters=true;contentType.SelectedIndex=0;changingFilters=false;await Browse(Rules.YouTubeUrl(video.Url),video.Title,currentAccount,0);});
             }else{
+                item("About video",delegate{OpenVideoInfo(video);});
+                item("Similar videos",async delegate{await OpenSimilar(video);});
                 item("Download",async delegate{await Download(video);});
                 item("Subscribe locally",async delegate{await Subscribe(video);});
                 item("Add to local playlist",delegate{ChooseLocalPlaylist(video);});

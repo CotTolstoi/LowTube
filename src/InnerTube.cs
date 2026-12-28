@@ -19,7 +19,7 @@ namespace LowTube {
     }
     // No stream URLs, player API, JS execution or yt-dlp catalogue fallback here.
     // One active catalogue operation; at most four sessions and four lists/session.
-    public sealed class InnerTubeClient {
+    public sealed partial class InnerTubeClient {
         const string Origin="https://www.youtube.com";
         const int MaxItems=5000,MaxRequests=64,MaxRepeats=5;
         internal static readonly TimeSpan ConfigTtl=TimeSpan.FromMinutes(60);
@@ -192,8 +192,8 @@ namespace LowTube {
             finally{StartupTrace.Mark("InnerTube "+requestKind+" HTTP: "+Seconds(clock.Elapsed));}
         }
         async Task<Dictionary<string,object>> Api(string api,Dictionary<string,object> body,CancellationToken ct,HashSet<string> skipKeys=null){
-            if(!new[]{"browse","search","navigation/resolve_url"}.Contains(api))throw new ArgumentException("Invalid catalogue endpoint.");
-            body["context"]=context;
+            if(!new[]{"browse","search","next","navigation/resolve_url"}.Contains(api))throw new ArgumentException("Invalid catalogue endpoint.");
+            if(!body.ContainsKey("context"))body["context"]=context;
             string json=await Send("/youtubei/v1/"+api+"?prettyPrint=false",body,ct,true);Dictionary<string,object> root;
             try{root=Json.Object(json,skipKeys);}catch(ArgumentException){throw InnerTubeException.InvalidResponse();}
             if(root==null)throw InnerTubeException.InvalidResponse();
@@ -313,6 +313,8 @@ namespace LowTube {
                 if(state==null){
                     state=new ListState();Dictionary<string,object> body,resolvedEndpoint=null;string search="",parameters="";
                     var match=Regex.Match(target,@"^ytsearch\d*:(.*)$",RegexOptions.Singleline);
+                    string related=VideoPageJson.RelatedId(target);
+                    if(related.Length>0){state.Api="next";body=new Dictionary<string,object>{{"videoId",related}};goto fetch;}
                     if(match.Success)search=match.Groups[1].Value;
                     else if(target.StartsWith(":yt",StringComparison.Ordinal)){
                         string browse=target==":ytrec"?"FEwhat_to_watch":target==":ytsubs"?"FEsubscriptions":target==":ythistory"?"FEhistory":target==":ytchannels"?"FEchannels":"";
@@ -373,12 +375,14 @@ namespace LowTube {
             var page=InnerTubeJson.Parse(root,state.Playlist);
             if(!page.Recognized)throw InnerTubeException.InvalidResponse();
             if(state.VideosOnly)page.Items.RemoveAll(v=>v==null || v.Kind!="video");
+            // Mixes stand among the similar videos, but they cannot be opened as a list.
+            if(state.Api=="next")page.Items.RemoveAll(v=>v==null || (v.Kind=="playlist" && QueueRules.IsMix(v.Id)));
             if(page.Items.Count>MaxItems)throw new InvalidOperationException(L.T("InnerTube list limit reached. Refine the search or open a smaller list."));
             if(page.Continuation.Length>0 && !state.Seen.Add(page.Continuation))throw new InvalidOperationException(L.T("InnerTube repeated a page token. Reopen this list to retry."));
             if(page.Continuation.Length>0){state.Tokens.Enqueue(page.Continuation);if(state.Tokens.Count>256)state.Seen.Remove(state.Tokens.Dequeue());}
             var rows=visibleKind==null?page.Items:page.Items.Where(v=>v!=null && (visibleKind=="all" || v.Kind==visibleKind)).ToList();
             // YouTube repeats shelves in every part of a search. Playlists and history may hold a video twice.
-            if(state.Api=="search" && rows.Count>0){rows=rows.Where(v=>v==null || state.Found.Add(v.Id)).ToList();state.Repeats=rows.Count==0?state.Repeats+1:0;}
+            if((state.Api=="search" || state.Api=="next") && rows.Count>0){rows=rows.Where(v=>v==null || state.Found.Add(v.Id)).ToList();state.Repeats=rows.Count==0?state.Repeats+1:0;}
             state.Items.AddRange(rows);Trim(state,visibleKind==null?(long?)null:first);
             state.Channels.AddRange(page.Channels.Take(Math.Max(0,MaxItems-state.Channels.Count)));state.Continuation=page.Continuation;state.Ended=page.Continuation.Length==0 || state.Repeats>=MaxRepeats;
         }
