@@ -27,7 +27,7 @@ namespace LowTube {
                 foreach(var item in items)list.Add(ConvertValue(item,type.GetGenericArguments()[0]));return list;
             }
             var map=value as Dictionary<string,object>;
-            if(map!=null && type.IsClass){
+            if(map!=null && type.IsClass && type!=typeof(string)){
                 var instance=Activator.CreateInstance(type);
                 foreach(var field in type.GetFields(BindingFlags.Public|BindingFlags.Instance)){
                     object item;if(!field.IsInitOnly && map.TryGetValue(field.Name,out item))field.SetValue(instance,ConvertValue(item,field.FieldType));

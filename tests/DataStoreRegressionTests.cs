@@ -36,10 +36,11 @@ public static class DataStoreRegressionTests {
     static void Clean(){foreach(string file in Directory.GetFiles(data))File.Delete(file);}
 
     static void Damaged(){
-        foreach(string kind in new[]{"zero-filled","truncated","oversized"}){
+        foreach(string kind in new[]{"zero-filled","truncated","misshapen","oversized"}){
             Clean();byte[] original=Jobs(30);
             if(kind=="zero-filled")original=new byte[original.Length];
             else if(kind=="truncated")original=original.Take(original.Length-20).ToArray();
+            else if(kind=="misshapen")original=Encoding.UTF8.GetBytes("[{\"Title\":{}}]");
             else original=Encoding.UTF8.GetBytes("[]"+new string(' ',32*1024*1024));
             File.WriteAllBytes(At("downloads.json"),original);
             var errors=new List<Exception>();var manager=Downloads(errors);

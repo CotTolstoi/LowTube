@@ -88,7 +88,7 @@ static class LibraryBackupRegressionTests {
         string good = LibraryBackup.Write(new[] { List("a", "Mix", 1) }, Channels(1, 1));
         Check(Rejected(good) == "", "an exported file is accepted");
         foreach (string text in new[] { null, "", "null", "[]", "5", "{}", good.Substring(0, good.Length - 1), good + "}", new string('\0', 40), good.Replace("LowTube library", "Other"),
-            good.Replace("\"Version\":1", "\"Version\":0"), good.Replace("\"Playlists\"", "\"Lists\""), good.Replace("\"Channels\":[", "\"Channels\":[5,"), good.Replace("\"Name\":\"Mix\"", "\"Name\":[]") })
+            good.Replace("\"Version\":1", "\"Version\":0"), good.Replace("\"Playlists\"", "\"Lists\""), good.Replace("\"Channels\":[", "\"Channels\":[5,"), good.Replace("\"Name\":\"Mix\"", "\"Name\":[]"), good.Replace("\"Name\":\"Mix\"", "\"Name\":{}"), "{\"Format\":{\"Name\":\"other\"}}" })
             if (Rejected(text) != "damaged") throw new Exception("FAIL: accepted " + text);
         Check(true, "damaged and foreign files are refused");
         Check(Rejected("{\"Format\":\"LowTube library\",\"Version\":2,\"Playlists\":{\"other\":\"layout\"}}") == "newer", "a file of a newer version is recognized even when its contents changed");
