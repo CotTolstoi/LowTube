@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 namespace LowTube {
     public sealed class DownloadJob {
         public string Id=Guid.NewGuid().ToString("N"),Url="",Title="",Folder="",State="Queued",Detail="",LastOutput="";
-        public string FilePath=""; // the finished media file; empty in entries made before 1.4.0
+        public string FilePath=""; // the finished media file; empty in entries saved without it
         internal string Warning="";
         public DownloadSelection Selection=new DownloadSelection();
     }
