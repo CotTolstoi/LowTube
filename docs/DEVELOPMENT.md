@@ -26,6 +26,8 @@ Run the full offline test suite (every check must pass; nothing is skipped when 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Run-Checks.ps1
 ```
 
+Independent suites run at the same time: half of the logical processors, at most 6; `-Jobs 1` runs them one by one. The output keeps a fixed order, all suites finish even if one fails, and the failed ones are named at the end. A suite must therefore use its own temporary folders, pipes and free ports.
+
 What `Run-Checks.ps1` executes:
 1. `tests\Test-VersionSource.ps1` (ensures the current `AppVersion.Current` value, also with a trailing `.0`, is not hardcoded in `src\` outside `AppVersion.cs`).
 2. PowerShell AST checks for `Setup.ps1` and `scripts\Build-Release.ps1`.
