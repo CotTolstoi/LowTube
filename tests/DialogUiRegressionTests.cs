@@ -387,6 +387,39 @@ static class DialogUiRegressionTests {
         }
     }
 
+    static void UpdateCheckButton() {
+        foreach (string language in new[] { "en", "uk", "ru" }) using (var form = Create(new Settings { Language = language })) {
+            TaskCompletionSource<UpdateResult> answer = null;
+            CancellationToken token = CancellationToken.None;
+            int asked = 0;
+            Func<CancellationToken, Task<UpdateResult>> run = ct => { asked++; token = ct; answer = new TaskCompletionSource<UpdateResult>(); return answer.Task; };
+            string opened = "";
+            Modal(() => Call(form, "Preferences"), delegate(Form dialog) {
+                var panel = All(dialog).OfType<UpdatePanel>().Single();
+                typeof(UpdatePanel).GetField("run", Hidden).SetValue(panel, run);
+                typeof(UpdatePanel).GetField("open", Hidden).SetValue(panel, new Action<string>(url => opened = url));
+                var check = Button(dialog, "Check for updates");
+                var page = Field<Button>(panel, "page");
+                var result = Field<Label>(panel, "result");
+                Check(asked == 0 && !page.Visible && !result.Visible, language + ": opening the settings checks nothing");
+                check.PerformClick();
+                check.PerformClick();
+                Check(asked == 1 && result.Text == L.T("Checking…") && result.Visible, language + ": one request at a time, and the window stays usable");
+                answer.SetResult(new UpdateResult { Text = "Newer", Page = "https://example.invalid/" });
+                WaitFor(() => result.Text == "Newer", "the answer");
+                Check(page.Visible && opened == "" && panel.Width <= panel.Parent.ClientSize.Width && page.Right <= panel.Width && result.Bottom <= panel.Height, language + ": a newer version offers its page and opens nothing by itself");
+                page.PerformClick();
+                Check(opened == "https://example.invalid/", language + ": the button opens the release page");
+                check.PerformClick();
+                Check(asked == 2 && !page.Visible, language + ": a new check hides the old offer");
+            });
+            Check(token.IsCancellationRequested, language + ": closing the settings cancels the check");
+            answer.SetResult(new UpdateResult { Text = "Late", Page = "https://example.invalid/" });
+            for (int i = 0; i < 5; i++) { Application.DoEvents(); Thread.Sleep(5); }
+            Check(!form.IsDisposed, language + ": a late answer after closing is ignored");
+        }
+    }
+
     static void NamePromptButtonsDoNotOverlap() {
         foreach (string language in new[] { "en", "uk", "ru" }) using (var form = Create(new Settings { Language = language }))
         using (var font = new Font("Segoe UI", 13.5F)) {
@@ -497,7 +530,8 @@ static class DialogUiRegressionTests {
                 { "prompt", NamePromptButtonsDoNotOverlap },
                 { "filter", PlaylistFilterKeepsActionsOnTheShownVideos },
                 { "playlists", PlaylistControlsStayVisible },
-                { "files", DownloadedFiles }
+                { "files", DownloadedFiles },
+                { "updates", UpdateCheckButton }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }
