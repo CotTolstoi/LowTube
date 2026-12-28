@@ -79,6 +79,7 @@ namespace LowTube {
         public string Kind, FormatId;
         public bool Combined;
         public int Height, Bitrate=192;
+        public string Subtitle=""; // yt-dlp's key of the human subtitles to save beside the video
         public bool AudioOnly { get { return Kind=="M4A" || Kind=="MP3" || Kind=="Opus"; } }
         public string Selector() {
             if(!Regex.IsMatch(FormatId??"",@"^[A-Za-z0-9_.-]+$")) throw new ArgumentException(L.T("Invalid format ID."));
@@ -270,6 +271,7 @@ namespace LowTube {
             var a=new List<string>{"--no-playlist","--newline","--progress","--no-overwrites","--windows-filenames","--trim-filenames","160","--concurrent-fragments","1",
                 "--paths",s.DownloadFolder,"--output","%(title).96B [%(id)s] [%(format_id)s].%(ext)s",
                 "--no-simulate","--print","before_dl:"+L.T("Selected: ")+"%(format_id)s | %(resolution)s | %(fps)s FPS | %(format_note)s"};
+            a.AddRange(DownloadFiles.ReportArgs);
             if(s.DownloadLimitKiB>0)a.AddRange(new[]{"--limit-rate",Math.Min(1048576,s.DownloadLimitKiB).ToString(System.Globalization.CultureInfo.InvariantCulture)+"K"});
             string f=Filter(s.Height,s.DownloadFps30);
             if(kind.StartsWith("MP4")) a.AddRange(new[]{"-f","bv[ext=mp4][vcodec^=avc1]"+f+"+ba[ext=m4a]/b[ext=mp4][vcodec^=avc1]"+f,"--merge-output-format","mp4","--remux-video","mp4"});
@@ -1003,10 +1005,27 @@ namespace LowTube {
             return new ExtractedFormats(root,Encoding.UTF8.GetByteCount(result.Output),challengeFailed,authRequired,accountOnly,authReason){UnavailableReason=ExtractUnavailableReason(err,Json.Str(root,"id"))};
         }
 
-        public async Task Download(string url,string kind,CancellationToken ct,Action<string> progress,DownloadSelection selection=null) {
+        // Returns the final path reported by yt-dlp, or "" if it reported none.
+        public async Task<string> Download(string url,string kind,CancellationToken ct,Action<string> progress,DownloadSelection selection=null) {
             Directory.CreateDirectory(settings.DownloadFolder);
             var a=Common(settings.AuthMedia); a.AddRange(Rules.DownloadArgs(settings,kind,selection)); a.Add("--"); a.Add(Rules.YouTubeUrl(url));
-            await Execute(a,ct,86400,false,progress);
+            var result=await Execute(a,ct,86400,false,progress==null?null:new Action<string>(raw=>progress(DownloadFiles.WithoutReport(raw))));
+            return DownloadFiles.Reported(result.Output);
+        }
+        // A separate run after the video: yt-dlp drops the whole download when a subtitle in it fails.
+        public async Task DownloadSubtitles(string url,string key,string video,CancellationToken ct,Action<string> progress) {
+            if(video.Length==0)throw new FileNotFoundException(L.T("The name of the video file is not known."));
+            string target=DownloadFiles.SubtitlePath(video,key);
+            if(File.Exists(target))return;
+            string temp=Path.Combine(Path.GetTempPath(),"LowTube-subtitles-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temp);
+            try{
+                var a=Common(settings.AuthMedia);a.AddRange(DownloadFiles.SubtitleArgs(key,temp));a.Add("--");a.Add(Rules.YouTubeUrl(url));
+                await Execute(a,ct,240,false,progress);
+                string file=Directory.GetFiles(temp,"*.srt").FirstOrDefault(x=>new FileInfo(x).Length>0);
+                if(file==null)throw new InvalidOperationException(L.T("YouTube did not provide them."));
+                File.Move(file,target);
+            }finally{try{Directory.Delete(temp,true);}catch(IOException){}catch(UnauthorizedAccessException){}}
         }
         public async Task<LocalChannel> ResolveChannel(string input,CancellationToken ct,Action<string> progress) {
             return await Catalogue(false).ResolveChannel(input,ct,progress);

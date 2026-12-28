@@ -28,6 +28,27 @@ static class DialogUiRegressionTests {
     static T Field<T>(object owner, string name) { return (T)owner.GetType().GetField(name, Hidden).GetValue(owner); }
     static void Set(MainForm form, string name, object value) { typeof(MainForm).GetField(name, Hidden).SetValue(form, value); }
     static object Call(MainForm form, string name, params object[] args) { return typeof(MainForm).GetMethod(name, Hidden).Invoke(form, args); }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string type, string title);
+    [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int size);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+    // Presses OK in the message box that the action opens on this desktop and returns its text.
+    static string MessageOf(string title, Action open) {
+        var text = new System.Text.StringBuilder(4096);
+        using (var timer = new System.Windows.Forms.Timer { Interval = 50 }) {
+            timer.Tick += delegate {
+                var box = FindWindow("#32770", title);
+                if (box == IntPtr.Zero) return;
+                timer.Stop();
+                GetWindowText(GetDlgItem(box, 0xFFFF), text, text.Capacity);
+                PostMessage(box, 0x0010, IntPtr.Zero, IntPtr.Zero); // WM_CLOSE
+            };
+            timer.Start();
+            open();
+        }
+        return text.ToString();
+    }
+
     static IEnumerable<Control> All(Control parent) { return parent.Controls.Cast<Control>().SelectMany(c => new[] { c }.Concat(All(c))); }
     static Button Button(Form form, string key) { return All(form).OfType<Button>().Single(b => b.Text == L.T(key)); }
 
@@ -329,6 +350,43 @@ static class DialogUiRegressionTests {
         }
     }
 
+    static void DownloadedFiles() {
+        foreach (string language in new[] { "en", "uk", "ru" }) using (var form = Create(new Settings { Language = language })) {
+            string file = Path.Combine(Paths.Data, "Video [id] [137].mp4");
+            File.WriteAllText(file, "video");
+            Json.Save(Path.Combine(Paths.Data, "files.json"), new List<DownloadJob> {
+                new DownloadJob { Title = "Finished", Folder = Paths.Data, State = "Completed", FilePath = file, Detail = "No subtitles\r\nSaved to: X", Selection = new DownloadSelection { Kind = "MP4" } },
+                new DownloadJob { Title = "Failed", Folder = Paths.Data, State = "Failed", Selection = new DownloadSelection { Kind = "MP4" } }
+            });
+            var manager = new DownloadManager(Path.Combine(Paths.Data, "files.json"), () => new Settings(), e => { throw e; }, (s, j, c, p) => Task.FromResult(0));
+            string opened = "";
+            Set(form, "downloads", manager);
+            Set(form, "OpenDownloadOverride", new Action<string>(path => opened = path));
+            Call(form, "OpenDownloads");
+            var window = Field<Form>(form, "downloadsWindow");
+            var list = Field<ListView>(form, "downloadList");
+            var open = Button(window, "Open file");
+            Check(!open.Enabled && list.Items[0].SubItems[3].Text == "No subtitles", language + ": the row starts with the problem, and Open file waits for a selected job");
+            list.Items[1].Selected = true;
+            Check(!open.Enabled, language + ": Open file is off for a failed job");
+            list.Items[0].Selected = true;
+            open.PerformClick();
+            Check(open.Enabled && opened == file, language + ": Open file opens the finished file");
+            opened = "";
+            File.Delete(file);
+            string message = MessageOf(L.T("Open file"), open.PerformClick);
+            Check(opened == "" && message.Contains(L.T("The file was moved, renamed or deleted:")) && message.Contains(file), language + ": a deleted file is explained");
+
+            var panel = (ScrollableControl)open.Parent;
+            var last = panel.Controls.Cast<Control>().Max(c => c.Bottom);
+            Check(last <= panel.ClientSize.Height && !panel.VerticalScroll.Visible, language + ": every button of the downloads window is visible: " + last + " of " + panel.ClientSize.Height);
+
+            Button(window, "Clear completed").PerformClick();
+            Check(manager.Jobs.Count == 1 && list.Items.Count == 1 && list.Items[0].Text == "Failed" && !open.Enabled, language + ": Clear completed leaves the failed job");
+            window.Close();
+        }
+    }
+
     static void NamePromptButtonsDoNotOverlap() {
         foreach (string language in new[] { "en", "uk", "ru" }) using (var form = Create(new Settings { Language = language }))
         using (var font = new Font("Segoe UI", 13.5F)) {
@@ -438,7 +496,8 @@ static class DialogUiRegressionTests {
                 { "downloads", DownloadsWindow },
                 { "prompt", NamePromptButtonsDoNotOverlap },
                 { "filter", PlaylistFilterKeepsActionsOnTheShownVideos },
-                { "playlists", PlaylistControlsStayVisible }
+                { "playlists", PlaylistControlsStayVisible },
+                { "files", DownloadedFiles }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }

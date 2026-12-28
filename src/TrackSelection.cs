@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 namespace LowTube {
     public sealed class SubtitleTrack {
         public string Language = "";
+        public string Key = ""; // the name yt-dlp uses, such as en-GB
         public string Label = "";
         public string Url = "";
         public bool IsAuto;
@@ -201,6 +202,11 @@ namespace LowTube {
             }
         }
 
+        internal static string HumanSubtitleLanguage(string key) {
+            string lang = NormalizeLanguageTag(key);
+            return lang.Length > 0 ? lang : NormalizeLanguageTag(NamedTrackPattern.Replace(key ?? "", "$1"));
+        }
+
         static void ReadSubtitleBucket(Dictionary<string, object> root, string bucketKey, bool isAuto, HashSet<string> seen, List<SubtitleTrack> target) {
             if (target.Count >= MaxSubtitleTracks) return;
             object rawBucket;
@@ -211,8 +217,7 @@ namespace LowTube {
             // Named tracks come last, so they never replace the plain track of the same language.
             foreach (var pair in bucket.OrderBy(p => NormalizeLanguageTag(p.Key).Length > 0 ? 0 : 1)) {
                 if (target.Count >= MaxSubtitleTracks) break;
-                string lang = NormalizeLanguageTag(pair.Key);
-                if (lang.Length == 0 && !isAuto) lang = NormalizeLanguageTag(NamedTrackPattern.Replace(pair.Key, "$1"));
+                string lang = isAuto ? NormalizeLanguageTag(pair.Key) : HumanSubtitleLanguage(pair.Key);
                 if (lang.Length == 0 || seen.Contains(lang)) continue;
                 var items = pair.Value as System.Collections.IEnumerable;
                 if (items == null || pair.Value is string || pair.Value is IDictionary<string, object>) continue;
@@ -245,6 +250,7 @@ namespace LowTube {
                 seen.Add(lang);
                 target.Add(new SubtitleTrack {
                     Language = lang,
+                    Key = pair.Key,
                     Label = label,
                     Url = chosenUrl,
                     IsAuto = isAuto

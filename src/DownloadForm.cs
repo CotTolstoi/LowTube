@@ -8,7 +8,8 @@ namespace LowTube {
     public sealed class DownloadForm : Form {
         readonly List<Dictionary<string,object>> formats;
         readonly Settings settings;
-        ComboBox mode,container,quality,bitrate,resolution;
+        ComboBox mode,container,quality,bitrate,resolution,subtitles;
+        readonly List<SubtitleTrack> subtitleTracks;
         CheckBox fps,h264;
         Label hint,qualityLabel;
         Button download;
@@ -51,6 +52,11 @@ namespace LowTube {
             quality=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=600,DropDownWidth=820,Margin=new Padding(0,4,0,4)};flow.Controls.Add(quality);
             var audioRow=new FlowLayoutPanel{AutoSize=true,WrapContents=false,Width=610,Margin=Padding.Empty};
             audioRow.Controls.Add(Ui.Label("MP3 bitrate (kbps)",220));bitrate=Ui.Combo(new[]{"96","128","192","256","320"},s.AudioBitrate.ToString(),105);audioRow.Controls.Add(bitrate);flow.Controls.Add(audioRow);
+            var subtitleRow=new FlowLayoutPanel{AutoSize=true,WrapContents=false,Width=610,Margin=Padding.Empty};
+            subtitleTracks=TrackSelection.SortSubtitlesForMenu(TrackSelection.ExtractSubtitles(info).Where(t=>!t.IsAuto && DownloadFiles.ValidSubtitle(t.Key)),s.SubtitleLanguage,L.Language);
+            subtitleRow.Controls.Add(Ui.Label("Save subtitles beside the video (SRT)",290));
+            subtitles=Ui.Combo(new[]{L.T(subtitleTracks.Count>0?"Off":"None, or automatic only")}.Concat(subtitleTracks.Select(t=>t.Label==t.Language?t.Label:t.Label+" ["+t.Language+"]")).ToArray(),null,290);
+            subtitleRow.Controls.Add(subtitles);flow.Controls.Add(subtitleRow);
             hint=new Label{AutoSize=false,Size=new Size(610,65),Margin=new Padding(0,8,0,8)};flow.Controls.Add(hint);
             var buttons=new FlowLayoutPanel{AutoSize=true,WrapContents=false,Width=610};
             download=Ui.Button("Download",Confirm);buttons.Controls.Add(download);
@@ -73,6 +79,7 @@ namespace LowTube {
             string old=quality.SelectedItem is Entry?Json.Str(((Entry)quality.SelectedItem).Data,"format_id"):"";
             quality.BeginUpdate();quality.Items.Clear();
             resolution.Enabled=!Audio;fps.Enabled=!Audio;h264.Enabled=!Audio && (Kind=="MKV" || Kind=="MP4");bitrate.Enabled=Audio && Kind=="MP3";
+            subtitles.Enabled=!Audio && subtitleTracks.Count>0;if(Audio)subtitles.SelectedIndex=0;
             qualityLabel.Text=L.T(Audio?"Source audio quality":"Quality — actual size / FPS / codec");
             bool matchingAudio=Rules.HasDownloadAudio(formats,Kind);
             int tier=new[]{0,720,1080,1440,2160}[Math.Max(0,resolution.SelectedIndex)];
@@ -103,7 +110,8 @@ namespace LowTube {
         void Confirm() {
             var entry=quality.SelectedItem as Entry;if(entry==null)return;
             Selection=new DownloadSelection{Kind=Kind,FormatId=Json.Str(entry.Data,"format_id"),
-                Combined=!Audio && Json.Str(entry.Data,"acodec")!="none",Height=(int)Rules.Number(entry.Data,"height"),Bitrate=Int32.Parse((string)bitrate.SelectedItem)};
+                Combined=!Audio && Json.Str(entry.Data,"acodec")!="none",Height=(int)Rules.Number(entry.Data,"height"),Bitrate=Int32.Parse((string)bitrate.SelectedItem),
+                Subtitle=subtitles.SelectedIndex>0?subtitleTracks[subtitles.SelectedIndex-1].Key:""};
             DialogResult=DialogResult.OK;Close();
         }
     }
