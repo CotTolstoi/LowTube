@@ -116,12 +116,13 @@ namespace LowTube {
             var warm=catalogueWarmup;
             if(warm!=null){try{warm.Cancel();}catch(ObjectDisposedException){}}
         }
+        // Only the currently requested view may bypass the automatic budget.
+        void DemoteFeedRequests(){foreach(var job in feedJobs.Where(x=>FeedQueuePolicy.IsManual(x.Priority)))job.Priority=job.Action==null?2:1;}
         void BeginFeedView(string label){
             feedViewVersion++;
             CancelCatalogueWarmup();
             CancelSelectedPreload();
-            // Only the currently requested view may bypass the automatic budget.
-            foreach(var job in feedJobs.Where(x=>FeedQueuePolicy.IsManual(x.Priority)))job.Priority=job.Action==null?2:1;
+            DemoteFeedRequests();
             string text=L.T("Feed requested: {0}",label);status.Text=text;Append(text);
         }
         async void WakeFeedRequest(){
@@ -199,7 +200,8 @@ namespace LowTube {
                 var job=batch[0];if(job.Action!=null){await job.Action(ct);return;}
                 if(job.Scope!=FeedScope(job.Account))return;
                 var config=FeedSettings();
-                var results=await Task.Run(()=>new Backend(config).ChannelBatch(batch.Select(x=>x.Channel).ToList(),job.Kind,job.Page,job.Account,ct,Append,job.FetchCount));
+                var backend=new Backend(config);
+                var results=await Task.Run(()=>backend.ChannelBatch(batch.Select(x=>x.Channel).ToList(),job.Kind,job.Page,job.Account,ct,Append,job.FetchCount));
                 ct.ThrowIfCancellationRequested();if(closing || job.Scope!=FeedScope(job.Account))return;
                 foreach(var part in batch){List<Video> rows;if(!results.TryGetValue(part.Channel.Id,out rows)){Append(L.T("Channel content unavailable: {0}",part.Channel.Title));continue;}
                     bool more=false;int slices=Math.Max(1,(rows.Count+24)/25);
@@ -211,8 +213,8 @@ namespace LowTube {
                 }
                 await Task.Run(()=>feedCache.Flush());
                 foreach(var part in batch)attemptedFeedKeys.Add(part.Key);
-                if(!closing){await DisplaySubscriptionCache();Append(L.T("Background channels updated: {0}",results.Count));
-                    if(FeedQueuePolicy.IsManual(batch[0].Priority))FeedNotice(batch[0],results.Count==0?L.T("No channel results received. Check the log and reopen this list to retry."):L.T("Requested batch completed: {0} channels, {1} items. Remaining channels update in background.",results.Count,results.Values.Sum(x=>x.Count)));
+                if(!closing){if(results.Count>0)await DisplaySubscriptionCache();Append(L.T("Background channels updated: {0}",results.Count));
+                    if(FeedQueuePolicy.IsManual(batch[0].Priority))FeedNotice(batch[0],results.Count==0 && backend.BatchFailure.Length>0?L.T("List failed: {0}. Reopen this list to retry.",backend.BatchFailure):results.Count==0?L.T("No channel results received. Check the log and reopen this list to retry."):L.T("Requested batch completed: {0} channels, {1} items. Remaining channels update in background.",results.Count,results.Values.Sum(x=>x.Count)));
                 }
             }catch(OperationCanceledException){if(!closing){foreach(var job in batch){runningFeedKeys.Remove(job.Key);QueueJob(job);}}}
             catch(Exception e){foreach(var part in batch)attemptedFeedKeys.Add(part.Key);if(!closing){if(FeedQueuePolicy.IsManual(batch[0].Priority))FeedNotice(batch[0],L.T("List failed: {0}. Reopen this list to retry.",Rules.Redact(e.Message)));else Append(L.T("Background update failed: {0}",e.Message));}}
@@ -272,15 +274,15 @@ namespace LowTube {
             if(currentTarget==target && nextPage!=page && recommendationCache.Get(RecommendationKey(youtube,nextPage))==null){pendingRecommendationPage=nextPage;status.Text=L.T("Loading in background…");QueueRecommendation(youtube,nextPage,-1);WakeFeedRequest();return Task.FromResult(0);}
             pendingRecommendationPage=-1;
             BeginFeedView(L.T(youtube?"YouTube recommendations":"Recommendations"));
-            currentTarget=youtube?":ytrec":":guest-recommendations";currentLabel=L.T(youtube?"YouTube recommendations":"Recommendations");currentAccount=youtube;page=nextPage;
+            RememberView(target);currentTarget=target;currentLabel=L.T(youtube?"YouTube recommendations":"Recommendations");currentAccount=youtube;page=nextPage;
             var cached=recommendationCache.Get(RecommendationKey(youtube,nextPage));pageHasMore=cached!=null && recommendationCache.HasMore(RecommendationKey(youtube,nextPage));ShowVideos(cached??new List<Video>(),currentLabel+L.T(" — page ")+(page+1));
             if(cached==null){status.Text=L.T("Loading in background…");QueueRecommendation(youtube,nextPage,-1);WakeFeedRequest();}else{string text=L.T("Cached recommendation page: {0} items.",cached.Count);status.Text=text;Append(text);if(pageHasMore)QueueRecommendation(youtube,nextPage+1,1);}
             return Task.FromResult(0);
         }
-        void QueueRecommendation(bool youtube,int number,int priority){
+        void QueueRecommendation(bool youtube,int number,int priority,bool reload=false){
             if(number<0)return;
             string key=RecommendationKey(youtube,number),kind=ContentKind;
-            var saved=recommendationCache.Get(key);if(saved!=null)return;
+            var saved=recommendationCache.Get(key);if(saved!=null && !reload)return;
             var config=FeedSettings();string viewTarget=youtube?":ytrec":":guest-recommendations";string target=youtube?":ytrec":ContentFeeds.QueryTarget(LocalFeeds.DiscoveryTarget(config.DiscoveryTopic,config.DiscoveryLanguage).Substring("ytsearch100:".Length),kind);
             int viewVersion=feedViewVersion;
             // Compared with the job, whose key follows a renewed session.
@@ -288,7 +290,7 @@ namespace LowTube {
             request=new FeedJob{Key="rec:"+key,Priority=priority,Target=viewTarget,ViewKind=kind,ViewPage=pendingRecommendationPage==number?page:number,Label=L.T(youtube?"YouTube recommendations":"Recommendations"),Action=async ct=>{
                 bool finished=false;
                 Action<PlaylistBatch> onPartial=null;
-                if(number==0){
+                if(number==0 && !reload){
                     onPartial=delegate(PlaylistBatch partial){
                         if(partial==null || partial.Items==null || partial.Items.Count==0)return;
                         ui.Post(delegate{
@@ -299,11 +301,14 @@ namespace LowTube {
                         });
                     };
                 }
-                PlaylistBatch result;try{result=await Task.Run(()=>new Backend(config).BrowseVisiblePage(target,number,youtube,kind,ct,Append,!youtube,0,onPartial));ct.ThrowIfCancellationRequested();}
+                PlaylistBatch result;try{result=await Task.Run(()=>new Backend(config).BrowseVisiblePage(target,number,youtube,kind,ct,Append,!youtube,0,onPartial,reload));ct.ThrowIfCancellationRequested();}
                 catch(OperationCanceledException){throw;} // The same job is queued again and still has to open its page.
                 catch{if(pendingRecommendationPage==number)pendingRecommendationPage=-1;throw;}finally{finished=true;}var rows=result.Items;
                 if(!closing && !current() && pendingRecommendationPage==number)pendingRecommendationPage=-1;
-                if(closing || !current())return;recommendationCache.Put(RecommendationKey(youtube,number),rows,result.HasMore);
+                if(closing || !current())return;
+                // The other saved pages continue the list that has just been replaced.
+                if(reload)recommendationCache.ForgetList(RecommendationKey(youtube,number));
+                recommendationCache.Put(RecommendationKey(youtube,number),rows,result.HasMore);
                 if(currentTarget==viewTarget && pendingRecommendationPage==number){pendingRecommendationPage=-1;page=number;}
                 if(currentTarget==viewTarget && page==number){pageHasMore=result.HasMore;ShowVideosPreserving(rows,currentLabel+L.T(" — page ")+(page+1));string loaded=rows.Count==0?L.T("No results on this page."):L.T("Recommendation page loaded: {0} items.",rows.Count);status.Text=loaded;Append(loaded);if(pageHasMore)QueueRecommendation(youtube,number+1,1);}
             }};

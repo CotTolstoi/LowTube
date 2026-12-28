@@ -296,7 +296,7 @@ static class ThemeTests {
                 }
 
                 foreach (Control group in new Control[] {
-                    shell, top, Field<TableLayoutPanel>(form, "brandHeader"), main, main.GetControlFromPosition(0, 1), main.GetControlFromPosition(0, 2),
+                    shell, top, Field<TableLayoutPanel>(form, "brandHeader"), main, main.GetControlFromPosition(0, 0), main.GetControlFromPosition(0, 1), main.GetControlFromPosition(0, 2),
                     decode, sidebar, statusBar
                 })
                     VerifyGroup(group, false);
@@ -305,7 +305,7 @@ static class ThemeTests {
                 Require(brand.BackColor.ToArgb() == Theme.Window.ToArgb() && brand.ForeColor.ToArgb() == Theme.Text.ToArgb(),
                     "brand label must use sidebar Window/Text colors instead of red fill");
 
-                Require(feedTitle.Bottom <= views.Top, "header overlaps views row: feedTitle.Bottom=" + feedTitle.Bottom + " views.Top=" + views.Top);
+                Require(feedTitle.Parent.Bottom <= views.Top && feedTitle.Bottom <= feedTitle.Parent.Height, "header overlaps views row: header bottom=" + feedTitle.Parent.Bottom + " views.Top=" + views.Top);
                 foreach (Label lbl in new[] { feedTitle, brand }) {
                     var sz = TextRenderer.MeasureText(lbl.Text, lbl.Font);
                     Require(sz.Height <= lbl.ClientSize.Height, "vertical label clip on " + lbl.Text + ": text=" + sz.Height + " client=" + lbl.ClientSize.Height);

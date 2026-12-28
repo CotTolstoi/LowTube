@@ -611,17 +611,23 @@ namespace LowTube {
             return await BrowsePage(target,page,account,ct,progress,guestOnly,pageSize,null);
         }
         public async Task<PlaylistBatch> BrowsePage(string target,int page,bool account,CancellationToken ct,Action<string> progress,bool guestOnly,int pageSize,Action<PlaylistBatch> onPartial) {
+            return await BrowsePage(target,page,account,ct,progress,guestOnly,pageSize,onPartial,false);
+        }
+        internal async Task<PlaylistBatch> BrowsePage(string target,int page,bool account,CancellationToken ct,Action<string> progress,bool guestOnly,int pageSize,Action<PlaylistBatch> onPartial,bool reload) {
             if(account && settings.Auth=="none")throw new InvalidOperationException(L.T("Connect a browser session in Account first."));
             int size=Paging.Size(pageSize==0?settings.PageSize:pageSize);
-            return await Catalogue(!guestOnly && settings.Auth!="none" && (account || settings.AuthMedia),guestOnly).BrowsePage(target,page,size,account,ct,progress,page==0,onPartial);
+            return await Catalogue(!guestOnly && settings.Auth!="none" && (account || settings.AuthMedia),guestOnly).BrowsePage(target,page,size,account,ct,progress,page==0 && !reload,onPartial,false,reload);
         }
         public async Task<PlaylistBatch> BrowseVisiblePage(string target,int page,bool account,string kind,CancellationToken ct,Action<string> progress,bool guestOnly=false,int pageSize=0) {
             return await BrowseVisiblePage(target,page,account,kind,ct,progress,guestOnly,pageSize,null);
         }
         public async Task<PlaylistBatch> BrowseVisiblePage(string target,int page,bool account,string kind,CancellationToken ct,Action<string> progress,bool guestOnly,int pageSize,Action<PlaylistBatch> onPartial) {
+            return await BrowseVisiblePage(target,page,account,kind,ct,progress,guestOnly,pageSize,onPartial,false);
+        }
+        internal async Task<PlaylistBatch> BrowseVisiblePage(string target,int page,bool account,string kind,CancellationToken ct,Action<string> progress,bool guestOnly,int pageSize,Action<PlaylistBatch> onPartial,bool reload) {
             if(account && settings.Auth=="none")throw new InvalidOperationException(L.T("Connect a browser session in Account first."));
             int size=Paging.Size(pageSize==0?settings.PageSize:pageSize);
-            return await Catalogue(!guestOnly && settings.Auth!="none" && (account || settings.AuthMedia),guestOnly).BrowseVisiblePage(target,page,size,account,kind,ct,progress,page==0,onPartial);
+            return await Catalogue(!guestOnly && settings.Auth!="none" && (account || settings.AuthMedia),guestOnly).BrowseVisiblePage(target,page,size,account,kind,ct,progress,page==0 && !reload,onPartial,reload);
         }
         public async Task<PlaylistBatch> PlaylistPage(string target,int page,int size,bool account,CancellationToken ct,Action<string> progress){
             return await Catalogue(settings.Auth!="none" && (account || settings.AuthMedia)).Playlist(Rules.YouTubeUrl(target),page,size,account,ct,progress);
@@ -637,6 +643,7 @@ namespace LowTube {
             rows.RemoveAll(x=>ContentFeeds.IsPlaylist(x.Url)!=(kind=="playlist"));
             foreach(var item in rows){item.ChannelId=channel.Id;item.Channel=channel.Title;item.Kind=kind;}
         }
+        internal string BatchFailure=""; // Why the last channel of ChannelBatch could not be read.
         public async Task<Dictionary<string,List<Video>>> ChannelBatch(List<LocalChannel> channels,string kind,int page,bool account,CancellationToken ct,Action<string> progress,int count=25){
             count=Paging.BatchCount(count);var result=new Dictionary<string,List<Video>>();
             foreach(var channel in channels){
@@ -646,7 +653,7 @@ namespace LowTube {
                     var rows=new List<Video>();int remaining=count,offset=Math.Max(0,page);
                     while(remaining>0){int take=Math.Min(25,remaining);var part=await ChannelRows(channel,kind,offset,25,account,ct,progress);rows.AddRange(part);if(part.Count<25)break;remaining-=take;offset++;}
                     StampChannel(rows,channel,kind);result[channel.Id]=rows;
-                }catch(OperationCanceledException){throw;}catch(InnerTubeException e){if(progress!=null)progress(L.T("Channel content unavailable: {0}",channel.Title)+" "+e.Message);if(e.StopsBatch)break;}catch(TimeoutException e){if(progress!=null)progress(e.Message);break;}catch(Exception e){if(progress!=null)progress(L.T("Channel content unavailable: {0}",channel.Title)+" "+Rules.Redact(e.Message));}
+                }catch(OperationCanceledException){throw;}catch(InnerTubeException e){BatchFailure=e.Message;if(progress!=null)progress(L.T("Channel content unavailable: {0}",channel.Title)+" "+e.Message);if(e.StopsBatch)break;}catch(TimeoutException e){BatchFailure=e.Message;if(progress!=null)progress(e.Message);break;}catch(Exception e){BatchFailure=Rules.Redact(e.Message);if(progress!=null)progress(L.T("Channel content unavailable: {0}",channel.Title)+" "+Rules.Redact(e.Message));}
             }
             return result;
         }

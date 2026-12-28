@@ -24,7 +24,7 @@ namespace LowTube {
             if(previous!=null)previous.Cancel();
         }
         bool CanWarmSelectedVideo(){
-            return settings.PreloadNext && !initializing && !closing && !closePending && !stoppingPlayer &&
+            return settings.PreloadNext && !restoringView && !initializing && !closing && !closePending && !stoppingPlayer &&
                 operation==null && !advancingQueue && !recovering && !preparingNext && !feedModal &&
                 feedActive==null && startupSessionRefresh==null && !BufferNeedsNetwork();
         }

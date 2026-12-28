@@ -186,6 +186,12 @@ namespace LowTube {
         public bool HasMore(string key){bool value;return continuation.TryGetValue(key,out value) && value;}
         public void Put(string key,List<Video> rows){Put(key,rows,rows.Count>0);}
         public void Put(string key,List<Video> rows,bool hasMore){if(!pages.ContainsKey(key))order.Enqueue(key);pages[key]=new List<Video>(rows);continuation[key]=hasMore;while(order.Count>12){string old=order.Dequeue();pages.Remove(old);continuation.Remove(old);}}
+        // The key of any page: everything before the page number names the list.
+        public void ForgetList(string key){
+            string list=key.Substring(0,key.LastIndexOf('|')+1);var kept=order.Where(x=>!x.StartsWith(list,StringComparison.Ordinal)).ToList();
+            foreach(string old in order.Except(kept)){pages.Remove(old);continuation.Remove(old);}
+            order.Clear();foreach(string other in kept)order.Enqueue(other);
+        }
         public void Clear(){pages.Clear();continuation.Clear();order.Clear();}
     }
 }

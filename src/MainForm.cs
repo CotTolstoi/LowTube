@@ -102,12 +102,12 @@ namespace LowTube {
             nav.SizeChanged+=delegate{UpdateSidebarScrollOnly();};
             accountLabel=new Label{Dock=DockStyle.Bottom,Height=26,AutoSize=false,AutoEllipsis=true,Padding=new Padding(0,0,0,4),TextAlign=ContentAlignment.MiddleLeft};
             sidebar.Controls.Add(nav);sidebar.Controls.Add(accountLabel);shell.Controls.Add(sidebar,0,1);
-            feedTitle=new Label{UseMnemonic=false,AutoSize=true,AutoEllipsis=true,Text=L.T("Local history"),Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",14F,FontStyle.Bold),Tag="data"};layout.Controls.Add(feedTitle,0,0);
+            feedTitle=new Label{UseMnemonic=false,AutoSize=true,AutoEllipsis=true,Text=L.T("Local history"),Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,Font=new Font("Segoe UI",14F,FontStyle.Bold),Tag="data"};layout.Controls.Add(BuildFeedBar(),0,0);
             views=Flow();
             views.Controls.Add(Button(L.T("Cards"),delegate{SetView(true);},false));views.Controls.Add(Button(L.T("List"),delegate{SetView(false);},false));
             contentType=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=110};foreach(string name in ContentFeeds.Labels)contentType.Items.Add(L.T(name));contentType.SelectedIndex=0;views.Controls.Add(contentType);locked.Add(contentType);
             channelFilter=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=135,FormattingEnabled=true};channelFilter.Format+=(s,e)=>{var c=e.ListItem as LocalChannel;if(c!=null)e.Value=c.Title;};channelFilter.Items.Add(new LocalChannel{Title=L.T("All channels")});channelFilter.SelectedIndex=0;views.Controls.Add(channelFilter);locked.Add(channelFilter);
-            contentType.SelectedIndexChanged+=async delegate{if(changingFilters)return;string channelTab=ContentFeeds.ChannelTab(currentTarget,ContentKind);if(currentTarget==":local-subscriptions" || currentTarget==":youtube-subscriptions")await SubscriptionView(currentTarget==":youtube-subscriptions");else if(currentTarget==":guest-recommendations")await Recommendations(0);else if(currentTarget==":ytrec")await RecommendationView(true,0);else if(currentTarget==":local-history")HistoryView(0);else if(currentTarget==":ythistory")await Browse(currentTarget,currentLabel,currentAccount,0);else if(channelTab.Length>0 && channelTab!=currentTarget)await Browse(channelTab,currentLabel,currentAccount,0);else if(channelTab.Length==0 && currentLabel==L.T("Search results"))await Search();else ApplyContentFilters();};
+            contentType.SelectedIndexChanged+=async delegate{if(!changingFilters)await ChangeContentKind();};
             channelFilter.SelectedIndexChanged+=async delegate{if(!changingFilters && (currentTarget==":local-subscriptions" || currentTarget==":youtube-subscriptions"))await SubscriptionView(currentTarget==":youtube-subscriptions");};
             previousPage=CompactButton("← Previous",async delegate{await ChangePage(Math.Max(0,page-1));},true);
             nextPageButton=CompactButton("Next →",async delegate{await NextPage();},true);
@@ -446,7 +446,7 @@ namespace LowTube {
             feedTitle.MinimumSize=new Size(0,TextRenderer.MeasureText(String.IsNullOrEmpty(feedTitle.Text)?"Agpq":feedTitle.Text,feedTitle.Font).Height+4);
             searchButton.MinimumSize=new Size(0,buttonHeight);
             accountButton.MinimumSize=new Size(0,buttonHeight);
-            foreach(Control group in new Control[]{views,pageNavigation,row2,statusBar})
+            foreach(Control group in new Control[]{feedBar,views,pageNavigation,row2,statusBar})
                 foreach(Control c in group.Controls){var b=c as Button;if(b!=null)b.MinimumSize=new Size(0,buttonHeight);}
             row1.MinimumSize=new Size(0,Math.Max(29,buttonHeight+4));
             if(miniPlayer!=null){
@@ -647,18 +647,21 @@ namespace LowTube {
         }
         async Task Browse(string target,string label,bool account,int nextPage) {
             if(target==":ytrec"){await RecommendationView(true,nextPage);return;}
+            await LoadList(target,label,account,nextPage,false);
+        }
+        async Task LoadList(string target,string label,bool account,int nextPage,bool reload) {
             await Work(L.T("Loading list…"),async delegate(CancellationToken ct) {
                 int viewVersion=++feedViewVersion;
                 bool finished=false,partialShown=false;
                 Action<PlaylistBatch> onPartial=null;
-                if(nextPage==0 && IsProgressiveListTarget(target)){
+                if(nextPage==0 && !reload && IsProgressiveListTarget(target)){
                     onPartial=delegate(PlaylistBatch partial){
                         if(partial==null || partial.Items==null || partial.Items.Count==0)return;
                         ui.Post(delegate{
                             if(closing || IsDisposed || finished || ct.IsCancellationRequested || viewVersion!=feedViewVersion)return;
                             bool firstPartial=!partialShown;
                             partialShown=true;
-                            currentTarget=target;currentLabel=label;currentAccount=account;page=nextPage;pageHasMore=partial.HasMore;
+                            RememberView(target);currentTarget=target;currentLabel=label;currentAccount=account;page=nextPage;pageHasMore=partial.HasMore;
                             if(firstPartial)ShowVideos(partial.Items,label+L.T(" — page ")+(nextPage+1));
                             else ShowVideosPreserving(partial.Items,label+L.T(" — page ")+(nextPage+1));
                             status.Text=L.T("Loading list…");
@@ -667,11 +670,11 @@ namespace LowTube {
                 }
                 PlaylistBatch result;
                 try{
-                    result=target==":ythistory"?await new Backend(settings).BrowseVisiblePage(target,nextPage,account,ContentKind,ct,Append,false,0,onPartial):await new Backend(settings).BrowsePage(target,nextPage,account,ct,Append,false,0,onPartial);
+                    result=target==":ythistory"?await new Backend(settings).BrowseVisiblePage(target,nextPage,account,ContentKind,ct,Append,false,0,onPartial,reload):await new Backend(settings).BrowsePage(target,nextPage,account,ct,Append,false,0,onPartial,reload);
                 }finally{finished=true;}
                 if(closing || IsDisposed || viewVersion!=feedViewVersion)return;
-                currentTarget=target;currentLabel=label;currentAccount=account;page=nextPage;pageHasMore=result.HasMore;
-                if(partialShown)ShowVideosPreserving(result.Items,label+L.T(" — page ")+(nextPage+1));
+                RememberView(target);currentTarget=target;currentLabel=label;currentAccount=account;page=nextPage;pageHasMore=result.HasMore;
+                if(partialShown || reload)ShowVideosPreserving(result.Items,label+L.T(" — page ")+(nextPage+1));
                 else ShowVideos(result.Items,label+L.T(" — page ")+(nextPage+1));
                 if(result.Items.Count==0){SetFinalStatus(L.T("No results on this page."));Append(status.Text);}
             });
@@ -736,12 +739,12 @@ namespace LowTube {
                 catch(OperationCanceledException){throw;}
                 catch(Exception e){if(!keepSaved || !stored)throw;importError=e;import=false;}
                 ct.ThrowIfCancellationRequested();
-                if(replaced){AccountForm.ApplySavedSession(settings,browser,profile);await keepLists();}
+                if(replaced){AccountForm.ApplySavedSession(settings,browser,profile);ForgetAccountViews();await keepLists();}
                 else if(!import){if(importError!=null)Append(importError.Message);Append(L.T("Synchronizing with the saved session."));}
                 else{settings.Auth="saved";settings.KeptSession=SessionChoice();Append(L.T("Import cancelled. Your saved session was not changed."));}
                 SaveSettings();UpdateAccountLabel();
                 }
-                int failed=await SyncFeeds(ct);currentTarget=":youtube-subscriptions";page=0;var lists=ContentFeeds.Load(settings);ConfigureChannels(lists.Channels);ShowVideos(lists.Subscriptions,L.T("YouTube subscriptions"));
+                int failed=await SyncFeeds(ct);RememberView(":youtube-subscriptions");currentTarget=":youtube-subscriptions";currentAccount=true;page=0;var lists=ContentFeeds.Load(settings);ConfigureChannels(lists.Channels);ShowVideos(lists.Subscriptions,L.T("YouTube subscriptions"));
                 // The kept session may no longer work, so the next Synchronize offers an import again.
                 if(failed==2 && KeepsSavedSession()){settings.KeptSession=cancelledImport="";SaveSettings();}
                 // The kept session did not work either, so the import problem needs attention.
@@ -749,8 +752,9 @@ namespace LowTube {
                 ReportLists(failed);
             });
         }
-        void ConfigureChannels(List<LocalChannel> channels){
-            string id=ChannelFilterId;changingFilters=true;
+        void ConfigureChannels(List<LocalChannel> channels){SelectChannels(channels,ChannelFilterId);}
+        void SelectChannels(List<LocalChannel> channels,string id){
+            changingFilters=true;
             try{channelFilter.Items.Clear();channelFilter.Items.Add(new LocalChannel{Title=L.T("All channels")});foreach(var c in channels)channelFilter.Items.Add(c);channelFilter.SelectedIndex=0;for(int i=1;i<channelFilter.Items.Count;i++)if(((LocalChannel)channelFilter.Items[i]).Id==id)channelFilter.SelectedIndex=i;}finally{changingFilters=false;}
             SizeCombo(channelFilter,135,220);
         }
@@ -760,7 +764,7 @@ namespace LowTube {
             var channels=youtube?ContentFeeds.Load(settings).Channels:LocalFeeds.Load();
             if(!youtube && channels.Count==0){await ManageChannels();return;}
             if(youtube && settings.Auth=="none"){Error(new InvalidOperationException(L.T("Connect a browser session in Account first.")));return;}
-            currentTarget=youtube?":youtube-subscriptions":":local-subscriptions";currentAccount=youtube;page=nextPage;pageHasMore=false;ConfigureChannels(channels);
+            RememberView(youtube?":youtube-subscriptions":":local-subscriptions");currentTarget=youtube?":youtube-subscriptions":":local-subscriptions";currentAccount=youtube;page=nextPage;pageHasMore=false;ConfigureChannels(channels);
             ShowVideos(new List<Video>(),L.T(youtube?"YouTube subscriptions":"Subscription videos")+L.T(" — page ")+(page+1));
             if(feedsReady){
                 string wantedTarget=currentTarget,wantedKind=ContentKind,wantedChannel=ChannelFilterId;int wantedPage=page;
@@ -780,11 +784,23 @@ namespace LowTube {
             previousPage.Enabled=available && page>0;
             nextPageButton.Enabled=available && pageHasMore;
             if(currentTarget==":local-history")nextPageButton.Enabled=available && (page+1)*PageSize<ContentFeeds.Filter(history,ContentKind,"").Count();
+            reloadButton.Enabled=available;backButton.Enabled=!initializing && operation==null && backViews.Count>0;
         }
         void HistoryView(int number){
-            feedViewVersion++;
+            feedViewVersion++;RememberView(":local-history");
             currentTarget=":local-history";currentAccount=false;page=Math.Max(0,number);currentLabel=L.T("Local playback history");
             var filtered=ContentFeeds.Filter(history,ContentKind,"");ShowVideos(filtered.Skip(page*PageSize).Take(PageSize),currentLabel+L.T(" — page ")+(page+1));
+        }
+        async Task ChangeContentKind(){
+            string channelTab=ContentFeeds.ChannelTab(currentTarget,ContentKind);
+            if(currentTarget==":local-subscriptions" || currentTarget==":youtube-subscriptions")await SubscriptionView(currentTarget==":youtube-subscriptions");
+            else if(currentTarget==":guest-recommendations")await Recommendations(0);
+            else if(currentTarget==":ytrec")await RecommendationView(true,0);
+            else if(currentTarget==":local-history")HistoryView(0);
+            else if(currentTarget==":ythistory")await Browse(currentTarget,currentLabel,currentAccount,0);
+            else if(channelTab.Length>0 && channelTab!=currentTarget)await Browse(channelTab,currentLabel,currentAccount,0);
+            else if(channelTab.Length==0 && currentLabel==L.T("Search results"))await Search();
+            else ApplyContentFilters();
         }
         Task NextPage(){return ChangePage(page+1);}
         async Task ChangePage(int number){
@@ -822,6 +838,7 @@ namespace LowTube {
             CancelSelectedPreload();
             bool subscriptions=currentTarget==":local-subscriptions" || currentTarget==":youtube-subscriptions";
             if(channelFilter!=null)channelFilter.Visible=subscriptions;
+            shownKind=ContentKind;shownChannel=subscriptions?ChannelFilterId:"";
             filteredRows=ContentFeeds.Filter(displayRows,ContentKind,subscriptions?ChannelFilterId:"").ToList();
             gridDirty=listDirty=true;
             RenderVideoView();
@@ -1134,9 +1151,9 @@ namespace LowTube {
         internal Action<AccountForm> AccountDialogOverride;
         async void Account(){
             feedModal=true;CancelSelectedPreload();await CancelStartupRefresh();
-            string oldStamp=SavedSession.Stamp;await PauseFeeds();var keepLists=KeepListsOfSameAccount();
+            string oldStamp=SavedSession.Stamp,oldScope=FeedScope(true);await PauseFeeds();var keepLists=KeepListsOfSameAccount();
             // A player quick setting may replace settings while the dialog is open.
-            try{var edited=settings;using(var dialog=new AccountForm(edited)){if(AccountDialogOverride!=null)AccountDialogOverride(dialog);else dialog.ShowDialog(this);AccountForm.CopyAccount(edited,settings);Backend.ClearMetadataCache();SaveSettings();UpdateAccountLabel();}}finally{feedModal=false;recommendationCache.Clear();QueueFeedRefresh();}
+            try{var edited=settings;using(var dialog=new AccountForm(edited)){if(AccountDialogOverride!=null)AccountDialogOverride(dialog);else dialog.ShowDialog(this);AccountForm.CopyAccount(edited,settings);if(oldScope!=FeedScope(true))ForgetAccountViews();Backend.ClearMetadataCache();SaveSettings();UpdateAccountLabel();}}finally{feedModal=false;recommendationCache.Clear();QueueFeedRefresh();}
             if(settings.Auth!="none" && SavedSession.Exists && oldStamp!=SavedSession.Stamp)await Work(L.T("Synchronizing..."),async ct=>{await keepLists();ReportLists(await SyncFeeds(ct));});
         }
         void OpenEqualizer(){
@@ -1186,12 +1203,13 @@ namespace LowTube {
                 var report=Ui.Button("Startup report",delegate{ShowReport(L.T("Startup report"),StartupTrace.Report());});flow.Controls.Add(report);
                 var fresh=Ui.Button("Clear stream cache",delegate{Backend.ClearMetadataCache();MessageBox.Show(form,L.T("Stream cache cleared. The next playback will fetch fresh metadata."));});flow.Controls.Add(fresh);
                 var update=new Button{Text=L.T("Update components (after closing LowTube)"),AutoSize=true};update.Click+=delegate{MessageBox.Show(form,L.T("Close LowTube and run SETUP.cmd again to update yt-dlp, mpv, FFmpeg, Node.js. Internet access is required."));};flow.Controls.Add(update);
-                var clear=new Button{Text=L.T("Clear local history"),AutoSize=true};clear.Click+=delegate{foreach(string file in new[]{Path.Combine(Paths.Data,"history.json"),WatchedPath,ResumePath})UserData.Forget(file);history.Clear();if(watched.Count>0){watched.Clear();checkpoints.MarkWatchedDirty();}resumePoints.Clear();SaveResume();FlushWatched();SaveHistory();ShowVideos(history,L.T("Local history cleared"));};flow.Controls.Add(clear);
+                var clear=new Button{Text=L.T("Clear local history"),AutoSize=true};clear.Click+=delegate{foreach(string file in new[]{Path.Combine(Paths.Data,"history.json"),WatchedPath,ResumePath})UserData.Forget(file);history.Clear();if(watched.Count>0){watched.Clear();checkpoints.MarkWatchedDirty();}resumePoints.Clear();SaveResume();FlushWatched();SaveHistory();ForgetViews(v=>v.Target==":local-history");ShowVideos(history,L.T("Local history cleared"));};flow.Controls.Add(clear);
                 var help=new Button{Text=L.T("Open instructions"),AutoSize=true};help.Click+=delegate{Instructions.Open(form);};flow.Controls.Add(help);
                 var save=new Button{Text=L.T("Save"),AutoSize=true};save.Click+=delegate{try{string full=Path.GetFullPath(folder.Text.Trim());Directory.CreateDirectory(full);settings.DownloadFolder=full;buffer.Write(settings);settings.ResumePlayback=resumePlayback.Checked;settings.AutoRecover=autoRecover.Checked;settings.PreloadNext=preload.Checked;if(!settings.PreloadNext)CancelSelectedPreload();settings.DownloadLimitKiB=(int)downloadRate.Value;QueueChanged();settings.PageSize=(int)pageSizeInput.Value;settings.FeedPreset=feedPreset.SelectedIndex;nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);ResourceProfiles.Normalize(settings);if(cards!=null)cards.ThumbnailConcurrency=VideoGrid.ThumbnailConcurrencyFor(settings);settings.Language=codes[language.SelectedIndex];settings.Theme=theme.SelectedIndex==1?"dark":"light";settings.DiscoveryTopic=topic.Text.Trim();settings.DiscoveryLanguage=LocalFeeds.LanguageCodes[recommendationLanguage.SelectedIndex];L.Set(settings.Language);Theme.Set(settings.Theme);SaveSettings();form.Close();}catch(Exception e){MessageBox.Show(form,e.Message);}};var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=45,Padding=new Padding(16,0,0,0)};footer.Controls.Add(save);form.Controls.Add(footer);form.AcceptButton=save;Ui.Attach(form);form.AutoScaleDimensions=new SizeF(96F,96F);form.AutoScaleMode=AutoScaleMode.Dpi;form.ResumeLayout(false);form.PerformLayout();form.ShowDialog(this);
             }
             }finally{feedModal=false;}
             if(PageSize!=previousSize){
+                ForgetViews(v=>true); // Their page numbers count pages of the old size.
                 recommendationCache.Clear();feedJobs.RemoveAll(x=>x.Key.StartsWith("rec:",StringComparison.Ordinal));page=0;
                 BeginInvoke(new Action(async delegate{try{if(currentTarget.Length>0)await ChangePage(0);else ShowVideos(history.Take(PageSize),L.T("Local playback history"));}catch(Exception e){Error(e);}}));
             }
@@ -1200,6 +1218,7 @@ namespace LowTube {
             bool modalOpen = !Enabled || feedModal || videoSettingsOpen || (Form.ActiveForm != null && Form.ActiveForm != this);
             var shortcut = MiniPlayerBar.ShortcutFor(keyData, miniPlayer != null && miniPlayerVisible && player.Alive, ActiveControl, modalOpen);
             if (shortcut != PlayerShortcut.None && miniPlayer.ExecuteShortcut(shortcut)) return true;
+            if (!modalOpen && ExecuteListKey(ListKeys.For(keyData, ActiveControl), ((long)msg.LParam & 0x40000000) != 0)) return true;
             return base.ProcessCmdKey(ref msg, keyData);
         }
     }

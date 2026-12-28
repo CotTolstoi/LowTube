@@ -293,6 +293,9 @@ namespace LowTube {
             base.OnVisibleChanged(e);
             if(!Visible && !disposed)CancelPageRequests();
         }
+        // The first visible card and the pixels above it, so that the place is found again with another column count.
+        internal void GetScroll(out int index,out int offset){int y=-AutoScrollPosition.Y;index=y/cellHeight*columns;offset=y%cellHeight;}
+        internal void SetScroll(int index,int offset){AutoScrollPosition=new Point(0,index/columns*cellHeight+offset);Invalidate();}
         public void SelectVideo(Video video){ChangeSelection(items.IndexOf(video));Invalidate();}
         void ChangeSelection(int index){
             if(selected==index)return;
