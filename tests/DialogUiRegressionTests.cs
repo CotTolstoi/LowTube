@@ -304,6 +304,78 @@ static class DialogUiRegressionTests {
         }
     }
 
+    static void PlaylistFilterKeepsActionsOnTheShownVideos() {
+        using (var form = Create(new Settings { Language = "en", AuthMedia = true, Auth = "file" })) {
+            Set(form, "initializing", false);
+            Func<string, string, Video> video = (id, title) => new Video { Id = id, Title = title, Channel = "Channel", Url = "https://www.youtube.com/watch?v=" + id };
+            var other = video("synth000002", "Other");
+            var playlist = new LocalPlaylist { Name = "Mix", Items = new List<Video> { video("synth000001", "Queen one"), other, video("synth000003", "Queen two"), other, video("synth000004", "Queen three") } };
+            Field<List<LocalPlaylist>>(form, "localPlaylists").Add(playlist);
+            Call(form, "OpenLocalPlaylists");
+            var window = Field<Form>(form, "localPlaylistWindow");
+            var list = Field<ListView>(form, "localPlaylistItems");
+            var filter = All(window).OfType<TextBox>().SingleOrDefault(t => t.AccessibleName == L.T("Find in playlist"));
+            Check(filter != null && list.Items.Count == 5, "the playlist window has a filter field and shows every video without a filter");
+            Func<string> shown = () => String.Join(",", list.Items.Cast<ListViewItem>().Select(i => i.Text));
+            Func<string> stored = () => String.Join(",", playlist.Items.Select(v => v.Title));
+            Action<int> select = row => { list.SelectedItems.Clear(); list.Items[row].Selected = list.Items[row].Focused = true; };
+            var up = Button(window, "Move up"); var down = Button(window, "Move down");
+
+            filter.Text = "queen";
+            Check(shown() == "Queen one,Queen two,Queen three", "the filter shows the matching videos in their order");
+            Check(!up.Enabled && !down.Enabled, "Move up and Move down are off while videos are hidden");
+            select(1);
+            Button(window, "Remove").PerformClick();
+            Check(stored() == "Queen one,Other,Other,Queen three", "Remove deletes the selected video, not the one with the same row number: " + stored());
+            Check(shown() == "Queen one,Queen three" && list.SelectedItems.Count == 1 && list.SelectedItems[0].Tag == playlist.Items[3], "the next shown video is selected after Remove");
+            var hit = list.GetItemAt(20, list.Items[1].Bounds.Top + 3);
+            Check(hit != null && hit.Tag == playlist.Items[3], "the context menu and Enter get the video that the row shows");
+            Set(form, "activePlay", new TaskCompletionSource<bool>().Task);
+            Set(form, "playbackStarting", true);
+            Set(form, "operation", new CancellationTokenSource());
+            int before = Field<int>(form, "playRequest");
+            SendMessage(list.Handle, WM_KEYDOWN, new IntPtr((int)Keys.Enter), IntPtr.Zero);
+            Check(Field<int>(form, "playRequest") == before + 1, "Enter plays from a filtered list");
+            Set(form, "operation", null);
+
+            filter.Text = "other";
+            select(1);
+            Button(window, "Remove").PerformClick();
+            Check(stored() == "Queen one,Other,Queen three" && list.SelectedIndices.Cast<int>().Single() == 0, "one of two equal videos is removed");
+            Button(window, "Remove").PerformClick();
+            Button(window, "Remove").PerformClick();
+            Check(stored() == "Queen one,Queen three" && list.Items.Count == 0, "Remove does nothing when the filter shows no video");
+
+            filter.Text = " ";
+            Check(list.Items.Count == 2 && up.Enabled && down.Enabled, "a blank filter is no filter");
+            select(1);
+            up.PerformClick();
+            Check(stored() == "Queen three,Queen one" && list.SelectedIndices.Cast<int>().Single() == 0, "Move up works again without a filter");
+            filter.Text = "queen three";
+            All(window).OfType<TextBox>().Single(t => t != filter).Text = "https://youtu.be/synth000005";
+            Button(window, "Add video URL").PerformClick();
+            Check(filter.Text == "" && list.Items.Count == 3 && playlist.Items.Count == 3, "a video added in the window is not hidden by the filter");
+            window.Close();
+        }
+    }
+
+    static void PlaylistControlsStayVisible() {
+        foreach (string language in new[] { "en", "uk", "ru" }) foreach (float size in new[] { 9F, 13.5F, 18F }) using (var form = Create(new Settings { Language = language }))
+        using (var font = new Font("Segoe UI", size)) {
+            form.Font = font; // The text sizes of 100%, 150% and 200% screens.
+            Call(form, "OpenLocalPlaylists");
+            var window = Field<Form>(form, "localPlaylistWindow");
+            foreach (int width in new[] { window.Width, window.MinimumSize.Width }) {
+                window.Width = width;
+                var top = All(window).OfType<TextBox>().Single(t => t.AccessibleName == L.T("Find in playlist")).Parent;
+                var controls = top.Controls.Cast<Control>().ToList();
+                Check(controls.All(c => top.ClientRectangle.Contains(c.Bounds)) && !controls.Any(a => controls.Any(b => a != b && a.Bounds.IntersectsWith(b.Bounds))) &&
+                    Field<ListView>(form, "localPlaylistItems").Top >= top.Bottom, language + ", " + size + " pt, " + width + " px: every playlist control is visible");
+            }
+            window.Close();
+        }
+    }
+
     static void Run(string[] args) {
         // Otherwise the first DoEvents drops the context and the form's continuations run on pool threads.
         WindowsFormsSynchronizationContext.AutoInstall = false;
@@ -321,7 +393,9 @@ static class DialogUiRegressionTests {
                 { "fit", WindowsFitTheWorkingArea },
                 { "enter", EnterPlaysTheSelectedRow },
                 { "downloads", DownloadsWindow },
-                { "prompt", NamePromptButtonsDoNotOverlap }
+                { "prompt", NamePromptButtonsDoNotOverlap },
+                { "filter", PlaylistFilterKeepsActionsOnTheShownVideos },
+                { "playlists", PlaylistControlsStayVisible }
             };
             foreach (var item in cases) if (args.Length == 0 || args.Contains(item.Key)) item.Value();
         } finally { try { Directory.Delete(profile, true); } catch (IOException) { } }

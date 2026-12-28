@@ -33,6 +33,12 @@ namespace LowTube {
     public sealed class LocalPlaylist { public string Id=Guid.NewGuid().ToString("N"),Name="";public List<Video> Items=new List<Video>(); }
     public static class LocalPlaylistRules {
         public static string Name(string name){name=(name??"").Trim();if(name.Length==0 || name.Length>100 || name.Any(Char.IsControl))throw new ArgumentException(L.T("Use a playlist name of 1–100 characters."));return name;}
+        // Positions of the videos whose title or channel contains every word; all of them for an empty text.
+        public static List<int> Find(List<Video> items,string text){
+            var words=(text??"").Split(new char[0],StringSplitOptions.RemoveEmptyEntries);
+            return Enumerable.Range(0,items.Count).Where(i=>words.All(w=>Has(items[i].Title,w) || Has(items[i].Channel,w))).ToList();
+        }
+        static bool Has(string value,string word){return (value??"").IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0;}
         public static List<LocalPlaylist> Clean(IEnumerable<LocalPlaylist> source){
             var result=new List<LocalPlaylist>();foreach(var p in (source??new List<LocalPlaylist>()).Where(x=>x!=null).Take(200)){
                 try{p.Name=Name(p.Name);}catch(ArgumentException){continue;}

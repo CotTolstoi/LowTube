@@ -13,6 +13,8 @@ namespace LowTube {
         Form localPlaylistWindow;
         ComboBox localPlaylistNames;
         ListView localPlaylistItems;
+        TextBox localPlaylistFilter;
+        List<int> localPlaylistRows=new List<int>(); // positions in the playlist of the rows that the filter shows
         string WatchedPath {get{return Path.Combine(Paths.Data,"watched.json");}}
         string LocalPlaylistsPath {get{return Path.Combine(Paths.Data,"local-playlists.json");}}
         void InitializeLibraryFeatures(){
@@ -121,17 +123,23 @@ namespace LowTube {
         }
         void RefreshLocalPlaylistRows(int selected=-1){
             if(localPlaylistItems==null)return;var p=SelectedLocalPlaylist();localPlaylistItems.BeginUpdate();localPlaylistItems.Items.Clear();
-            if(p!=null)foreach(var v in p.Items)localPlaylistItems.Items.Add(new ListViewItem(new[]{v.Title,v.Channel}){Tag=v});localPlaylistItems.EndUpdate();
-            if(selected>=0 && selected<localPlaylistItems.Items.Count){localPlaylistItems.Items[selected].Selected=true;localPlaylistItems.Items[selected].EnsureVisible();}
+            localPlaylistRows=p==null?new List<int>():LocalPlaylistRules.Find(p.Items,localPlaylistFilter.Text);
+            foreach(int i in localPlaylistRows){var v=p.Items[i];localPlaylistItems.Items.Add(new ListViewItem(new[]{v.Title,v.Channel}){Tag=v});}localPlaylistItems.EndUpdate();
+            selected=Math.Min(selected,localPlaylistItems.Items.Count-1);
+            if(selected>=0){localPlaylistItems.Items[selected].Selected=true;localPlaylistItems.Items[selected].EnsureVisible();}
         }
         void OpenLocalPlaylists(){
             if(localPlaylistWindow!=null){localPlaylistWindow.Activate();return;}
             var f=FeatureWindow("Local playlists",new Size(900,550));localPlaylistWindow=f;
             localPlaylistItems=FeatureList(new[]{"Video","Channel"},new[]{560,260});f.Controls.Add(localPlaylistItems);
-            var top=new FlowLayoutPanel{Dock=DockStyle.Top,Height=45};f.Controls.Add(top);localPlaylistNames=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=300};localPlaylistNames.SelectedIndexChanged+=delegate{RefreshLocalPlaylistRows();};top.Controls.Add(localPlaylistNames);
+            var top=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true};f.Controls.Add(top);localPlaylistNames=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=300};localPlaylistNames.SelectedIndexChanged+=delegate{RefreshLocalPlaylistRows();};top.Controls.Add(localPlaylistNames);
             top.Controls.Add(Ui.Button("New playlist",delegate{NewLocalPlaylist();}));
             top.Controls.Add(Ui.Button("Rename",delegate{var p=SelectedLocalPlaylist();if(p==null)return;string name=AskText("Rename",p.Name);if(name==null)return;try{p.Name=LocalPlaylistRules.Name(name);SaveLocalPlaylists();RefreshLocalPlaylistNames(p.Id);}catch(Exception e){Error(e);}}));
-            top.Controls.Add(Ui.Button("Delete playlist",delegate{var p=SelectedLocalPlaylist();if(p!=null && MessageBox.Show(f,L.T("Delete local playlist “{0}”?",p.Name),L.T("Delete playlist"),MessageBoxButtons.YesNo)==DialogResult.Yes){localPlaylists.Remove(p);SaveLocalPlaylists();RefreshLocalPlaylistNames();}}));
+            var delete=Ui.Button("Delete playlist",delegate{var p=SelectedLocalPlaylist();if(p!=null && MessageBox.Show(f,L.T("Delete local playlist “{0}”?",p.Name),L.T("Delete playlist"),MessageBoxButtons.YesNo)==DialogResult.Yes){localPlaylists.Remove(p);SaveLocalPlaylists();RefreshLocalPlaylistNames();}});top.Controls.Add(delete);top.SetFlowBreak(delete,true);
+            var move=new List<Button>();
+            var find=Ui.Label("Find in playlist",300);find.Margin=new Padding(3,10,3,3);top.Controls.Add(find);localPlaylistFilter=new TextBox{Width=230,MaxLength=100,Margin=new Padding(3,6,12,3),AccessibleName=L.T("Find in playlist")};top.Controls.Add(localPlaylistFilter);
+            // A step past hidden rows would look like nothing happened.
+            localPlaylistFilter.TextChanged+=delegate{foreach(var button in move)button.Enabled=String.IsNullOrWhiteSpace(localPlaylistFilter.Text);RefreshLocalPlaylistRows();};
             var bottom=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=115,AutoScroll=true};f.Controls.Add(bottom);
             bottom.Controls.Add(Ui.Button("Play playlist",async delegate{
                 var p=SelectedLocalPlaylist();if(p==null || p.Items.Count==0 || operation!=null || advancingQueue)return;
@@ -139,13 +147,13 @@ namespace LowTube {
                 await ResetContinuity();watchQueue.InsertRange(0,p.Items.Select(v=>new WatchEntry{Video=v}));SaveQueue();await AdvanceQueue(true,false);
             }));
             bottom.Controls.Add(Ui.Button("Add to queue",delegate{var p=SelectedLocalPlaylist();if(p!=null)EnqueueVideos(p.Items);}));
-            foreach(int dir in new[]{-1,1}){int d=dir;bottom.Controls.Add(Ui.Button(d<0?"Move up":"Move down",delegate{var p=SelectedLocalPlaylist();int i=localPlaylistItems.SelectedIndices.Count==0?-1:localPlaylistItems.SelectedIndices[0];if(p==null || i<0 || i+d<0 || i+d>=p.Items.Count)return;QueueRules.Move(p.Items,i,i+d);SaveLocalPlaylists();RefreshLocalPlaylistRows(i+d);}));}
-            bottom.Controls.Add(Ui.Button("Remove",delegate{var p=SelectedLocalPlaylist();if(p==null || localPlaylistItems.SelectedIndices.Count==0)return;int i=localPlaylistItems.SelectedIndices[0];p.Items.RemoveAt(i);SaveLocalPlaylists();RefreshLocalPlaylistRows(Math.Min(i,p.Items.Count-1));}));
+            foreach(int dir in new[]{-1,1}){int d=dir;var step=Ui.Button(d<0?"Move up":"Move down",delegate{var p=SelectedLocalPlaylist();int i=localPlaylistItems.SelectedIndices.Count==0?-1:localPlaylistItems.SelectedIndices[0];if(p==null || i<0 || i+d<0 || i+d>=p.Items.Count)return;QueueRules.Move(p.Items,i,i+d);SaveLocalPlaylists();RefreshLocalPlaylistRows(i+d);});move.Add(step);bottom.Controls.Add(step);}
+            bottom.Controls.Add(Ui.Button("Remove",delegate{var p=SelectedLocalPlaylist();if(p==null || localPlaylistItems.SelectedIndices.Count==0)return;int row=localPlaylistItems.SelectedIndices[0];p.Items.RemoveAt(localPlaylistRows[row]);SaveLocalPlaylists();RefreshLocalPlaylistRows(row);}));
             var url=new TextBox{Width=430,MaxLength=2048};bottom.Controls.Add(url);
-            bottom.Controls.Add(Ui.Button("Add video URL",delegate{try{var p=SelectedLocalPlaylist();if(p==null)return;string clean=Rules.YouTubeUrl(url.Text);if(ResumeRules.Key(clean).Length==0)throw new ArgumentException(L.T("Enter a video URL, not a playlist URL."));AddLocalVideo(p,new Video{Url=clean,Id=ResumeRules.Key(clean),Title=clean});url.Clear();}catch(Exception e){Error(e);}}));
+            bottom.Controls.Add(Ui.Button("Add video URL",delegate{try{var p=SelectedLocalPlaylist();if(p==null)return;string clean=Rules.YouTubeUrl(url.Text);if(ResumeRules.Key(clean).Length==0)throw new ArgumentException(L.T("Enter a video URL, not a playlist URL."));localPlaylistFilter.Clear();AddLocalVideo(p,new Video{Url=clean,Id=ResumeRules.Key(clean),Title=clean});url.Clear();}catch(Exception e){Error(e);}}));
             localPlaylistItems.ItemActivate+=async delegate{if(localPlaylistItems.SelectedItems.Count>0)await Play(false,localPlaylistItems.SelectedItems[0].Tag as Video);};
             localPlaylistItems.MouseUp+=(sender,e)=>{if(e.Button==MouseButtons.Right){var hit=localPlaylistItems.GetItemAt(e.X,e.Y);if(hit!=null)ShowVideoContext(hit.Tag as Video,localPlaylistItems,e.Location);}};
-            f.FormClosed+=delegate{localPlaylistWindow=null;localPlaylistItems=null;localPlaylistNames=null;};RefreshLocalPlaylistNames();Ui.Attach(f);f.Show(this);
+            f.FormClosed+=delegate{localPlaylistWindow=null;localPlaylistItems=null;localPlaylistNames=null;localPlaylistFilter=null;};RefreshLocalPlaylistNames();Ui.Attach(f);f.Show(this);
         }
         NumericUpDown DownloadRateInput(){return new NumericUpDown{Minimum=0,Maximum=1048576,Value=Math.Max(0,Math.Min(1048576,settings.DownloadLimitKiB)),Width=120,ThousandsSeparator=true,Increment=128};}
         void ExportDiagnostics(){
