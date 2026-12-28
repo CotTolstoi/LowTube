@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Concise log of key decisions shipped in LowTube `v1.4.0`.
+Concise log of key decisions shipped in LowTube `v1.5.0`.
 
 ## ADR-001: C# 5 / .NET Framework 4.8 WinForms (no Electron, WPF, or .NET 8 runtime)
 - **Decision:** Keep the desktop client as a single self-contained C# 5 / .NET Framework 4.8 x64 WinForms executable compiled with `csc.exe` (no `.sln`/`.csproj`, no NuGet packages, no `System.Web.Extensions`).
@@ -94,3 +94,8 @@ Concise log of key decisions shipped in LowTube `v1.4.0`.
 - **Decision:** `player/lowtube.lua` sets `force-window=yes` once a video has opened. A failed or cancelled `Player.Start` stops the stream with `lowtube-stop keep-window`; `MainForm` closes the window (`Player.CloseIdleWindow`) when no operation, recovery, queue step or prepared video is left. Closing the empty window is reported as `lowtube-closed` and cancels what is being opened.
 - **Why:** With `force-window=no` an idle `mpv` destroys its window, so every retry (up to four per video), repeated click or queue step looked like a restart of the player.
 - **Consequences:** Every new path that ends playback must leave the state checked by `PlayerWindowUnused`; a one-second timer closes a window that a path has missed. Sound-only playback never holds a window.
+
+## ADR-019: Video page as a separate window with its own requests
+- **Decision:** `VideoInfoForm` loads details and comments through `InnerTubeClient.Details`/`Comments` (`next` endpoint, texts in the UI language) and never uses `MainForm.Work`. Similar videos are the list target `:related:<id>` in the ordinary list code. Text is shown in a `RICHEDIT50W` control with the positions of links kept by LowTube.
+- **Why:** `Work` allows one operation at a time, so a window that used it would block playback. A list target gets pages, queue, Back and Refresh without new code. An embedded browser would contradict ADR-001.
+- **Consequences:** Links are unwrapped from the YouTube redirect and only `http`/`https` addresses can be opened. Replies to comments are counted, not shown.
