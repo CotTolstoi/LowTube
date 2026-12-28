@@ -538,7 +538,7 @@ static class ThemeTests {
             var buildMenu = typeof(MainForm).GetMethod("BuildVideoContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
             using (var menu = (ContextMenuStrip)buildMenu.Invoke(form, new object[] { normalVideo })) {
                 var labels = menu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text).ToList();
-                foreach (string expected in new[] { "Play video", "Audio only", "Copy video URL", "Open in browser", "Add to queue", "Open channel", "Download", "Subscribe locally", "Add to local playlist", "Clear watched progress" }) {
+                foreach (string expected in new[] { "Play video", "Audio only", "Copy video URL", "Open in browser", "Add to queue", "Play next", "Open channel", "Download", "Subscribe locally", "Add to local playlist", "Clear watched progress" }) {
                     Require(labels.Contains(L.T(expected)), "video context menu missing item: " + expected);
                 }
             }

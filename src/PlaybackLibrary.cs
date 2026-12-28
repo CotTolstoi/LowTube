@@ -49,6 +49,8 @@ namespace LowTube {
         }
 
         public static void Move<T>(List<T> rows,int from,int to){if(from<0 || from>=rows.Count || to<0 || to>=rows.Count || from==to)return;var item=rows[from];rows.RemoveAt(from);rows.Insert(to,item);}
+        // Swaps the entries themselves, so page numbers, errors and origins stay with them.
+        public static void Shuffle<T>(List<T> rows,Random random){for(int i=rows.Count-1;i>0;i--){int j=random.Next(i+1);var item=rows[i];rows[i]=rows[j];rows[j]=item;}}
         public static List<WatchEntry> Clean(IEnumerable<WatchEntry> rows){return (rows??new List<WatchEntry>()).Where(x=>x!=null && x.Video!=null && !String.IsNullOrWhiteSpace(x.Video.Url)).Take(5000).ToList();}
     }
 }

@@ -59,6 +59,7 @@ namespace LowTube {
             item("Open in browser",delegate{Process.Start(new ProcessStartInfo(Rules.YouTubeUrl(video.Url)){UseShellExecute=true});});
             menu.Items.Add(new ToolStripSeparator());
             item("Add to queue",delegate{EnqueueVideos(new[]{video});});
+            item("Play next",delegate{PlayNext(video);});
             if(ChannelTargetFor(video).Length>0)item("Open channel",async delegate{await OpenChannel(video);});
             if(video.Kind=="playlist" || ContentFeeds.IsPlaylist(video.Url)){
                 item("Browse playlist",async delegate{changingFilters=true;contentType.SelectedIndex=0;changingFilters=false;await Browse(Rules.YouTubeUrl(video.Url),video.Title,currentAccount,0);});
@@ -77,6 +78,10 @@ namespace LowTube {
         void EnqueueVideos(IEnumerable<Video> source){
             var items=source.Where(x=>x!=null).ToList();if(watchQueue.Count+items.Count>5000){Notify(L.T("Watch queue is full."));return;}
             watchQueue.AddRange(items.Select(v=>new WatchEntry{Video=v}));SaveQueue();Notify(L.T("Added {0} items to the watch queue.",items.Count));
+        }
+        void PlayNext(Video video){
+            if(watchQueue.Count>=5000){Notify(L.T("Watch queue is full."));return;}
+            watchQueue.Insert(0,new WatchEntry{Video=video,Account=currentAccount && video.Kind=="playlist"});SaveQueue();Notify(L.T("Added to the top of the queue: {0}",video.Title));
         }
         string AskText(string caption,string value){
             using(var f=new Form{Text=L.T(caption),ClientSize=new Size(440,115),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,Font=Font}){

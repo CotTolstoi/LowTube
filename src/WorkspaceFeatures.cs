@@ -271,6 +271,7 @@ namespace LowTube {
             foreach(int direction in new[]{-1,1}){int d=direction;buttons.Controls.Add(Ui.Button(d<0?"Move up":"Move down",delegate{if(advancingQueue)return;var item=chosen();int i=watchQueue.IndexOf(item);QueueRules.Move(watchQueue,i,i+d);SaveQueue();SelectQueue(item);}));}
             buttons.Controls.Add(Ui.Button("Remove",delegate{if(advancingQueue)return;var item=chosen();if(item!=null){watchQueue.Remove(item);SaveQueue();}}));
             buttons.Controls.Add(Ui.Button("Clear queue",delegate{if(advancingQueue)return;watchQueue.Clear();SaveQueue();}));
+            buttons.Controls.Add(Ui.Button("Shuffle",delegate{if(advancingQueue)return;QueueRules.Shuffle(watchQueue,new Random());SaveQueue();}));
             var auto=new CheckBox{Text=L.T("Automatically play next"),Checked=settings.AutoNext,AutoSize=true};auto.CheckedChanged+=delegate{settings.AutoNext=auto.Checked;SaveSettings();QueueChanged();};buttons.Controls.Add(auto);
             buttons.Controls.Add(Ui.Label("Playlists load in pages. Failed items stay here for retry. Stopping playback keeps the queue.",760));
             f.FormClosed+=delegate{queueWindow=null;queueList=null;};RefreshQueueRows();Ui.Attach(f);f.Show(this);
