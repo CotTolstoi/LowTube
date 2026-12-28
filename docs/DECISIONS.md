@@ -89,3 +89,8 @@ Concise log of key decisions shipped in LowTube `v1.4.0`.
 - **Decision:** `src/UpdateCheck.cs` asks the GitHub releases API only when the user presses `Check for updates`, with a 10-second and 1 MiB limit. It offers the release page and never downloads or runs anything.
 - **Why:** LowTube makes no background requests that the user did not ask for, and an updater would need its own trust and rollback design.
 - **Consequences:** Users are not told about a new version on their own. The request sends no user data and no LowTube version.
+
+## ADR-018: The host owns the player window between streams
+- **Decision:** `player/lowtube.lua` sets `force-window=yes` once a video has opened. A failed or cancelled `Player.Start` stops the stream with `lowtube-stop keep-window`; `MainForm` closes the window (`Player.CloseIdleWindow`) when no operation, recovery, queue step or prepared video is left. Closing the empty window is reported as `lowtube-closed` and cancels what is being opened.
+- **Why:** With `force-window=no` an idle `mpv` destroys its window, so every retry (up to four per video), repeated click or queue step looked like a restart of the player.
+- **Consequences:** Every new path that ends playback must leave the state checked by `PlayerWindowUnused`; a one-second timer closes a window that a path has missed. Sound-only playback never holds a window.

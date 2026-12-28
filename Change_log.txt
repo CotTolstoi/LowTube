@@ -5,6 +5,13 @@ and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
 ## 1.4.0
+- Playback:
+  - The player window no longer closes and opens again while a video is being
+    opened, when another stream is tried, or when another video is chosen.
+  - Repeated clicks on a video that is already opening do not start it again.
+  - The window also stays open between two videos of the queue.
+  - On a slow or busy PC the persistent extractor is no longer stopped while it
+    is still starting, so the next videos do not fall back to the slower way.
 - Lists:
   - Back returns to the previous list with its page, selection and scroll
     position, without a new request. Also Backspace and the Back mouse button.
