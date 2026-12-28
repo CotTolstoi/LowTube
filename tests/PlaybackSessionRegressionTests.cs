@@ -454,9 +454,7 @@ public static class PlaybackSessionRegressionTests {
 
     static void RepeatOneChecks(MainForm form, Player player, FakeMpv mpv) {
         var settings = Get<Settings>(form, "settings");
-        Repeat(form, "one"); Open(form, C); Queue(form, B); int loads = mpv.Loads, staged = mpv.Staged.Count;
-        OnUi(form, () => Call(form, "OnPlaybackProgress", Sample(player, 590))); Settle();
-        Check(!Get<bool>(form, "preparingNext") && Get<object>(form, "prepared") == null && mpv.Staged.Count == staged, "a repeated video does not prepare the next one from the queue");
+        Repeat(form, "one"); Open(form, C); Queue(form, B); int loads = mpv.Loads;
         for (int i = 1; i <= 2; i++) {
             End(form, player, 599, "speed", 1.5);
             Check(Plays(form, C) && mpv.Loads == loads + i && LoadOption(mpv, "start") == "0" && LoadOption(mpv, "speed") == "1.5" && Order(form) == "B", "one repeated video starts again from the beginning at its speed, round " + i);
@@ -551,6 +549,20 @@ public static class PlaybackSessionRegressionTests {
         begin(); Repeat(form, "one"); Settle();
         Check(PreparedId(form) == "" && !player.HasPrepared(player.Session), "repeating one video cancels the prepared next one");
         int loads = mpv.Loads; End(form, player, 599); Check(Plays(form, C) && mpv.Loads == loads + 1 && Order(form) == "AB", "the repeated video plays instead of the prepared one");
+        // A repeated video is prepared too: mpv keeps its window (and fullscreen or minimized state) between the rounds.
+        Queue(form, A, B); Next(form); loads = mpv.Loads;
+        for (int i = 1; i <= 2; i++) {
+            Prepare(form, player); ticket = Json.Str(mpv.Staged.Last(), "session");
+            Check(PreparedId(form) == A && Json.Str((Dictionary<string, object>)mpv.Staged.Last()["options"], "start") == "0" && Order(form) == "B", "a repeated video prepares itself from the beginning, round " + i);
+            OnUi(form, delegate { Call(form, "OnPlaybackProgress", Sample(player, 599, "ending", true)); Call(form, "OnEnded", player.Session, true); });
+            mpv.StartNext(ticket); Pump(() => Get<string>(form, "resumeSession") == ticket, "prepared repeat"); Settle();
+            Check(Plays(form, A) && mpv.Loads == loads && Order(form) == "B" && Get<WatchEntry>(form, "playingEntry").Video.Id == A && Get<Dictionary<string, WatchedVideo>>(form, "watched")[A].Complete, "a repeated video continues without another load and stays the queue item, round " + i);
+        }
+        Prepare(form, player); Repeat(form, "all"); Settle(); bool cancelled = PreparedId(form) == "" && !player.HasPrepared(player.Session);
+        Prepare(form, player); Check(cancelled && PreparedId(form) == B && Order(form) == "B", "turning the repeat of one video off prepares the queue instead");
+        Repeat(form, "one"); Settle(); Prepare(form, player); Next(form); Check(Plays(form, B) && PreparedId(form) == "" && !player.HasPrepared(player.Session), "Next does not play the prepared repeat");
+        int staged = mpv.Staged.Count; OnUi(form, () => Call(form, "OnPlaybackProgress", Sample(player, 1, "duration", 15))); Settle();
+        Check(PreparedId(form) == "" && mpv.Staged.Count == staged, "a short video is not prepared again before it has really played");
         begin(); Repeat(form, "all"); Settle(); Check(PreparedId(form) == A, "repeating the whole queue keeps the prepared video");
 
         // The cycle over prepared videos: C is outside the queue, A and B alternate.

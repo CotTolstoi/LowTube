@@ -5,7 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 namespace LowTube {
     public sealed partial class MainForm {
-        sealed class PreparedItem { public string Owner,Ticket;public WatchEntry Entry;public Media Media;public Dictionary<string,object> Info;public bool Audio;public DateTime ExpiresAt; }
+        sealed class PreparedItem { public string Owner,Ticket;public WatchEntry Entry;public Media Media;public Dictionary<string,object> Info;public bool Audio,Repeat;public DateTime ExpiresAt; }
         PreparedItem prepared;
         CancellationTokenSource preloadCancel,recoveryCancel,selectionPreload;
         string selectionPreloadId;
@@ -81,13 +81,14 @@ namespace LowTube {
             catch(Exception e){Error(e);}
         }
         async void QueueChanged(){
-            var first=watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error));
-            if(prepared==null || (settings.AutoNext && settings.PreloadNext && !RepeatsCurrent && Object.ReferenceEquals(first,prepared.Entry)))return;
+            if(prepared==null || IsNext(prepared.Entry,prepared.Repeat))return;
             preloadAttempt=""; // The new next video may still be prepared before the end.
             await InvalidatePrepared();
         }
-        // The current video starts again at its end, so nothing from the queue is prepared. A live stream has no beginning.
+        // The current video starts again at its end, so it is prepared itself: mpv keeps its window and there is no gap. A live stream has no beginning.
         bool RepeatsCurrent {get{return QueueRepeat.Mode(settings.QueueRepeat)==QueueRepeat.One && !mediaLive;}}
+        bool PreparesNext {get{return settings.PreloadNext && (settings.AutoNext || RepeatsCurrent);}}
+        bool IsNext(WatchEntry entry,bool repeat){return PreparesNext && repeat==RepeatsCurrent && (repeat || Object.ReferenceEquals(watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error)),entry));}
         void ObserveContinuity(Dictionary<string,object> sample){
             if(closing || closePending || playbackStarting || recovering || videoSettingsOpen || stoppingPlayer || resumeSession.Length==0)return;
             if(Json.Str(sample,"ending")=="True")return; // OnEnded decides what follows; nothing left to prefetch or recover here.
@@ -100,7 +101,7 @@ namespace LowTube {
                 lastStallPosition=pos;
                 if((DateTime.UtcNow-stalledSince).TotalSeconds>=45)RequestRecovery("buffer stalled");
             }else stalledSince=DateTime.MinValue;
-            if(settings.PreloadNext && settings.AutoNext && !RepeatsCurrent && !mediaLive && !paused && !seeking && !buffering && duration>0 && pos>=0 && duration-pos<=20 && duration-pos>0 && player.Running && operation==null && !preparingNext && prepared==null && preloadAttempt!=resumeSession)PrepareNext();
+            if(PreparesNext && (!RepeatsCurrent || QueueRepeat.Played(pos,duration)) && !mediaLive && !paused && !seeking && !buffering && duration>0 && pos>=0 && duration-pos<=20 && duration-pos>0 && player.Running && operation==null && !preparingNext && prepared==null && preloadAttempt!=resumeSession)PrepareNext();
         }
         async void CancelPreloadForBuffer(){
             cancellingPreloadForBuffer=true;
@@ -113,7 +114,8 @@ namespace LowTube {
             var cancelNext=new CancellationTokenSource();preloadCancel=cancelNext;cancelNext.CancelAfter(25000);var ct=cancelNext.Token;
             try{
                 await PauseFeeds();ct.ThrowIfCancellationRequested();
-                var entry=watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error));if(entry==null)return;
+                bool repeat=RepeatsCurrent;
+                var entry=repeat?new WatchEntry{Video=CurrentVideo()}:watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error));if(entry==null)return;
                 var snapshot=Json.Serializer().Deserialize<Settings>(Json.Serializer().Serialize(settings));
                 // Only one page, one video and one attempt per playback session.
                 if(entry.Playlist){
@@ -126,9 +128,9 @@ namespace LowTube {
                 }
                 bool nextKnownLive=entry.Video!=null && entry.Video.IsKnownLive;
                 var info=await new Backend(snapshot).ResolvePlayback(entry.Video.Url,mediaAudio,ct,Append,false,!nextKnownLive,nextKnownLive);ct.ThrowIfCancellationRequested();
-                if(resumeSession!=owner || !player.Running || operation!=null || !settings.AutoNext || !settings.PreloadNext || RepeatsCurrent || !Object.ReferenceEquals(watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error)),entry))return;
+                if(resumeSession!=owner || !player.Running || operation!=null || !IsNext(entry,repeat))return;
                 var media=Media.From(info,mediaAudio);if(media.IsLive)return;
-                var item=new PreparedItem{Owner=owner,Ticket=Guid.NewGuid().ToString("N"),Entry=entry,Media=media,Info=info,Audio=mediaAudio,ExpiresAt=FormatCache.SafeExpiry(info,DateTime.UtcNow)};prepared=item;
+                var item=new PreparedItem{Owner=owner,Ticket=Guid.NewGuid().ToString("N"),Entry=entry,Media=media,Info=info,Audio=mediaAudio,Repeat=repeat,ExpiresAt=FormatCache.SafeExpiry(info,DateTime.UtcNow)};prepared=item;
                 double position=snapshot.ResumePlayback && ResumeRules.Key(entry.Video.Url)!=ResumeRules.Key(mediaUrl)?ResumeRules.Position(resumePoints,entry.Video.Url,false):0;
                 await player.StageNext(snapshot,media,item.Audio,position,owner,item.Ticket);
                 if(ct.IsCancellationRequested){await InvalidatePrepared();return;}
@@ -173,7 +175,7 @@ namespace LowTube {
             latestPlayback.Clear();resumeSession=ticket;preloadAttempt="";recoveryBudget.Reset();stalledSince=DateTime.MinValue;
             // Only here does the media identity match the new session, for automatic and manual transitions alike.
             CancelSponsorBlock();StartSponsorBlockForCurrent(ticket);
-            watchQueue.Remove(item.Entry);LeaveQueueItem();playingEntry=item.Entry;SaveQueue();
+            if(!item.Repeat){watchQueue.Remove(item.Entry);LeaveQueueItem();playingEntry=item.Entry;SaveQueue();}
             OpenCompactPlayer(item.Info);RememberVideo(item.Info,mediaUrl);
             EventNote("prepared stream started");SyncPlayerMenu();
         }
