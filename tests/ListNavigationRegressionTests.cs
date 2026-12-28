@@ -220,6 +220,12 @@ public static class ListNavigationRegressionTests {
             Check(Target(form)=="ytsearch100:cats","the fixture could not apply the filter");
             before=(token,ct)=>Task.FromResult(0);await Run(form,"ReloadList");
             Check(Target(form)==ContentFeeds.QueryTarget("cats","live") && Entries(form)==1,"Refresh repeats a filter choice that failed");
+            // Opening another playlist resets the filter before its request.
+            await Run(form,"Browse","https://www.youtube.com/playlist?list=PLone","one",false,0);await Kind(form,"video");
+            before=Offline;Set(form,"changingFilters",true);Get<ComboBox>(form,"contentType").SelectedIndex=0;Set(form,"changingFilters",false);
+            await Run(form,"Browse","https://www.youtube.com/playlist?list=PLtwo","two",false,0);
+            before=(token,ct)=>Task.FromResult(0);generation='b';requests.Clear();await Run(form,"ReloadList");
+            Check(requests.Count>0 && Target(form).EndsWith("PLone") && First(form)=="bid00000000","Refresh reloads a playlist after another one could not be opened");
         }
     }
     static async Task ReloadsRecommendations(){
@@ -241,6 +247,10 @@ public static class ListNavigationRegressionTests {
     static async Task ReloadsSubscriptions(){
         using(var form=Form(new Settings{PageSize=10})){
             Catalogue();LocalFeeds.Save(new List<LocalChannel>{new LocalChannel{Id=Channel(1),Title="c1"}});
+            await Search(form,"cats");await Run(form,"SubscriptionView",false,0);await Idle(form);
+            Get<TextBox>(form,"search").Text="typed";Call(form,"HistoryView",0);Call(form,"GoBack");
+            Check(Target(form)==":local-subscriptions" && Get<TextBox>(form,"search").Text=="typed","Back to subscriptions opened from a search leaves the search box alone");
+            Call(form,"ForgetViews",new Predicate<SavedView>(view=>true));Call(form,"HistoryView",0);Call(form,"ForgetViews",new Predicate<SavedView>(view=>true));Get<HashSet<string>>(form,"attemptedFeedKeys").Clear();
             await Kind(form,"video");await Run(form,"SubscriptionView",false,0);await Idle(form);
             Check(First(form)=="aid00000000" && Entries(form)==1,"the fixture shows a local subscription");
             requests.Clear();generation='b';await Run(form,"SubscriptionView",false,0);await Idle(form);

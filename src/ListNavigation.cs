@@ -67,7 +67,7 @@ namespace LowTube {
             feedBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));feedBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));feedBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             feedBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             backButton=Button(L.T("Back"),GoBack,true);SetCompactTip(backButton,"Back to the previous list (Backspace)");
-            reloadButton=Button(L.T("Refresh"),async delegate{await ReloadList();},true);SetCompactTip(reloadButton,"Reload this list (F5)");
+            reloadButton=Button(L.T("Refresh"),RunReload,true);SetCompactTip(reloadButton,"Reload this list (F5)");
             foreach(var button in new[]{backButton,reloadButton}){Tighten(button);button.Anchor=AnchorStyles.None;}
             feedBar.Controls.Add(backButton,0,0);feedBar.Controls.Add(feedTitle,1,0);feedBar.Controls.Add(reloadButton,2,0);
             var mouse=new BackMouseFilter(this);Application.AddMessageFilter(mouse);Disposed+=delegate{Application.RemoveMessageFilter(mouse);};
@@ -135,7 +135,8 @@ namespace LowTube {
             if(operation!=null || initializing || closing || closePending || currentTarget.Length==0)return;
             bool youtube=currentTarget==":ytrec" || currentTarget==":youtube-subscriptions";
             if(youtube && settings.Auth=="none"){Error(new InvalidOperationException(L.T("Connect a browser session in Account first.")));return;}
-            if(ContentKind!=shownKind)await ChangeContentKind(); // The chosen filter has not been loaded yet.
+            // The chosen filter has not been loaded yet. A playlist is only filtered on screen, so it is reloaded below.
+            if(ContentKind!=shownKind && QueueRules.PlaylistUrl(currentTarget).Length==0)await ChangeContentKind();
             else if(currentTarget==":local-history"){
                 var rows=ContentFeeds.Filter(history,ContentKind,"").ToList();page=Math.Min(page,Math.Max(0,rows.Count-1)/PageSize);
                 ShowVideosPreserving(rows.Skip(page*PageSize).Take(PageSize),currentLabel+L.T(" — page ")+(page+1));Notify(L.T("List refreshed."));

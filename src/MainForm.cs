@@ -744,7 +744,7 @@ namespace LowTube {
                 else{settings.Auth="saved";settings.KeptSession=SessionChoice();Append(L.T("Import cancelled. Your saved session was not changed."));}
                 SaveSettings();UpdateAccountLabel();
                 }
-                int failed=await SyncFeeds(ct);RememberView(":youtube-subscriptions");currentTarget=":youtube-subscriptions";currentAccount=true;page=0;var lists=ContentFeeds.Load(settings);ConfigureChannels(lists.Channels);ShowVideos(lists.Subscriptions,L.T("YouTube subscriptions"));
+                int failed=await SyncFeeds(ct);RememberView(":youtube-subscriptions");currentTarget=":youtube-subscriptions";currentLabel=L.T("YouTube subscriptions");currentAccount=true;page=0;var lists=ContentFeeds.Load(settings);ConfigureChannels(lists.Channels);ShowVideos(lists.Subscriptions,L.T("YouTube subscriptions"));
                 // The kept session may no longer work, so the next Synchronize offers an import again.
                 if(failed==2 && KeepsSavedSession()){settings.KeptSession=cancelledImport="";SaveSettings();}
                 // The kept session did not work either, so the import problem needs attention.
@@ -764,7 +764,7 @@ namespace LowTube {
             var channels=youtube?ContentFeeds.Load(settings).Channels:LocalFeeds.Load();
             if(!youtube && channels.Count==0){await ManageChannels();return;}
             if(youtube && settings.Auth=="none"){Error(new InvalidOperationException(L.T("Connect a browser session in Account first.")));return;}
-            RememberView(youtube?":youtube-subscriptions":":local-subscriptions");currentTarget=youtube?":youtube-subscriptions":":local-subscriptions";currentAccount=youtube;page=nextPage;pageHasMore=false;ConfigureChannels(channels);
+            RememberView(youtube?":youtube-subscriptions":":local-subscriptions");currentTarget=youtube?":youtube-subscriptions":":local-subscriptions";currentLabel=L.T(youtube?"YouTube subscriptions":"Subscription videos");currentAccount=youtube;page=nextPage;pageHasMore=false;ConfigureChannels(channels);
             ShowVideos(new List<Video>(),L.T(youtube?"YouTube subscriptions":"Subscription videos")+L.T(" — page ")+(page+1));
             if(feedsReady){
                 string wantedTarget=currentTarget,wantedKind=ContentKind,wantedChannel=ChannelFilterId;int wantedPage=page;
