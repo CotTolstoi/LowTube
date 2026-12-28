@@ -122,5 +122,8 @@ if ((Test-Path -LiteralPath $bundledMpv) -and (Test-Path -LiteralPath (Join-Path
 } else {
     Write-Host 'OSC Lua check skipped: bundled tools/mpv/mpv.exe or tests/test_osc_lua.lua not found.'
 }
+# By far the longest suite: started last, it would run alone at the end.
+$long = 'PlaybackSessionRegressionTests'
+$checks = @($checks | Where-Object { $_.Name -eq $long }) + @($checks | Where-Object { $_.Name -ne $long })
 Invoke-Checks $checks 'Checks failed'
 Write-Host 'Checks completed. Windows playback/GPU performance and long benchmarks are separate manual validations.'
