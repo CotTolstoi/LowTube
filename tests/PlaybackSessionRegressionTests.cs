@@ -470,6 +470,10 @@ public static class PlaybackSessionRegressionTests {
         settings.AutoNext = true;
         Next(form); Check(Plays(form, B) && Order(form) == "", "Next leaves the repeated video");
         End(form, player, 599); Check(Plays(form, B) && Order(form) == "", "the video after Next is repeated in turn and stays out of the queue");
+        Open(form, C); Queue(form, B); loads = mpv.Loads;
+        OnUi(form, delegate { Call(form, "AdvanceQueue", true, null); Call(form, "OnPlaybackProgress", Sample(player, 599)); Set(player, "playing", false); Call(form, "OnEnded", player.Session, false); });
+        Pump(() => mpv.Loads > loads && Idle(form), "Next at the end"); Settle();
+        Check(Plays(form, B) && Order(form) == "" && mpv.Loads == loads + 1, "Next pressed at the very end of a repeated video opens the next one once and takes it out of the queue");
         Open(form, C, true); Queue(form, A); End(form, player, 599);
         Check(Plays(form, C) && Get<bool>(form, "mediaAudio") && LoadOption(mpv, "vid") == "no", "a repeated audio stays audio");
         Open(form, C); loads = mpv.Loads; mpv.RejectLoads = true; End(form, player, 599); int after = mpv.Loads; Settle();
@@ -511,7 +515,9 @@ public static class PlaybackSessionRegressionTests {
         Queue(form, A); Next(form); OnUi(form, () => queue.Add(paged));
         End(form, player, 599); Check(Plays(form, A) && Order(form) == "P!" && queue[0] == paged && paged.Page == 3, "a playlist page that fails to load stays with its page number");
         OnAir(form); Queue(form, Live, B); Next(form); Extractor("was_live"); End(form, player, 200);
-        Check(Plays(form, B) && Order(form) == "", "a finished broadcast does not return to the queue"); Extractor("");
+        Check(Plays(form, B) && Order(form) == "", "a finished broadcast does not return to the queue");
+        OnAir(form); Queue(form, Live, B); Next(form); Extractor("ended"); End(form, player, 200);
+        Check(Plays(form, B) && Order(form) == "L!", "a live stream that cannot be restored stays in a repeated queue as failed"); Extractor(""); queue.Clear();
         mpv.RejectLoads = true; OnUi(form, () => Call(form, "Play", false, VideoOf(C), true)); Pump(() => Idle(form), "failed start"); mpv.RejectLoads = false;
         Check(!player.Running && Order(form) == "B", "an item closed for a video that then fails stays in the cycle");
         // A video chosen in an opened playlist; the rest of that list follows it.

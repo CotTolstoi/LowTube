@@ -235,7 +235,7 @@ namespace LowTube {
                         }
                         own.Token.ThrowIfCancellationRequested();if(generation!=continuityGeneration || owner!=resumeSession)return;
                         var media=Media.From(info,audio);
-                        if(liveEnded && !media.IsLive){EventNote("live stream is over");return;}
+                        if(liveEnded && !media.IsLive){playingEntry=null;EventNote("live stream is over");return;} // A repeated queue would open its recording.
                         await player.Start(settings,media,audio,Append,live?0:position,paused,speed,StartupTrace.StartAttempt("stream recovery",settings,audio),own.Token);
                         if(own.IsCancellationRequested || generation!=continuityGeneration || owner!=resumeSession){player.Stop();own.Token.ThrowIfCancellationRequested();return;}
                         resumeSession=player.Session;mediaAudio=audio;mediaTitle=media.Title;mediaLive=media.IsLive;latestPlayback.Clear();preloadAttempt="";stalledSince=DateTime.MinValue;

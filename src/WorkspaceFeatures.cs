@@ -213,8 +213,8 @@ namespace LowTube {
             finishedPlayed=!mediaLive && QueueRepeat.Played(Number(Json.Str(latestPlayback,"time-pos"),-1),duration);
             ResumeRules.Record(resumePoints,mediaUrl,mediaTitle,0,0,false);SaveResume();resumeSession="";
             if(RepeatsFinished)return;
-            if(mediaLive)playingEntry=null; // The broadcast is over; another round would find its recording or nothing.
-            else if(!finishedPlayed && playingEntry!=null)playingEntry.Error=L.T("Could not play this item. Select it and retry.");
+            // Also a live stream whose connection could not be restored. One that is over has already left the queue.
+            if(!finishedPlayed && playingEntry!=null)playingEntry.Error=L.T("Could not play this item. Select it and retry.");
             LeaveQueueItem();
         }
         bool RepeatsFinished {get{return finishedPlayed && QueueRepeat.Mode(settings.QueueRepeat)==QueueRepeat.One;}}
@@ -227,7 +227,8 @@ namespace LowTube {
         }
         async Task ContinueQueue(string endedSession){
             if(!settings.AutoNext && !RepeatsFinished){SetMiniPlayerVisible(false);return;}
-            while(operation!=null && !closing && !closePending && player.Session==endedSession)await Task.Delay(150);
+            // Next pressed at the very end comes first; the video repeats only if nothing else was opened.
+            while((operation!=null || (advancingQueue && RepeatsFinished)) && !closing && !closePending && player.Session==endedSession)await Task.Delay(150);
             if(!closing && !closePending && player.Session==endedSession){
                 if(RepeatsFinished)await PlayFrom(mediaAudio,CurrentVideo(),true,await CurrentSpeed(),0);else await AdvanceQueue(false);
             }
