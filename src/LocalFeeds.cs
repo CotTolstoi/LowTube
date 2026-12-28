@@ -17,7 +17,7 @@ namespace LowTube {
     }
     public static class LocalFeeds {
         public static string StorePath { get { return Path.Combine(Paths.Data,"subscriptions.json"); } }
-        public static bool ValidChannelId(string id){return Regex.IsMatch(id??"",@"^UC[A-Za-z0-9_-]{22}$");}
+        public static bool ValidChannelId(string id){return Regex.IsMatch(id??"",@"^UC[A-Za-z0-9_-]{22}\z");}
         public static List<LocalChannel> Normalize(IEnumerable<LocalChannel> channels){
             return (channels??Enumerable.Empty<LocalChannel>()).Where(c=>c!=null && ValidChannelId(c.Id)).GroupBy(c=>c.Id).Select(g=>g.First()).Take(100)
                 .Select(c=>new LocalChannel{Id=c.Id,Title=String.IsNullOrWhiteSpace(c.Title)?c.Id:c.Title.Substring(0,Math.Min(250,c.Title.Length))}).ToList();

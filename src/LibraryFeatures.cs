@@ -140,6 +140,7 @@ namespace LowTube {
             var find=Ui.Label("Find in playlist",300);find.Margin=new Padding(3,10,3,3);top.Controls.Add(find);localPlaylistFilter=new TextBox{Width=230,MaxLength=100,Margin=new Padding(3,6,12,3),AccessibleName=L.T("Find in playlist")};top.Controls.Add(localPlaylistFilter);
             // A step past hidden rows would look like nothing happened.
             localPlaylistFilter.TextChanged+=delegate{foreach(var button in move)button.Enabled=String.IsNullOrWhiteSpace(localPlaylistFilter.Text);RefreshLocalPlaylistRows();};
+            top.Controls.Add(Ui.Button("Export library",delegate{ExportLibrary(f);}));top.Controls.Add(Ui.Button("Import library",delegate{ImportLibrary(f);}));
             var bottom=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=115,AutoScroll=true};f.Controls.Add(bottom);
             bottom.Controls.Add(Ui.Button("Play playlist",async delegate{
                 var p=SelectedLocalPlaylist();if(p==null || p.Items.Count==0 || operation!=null || advancingQueue)return;
@@ -154,6 +155,38 @@ namespace LowTube {
             localPlaylistItems.ItemActivate+=async delegate{if(localPlaylistItems.SelectedItems.Count>0)await Play(false,localPlaylistItems.SelectedItems[0].Tag as Video);};
             localPlaylistItems.MouseUp+=(sender,e)=>{if(e.Button==MouseButtons.Right){var hit=localPlaylistItems.GetItemAt(e.X,e.Y);if(hit!=null)ShowVideoContext(hit.Tag as Video,localPlaylistItems,e.Location);}};
             f.FormClosed+=delegate{localPlaylistWindow=null;localPlaylistItems=null;localPlaylistNames=null;localPlaylistFilter=null;};RefreshLocalPlaylistNames();Ui.Attach(f);f.Show(this);
+        }
+        void ExportLibrary(Form owner){
+            using(var dialog=new SaveFileDialog{Title=L.T("Export library"),Filter="JSON (*.json)|*.json",FileName="LowTube-library-"+DateTime.Now.ToString("yyyyMMdd")+".json"})
+                if(dialog.ShowDialog(owner)==DialogResult.OK)ExportLibrary(dialog.FileName,text=>MessageBox.Show(owner,text,L.T("Export library"),MessageBoxButtons.OK,MessageBoxIcon.Warning));
+        }
+        void ExportLibrary(string path,Action<string> failed){
+            // A list that could not be read must not become an empty backup.
+            try{UserData.RequireLoaded(LocalPlaylistsPath);Json.SaveSerialized(path,LibraryBackup.Write(localPlaylists,LocalFeeds.LoadForEdit()),true);Notify(L.T("Library exported."));}
+            catch(Exception e){failed(L.T("The library was not exported.")+"\n\n"+e.Message);}
+        }
+        void ImportLibrary(Form owner){
+            using(var dialog=new OpenFileDialog{Title=L.T("Import library"),Filter="JSON (*.json)|*.json"})
+                if(dialog.ShowDialog(owner)==DialogResult.OK)ImportLibrary(dialog.FileName,text=>MessageBox.Show(owner,text,L.T("Import library"),MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes,
+                    text=>MessageBox.Show(owner,text,L.T("Import library"),MessageBoxButtons.OK,MessageBoxIcon.Information));
+        }
+        // Each file is saved before the window or the feeds use its new contents. The import can be repeated, so a half that failed needs no undo.
+        void ImportLibrary(string path,Func<string,bool> confirm,Action<string> tell){
+            bool playlistsSaved=false;
+            try{
+                UserData.RequireLoaded(LocalPlaylistsPath);
+                var file=LibraryBackup.Read(UserData.Read(path));var plan=file.Merge(localPlaylists,LocalFeeds.LoadForEdit());
+                if(!plan.ChangesPlaylists && !plan.ChangesChannels){tell(plan.Summary());return;}
+                if(!confirm(plan.Summary()+"\n\n"+L.T("Nothing is removed or renamed. Import?")))return;
+                // A subscription could be added while the question was open.
+                plan=file.Merge(localPlaylists,LocalFeeds.LoadForEdit());
+                if(plan.ChangesPlaylists){
+                    string snapshot=LibraryBackup.Serialize(plan.Playlists);playbackWrites.Flush().Wait(); // The writer thread uses the same file.
+                    Json.SaveSerialized(LocalPlaylistsPath,snapshot,true);localPlaylists=plan.Playlists;playlistsSaved=true;RefreshLocalPlaylistNames();
+                }
+                if(plan.ChangesChannels){LocalFeeds.Save(plan.Channels);QueueChannels(plan.NewChannels,false,"all",0,1,true);}
+                Notify(L.T("Library imported."));
+            }catch(Exception e){tell(L.T(playlistsSaved?"The playlists were imported, but the channels were not saved. Import the file again to add them.":"The library was not imported. Nothing was changed.")+"\n\n"+e.Message);}
         }
         NumericUpDown DownloadRateInput(){return new NumericUpDown{Minimum=0,Maximum=1048576,Value=Math.Max(0,Math.Min(1048576,settings.DownloadLimitKiB)),Width=120,ThousandsSeparator=true,Increment=128};}
         void ExportDiagnostics(){
