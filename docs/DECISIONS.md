@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Concise log of key decisions shipped in LowTube `v1.3.3`.
+Concise log of key decisions shipped in LowTube `v1.4.0`.
 
 ## ADR-001: C# 5 / .NET Framework 4.8 WinForms (no Electron, WPF, or .NET 8 runtime)
 - **Decision:** Keep the desktop client as a single self-contained C# 5 / .NET Framework 4.8 x64 WinForms executable compiled with `csc.exe` (no `.sln`/`.csproj`, no NuGet packages, no `System.Web.Extensions`).
@@ -79,3 +79,13 @@ Concise log of key decisions shipped in LowTube `v1.3.3`.
 - **Decision:** Set `ServicePointManager.SecurityProtocol = Tls12` in `InnerTubeClient.ConfigureHttpDefaults`.
 - **Why:** `csc.exe` builds have no `TargetFramework` attribute, so .NET Framework 4.8 still defaults to SSL 3.0/TLS 1.0, and `SystemDefault` does not work.
 - **Consequences:** TLS 1.3 is not used by in-process requests. `mpv`, `yt-dlp` and FFmpeg use their own TLS stacks.
+
+## ADR-016: Library backup file that only adds
+- **Decision:** Export local playlists and local channels to one versioned JSON file (`LowTube library`, version 1, up to 32 MiB) with known fields only. Import validates the file, shows what will be added, and only adds after the user confirms.
+- **Why:** Users move to another PC or keep a copy. Replacing the library, or copying unknown fields, could lose data or carry private values.
+- **Consequences:** Importing the same file again adds nothing. Settings, history, the queue and sessions are not included. A file from a newer format version is refused.
+
+## ADR-017: Version check only on request
+- **Decision:** `src/UpdateCheck.cs` asks the GitHub releases API only when the user presses `Check for updates`, with a 10-second and 1 MiB limit. It offers the release page and never downloads or runs anything.
+- **Why:** LowTube makes no background requests that the user did not ask for, and an updater would need its own trust and rollback design.
+- **Consequences:** Users are not told about a new version on their own. The request sends no user data and no LowTube version.

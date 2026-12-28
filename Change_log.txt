@@ -4,6 +4,29 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
+## 1.4.0
+- Lists:
+  - Back returns to the previous list with its page, selection and scroll
+    position, without a new request. Also Backspace and the Back mouse button.
+  - Refresh (F5) reloads the open list. The old rows stay when it fails.
+  - Ctrl+L and Ctrl+F move to the search box.
+- Watch queue:
+  - "Play next" in the video menu puts a video first in the queue.
+  - Shuffle, and Repeat for one video or the whole queue (off by default).
+- Local playlists:
+  - Export and import of local playlists and local channels as one file. The
+    import only adds and asks first. The file has no account data.
+  - A search field finds videos inside a playlist.
+- Downloads:
+  - Human subtitles can be saved as SRT beside the video (off by default).
+  - "Open file", "Open folder" and "Clear completed" in the downloads window.
+- Updates:
+  - "Check for updates" in the settings asks GitHub for the latest version, only
+    when pressed. It does not download or install anything.
+- Reliability:
+  - A settings or library file with damaged contents is set aside instead of
+    stopping LowTube at start.
+
 ## 1.3.3
 - Playback:
   - A live stream is restored after a short connection loss instead of being

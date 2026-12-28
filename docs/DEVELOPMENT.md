@@ -54,7 +54,7 @@ All UI strings live in `src\I18n.cs` (English default, Ukrainian, Russian). When
 python .\tests\validate_localization.py
 ```
 
-Current baseline: `585` complete EN/UK/RU entries, `518` referenced keys, zero hardcoded Cyrillic captions in `src\`.
+Current baseline: `633` complete EN/UK/RU entries, `566` referenced keys, zero hardcoded Cyrillic captions in `src\`.
 
 The audit follows `L.T`, `Ui.Label` and `Ui.Button`, plus the caption helpers and data tables listed in its `rules`. When you add another helper or table, add a rule; the audit fails if a rule matches nothing or if a catalog key is used outside the rules.
 
