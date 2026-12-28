@@ -26,6 +26,7 @@ static class WorkerRestartRegressionTests {
         // Keeps a below-normal stub level with other programs, or two busy CPUs starve it. The process class stays as set.
         Thread.CurrentThread.Priority = ThreadPriority.Highest;
         Console.ReadLine();
+        if (File.Exists("slow-start")) Thread.Sleep(6000);
         Console.WriteLine("ready 1");
         string request = Console.ReadLine();
         if (request == null) return 0;
@@ -106,6 +107,11 @@ static class WorkerRestartRegressionTests {
                 foreach (var time in before) counted.Enqueue(time);
             }
             throw new Exception("stub worker never became ready");
+        }
+        public bool WaitReady(int ms) {
+            object worker = Field("current");
+            var ready = (Task<bool>)worker.GetType().GetField("Ready", Any).GetValue(worker);
+            return ready.Wait(ms) && ready.Result;
         }
         public Process OpenWorker() {
             object worker = Field("current");
@@ -212,6 +218,23 @@ static class WorkerRestartRegressionTests {
         } finally { fast.Shutdown(); node.Shutdown(); joined.Shutdown(); }
     }
 
+    // On a slow or busy PC the worker starts for longer than Play waits. It used to be stopped each time and never became ready.
+    static void SlowStartIsKept() {
+        var slow = new Extractor();
+        File.WriteAllText("slow-start", "");
+        try {
+            slow.Maintain();
+            var clock = Stopwatch.StartNew();
+            var play = slow.Extract("Foreground", "stall", false, 12, CancellationToken.None);
+            Check(Settle(play) == null && play.Result == null && clock.ElapsedMilliseconds >= 3500, "Play uses the CLI when the worker is still starting after four seconds");
+            Check(slow.HasWorker && slow.Failures == 0, "a worker that starts slowly is kept and not counted as a crash");
+            using (var worker = slow.OpenWorker()) {
+                Check(worker.PriorityClass == ProcessPriorityClass.BelowNormal, "it goes on starting below normal priority");
+                Check(slow.WaitReady(20000), "it is ready for the next video");
+            }
+        } finally { File.Delete("slow-start"); slow.Shutdown(); }
+    }
+
     static Process OpenNode() {
         for (int i = 0; i < 100; i++) {
             try { return Process.GetProcessById(int.Parse(File.ReadAllText("node.pid"))); }
@@ -302,6 +325,7 @@ static class WorkerRestartRegressionTests {
             Check(browse.Failures == 0, "superseded request is not counted as a worker crash");
         } finally { browse.Shutdown(); }
 
+        SlowStartIsKept();
         SlowExitIsNotACrash();
         PrefetchDeadlineIsCounted();
         PlayRaisesJoinedPrefetch();

@@ -38,7 +38,8 @@ namespace LowTube {
     internal sealed class GuestExtractor {
         internal static readonly GuestExtractor Shared=new GuestExtractor();
         internal enum Use { Cli, Foreground, Prefetch }
-        const int StartupMs=4000, PrefetchGraceMs=1750, CancelledRestartMs=2000, RestartLimit=3;
+        // A slow or busy PC needs far more than Play is willing to wait. The worker goes on warming up for the next video.
+        const int StartupMs=45000, PlayWaitMs=4000, PrefetchGraceMs=1750, CancelledRestartMs=2000, RestartLimit=3;
         internal const int PrefetchDeadlineMs=12000;
         const long PrivateLimit=225L*1024*1024;
         readonly object gate=new object();
@@ -91,6 +92,13 @@ namespace LowTube {
                     process.BeginErrorReadLine();
                 }
                 return await Transact(options,StartupRemaining,CancellationToken.None).ConfigureAwait(false)=="ready 1";
+            }
+            // Play no longer waits for this worker: it must not compete with the extraction that replaced it.
+            internal void Background() {
+                lock(gate){
+                    if(stopped || !foregroundRequested)return;
+                    foregroundRequested=false;SetPriority(ProcessPriorityClass.BelowNormal);
+                }
             }
             void SetPriority(ProcessPriorityClass priority) {
                 try{if(started && !process.HasExited)process.PriorityClass=priority;}
@@ -272,9 +280,10 @@ namespace LowTube {
                 if(trace!=null)trace.Event("waiting for extractor worker readiness at normal priority");
             }
             if(!foreground && !worker.Ready.IsCompleted)throw new OperationCanceledException();
-            if(!await Wait(worker.Ready,worker.StartupRemaining,ct).ConfigureAwait(false)){
-                Retire(worker,"readiness deadline");
+            if(!await Wait(worker.Ready,Math.Min(PlayWaitMs,worker.StartupRemaining),ct).ConfigureAwait(false)){
                 if(!foreground)throw new OperationCanceledException();
+                worker.Background();
+                if(trace!=null)trace.Event("extractor worker is still starting; using module CLI for this video");
                 return null;
             }
             if(!await worker.Ready.ConfigureAwait(false)){
