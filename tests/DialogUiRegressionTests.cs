@@ -142,6 +142,48 @@ static class DialogUiRegressionTests {
         Theme.Set("light");
     }
 
+    static void QueueOrderControls() {
+        foreach (string language in new[] { "en", "uk", "ru" }) foreach (float size in new[] { 9F, 18F }) using (var form = Create(new Settings { Language = language }))
+        using (var font = new Font("Segoe UI", size)) { // 18 points is the text size of a 200% screen.
+            form.Font = font;
+            var queue = Field<List<WatchEntry>>(form, "watchQueue");
+            queue.Clear();
+            for (int i = 0; i < 40; i++) queue.Add(new WatchEntry { Video = new Video { Title = "Video " + i, Url = "https://www.youtube.com/watch?v=synth0000" + i.ToString("00") } });
+            Call(form, "OpenQueue");
+            var window = Field<Form>(form, "queueWindow");
+            if (size > 9) { window.MinimumSize = new Size(1200, 700); window.Size = window.MinimumSize; } else window.Size = window.MinimumSize;
+            window.PerformLayout();
+            string name = language + ", " + size + " pt: ";
+            var repeat = All(window).OfType<ComboBox>().Single();
+            var controls = All(window).Where(c => c is Button || c is CheckBox || c is ComboBox || c is Label).ToList();
+            Func<Control, Rectangle> place = c => window.RectangleToClient(c.RectangleToScreen(c.ClientRectangle));
+            Check(controls.All(c => window.ClientRectangle.Contains(place(c))) && Field<ListView>(form, "queueList").Height > window.ClientSize.Height / 3, name + "every option of a small queue window is visible");
+            Check(repeat.Items.Count == 3 && Enumerable.Range(0, 3).All(i => TextRenderer.MeasureText(repeat.GetItemText(repeat.Items[i]), repeat.Font).Width <= repeat.Width - SystemInformation.VerticalScrollBarWidth) &&
+                repeat.Text == L.T("Off") && repeat.GetItemText("one") == L.T("One video") && repeat.GetItemText("all") == L.T("Whole queue"), name + "the repeat choices fit their list");
+            Check(Math.Abs(place(All(window).OfType<Label>().Single(l => l.Text == L.T("Repeat"))).Top - place(repeat).Top) < repeat.Height, name + "the repeat caption stays beside its list");
+            if (size > 9) { window.Close(); continue; }
+
+            var before = queue.ToList();
+            Call(form, "SelectQueue", queue[7]); Button(window, "Shuffle").PerformClick();
+            Check(!queue.SequenceEqual(before) && queue.Count == 40 && queue.Intersect(before).Count() == 40 && Call(form, "ChosenQueueEntry") == before[7], name + "Shuffle reorders the queue once and keeps the selection");
+            Check(Json.Load(Path.Combine(Paths.Data, "watch-queue.json"), new List<WatchEntry>()).Select(x => x.Id).SequenceEqual(queue.Select(x => x.Id)), name + "the new order is saved");
+            repeat.SelectedItem = "all";
+            Func<string> saved = () => Json.Load(Path.Combine(Paths.Data, "settings.json"), new Settings()).QueueRepeat;
+            WaitFor(() => saved() == "all", "the settings are written");
+            Check(Field<Settings>(form, "settings").QueueRepeat == "all", name + "the repeat choice is saved");
+            L.Set(language == "uk" ? "en" : "uk");
+            Check((string)repeat.SelectedItem == "all" && repeat.GetItemText("all") == L.T("Whole queue") && saved() == "all", name + "a language change keeps the repeat choice");
+            L.Set(language);
+            WaitFor(() => ((Task)Field<object>(form, "playbackWrites").GetType().GetMethod("Flush", Hidden | BindingFlags.Public).Invoke(Field<object>(form, "playbackWrites"), null)).IsCompleted, "the last write");
+            window.Close();
+            Call(form, "OpenQueue");
+            window = Field<Form>(form, "queueWindow");
+            Check((string)All(window).OfType<ComboBox>().Single().SelectedItem == "all", name + "a reopened queue window shows the saved choice");
+            window.Close();
+            queue.Clear();
+        }
+    }
+
     static string Values(Form form) {
         return String.Join("|", All(form).Where(c => c is ComboBox || c is NumericUpDown).Select(c => c.Text));
     }
@@ -389,6 +431,7 @@ static class DialogUiRegressionTests {
             var cases = new Dictionary<string, Action> {
                 { "amp", ExternalTextKeepsAmpersands },
                 { "theme", FeatureWindowsFollowTheTheme },
+                { "queue", QueueOrderControls },
                 { "wheel", WheelKeepsOptions },
                 { "fit", WindowsFitTheWorkingArea },
                 { "enter", EnterPlaysTheSelectedRow },

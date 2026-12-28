@@ -68,7 +68,7 @@ namespace LowTube {
             string owner=waitingPrepared;waitingPrepared="";
             if(prepared!=null && player.Session==prepared.Ticket){if(player.Running)AdoptPrepared(prepared.Ticket);else ReopenPrepared(prepared.Ticket);return;}
             await InvalidatePrepared();
-            if(player.Session==owner && !player.Running && operation==null && settings.AutoNext)await AdvanceQueue(false);
+            if(player.Session==owner && !player.Running && operation==null)await ContinueQueue(owner);
         }
         // mpv moved on to the prepared video but could not open it. Resolve that queue item again, with a fresh link.
         async void ReopenPrepared(string ticket){
@@ -82,8 +82,12 @@ namespace LowTube {
         }
         async void QueueChanged(){
             var first=watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error));
-            if(prepared!=null && (!settings.AutoNext || !settings.PreloadNext || !Object.ReferenceEquals(first,prepared.Entry)))await InvalidatePrepared();
+            if(prepared==null || (settings.AutoNext && settings.PreloadNext && !RepeatsCurrent && Object.ReferenceEquals(first,prepared.Entry)))return;
+            preloadAttempt=""; // The new next video may still be prepared before the end.
+            await InvalidatePrepared();
         }
+        // The current video starts again at its end, so nothing from the queue is prepared. A live stream has no beginning.
+        bool RepeatsCurrent {get{return QueueRepeat.Mode(settings.QueueRepeat)==QueueRepeat.One && !mediaLive;}}
         void ObserveContinuity(Dictionary<string,object> sample){
             if(closing || closePending || playbackStarting || recovering || videoSettingsOpen || stoppingPlayer || resumeSession.Length==0)return;
             if(Json.Str(sample,"ending")=="True")return; // OnEnded decides what follows; nothing left to prefetch or recover here.
@@ -96,7 +100,7 @@ namespace LowTube {
                 lastStallPosition=pos;
                 if((DateTime.UtcNow-stalledSince).TotalSeconds>=45)RequestRecovery("buffer stalled");
             }else stalledSince=DateTime.MinValue;
-            if(settings.PreloadNext && settings.AutoNext && !mediaLive && !paused && !seeking && !buffering && duration>0 && pos>=0 && duration-pos<=20 && duration-pos>0 && player.Running && operation==null && !preparingNext && prepared==null && preloadAttempt!=resumeSession)PrepareNext();
+            if(settings.PreloadNext && settings.AutoNext && !RepeatsCurrent && !mediaLive && !paused && !seeking && !buffering && duration>0 && pos>=0 && duration-pos<=20 && duration-pos>0 && player.Running && operation==null && !preparingNext && prepared==null && preloadAttempt!=resumeSession)PrepareNext();
         }
         async void CancelPreloadForBuffer(){
             cancellingPreloadForBuffer=true;
@@ -122,10 +126,10 @@ namespace LowTube {
                 }
                 bool nextKnownLive=entry.Video!=null && entry.Video.IsKnownLive;
                 var info=await new Backend(snapshot).ResolvePlayback(entry.Video.Url,mediaAudio,ct,Append,false,!nextKnownLive,nextKnownLive);ct.ThrowIfCancellationRequested();
-                if(resumeSession!=owner || !player.Running || operation!=null || !settings.AutoNext || !settings.PreloadNext || !Object.ReferenceEquals(watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error)),entry))return;
+                if(resumeSession!=owner || !player.Running || operation!=null || !settings.AutoNext || !settings.PreloadNext || RepeatsCurrent || !Object.ReferenceEquals(watchQueue.FirstOrDefault(x=>String.IsNullOrEmpty(x.Error)),entry))return;
                 var media=Media.From(info,mediaAudio);if(media.IsLive)return;
                 var item=new PreparedItem{Owner=owner,Ticket=Guid.NewGuid().ToString("N"),Entry=entry,Media=media,Info=info,Audio=mediaAudio,ExpiresAt=FormatCache.SafeExpiry(info,DateTime.UtcNow)};prepared=item;
-                double position=snapshot.ResumePlayback?ResumeRules.Position(resumePoints,entry.Video.Url,false):0;
+                double position=snapshot.ResumePlayback && ResumeRules.Key(entry.Video.Url)!=ResumeRules.Key(mediaUrl)?ResumeRules.Position(resumePoints,entry.Video.Url,false):0;
                 await player.StageNext(snapshot,media,item.Audio,position,owner,item.Ticket);
                 if(ct.IsCancellationRequested){await InvalidatePrepared();return;}
                 EventNote("next stream prepared");
@@ -169,7 +173,7 @@ namespace LowTube {
             latestPlayback.Clear();resumeSession=ticket;preloadAttempt="";recoveryBudget.Reset();stalledSince=DateTime.MinValue;
             // Only here does the media identity match the new session, for automatic and manual transitions alike.
             CancelSponsorBlock();StartSponsorBlockForCurrent(ticket);
-            watchQueue.Remove(item.Entry);SaveQueue();
+            watchQueue.Remove(item.Entry);LeaveQueueItem();playingEntry=item.Entry;SaveQueue();
             OpenCompactPlayer(item.Info);RememberVideo(item.Info,mediaUrl);
             EventNote("prepared stream started");SyncPlayerMenu();
         }

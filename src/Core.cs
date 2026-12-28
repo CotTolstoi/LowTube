@@ -51,6 +51,7 @@ namespace LowTube {
         public bool SafeSeeking = true;
         public bool PlayerOnTop = false;
         public bool AboveFullscreen = false, ResumePlayback = true, AutoNext = true;
+        public string QueueRepeat = LowTube.QueueRepeat.Off;
         public bool PlayerBorderless = false;
         public bool CardView = true;
         public string Decoder = "auto";

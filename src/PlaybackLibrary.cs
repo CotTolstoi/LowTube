@@ -53,4 +53,11 @@ namespace LowTube {
         public static void Shuffle<T>(List<T> rows,Random random){for(int i=rows.Count-1;i>0;i--){int j=random.Next(i+1);var item=rows[i];rows[i]=rows[j];rows[j]=item;}}
         public static List<WatchEntry> Clean(IEnumerable<WatchEntry> rows){return (rows??new List<WatchEntry>()).Where(x=>x!=null && x.Video!=null && !String.IsNullOrWhiteSpace(x.Video.Url)).Take(5000).ToList();}
     }
+    public static class QueueRepeat {
+        public const string Off="off",One="one",All="all";
+        public static string Mode(string value){return value==One || value==All?value:Off;}
+        // A video that opens and ends at once must not be started again and again.
+        // The last position of audio is up to a second before its end.
+        public static bool Played(double position,double duration){return position>0 && position*2+2>=duration;}
+    }
 }

@@ -34,6 +34,14 @@ public static class FeatureTests {
         var queue=new List<WatchEntry>{new WatchEntry{Video=new Video{Url=url,Title="A"}},new WatchEntry{Video=new Video{Url=url,Title="B"},Error="failed"}};
         QueueRules.Move(queue,0,1);Check(queue[0].Video.Title=="B","queue reorder changes order");QueueRules.Move(queue,0,-1);Check(queue[0].Video.Title=="B","moving beyond boundary preserves queue");
         queue.Add(new WatchEntry{Video=new Video{Url="https://www.youtube.com/playlist?list=PLsample",Kind="playlist"},Page=2,PageSize=25});
+        var many=queue.Concat(Enumerable.Range(0,60).Select(i=>new WatchEntry{Video=new Video{Url=url,Title="#"+i}})).ToList();var order=many.ToList();var state=many.Select(x=>x.Id+x.Page+x.PageSize+x.Error).ToList();
+        QueueRules.Shuffle(many,new Random(1));Check(!many.SequenceEqual(order) && many.Count==order.Count && many.Intersect(order).Count()==order.Count,"shuffling reorders the queue and neither loses nor repeats an entry");
+        Check(order.Select(x=>x.Id+x.Page+x.PageSize+x.Error).SequenceEqual(state) && many.Contains(queue[2]) && queue[2].Page==2,"shuffling keeps playlist pages and errors");
+        var first=new HashSet<int>();for(int i=0;i<200;i++){var three=new List<int>{1,2,3};QueueRules.Shuffle(three,new Random(i));first.Add(three[0]*100+three[1]*10+three[2]);}Check(first.Count==6,"shuffling can produce every order");
+        QueueRules.Shuffle(new List<int>(),new Random());
+        Check(new Settings().QueueRepeat=="off" && Json.Serializer().Deserialize<Settings>("{\"AutoNext\":true}").QueueRepeat=="off","repeat is off by default and in settings saved by earlier versions");
+        Check(QueueRepeat.Mode(null)=="off" && QueueRepeat.Mode("other")=="off" && QueueRepeat.Mode("one")=="one" && QueueRepeat.Mode("all")=="all","an unknown repeat mode means off");
+        Check(QueueRepeat.Played(599,600) && QueueRepeat.Played(3,3.04) && QueueRepeat.Played(0.2,1) && QueueRepeat.Played(5,0) && !QueueRepeat.Played(-1,0) && !QueueRepeat.Played(0,0) && !QueueRepeat.Played(1,20),"a video that ends without playing is not repeated");
         var restored=Json.Serializer().Deserialize<List<WatchEntry>>(Json.Serializer().Serialize(queue));
         Check(restored[0].Error=="failed" && restored[2].Playlist && restored[2].Page==2 && restored[2].PageSize==25,"queue persistence retains failures and playlist continuation");
         var batch=PlaylistBatch.Parse(Json.Object("{\"playlist_count\":100,\"entries\":[null,{\"id\":\"CdEpmU9pRaE\",\"url\":\"https://youtu.be/CdEpmU9pRaE\",\"title\":\"A\"}]}"),0,50);

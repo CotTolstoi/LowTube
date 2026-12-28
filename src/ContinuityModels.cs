@@ -67,7 +67,7 @@ namespace LowTube {
             b.AppendLine("64-bit OS/process: "+Environment.Is64BitOperatingSystem+" / "+Environment.Is64BitProcess);b.AppendLine("CLR: "+Environment.Version+"; logical CPUs: "+Environment.ProcessorCount);
             b.AppendLine("Managed memory MiB: "+(GC.GetTotalMemory(false)/1048576.0).ToString("0.0",CultureInfo.InvariantCulture));
             b.AppendLine("\r\nSettings (allowlist)");
-            foreach(string name in new[]{"Height","H264","Fps30","Decoder","Renderer","BufferSeconds","BufferMiB","BackBufferMiB","BufferStartSeconds","SafeSeeking","D3D11Flip","D3D11ZeroCopy","DecodeThreads","VideoScale","VideoSync","FrameDrop","AutoRecover","PreloadNext","AutoNext","DownloadLimitKiB"}){
+            foreach(string name in new[]{"Height","H264","Fps30","Decoder","Renderer","BufferSeconds","BufferMiB","BackBufferMiB","BufferStartSeconds","SafeSeeking","D3D11Flip","D3D11ZeroCopy","DecodeThreads","VideoScale","VideoSync","FrameDrop","AutoRecover","PreloadNext","AutoNext","QueueRepeat","DownloadLimitKiB"}){
                 var field=typeof(Settings).GetField(name);if(field!=null)b.AppendLine(name+": "+Atom(field.GetValue(s)));
             }
             b.AppendLine("Queue entries: "+queue+"; download jobs: "+downloads);

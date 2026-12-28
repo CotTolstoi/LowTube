@@ -405,7 +405,7 @@ namespace LowTube {
             SyncStatusVisibility();
         }
         // A replacement that failed or was cancelled after the previous video was closed raises no Stopped event.
-        void HideIdleMiniPlayer(){if(!closing && !player.Running && resumeSession.Length==0)SetMiniPlayerVisible(false);}
+        void HideIdleMiniPlayer(){if(!closing && !player.Running && resumeSession.Length==0){SetMiniPlayerVisible(false);LeaveQueueItem();}}
         async void SyncStatusVisibility(){
             bool want=player.Alive && ((miniPlayerVisible && WindowState!=FormWindowState.Minimized) || playbackWindow!=null);
             if(want==statusVisibleSent)return;
@@ -949,10 +949,11 @@ namespace LowTube {
                 resumeSession="";status.Text=L.T("Starting mpv…");
                 info=await StreamOpenRecovery.Open(info,settings.AutoRecover,current=>backend.AlternatePlayback(current,audio),backend.CanRefreshPlayback?(Func<Dictionary<string,object>,Task<Dictionary<string,object>>>)(current=>backend.RefreshPlayback(url,audio,current,ct,Append)):null,async refreshed=>{var next=Media.From(refreshed,audio,settings);await player.Start(settings,next,audio,Append,next.IsLive?0:resume,paused,next.IsLive?1:speed,trace,ct);if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}},()=>backend.InvalidateStreamCache(url),ct,()=>{trace.Event("stream open failed; trying alternate playback");Append(L.T("Stream opening failed. Trying another stream…"));},Backend.IsGuestFast,Backend.RecordStreamOpenResult);
                 backend.RememberOpenedPlayback(url,audio,info);
+                if(url!=mediaUrl && !advancingQueue)LeaveQueueItem();
                 media=Media.From(info,audio,settings);playbackDetails=PlaybackDetails(info);Append(playbackDetails);
                 mediaId=Json.Str(info,"id");mediaChannel=Json.Str(info,"channel",Json.Str(info,"uploader"));mediaTitle=media.Title;mediaAudio=audio;mediaUrl=url;mediaLive=media.IsLive;mediaTracksUrl=url;mediaSubtitleTracks=media.SubtitleTracks;mediaAudioTracks=media.AudioTracks;latestPlayback.Clear();resumeSession=player.Session;
                 if(resume>0)SetFinalStatus(L.T("Resumed at {0}. Use Start over to replay.",Ui.Time(resume)));
-                if(!continuing)SeedPlaylist(url);
+                if(!continuing)SeedPlaylist(url,switching);
                 if(ct.IsCancellationRequested){player.Stop();ct.ThrowIfCancellationRequested();}
                 OpenCompactPlayer(info);RememberVideo(info,url);
                 if(!audio && !media.IsLive && settings.SponsorBlock)StartSponsorBlockForCurrent(player.Session);
@@ -1091,7 +1092,7 @@ namespace LowTube {
             }
         }
         // The writes are only queued before Stop: a slow disk must not keep the video playing.
-        async void StopPlayer(){if(stoppingPlayer)return;stoppingPlayer=true;try{CancelPlaybackWork();CancelSponsorBlock();await CapturePosition();FlushWatched();player.CaptureWindowSize(settings);SaveSettings();resumeSession="";statusVisibleSent=false;mediaTracksUrl="";mediaSubtitleTracks=new List<SubtitleTrack>();mediaAudioTracks=new List<AudioTrackOption>();player.Stop();SetMiniPlayerVisible(false);await playbackWrites.Flush();await InvalidatePrepared();if(recovering)await recoveryTask;}finally{stoppingPlayer=false;}}
+        async void StopPlayer(){if(stoppingPlayer)return;stoppingPlayer=true;try{CancelPlaybackWork();CancelSponsorBlock();await CapturePosition();FlushWatched();player.CaptureWindowSize(settings);SaveSettings();resumeSession="";statusVisibleSent=false;mediaTracksUrl="";mediaSubtitleTracks=new List<SubtitleTrack>();mediaAudioTracks=new List<AudioTrackOption>();player.Stop();SetMiniPlayerVisible(false);LeaveQueueItem();await playbackWrites.Flush();await InvalidatePrepared();if(recovering)await recoveryTask;}finally{stoppingPlayer=false;}}
         async Task Download(Video requested=null) {
             var selected=requested??SelectedVideo();if(selected!=null && selected.Kind=="playlist"){await Play(false);return;}
             await Work(L.T("Loading download options…"),async delegate(CancellationToken ct){

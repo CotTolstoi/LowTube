@@ -50,7 +50,7 @@ public static class PlaybackSessionRegressionTests {
         readonly NamedPipeServerStream pipe;
         int entry;
         public readonly List<string> Segments = new List<string>(), Commands = new List<string>();
-        public readonly List<Dictionary<string, object>> Payloads = new List<Dictionary<string, object>>();
+        public readonly List<Dictionary<string, object>> Payloads = new List<Dictionary<string, object>>(), Staged = new List<Dictionary<string, object>>();
         public readonly Dictionary<string, object> Properties = new Dictionary<string, object> { { "time-pos", 100 }, { "speed", 1 }, { "pause", false } };
         public int Loads, MenuStates;
         public volatile bool RejectLoads, FailPlayNext;
@@ -107,6 +107,7 @@ public static class PlaybackSessionRegressionTests {
                         if (name == "lowtube-sponsorblock") lock (Segments) Segments.Add(command[2]);
                         else if (name == "lowtube-load") { Loads++; lock (Payloads) Payloads.Add(Json.Object(command[2])); if (RejectLoads) Failed(); else Opened(); }
                         else if (name == "lowtube-menu-state") MenuStates++;
+                        else if (name == "lowtube-stage") { var staged = Json.Object(command[2]); lock (Staged) Staged.Add(staged); Host("lowtube-stage-ready", Json.Str(staged, "session")); }
                         else if (name == "lowtube-play-next") { if (FailPlayNext) FailNext(command[3], true, "stop"); else StartNext(command[3]); }
                         else if (name == "lowtube-cancel-next") Host("lowtube-next-cancelled", command[2]);
                     }
@@ -441,6 +442,132 @@ public static class PlaybackSessionRegressionTests {
         lock (mpv.Commands) Check(mpv.Commands.Contains("set_property volume 60"), "the volume of a running video still changes");
     }
 
+    static void Repeat(MainForm form, string mode) { OnUi(form, delegate { Get<Settings>(form, "settings").QueueRepeat = mode; Call(form, "QueueChanged"); }); }
+    static bool Idle(MainForm form) { return Get<object>(form, "operation") == null && !Get<bool>(form, "advancingQueue") && !Get<bool>(form, "recovering") && !Get<bool>(form, "preparingNext"); }
+    static void Next(MainForm form) { OnUi(form, () => Call(form, "AdvanceQueue", true, null)); Pump(() => Idle(form), "manual next"); Settle(); }
+    // The queue as letters, "!" after an entry with an error.
+    static string Order(MainForm form) { return String.Concat(Get<List<WatchEntry>>(form, "watchQueue").Select(x => (x.Playlist ? "P" : x.Video.Id.Substring(0, 1)) + (x.Error.Length > 0 ? "!" : ""))); }
+    static void Queue(MainForm form, params string[] ids) {
+        OnUi(form, delegate { var queue = Get<List<WatchEntry>>(form, "watchQueue"); queue.Clear(); queue.AddRange(ids.Select(id => new WatchEntry { Video = VideoOf(id) })); Set(form, "playingEntry", null); });
+    }
+    static bool Plays(MainForm form, string id) { return Get<Player>(form, "player").Running && Get<string>(form, "mediaId") == id; }
+
+    static void RepeatOneChecks(MainForm form, Player player, FakeMpv mpv) {
+        var settings = Get<Settings>(form, "settings");
+        Repeat(form, "one"); Open(form, C); Queue(form, B); int loads = mpv.Loads, staged = mpv.Staged.Count;
+        OnUi(form, () => Call(form, "OnPlaybackProgress", Sample(player, 590))); Settle();
+        Check(!Get<bool>(form, "preparingNext") && Get<object>(form, "prepared") == null && mpv.Staged.Count == staged, "a repeated video does not prepare the next one from the queue");
+        for (int i = 1; i <= 2; i++) {
+            End(form, player, 599, "speed", 1.5);
+            Check(Plays(form, C) && mpv.Loads == loads + i && LoadOption(mpv, "start") == "0" && LoadOption(mpv, "speed") == "1.5" && Order(form) == "B", "one repeated video starts again from the beginning at its speed, round " + i);
+        }
+        Check(Get<Dictionary<string, WatchedVideo>>(form, "watched")[C].Complete && Get<List<ResumePoint>>(form, "resumePoints").All(x => x.Key != C), "a repeated video is marked watched and leaves no resume point");
+        Get<RecoveryBudget>(form, "recoveryBudget").Reset(); End(form, player, 200);
+        bool restored = Plays(form, C) && LoadOption(mpv, "start") == "200"; End(form, player, 599);
+        Check(restored && Plays(form, C) && LoadOption(mpv, "start") == "0" && Order(form) == "B", "a lost connection is restored in place and the end after it still repeats the video");
+        settings.AutoNext = false; End(form, player, 599);
+        Check(Plays(form, C) && Order(form) == "B", "one video is repeated with automatic advance off too");
+        settings.AutoNext = true;
+        Next(form); Check(Plays(form, B) && Order(form) == "", "Next leaves the repeated video");
+        End(form, player, 599); Check(Plays(form, B) && Order(form) == "", "the video after Next is repeated in turn and stays out of the queue");
+        Open(form, C, true); Queue(form, A); End(form, player, 599);
+        Check(Plays(form, C) && Get<bool>(form, "mediaAudio") && LoadOption(mpv, "vid") == "no", "a repeated audio stays audio");
+        Open(form, C); loads = mpv.Loads; mpv.RejectLoads = true; End(form, player, 599); int after = mpv.Loads; Settle();
+        Check(!player.Running && Order(form) == "A" && mpv.Loads == after && after - loads <= 3 && !Get<bool>(form, "miniPlayerVisible"), "a repeat that cannot be opened stops and is not tried again and again");
+        mpv.RejectLoads = false;
+        Open(form, C); loads = mpv.Loads;
+        OnUi(form, delegate { Set(form, "latestPlayback", new Dictionary<string, object>()); Set(player, "playing", false); Call(form, "OnEnded", player.Session, false); }); Pump(() => Idle(form) && mpv.Loads > loads, "an empty video"); Settle();
+        Check(Plays(form, A) && mpv.Loads == loads + 1, "a video that ends without playing is not repeated");
+        OnAir(form); Open(form, Live); Queue(form, B); Extractor("was_live"); End(form, player, 200);
+        Check(Plays(form, B) && Order(form) == "", "a finished broadcast is not repeated"); Extractor("");
+        Repeat(form, "off");
+    }
+
+    static void RepeatQueueChecks(MainForm form, Player player, FakeMpv mpv) {
+        var settings = Get<Settings>(form, "settings"); var queue = Get<List<WatchEntry>>(form, "watchQueue");
+        Repeat(form, "all"); Queue(form, A, B); var entries = queue.ToList();
+        Next(form); Check(Plays(form, A) && Order(form) == "B", "the playing item is out of the queue");
+        End(form, player, 599); Check(Plays(form, B) && Order(form) == "A", "a finished item goes back to the end of a repeated queue");
+        End(form, player, 599); Check(Plays(form, A) && Order(form) == "B" && LoadOption(mpv, "start") == "0" && queue[0] == entries[1], "the repeated queue starts over with the same entries");
+        Next(form); Check(Plays(form, B) && Order(form) == "A", "an item skipped with Next stays in the cycle");
+        Open(form, C); Check(Order(form) == "AB", "an item interrupted by another video stays in the cycle");
+        End(form, player, 599); Check(Plays(form, A) && Order(form) == "B", "a video opened outside the queue does not enter it");
+        settings.AutoNext = false; End(form, player, 599); Check(!player.Running && Order(form) == "BA", "without automatic advance the finished item is put back and playback stops");
+        settings.AutoNext = true; Queue(form, A); Next(form); Next(form);
+        Check(Plays(form, A) && Order(form) == "", "Next with nothing else in the queue keeps the video playing");
+        End(form, player, 599); Check(Plays(form, A) && Order(form) == "", "a queue of one item repeats it");
+        OnUi(form, () => Call(form, "StopPlayer")); Pump(() => !Get<bool>(form, "stoppingPlayer"), "stop"); Check(Order(form) == "A", "Stop returns the item to a repeated queue");
+        Queue(form, A, Unavailable, Unavailable, Unavailable, Unavailable); Next(form); int calls = Extractions(Unavailable), loads = mpv.Loads;
+        End(form, player, 599); Settle(); int tried = Extractions(Unavailable) - calls;
+        Check(!player.Running && Order(form) == "U!U!U!UA" && mpv.Loads == loads, "a repeated queue pauses after three failures and keeps every item");
+        Settle(); Check(Extractions(Unavailable) - calls == tried, "a paused queue sends no more requests");
+        Queue(form, A, Unavailable); Next(form);
+        End(form, player, 599); Check(Plays(form, A) && Order(form) == "U!", "a failed item is skipped"); calls = Extractions(Unavailable);
+        End(form, player, 599); Check(Plays(form, A) && Order(form) == "U!" && Extractions(Unavailable) == calls, "a failed item is not tried again in the next round");
+        Queue(form, A); Next(form); loads = mpv.Loads;
+        OnUi(form, delegate { Set(form, "latestPlayback", new Dictionary<string, object>()); Set(player, "playing", false); Call(form, "OnEnded", player.Session, false); }); Pump(() => Idle(form) && queue.Count > 0, "an empty item"); Settle();
+        Check(!player.Running && Order(form) == "A!" && mpv.Loads == loads, "an item that ends without playing is kept as failed instead of looping");
+        var paged = new WatchEntry { Video = new Video { Url = "https://www.youtube.com/playlist?list=PLtest0000000000000", Title = "Playlist", Kind = "playlist" }, Page = 3, PageSize = 25 };
+        Queue(form, A); Next(form); OnUi(form, () => queue.Add(paged));
+        End(form, player, 599); Check(Plays(form, A) && Order(form) == "P!" && queue[0] == paged && paged.Page == 3, "a playlist page that fails to load stays with its page number");
+        OnAir(form); Queue(form, Live, B); Next(form); Extractor("was_live"); End(form, player, 200);
+        Check(Plays(form, B) && Order(form) == "", "a finished broadcast does not return to the queue"); Extractor("");
+        mpv.RejectLoads = true; OnUi(form, () => Call(form, "Play", false, VideoOf(C), true)); Pump(() => Idle(form), "failed start"); mpv.RejectLoads = false;
+        Check(!player.Running && Order(form) == "B", "an item closed for a video that then fails stays in the cycle");
+        // A video chosen in an opened playlist; the rest of that list follows it.
+        string target = Get<string>(form, "currentTarget"); var rows = Get<List<Video>>(form, "displayRows");
+        Set(form, "currentTarget", paged.Video.Url); Set(form, "displayRows", new[] { C, A, B }.Select(VideoOf).ToList()); queue.Clear(); Open(form, B);
+        OnUi(form, () => Call(form, "Play", true, VideoOf(C), false)); Pump(() => Idle(form), "a video of a playlist");
+        Check(Plays(form, C) && Order(form) == "ABP", "the rest of an opened playlist is queued");
+        Next(form); Check(Plays(form, A) && Order(form) == "BPC", "the first video of a playlist belongs to its cycle");
+        OnUi(form, delegate { QueueRules.Move(queue, 0, 2); }); OnUi(form, Get<Action>(Get<MiniPlayerBar>(form, "miniPlayer"), "SwitchToVideoRequested")); Pump(() => Idle(form), "switch to video");
+        Check(Plays(form, A) && !Get<bool>(form, "mediaAudio") && Order(form) == "PCB", "switching from audio to video keeps the order of the queue");
+        Set(form, "currentTarget", target); Set(form, "displayRows", rows);
+        Repeat(form, "off"); Queue(form, A, B); Next(form); End(form, player, 599);
+        Check(Plays(form, B) && Order(form) == "", "without repeat a finished item leaves the queue as before");
+    }
+
+    static string PreparedId(MainForm form) { var item = Get<object>(form, "prepared"); return item == null ? "" : ((WatchEntry)item.GetType().GetField("Entry").GetValue(item)).Video.Id; }
+    static void Prepare(MainForm form, Player player) { OnUi(form, () => Call(form, "OnPlaybackProgress", Sample(player, 590))); Settle(); Pump(() => Idle(form), "preparation"); }
+
+    static void PreparedOrderChecks(MainForm form, Player player, FakeMpv mpv) {
+        var queue = Get<List<WatchEntry>>(form, "watchQueue");
+        Action begin = delegate { Repeat(form, "off"); Open(form, C); Queue(form, A, B); Prepare(form, player); if (PreparedId(form) != A || !player.HasPrepared(player.Session)) throw new Exception("fixture did not prepare the next video"); };
+        begin(); OnUi(form, () => Call(form, "PlayNext", VideoOf(B))); Settle();
+        Check(Order(form) == "BAB" && PreparedId(form) == "" && !player.HasPrepared(player.Session), "Play next puts the video first and cancels the prepared one");
+        Prepare(form, player); Check(PreparedId(form) == B && player.HasPrepared(player.Session), "the new next video is prepared instead");
+        string ticket = Json.Str(mpv.Staged.Last(), "session");
+        mpv.StartNext(ticket); Pump(() => player.Session == ticket && Get<string>(form, "resumeSession") == ticket, "automatic transition"); Settle();
+        Check(Plays(form, B) && Order(form) == "AB", "the prepared transition plays the video that Play next chose");
+
+        begin(); OnUi(form, delegate { QueueRules.Move(queue, 0, 1); Call(form, "SaveQueue", false); }); Settle();
+        Check(PreparedId(form) == "" && !player.HasPrepared(player.Session), "a new order cancels a prepared video that is no longer first");
+        begin(); Repeat(form, "one"); Settle();
+        Check(PreparedId(form) == "" && !player.HasPrepared(player.Session), "repeating one video cancels the prepared next one");
+        int loads = mpv.Loads; End(form, player, 599); Check(Plays(form, C) && mpv.Loads == loads + 1 && Order(form) == "AB", "the repeated video plays instead of the prepared one");
+        begin(); Repeat(form, "all"); Settle(); Check(PreparedId(form) == A, "repeating the whole queue keeps the prepared video");
+
+        // The cycle over prepared videos: C is outside the queue, A and B alternate.
+        foreach (string id in new[] { A, B, A }) {
+            Prepare(form, player); ticket = Json.Str(mpv.Staged.Last(), "session");
+            if (PreparedId(form) != id) throw new Exception("FAIL: prepared " + PreparedId(form) + " instead of " + id);
+            OnUi(form, delegate { Call(form, "OnPlaybackProgress", Sample(player, 599, "ending", true)); Call(form, "OnEnded", player.Session, true); });
+            if (PreparedId(form) != id) throw new Exception("FAIL: the end of a video cancelled the prepared one");
+            mpv.StartNext(ticket); Pump(() => Get<string>(form, "resumeSession") == ticket, "prepared transition"); Settle();
+        }
+        Check(Plays(form, A) && Order(form) == "B", "a repeated queue cycles through prepared videos");
+
+        // The end came while the prepared video was being cancelled: the deadline decides.
+        begin(); OnUi(form, delegate { Call(form, "OnPlaybackProgress", Sample(player, 599, "ending", true)); Set(player, "playing", false); Call(form, "OnEnded", player.Session, true); });
+        loads = mpv.Loads; Repeat(form, "one"); OnUi(form, delegate { Set(form, "preparedDeadline", DateTime.MinValue); Call(form, "CheckPreparedTransition"); }); Pump(() => mpv.Loads > loads && Idle(form), "late repeat");
+        Check(Plays(form, C) && Order(form) == "AB", "a repeat chosen at the very end still applies");
+
+        Repeat(form, "off"); Open(form, C); Queue(form, C);
+        OnUi(form, () => Call(form, "OnPlaybackProgress", Sample(player, 580))); Prepare(form, player);
+        Check(PreparedId(form) == C && Json.Str((Dictionary<string, object>)mpv.Staged.Last()["options"], "start") == "0", "the same video queued again is prepared from its beginning");
+        Queue(form); OnUi(form, () => Call(form, "InvalidatePrepared")); Settle();
+    }
+
     // A disk that needs seconds to confirm a write must not keep the video playing after Stop.
     static void StopChecks(MainForm form, Player player, FakeMpv mpv) {
         var writes = Get<object>(form, "playbackWrites");
@@ -556,6 +683,10 @@ public static class PlaybackSessionRegressionTests {
                 LiveEndChecks(form, player, mpv);
                 SpeedChecks(form, player, mpv);
                 InterruptedPlayChecks(form, player, mpv);
+                RepeatOneChecks(form, player, mpv);
+                RepeatQueueChecks(form, player, mpv);
+                PreparedOrderChecks(form, player, mpv);
+                Open(form, C);
                 StopChecks(form, player, mpv);
                 QueueListChecks(form);
             } finally {
