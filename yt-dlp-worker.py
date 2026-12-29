@@ -620,8 +620,10 @@ class PreparedPlayerStore:
                 file.write(hashlib.sha256(body).hexdigest().encode("ascii") + b"\n" + body)
             os.replace(temporary, self._path(key))
             temporary = None
-            files = [entry for entry in os.scandir(self._folder) if entry.name.endswith(".player")]
-            for entry in sorted(files, key=lambda item: item.stat().st_mtime, reverse=True)[self.LIMIT:]:
+            # The new file is not compared: its time can be slightly behind the time of a file that was just read.
+            own = os.path.basename(self._path(key))
+            files = [entry for entry in os.scandir(self._folder) if entry.name.endswith(".player") and entry.name != own]
+            for entry in sorted(files, key=lambda item: item.stat().st_mtime, reverse=True)[self.LIMIT - 1:]:
                 os.remove(entry.path)
         except (OSError, ValueError):
             pass

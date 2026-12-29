@@ -579,6 +579,14 @@ def test_prepared_player_store():
         store.save("e", "code e")
         left = [key for key in "abcde" if store.load(key)]
         check(left == ["c", "d", "e"] and len(os.listdir(folder)) == 3, "only the three newest players stay")
+        ahead = w.PreparedPlayerStore(os.path.join(root, "ahead"))
+        later = time.time() + 60
+        for key in "cde":
+            ahead.save(key, "code " + key)
+            os.utime(ahead._path(key), (later, later))
+        ahead.save("f", "code f")
+        check(ahead.load("f") == "code f" and len(os.listdir(os.path.join(root, "ahead"))) == 3,
+              "the player just saved stays even when the clock makes the others look newer")
         off = w.PreparedPlayerStore("")
         off.save("a", "x")
         check(off.load("a") is None, "without a folder nothing is kept")

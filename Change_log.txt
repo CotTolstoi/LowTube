@@ -4,7 +4,10 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
-## 1.7.0
+## 1.7.1
+- First published version of the 1.7 stage. 1.7.0 was tagged but never published:
+  its release checks found that saved player code could be removed right after it
+  was written. That is fixed here.
 - yt-dlp can be updated from the settings, without closing LowTube:
   - "Check yt-dlp" only looks for a newer version. The download starts after a
     second press.
