@@ -33,7 +33,7 @@ Concise log of key decisions shipped in LowTube `v1.7.2`.
 ## ADR-006: Stage 0 C# `no-JS` fast-path with circuit breaker
 - **Decision:** Try a thin C# `no-JS` extractor (`src/Stage0Extractor.cs`) using `VISIONOS` with in-memory anonymous `visitorData` before waking `yt-dlp-worker.py`, guarded by a circuit breaker that falls back transparently on failure or unsupported streams.
 - **Why:** Avoids Python/JS startup latency for standard public videos while keeping full `yt-dlp` compatibility for everything else.
-- **Consequences:** Never persists anonymous `visitorData` to disk; fallback to `yt-dlp-worker.py` stays intact and transparent.
+- **Consequences:** Never persists anonymous `visitorData` to disk; fallback to `yt-dlp-worker.py` stays intact and transparent. A refused stream changes the visitor (ADR-023).
 
 ## ADR-007: Coordinated resource profiles (`Eco`, `Balanced`, `Performance`, `Custom`)
 - **Decision:** Group feed cadence, preload, decode threads, and buffer settings behind `src/ResourceProfiles.cs` with `Balanced` matching `v1.0.0` defaults and automatic `Custom` detection for existing `settings.json` files.
@@ -114,3 +114,8 @@ Concise log of key decisions shipped in LowTube `v1.7.2`.
 - **Decision:** The worker saves the solver's prepared form of YouTube's player code between runs.
 - **Why:** Measured for the first slow extraction on one core of a desktop PC: starting Node.js takes under 0.1 s, preparing the player code 2.8 s of 5.3 s. An early Node.js would save almost nothing, and preparing the code at every start would cost the same work for users who never need it.
 - **Consequences:** Up to three files of about 5 MB. The key contains the player address and the solver version, so a new player or solver never uses an old file.
+
+## ADR-023: A refused stream changes the anonymous visitor
+- **Decision:** When mpv cannot open a guest stream, forget the anonymous visitor that got its link: clear the cached `visitorData` of Stage 0, or have `yt-dlp-worker.py` close the session of that mode (`new_visitor` in the request). Cached links of that visitor are dropped for every video. A refused Stage 0 stream is asked for once more as a new visitor before the full extraction.
+- **Why:** Refusals follow the visitor, not the video or the address. In measurements on 2026-12-29 each visitor or session had either all of its open-ended requests accepted or all of them refused (HTTP 403), and a new one was usually served.
+- **Consequences:** A new worker session costs about 0.15 s. Smaller range requests do not help: only the first megabytes of a refused link are served. Account sessions keep their visitor, so this does not apply to them.

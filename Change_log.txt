@@ -13,6 +13,10 @@ guidance is in docs/README_UK.txt and the account documentation.
   - Small windows are remembered as well and keep their size.
   - The same is true for a window that was never resized.
 - The window is no longer refitted while you still hold its edge.
+- Fixed the player window opening without a video, or with a long wait. YouTube
+  refuses every stream of some anonymous visitors, and LowTube kept using the
+  same one for up to 30 minutes, or until a restart in the background yt-dlp. It
+  now asks again as a new visitor after the first refusal.
 
 ## 1.7.1
 - First published version of the 1.7 stage. 1.7.0 was tagged but never published:
