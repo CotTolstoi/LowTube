@@ -20,6 +20,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKER_PATH = ROOT / "yt-dlp-worker.py"
 NODE_EXE = ROOT / "tools" / "js" / "node22" / "node.exe"
+
+
+def node_installed():
+    # Other suites, running at the same time, put an empty file here for a moment.
+    try:
+        return NODE_EXE.stat().st_size > 0
+    except OSError:
+        return False
+
 YTDLP_PACKAGES = ROOT / "tools" / "yt-dlp" / "packages"
 
 PASS_COUNT = 0
@@ -626,7 +635,7 @@ def test_prepared_player_store():
 
 
 def test_real_node_if_present():
-    if not NODE_EXE.is_file():
+    if not node_installed():
         print("INFO: tools/js/node22/node.exe not present; skipping optional local Node runtime checks")
         return
 
@@ -766,7 +775,7 @@ def test_real_node_if_present():
 
 
 def test_real_node_prepared_player():
-    if not NODE_EXE.is_file():
+    if not node_installed():
         return
     _install_fake_ytdlp()
     w = _load_worker()

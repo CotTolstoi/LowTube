@@ -197,7 +197,18 @@ public static class Stage0ExtractorTests {
     sealed class ToolStubs : IDisposable {
         readonly List<string> createdFiles = new List<string>();
         readonly List<string> createdDirs = new List<string>();
+        readonly FileStream turn;
+        // Several suites run at once and share these files: one must not delete what another still uses.
+        static FileStream Turn() {
+            string file = Path.Combine(Path.GetTempPath(), "lowtube-tool-stubs-" + Paths.Root.ToLowerInvariant().GetHashCode().ToString("x8"));
+            for (int wait = 0; ; wait++) {
+                try { return new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose); }
+                catch (IOException) { if (wait >= 2400) throw; } catch (UnauthorizedAccessException) { if (wait >= 2400) throw; }
+                System.Threading.Thread.Sleep(50);
+            }
+        }
         public ToolStubs() {
+            turn = Turn();
             if (Paths.FindTool("ffmpeg") == null) EnsureStub(Path.Combine(Paths.Root, "tools", "ffmpeg", "ffmpeg.exe"));
             if (!File.Exists(JavaScriptRuntime.Executable)) EnsureStub(JavaScriptRuntime.Executable);
         }
@@ -223,6 +234,7 @@ public static class Stage0ExtractorTests {
             for (int i = createdDirs.Count - 1; i >= 0; i--) {
                 try { if (Directory.Exists(createdDirs[i]) && Directory.GetFileSystemEntries(createdDirs[i]).Length == 0) Directory.Delete(createdDirs[i]); } catch { }
             }
+            turn.Dispose();
         }
     }
 
