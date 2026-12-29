@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Concise log of key decisions shipped in LowTube `v1.6.0`.
+Concise log of key decisions shipped in LowTube `v1.7.0`.
 
 ## ADR-001: C# 5 / .NET Framework 4.8 WinForms (no Electron, WPF, or .NET 8 runtime)
 - **Decision:** Keep the desktop client as a single self-contained C# 5 / .NET Framework 4.8 x64 WinForms executable compiled with `csc.exe` (no `.sln`/`.csproj`, no NuGet packages, no `System.Web.Extensions`).
@@ -104,3 +104,13 @@ Concise log of key decisions shipped in LowTube `v1.6.0`.
 - **Decision:** `PlaylistDownloadForm` reads the playlist page by page and adds one `DownloadJob` per chosen video. Such a job has `DownloadSelection.Best`: a format and a height limit instead of an exact stream. `DownloadFiles.EmbedArgs` adds the title, chapters and cover.
 - **Why:** One job per video keeps progress, retry and resume per video, and exact streams of a whole playlist would need one extraction per video before the download starts.
 - **Consequences:** `yt-dlp` marks the wrong MP4/M4A stream as the cover when chapters exist, and a repeated MP4 download damages chapter times; the `--ppa` options in `EmbedArgs` correct both and must be checked again after a `yt-dlp` update. WebM and Opus get no cover, because that needs a format feature or a library LowTube does not have.
+
+## ADR-021: yt-dlp is updated beside the running copy and tested before the swap
+- **Decision:** `Setup.ps1 -StageYtDlp` downloads and verifies a complete bundle into `tools/yt-dlp.new`. LowTube lets that copy read a public video, stops its worker, waits for running requests and renames the folders. One previous copy stays.
+- **Why:** YouTube changes break extraction more often than LowTube is released. A test before the swap needs no rollback, and one installer keeps one set of verification rules.
+- **Consequences:** The update runs only after two presses in the settings and never in the background. If LowTube ends between the two renames, `ExtractorUpdate.Restore` repairs the folder at the next start.
+
+## ADR-022: Keep the prepared player code instead of starting Node.js early
+- **Decision:** The worker saves the solver's prepared form of YouTube's player code between runs.
+- **Why:** Measured for the first slow extraction on one core of a desktop PC: starting Node.js takes under 0.1 s, preparing the player code 2.8 s of 5.3 s. An early Node.js would save almost nothing, and preparing the code at every start would cost the same work for users who never need it.
+- **Consequences:** Up to three files of about 5 MB. The key contains the player address and the solver version, so a new player or solver never uses an old file.

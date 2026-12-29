@@ -1,4 +1,4 @@
-# LowTube Architecture (`v1.6.0`)
+# LowTube Architecture (`v1.7.0`)
 
 LowTube is a native Windows x64 YouTube desktop client written in C# 5 / .NET Framework 4.8 Windows Forms (`LowTube.exe`). It ships with zero Electron, WebView, or Chromium runtime overhead and targets Windows 10/11 x64 including legacy x86_64 CPUs without AVX/AVX2 (primary test machine: ASUS X71SL, Intel Core 2 Duo T9600, GeForce 9300M GS, 4 GB DDR2).
 
@@ -50,7 +50,7 @@ Companion executables built in the same pass via `Build-All.ps1` (all reference 
 
 | Layer | Files | Responsibility |
 |---|---|---|
-| Core & JSON | `src/Core.cs`, `src/JsonCodec.cs`, `src/AppVersion.cs`, `src/ResourceProfiles.cs` | Settings/models, `Eco`/`Balanced`/`Performance`/`Custom` resource profiles, bounded JSON codec with zero-`StringBuilder` fast-path and `DeserializeSkipping<T>` (no `System.Web.Extensions`), format picking, `ProcessJob` runner, single version source (`1.6.0`). |
+| Core & JSON | `src/Core.cs`, `src/JsonCodec.cs`, `src/AppVersion.cs`, `src/ResourceProfiles.cs` | Settings/models, `Eco`/`Balanced`/`Performance`/`Custom` resource profiles, bounded JSON codec with zero-`StringBuilder` fast-path and `DeserializeSkipping<T>` (no `System.Web.Extensions`), format picking, `ProcessJob` runner, single version source (`1.7.0`). |
 | UI & Localization | `src/MainForm.cs`, `src/ListNavigation.cs`, `src/VideoGrid.cs`, `src/MiniPlayerBar.cs`, `src/Ui.cs`, `src/Theme.cs`, `src/I18n.cs` | Single-window browsing, in-memory Back history (10 lists) and list reload, owner-drawn card/list grid with hover pills and profile-aware thumbnail concurrency (`2`/`4`), unified bottom audio/video bar, Light/Dark themes, EN/UK/RU catalogs. |
 | Video page | `src/VideoDetails.cs`, `src/VideoInfoForm.cs` | "About video" window, comments and similar videos from the InnerTube `next` endpoint; every request follows a user action and has its own cancellation, outside `MainForm.Work` |
 | InnerTube Catalog | `src/InnerTube.cs`, `src/InnerTubeJson.cs`, `src/InnerTubeFailures.cs`, `src/Paging.cs` | Direct HTTP catalog with key-skipping `ListSkipKeys` parsing, zero-serialization live-badge checks, `60`-min config TTL, authenticated warmup, progressive first-batch list delivery (`onPartial`), continuation paging, 5000-entry sliding windows, shared 429/503 cooldown (HTTP only; no polling timers). |
@@ -60,6 +60,9 @@ Companion executables built in the same pass via `Build-All.ps1` (all reference 
 | Player & IPC | `src/Player.cs`, `src/PlayerIpc.cs`, `src/PlayerTuning.cs`, `src/Chapters.cs`, `src/TrackSelection.cs`, `src/SponsorBlock.cs`, `src/PlaybackWrites.cs`, `player/lowtube.lua`, `player/lowtube_osc.lua` | Persistent idle `mpv` maintainer, named-pipe JSON IPC, file-local `lavf://`, `audio-files`, `sub-files`, and `chapters-file` (`FFMETADATA1`) options, live `lowtube-subtitle` switching, optional non-blocking k-anonymity SponsorBlock (`lowtube-sponsorblock` IPC + event-driven Lua skip), session-aware Stop/Close, custom flat-ASS OSC. |
 | Downloads & Updates | `src/DownloadManager.cs`, `src/DownloadForm.cs`, `src/DownloadFiles.cs`, `src/PlaylistDownload.cs`, `src/UpdateCheck.cs` | One download at a time, playlists as separate jobs, final file path reported by `yt-dlp`, optional SRT in a separate run after the video, manual GitHub version check. |
 | Media keys | `src/MediaKeys.cs` | `RegisterHotKey` for four keys, held only while sound plays without a video window and only when enabled |
+| yt-dlp update | `src/ExtractorUpdate.cs`, `Setup.ps1 -StageYtDlp` | Setup prepares and verifies `tools/yt-dlp.new`; after a test video the folders are swapped under `ExtractorRuntime.Hold`; `tools/yt-dlp.previous` is the way back |
+| Slow playback | `src/SlowPlayback.cs` | Reads ordinary playback samples; at least 60 % of the frames lost over 20 s of plain playback offers a lower quality once per video |
+| Prepared player | `yt-dlp-worker.py` (`PreparedPlayerStore`) | Solver form of YouTube's player code in `player-cache`, with a checksum, at most three files; a file that fails is dropped and prepared anew |
 | Diagnostics | `src/StartupTrace.cs`, `src/PlaybackTrace.cs` | Sanitized local logs (`startup.txt`, `playback-debug*.txt`) without URLs/cookies/tokens. |
 
 ## Hard Engineering Invariants
