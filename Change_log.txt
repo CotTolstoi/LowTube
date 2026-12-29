@@ -5,10 +5,13 @@ and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
 ## 1.7.2
-- Fixed the player window changing both its width and its height when, after a
-  resize, a video with other proportions opens (for example 4:3 after 16:9).
-  LowTube could remember a size from the middle of the resize. Now the final size
-  is kept, and only one side changes.
+- Fixed the player window changing both its width and its height when a video
+  with other proportions opens (for example 4:3 after 16:9). Only one side
+  changes now:
+  - The final size of a resize is remembered, not one from its middle.
+  - A resize made while the next video is opening counts too.
+  - Small windows are remembered as well and keep their size.
+  - The same is true for a window that was never resized.
 - The window is no longer refitted while you still hold its edge.
 
 ## 1.7.1

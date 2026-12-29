@@ -256,7 +256,7 @@ namespace LowTube {
                 a.Add("--script="+Path.Combine(Paths.Root,"player","lowtube.lua"));
                 a.Add("--script-opts=lowtube-safe_seek="+(s.SafeSeeking?"yes":"no")+",lowtube-language="+L.Language+",osc-idlescreen=no");
                 a.Add("--hr-seek="+(s.SafeSeeking?"yes":"default"));
-                a.AddRange(new[]{"--vo=gpu","--gpu-context="+(effectiveRenderer=="opengl"?"win":"d3d11"),"--autofit="+SavedAutofit(s),"--autofit-smaller="+MinWindowWidth+"x"+MinWindowHeight,"--autofit-larger=95%x95%","--auto-window-resize=yes","--keepaspect-window=yes"});
+                a.AddRange(new[]{"--vo=gpu","--gpu-context="+(effectiveRenderer=="opengl"?"win":"d3d11"),"--autofit="+SavedAutofit(s),"--autofit-smaller="+SmallestFit(SavedAutofit(s)),"--autofit-larger=95%x95%","--auto-window-resize=yes","--keepaspect-window=yes"});
                 if(effectiveRenderer=="d3d11") a.Add("--d3d11-flip="+(s.D3D11Flip?"yes":"no"));
             }
             if(!audio && m.AudioUrl.Length>0) a.Add("--audio-file="+m.AudioUrl);
@@ -421,10 +421,10 @@ namespace LowTube {
             pipe="lowtube-"+Guid.NewGuid().ToString("N");string own=pipe;
             var args=BuildArgs(s,new Media{Title="LowTube",VideoUrl="unused"},false,@"\\.\pipe\"+pipe,volume:s.PlayerVolume);
             args.RemoveRange(args.Count-2,2);
-            args.RemoveAll(x=>x.StartsWith("--autofit=",StringComparison.Ordinal));
+            args.RemoveAll(x=>x.StartsWith("--autofit=",StringComparison.Ordinal) || x.StartsWith("--autofit-smaller=",StringComparison.Ordinal));
             NormalizeSavedWindowSize(s);
             appliedAutofit=WindowAutofit(s,IntPtr.Zero);
-            args.Add("--autofit="+appliedAutofit);
+            args.Add("--autofit="+appliedAutofit);args.Add("--autofit-smaller="+SmallestFit(appliedAutofit));
             args.Add("--mute="+(s.PlayerMuted?"yes":"no"));
             args.RemoveAll(x=>x.StartsWith("--force-window=") || x.StartsWith("--pause="));
             args.AddRange(new[]{"--idle=yes","--force-window=no","--terminal=no","--audio-display=no","--gapless-audio=weak"});
@@ -555,7 +555,7 @@ namespace LowTube {
                 if(generation!=stopGeneration)throw new OperationCanceledException();
                 if(trace!=null)trace.Event(reusingInflight?"mpv reuse requested (in-flight pre-warm)":(Alive && activeRenderer==requestedKey?"mpv reuse requested":"mpv process preparation required"));
                 CaptureWindowSize(s);
-                NormalizeSavedWindowSize(s);
+                NormalizeSavedWindowSize(s);if(!audio)windowSettings=s;
                 await RunPrepare(s,onError??delegate{},ct);
                 if(!audio){
                     await ApplyAutofit(s);
@@ -694,6 +694,10 @@ namespace LowTube {
                                     if(stoppedSession.Length>0 && (stoppedSession==session || stoppedSession==replacingSession)){
                                         NativeStopped();
                                     }
+                                }
+                                if(args!=null && args.Length==3 && Object.Equals(args[0],"lowtube-window-size")){
+                                    int width,height;if(Int32.TryParse(args[1] as string,out width) && Int32.TryParse(args[2] as string,out height))ResizedWhileOpening(width,height);
+                                    continue;
                                 }
                                 if(args!=null && args.Length==1 && Object.Equals(args[0],"lowtube-closed")){
                                     // The window was closed between two streams, or while the next one was being sent: no session reports the stop.
@@ -916,7 +920,16 @@ namespace LowTube {
         }
         async void FitPreparedWindow(string owner){await FitVideoRounding(owner);}
         public const int MinWindowWidth=480,MinWindowHeight=270;
-        public static bool HasUsableWindowSize(int width,int height){return width>=MinWindowWidth && height>=MinWindowHeight;}
+        // Percent of both sides: a single number limits only the width, and a 4:3 video then became higher than a 16:9 one.
+        const string DefaultAutofit="85%x85%";
+        // A small wide window is a choice of the user. A narrow upright one comes from a portrait video and is of no use for others.
+        public static bool HasUsableWindowSize(int width,int height){return width>=MinWindowWidth && height>=MinWindowHeight || width>=height && width>=240 && height>=100;}
+        // mpv enlarges both sides below this size. The usual shapes, from 1:1 to 21:9, have to stay above it inside the size of the user.
+        public static string SmallestFit(string autofit){
+            var bound=(autofit??"").Split('x');int w,h;
+            if(bound.Length!=2 || !Int32.TryParse(bound[0],out w) || !Int32.TryParse(bound[1],out h))return MinWindowWidth+"x"+MinWindowHeight;
+            return Math.Min(MinWindowWidth,Math.Min(w,h)-2)+"x"+Math.Min(MinWindowHeight,Math.Min(h,w*3/7)-2)/2*2; // an even height: lowtube.lua changes it by one
+        }
         public static bool NormalizeSavedWindowSize(Settings settings){
             if(settings==null)return false;
             if((settings.PlayerWindowWidth>0 || settings.PlayerWindowHeight>0) && !HasUsableWindowSize(settings.PlayerWindowWidth,settings.PlayerWindowHeight)){
@@ -925,19 +938,15 @@ namespace LowTube {
             return false;
         }
         public static string ResolveAutofit(int savedWidth,int savedHeight,System.Drawing.Size workingArea,int frameWidth,int frameHeight){
-            if(!HasUsableWindowSize(savedWidth,savedHeight))return "85%";
+            if(!HasUsableWindowSize(savedWidth,savedHeight))return DefaultAutofit;
             int safeFrameW=frameWidth>0 && frameWidth<workingArea.Width/2?frameWidth:0;
             int safeFrameH=frameHeight>0 && frameHeight<workingArea.Height/2?frameHeight:0;
             int maxW=Math.Max(1,workingArea.Width-safeFrameW);
             int maxH=Math.Max(1,workingArea.Height-safeFrameH);
-            int minW=Math.Min(MinWindowWidth,maxW);
-            int minH=Math.Min(MinWindowHeight,maxH);
-            int width=Math.Max(minW,Math.Min(savedWidth,maxW));
-            int height=Math.Max(minH,Math.Min(savedHeight,maxH));
-            return width+"x"+height;
+            return Math.Min(savedWidth,maxW)+"x"+Math.Min(savedHeight,maxH);
         }
         static string SavedAutofit(Settings settings){
-            return HasUsableWindowSize(settings.PlayerWindowWidth,settings.PlayerWindowHeight)?settings.PlayerWindowWidth+"x"+settings.PlayerWindowHeight:"85%";
+            return HasUsableWindowSize(settings.PlayerWindowWidth,settings.PlayerWindowHeight)?settings.PlayerWindowWidth+"x"+settings.PlayerWindowHeight:DefaultAutofit;
         }
         public bool CaptureWindowSize(Settings settings){
             try{
@@ -957,7 +966,7 @@ namespace LowTube {
             }catch(InvalidOperationException){return false;}
         }
         static string WindowAutofit(Settings settings,IntPtr window){
-            if(!HasUsableWindowSize(settings.PlayerWindowWidth,settings.PlayerWindowHeight))return "85%";
+            if(!HasUsableWindowSize(settings.PlayerWindowWidth,settings.PlayerWindowHeight))return DefaultAutofit;
             var area=(window==IntPtr.Zero?System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position):System.Windows.Forms.Screen.FromHandle(window)).WorkingArea;
             var client=ClientSize(window);WindowRect outer;
             int frameWidth=0,frameHeight=0;
@@ -972,10 +981,21 @@ namespace LowTube {
             if(value==appliedAutofit)return;
             applyingAutofit=true;
             try{
+                await Command("set_property","options/autofit-smaller",SmallestFit(value));
                 await Command("set_property","options/autofit",value);
                 // sizeWatch keeps the size of the user: a resize that goes on after this one has to be noticed.
                 appliedAutofit=value;
             }finally{applyingAutofit=false;}
+        }
+        Settings windowSettings;
+        public event Action WindowResized;
+        // lowtube.lua reports the size right before mpv sizes the window for the next video. While that video
+        // was opening, the window still had the size of the previous one or a new size from the user.
+        async void ResizedWhileOpening(int width,int height){
+            var settings=windowSettings;
+            if(settings==null || !sizeWatch.Resized(new System.Drawing.Size(width,height),settings))return;
+            try{await ApplyAutofit(settings);}catch(IOException){}catch(InvalidOperationException){}catch(TimeoutException){}catch(OperationCanceledException){}
+            var handler=WindowResized;if(handler!=null)handler();
         }
         public async Task UpdateWindowAutofit(Settings settings){
             await gate.WaitAsync();

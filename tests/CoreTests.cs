@@ -420,16 +420,16 @@ public static class CoreTests {
             string timingReport=StartupTrace.Report();Check(timingReport.Contains("attempt #1") && timingReport.Contains("attempt #2") && timingReport.Contains("CANCELLED") && !timingReport.Contains("SECRET"),"attempts are numbered separately and cancellation messages are not leaked");
             Check(timingReport.StartsWith("LowTube "+AppVersion.Current+" —"),"diagnostic header matches the patch version");
             var winArgsDefault=Player.BuildArgs(new Settings(),media,false,"pipe");
-            Check(winArgsDefault.Contains("--autofit=85%") && winArgsDefault.Contains("--autofit-smaller=480x270") && winArgsDefault.Contains("--autofit-larger=95%x95%"),
+            Check(winArgsDefault.Contains("--autofit=85%x85%") && winArgsDefault.Contains("--autofit-smaller=480x270") && winArgsDefault.Contains("--autofit-larger=95%x95%"),
                 "video args enforce safe initial autofit floor and vertical ceiling");
             var winArgsCorrupt=Player.BuildArgs(new Settings{PlayerWindowWidth=160,PlayerWindowHeight=90},media,false,"pipe");
-            Check(winArgsCorrupt.Contains("--autofit=85%") && !winArgsCorrupt.Contains("--autofit=160x90"),
+            Check(winArgsCorrupt.Contains("--autofit=85%x85%") && !winArgsCorrupt.Contains("--autofit=160x90"),
                 "corrupted tiny saved window bounds fall back to 85%");
             var audioWinArgs=Player.BuildArgs(new Settings(),audio,true,"pipe");
             Check(!audioWinArgs.Any(x=>x.StartsWith("--autofit-smaller=") || x.StartsWith("--autofit-larger=")),
                 "audio-only args omit video autofit floor/ceiling flags");
 
-            var healTiny=new Settings{PlayerWindowWidth=320,PlayerWindowHeight=180};
+            var healTiny=new Settings{PlayerWindowWidth=160,PlayerWindowHeight=90};
             Check(Player.NormalizeSavedWindowSize(healTiny) && healTiny.PlayerWindowWidth==0 && healTiny.PlayerWindowHeight==0,
                 "self-healing clears tiny corrupted persisted bounds to zero");
             var healNarrowShort=new Settings{PlayerWindowWidth=405,PlayerWindowHeight=720};
@@ -442,7 +442,7 @@ public static class CoreTests {
             Check(!Player.NormalizeSavedWindowSize(validSaved) && validSaved.PlayerWindowWidth==960 && validSaved.PlayerWindowHeight==540,
                 "self-healing preserves valid user window bounds");
 
-            Check(Player.ResolveAutofit(160,90,new System.Drawing.Size(1366,728),16,39)=="85%",
+            Check(Player.ResolveAutofit(160,90,new System.Drawing.Size(1366,728),16,39)=="85%x85%",
                 "ResolveAutofit rejects tiny saved bounds on 1366x768");
             Check(Player.ResolveAutofit(1600,900,new System.Drawing.Size(1366,728),16,39)=="1350x689",
                 "ResolveAutofit clamps large saved window to 1366x768 working area minus frame");
@@ -450,6 +450,16 @@ public static class CoreTests {
                 "ResolveAutofit ignores bogus huge Win32 frame deltas");
             Check(Player.ResolveAutofit(960,540,new System.Drawing.Size(1920,1040),16,39)=="960x540",
                 "ResolveAutofit keeps valid saved bounds on 1080p working area");
+
+            Check(Player.ResolveAutofit(440,248,new System.Drawing.Size(1920,1040),16,39)=="440x248" && Player.HasUsableWindowSize(440,330) && !Player.HasUsableWindowSize(320,28),
+                "a small window that the user chose is kept");
+            Check(Player.SmallestFit("85%x85%")=="480x270" && Player.SmallestFit("960x540")=="480x270","the usual smallest size stays for ordinary windows");
+            Func<string,double,bool> oneSide=(box,shape)=>{ // the way mpv fits a video into the box and then raises it to the smallest size
+                var b=box.Split('x').Select(Int32.Parse).ToArray();var m=Player.SmallestFit(box).Split('x').Select(Int32.Parse).ToArray();
+                double w=Math.Min(b[0],b[1]*shape),h=w/shape;return w>=m[0] && h>=m[1] && m[1]%2==0;
+            };
+            Check(new[]{"600x338","440x248","440x330","340x255","800x600","960x540","480x270"}.All(box=>new[]{16.0/9,4.0/3,1.0,21.0/9}.All(shape=>oneSide(box,shape))),
+                "a video of another usual shape changes one side of the window, small windows included");
 
             var place=new WindowPlace();var none=System.Drawing.Rectangle.Empty;
             System.Drawing.Rectangle flat=new System.Drawing.Rectangle(100,100,814,458),portrait=new System.Drawing.Rectangle(267,0,480,855),pushed=new System.Drawing.Rectangle(100,199,814,457);

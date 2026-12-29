@@ -67,6 +67,7 @@ namespace LowTube {
                 if(closing || closePending || !IsHandleCreated)return;
                 try{BeginInvoke(new Action(async delegate{if(!closing && !closePending)await AdvanceQueue(true);}));}catch(InvalidOperationException){}
             };
+            player.WindowResized+=delegate{if(!closing && IsHandleCreated)BeginInvoke(new Action(SchedulePlayerSettings));};
             player.PreparedStarted+=ticket=>{if(!closing && IsHandleCreated)BeginInvoke(new Action(delegate{AdoptPrepared(ticket);}));};
             player.PreparedDropped+=ticket=>{if(!closing && IsHandleCreated)BeginInvoke(new Action(delegate{if(prepared!=null && prepared.Ticket==ticket){prepared=null;preloadAttempt="";}}));};
             player.Stopped+=()=>{if(!closing && IsHandleCreated){

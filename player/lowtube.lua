@@ -173,7 +173,9 @@ mp.register_event('playback-restart',function()
  if not refit then return end
  refit=false
  if not mp.get_property_native('current-tracks/video') or mp.get_property_native('fullscreen') or mp.get_property_native('window-maximized') then return end
- mp.set_property('autofit-smaller',mp.get_property('autofit-smaller')=='480x270' and '480x271' or '480x270')
+ local w,h=(mp.get_property('autofit-smaller') or ''):match('^(%d+)x(%d+)$')
+ w,h=tonumber(w or 480),tonumber(h or 270)
+ mp.set_property('autofit-smaller',string.format('%dx%d',w,h%2==0 and h+1 or h-1))
 end)
 local function attach_audio(data)
  local audio=data.audio
@@ -296,6 +298,12 @@ mp.add_hook('on_unload',50,function()
   transition_controls={pause=paused_intent(),speed=mp.get_property_native('speed')}
   for _,name in ipairs(live_controls) do transition_controls[name]=mp.get_property_native(name) end
  end
+end)
+-- The streams are open, the window still belongs to the previous video. The host compares its size with the one it knows.
+mp.add_hook('on_preloaded',50,function()
+ if mp.get_property_native('fullscreen') or mp.get_property_native('window-maximized') or mp.get_property_native('window-minimized') then return end
+ local size=mp.get_property_native('osd-dimensions')
+ if size and (size.w or 0)>0 and (size.h or 0)>0 then mp.commandv('script-message','lowtube-window-size',string.format('%d',size.w),string.format('%d',size.h)) end
 end)
 mp.add_hook('on_load',50,function()
  mp.set_property('auto-window-resize','yes')
