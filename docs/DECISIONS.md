@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Concise log of key decisions shipped in LowTube `v1.5.0`.
+Concise log of key decisions shipped in LowTube `v1.6.0`.
 
 ## ADR-001: C# 5 / .NET Framework 4.8 WinForms (no Electron, WPF, or .NET 8 runtime)
 - **Decision:** Keep the desktop client as a single self-contained C# 5 / .NET Framework 4.8 x64 WinForms executable compiled with `csc.exe` (no `.sln`/`.csproj`, no NuGet packages, no `System.Web.Extensions`).
@@ -99,3 +99,8 @@ Concise log of key decisions shipped in LowTube `v1.5.0`.
 - **Decision:** `VideoInfoForm` loads details and comments through `InnerTubeClient.Details`/`Comments` (`next` endpoint, texts in the UI language) and never uses `MainForm.Work`. Similar videos are the list target `:related:<id>` in the ordinary list code. Text is shown in a `RICHEDIT50W` control with the positions of links kept by LowTube.
 - **Why:** `Work` allows one operation at a time, so a window that used it would block playback. A list target gets pages, queue, Back and Refresh without new code. An embedded browser would contradict ADR-001.
 - **Consequences:** Links are unwrapped from the YouTube redirect and only `http`/`https` addresses can be opened. Replies to comments are counted, not shown.
+
+## ADR-020: Playlist downloads are ordinary jobs, covers are written by FFmpeg
+- **Decision:** `PlaylistDownloadForm` reads the playlist page by page and adds one `DownloadJob` per chosen video. Such a job has `DownloadSelection.Best`: a format and a height limit instead of an exact stream. `DownloadFiles.EmbedArgs` adds the title, chapters and cover.
+- **Why:** One job per video keeps progress, retry and resume per video, and exact streams of a whole playlist would need one extraction per video before the download starts.
+- **Consequences:** `yt-dlp` marks the wrong MP4/M4A stream as the cover when chapters exist, and a repeated MP4 download damages chapter times; the `--ppa` options in `EmbedArgs` correct both and must be checked again after a `yt-dlp` update. WebM and Opus get no cover, because that needs a format feature or a library LowTube does not have.
