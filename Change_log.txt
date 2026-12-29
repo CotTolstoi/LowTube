@@ -4,6 +4,24 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
+## 1.6.0
+- Playlists can be downloaded: "Download playlist" in the menu of a playlist and
+  in local playlists.
+  - Choose the videos, the format and the highest resolution. The list appears
+    while the rest of the playlist is still being loaded.
+  - Videos that are already downloaded in this format are marked and not chosen.
+  - By default the files go to a separate folder with the name of the playlist.
+- Files can hold the title, the chapters and the cover (MP4, MKV, M4A, MP3). WebM
+  and Opus get the title and the chapters. This is on by default and can be
+  switched off in the download windows.
+- Downloads window:
+  - "Retry failed" repeats all failed downloads at once.
+  - Interrupted downloads can continue when LowTube starts (off by default).
+    Otherwise LowTube reports them after the start.
+- Media keys of the keyboard can control sound-only playback: pause, next,
+  back to the start and stop. Off by default. While LowTube plays only sound,
+  other programs do not receive these keys.
+
 ## 1.5.0
 - "About video" in the video menu, in the mini-player menu and with Ctrl+I:
   - Description, views, date and length. Links to videos, playlists, channels

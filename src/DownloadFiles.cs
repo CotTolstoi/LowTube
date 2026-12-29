@@ -17,6 +17,19 @@ namespace LowTube {
         }
         public static string WithoutReport(string text) { return Regex.Replace(text??"","(?m)^"+Report+"[^\r\n]*",""); }
 
+        // yt-dlp cannot put a picture into WebM, and into Opus only with a library that LowTube does not have.
+        public static bool CanHoldCover(string kind) { return kind=="MP4" || kind=="MKV" || kind=="M4A" || kind=="MP3"; }
+        public static List<string> EmbedArgs(string kind) {
+            var a=new List<string>{"--embed-metadata","--embed-chapters"};
+            if(!CanHoldCover(kind))return a;
+            a.AddRange(new[]{"--embed-thumbnail","--convert-thumbnails","jpg"});
+            // yt-dlp counts the stream of the chapters too and marks the wrong one, so the picture would be a second video or an error.
+            // Writing the title into an MP4 that already has a cover, as a repeated download does, damages the times of its chapters.
+            if(kind=="MP4")a.AddRange(new[]{"--ppa","EmbedThumbnail+ffmpeg_o:-disposition:v:1 attached_pic","--ppa","Metadata+ffmpeg_o:-map -0:v:1?"});
+            if(kind=="M4A")a.AddRange(new[]{"--ppa","EmbedThumbnail+ffmpeg_o:-disposition:v:0 attached_pic"});
+            return a;
+        }
+
         // downloads.json can be edited by other programs, so only a media file of this job in its own folder is opened.
         public static string Existing(DownloadJob job) {
             string file=null;

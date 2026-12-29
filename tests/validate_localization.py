@@ -26,6 +26,7 @@ rules = [
     ('MainForm.cs', r'(?<![\w.])add\((' + s + r'),'),
     ('VideoSettingsForm.cs', r'=flag\((' + s + ',' + s + r'),'),
     ('VideoSettingsForm.cs', r'\bLabel=(' + s + r')'),
+    ('PlaylistDownload.cs', r'(?<![\w.])Check\((' + s + r'),'),
     ('BufferEditor.cs', r'\bAdd\(grid,\d+,(' + s + r')'),
     ('ContentFeeds.cs', r'\bLabels=\{([^}]*)\}'),
     ('Equalizer.cs', r'\bNames=\{([^}]*)\}'),

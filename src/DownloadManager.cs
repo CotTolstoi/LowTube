@@ -39,6 +39,17 @@ namespace LowTube {
             if(Jobs.Count>=1000)throw new InvalidOperationException(L.T("Remove old downloads before adding more."));
             Jobs.Add(new DownloadJob{Url=url,Title=title,Folder=folder,Selection=selection});Save();Start();
         }
+        // Returns how many of them found a place in the list. The file is written once.
+        internal int AddAll(IList<Video> videos,string folder,DownloadSelection selection){
+            var fit=videos.Take(Math.Max(0,1000-Jobs.Count)).ToList();
+            foreach(var v in fit)Jobs.Add(new DownloadJob{Url=v.Url,Title=v.Title,Folder=folder,Selection=selection.Copy()});
+            if(fit.Count>0){Save();Start();}
+            return fit.Count;
+        }
+        // A finished file that was deleted since may be downloaded again.
+        internal HashSet<string> Present(string kind){
+            return new HashSet<string>(Jobs.Where(j=>j.Selection.Kind==kind && (j.State=="Queued" || j.State=="Downloading" || j.State=="Interrupted" || (j.State=="Completed" && j.FilePath.Length>0 && File.Exists(j.FilePath)))).Select(j=>ResumeRules.Key(j.Url)));
+        }
         void Start(){if(!stopping && pump.IsCompleted)pump=Run();}
         async Task Run(){
             // Yield before taking a job so Start always retains the actual running task.
@@ -61,6 +72,10 @@ namespace LowTube {
         }
         public void Cancel(DownloadJob j){if(j==null)return;if(j==current){j.State="Cancelled";active.Cancel();}else if(j.State=="Queued")j.State="Cancelled";Save();}
         public void Retry(DownloadJob j){if(j==null || j==current || j.State=="Downloading" || j.State=="Queued")return;j.State="Queued";j.Detail="";Save();Start();}
+        internal void RetryAll(string state){
+            int found=0;foreach(var j in Jobs)if(j.State==state && j!=current){j.State="Queued";j.Detail="";found++;}
+            if(found>0){Save();Start();}
+        }
         public void Remove(DownloadJob j){if(j!=null && j!=current && j.State!="Queued"){Jobs.Remove(j);Save();}}
         // Only the list: the files stay where they are.
         public void ClearCompleted(){if(Jobs.RemoveAll(j=>j.State=="Completed")>0)Save();}

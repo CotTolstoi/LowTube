@@ -74,13 +74,18 @@ namespace LowTube {
         public bool DownloadH264 = true;
         public string AudioDownloadFormat = "M4A";
         public int AudioBitrate = 192;
+        public bool DownloadEmbed = true, ResumeDownloads = false;
+        public bool MediaKeys = false;
     }
     public class DownloadSelection {
         public string Kind, FormatId;
         public bool Combined;
         public int Height, Bitrate=192;
         public string Subtitle=""; // yt-dlp's key of the human subtitles to save beside the video
+        public bool Best, Fps30, H264; // the best stream up to Height; the exact one is not known, as for a playlist
+        public bool Embed; // title, chapters and cover inside the file
         public bool AudioOnly { get { return Kind=="M4A" || Kind=="MP3" || Kind=="Opus"; } }
+        internal DownloadSelection Copy() { return (DownloadSelection)MemberwiseClone(); }
         public string Selector() {
             if(!Regex.IsMatch(FormatId??"",@"^[A-Za-z0-9_.-]+$")) throw new ArgumentException(L.T("Invalid format ID."));
             if(AudioOnly || Combined) return FormatId;
@@ -273,9 +278,11 @@ namespace LowTube {
                 "--no-simulate","--print","before_dl:"+L.T("Selected: ")+"%(format_id)s | %(resolution)s | %(fps)s FPS | %(format_note)s"};
             a.AddRange(DownloadFiles.ReportArgs);
             if(s.DownloadLimitKiB>0)a.AddRange(new[]{"--limit-rate",Math.Min(1048576,s.DownloadLimitKiB).ToString(System.Globalization.CultureInfo.InvariantCulture)+"K"});
-            string f=Filter(s.Height,s.DownloadFps30);
+            bool best=selection!=null && selection.Best;
+            int height=best?selection.Height:s.Height;bool fps30=best?selection.Fps30:s.DownloadFps30;
+            string f=Filter(height,fps30);
             if(kind.StartsWith("MP4")) a.AddRange(new[]{"-f","bv[ext=mp4][vcodec^=avc1]"+f+"+ba[ext=m4a]/b[ext=mp4][vcodec^=avc1]"+f,"--merge-output-format","mp4","--remux-video","mp4"});
-            else if(kind.StartsWith("MKV")) a.AddRange(new[]{"-f",VideoFormat(s.Height,s.DownloadFps30,s.H264),"--merge-output-format","mkv","--remux-video","mkv"});
+            else if(kind.StartsWith("MKV")) a.AddRange(new[]{"-f",VideoFormat(height,fps30,best?selection.H264:s.H264),"--merge-output-format","mkv","--remux-video","mkv"});
             else if(kind.StartsWith("WebM")) a.AddRange(new[]{"-f","bv[ext=webm]"+f+"+ba[ext=webm]/b[ext=webm]"+f,"--merge-output-format","webm","--remux-video","webm"});
             else if(kind.StartsWith("M4A")) a.AddRange(new[]{"-f","ba[ext=m4a]","-x","--audio-format","m4a"});
             else if(kind.StartsWith("MP3")) a.AddRange(new[]{"-f","ba","-x","--audio-format","mp3","--audio-quality","5"});
@@ -283,14 +290,15 @@ namespace LowTube {
             else throw new ArgumentException(L.T("Unknown download format."));
             if(selection!=null) {
                 if(selection.Kind!=kind)throw new ArgumentException(L.T("Download format mismatch."));
-                a[a.IndexOf("-f")+1]=selection.Selector();
+                if(!best)a[a.IndexOf("-f")+1]=selection.Selector();
                 if(kind=="MP3") {
                     if(!new[]{96,128,192,256,320}.Contains(selection.Bitrate))throw new ArgumentException(L.T("Invalid audio bitrate."));
                     a[a.IndexOf("--audio-quality")+1]=selection.Bitrate+"K";
                     a[a.IndexOf("--output")+1]="%(title).96B [%(id)s] [%(format_id)s-"+selection.Bitrate+"k].%(ext)s";
                 }
                 // With a shared name yt-dlp remuxes, then deletes, the MP4 already saved from the same stream.
-                if(kind=="MKV" && selection.Combined)a[a.IndexOf("--output")+1]="%(title).96B [%(id)s] [%(format_id)s-mkv].%(ext)s";
+                if(kind=="MKV" && (selection.Combined || best))a[a.IndexOf("--output")+1]="%(title).96B [%(id)s] [%(format_id)s-mkv].%(ext)s";
+                if(selection.Embed)a.AddRange(DownloadFiles.EmbedArgs(kind));
             }
             return a;
         }

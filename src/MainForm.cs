@@ -143,7 +143,7 @@ namespace LowTube {
             miniPlayer=new MiniPlayerBar{Visible=false,Height=0};
             layout.Controls.Add(miniPlayer,0,5);
             layout.RowStyles[5]=new RowStyle(SizeType.Absolute,0);
-            miniPlayer.PlayPauseRequested+=async delegate{if(CanReopenInterrupted)await ReopenInterrupted();else await Control("cycle","pause");};
+            miniPlayer.PlayPauseRequested+=delegate{TogglePause();};
             miniPlayer.SeekDeltaRequested+=async delegate(int delta){await Control("seek",delta,"relative");};
             miniPlayer.SeekAbsoluteRequested+=async delegate(double pos){await Control("seek",pos,"absolute");};
             miniPlayer.NextRequested+=async delegate{await AdvanceQueue(true);};
@@ -203,7 +203,7 @@ namespace LowTube {
                     if(closing)return;if(missing.Length>0)Append(L.T("Close LowTube and run SETUP.cmd first. Internet access is required to install components."));
                     else if(!ExtractorRuntime.Embedded && !File.Exists(Path.Combine(Paths.Root,"tools","yt-dlp","yt-dlp.exe")))Append(L.T("For faster HDD startup, close LowTube and run SETUP.cmd to install the portable extractor."));
                 }catch(Exception e){if(!closing)Error(e);}
-                finally{initializing=false;if(!closing && !closePending){foreach(var control in locked)control.Enabled=true;UpdatePageButtons();StartupTrace.Mark("history and tool checks ready");}}
+                finally{initializing=false;if(!closing && !closePending){foreach(var control in locked)control.Enabled=true;UpdatePageButtons();StartupTrace.Mark("history and tool checks ready");OfferInterruptedDownloads();}}
                 if(!closing && !closePending){
                     var sessionCleanup=Task.Run(()=>SavedSession.Lease.Cleanup());
                     bool willRefreshBrowser=settings.Auth=="saved" && SavedSession.Exists && !String.IsNullOrWhiteSpace(BrowserSessions.Profile(settings));
@@ -1107,13 +1107,13 @@ namespace LowTube {
         // The writes are only queued before Stop: a slow disk must not keep the video playing.
         async void StopPlayer(){if(stoppingPlayer)return;stoppingPlayer=true;try{CancelPlaybackWork();CancelSponsorBlock();await CapturePosition();FlushWatched();player.CaptureWindowSize(settings);SaveSettings();resumeSession="";statusVisibleSent=false;mediaTracksUrl="";mediaSubtitleTracks=new List<SubtitleTrack>();mediaAudioTracks=new List<AudioTrackOption>();player.Stop();SetMiniPlayerVisible(false);LeaveQueueItem();await playbackWrites.Flush();await InvalidatePrepared();if(recovering)await recoveryTask;}finally{stoppingPlayer=false;}}
         async Task Download(Video requested=null) {
-            var selected=requested??SelectedVideo();if(selected!=null && selected.Kind=="playlist"){await Play(false);return;}
+            var selected=requested??SelectedVideo();if(selected!=null && (selected.Kind=="playlist" || ContentFeeds.IsPlaylist(selected.Url))){DownloadPlaylist(selected,currentAccount);return;}
             await Work(L.T("Loading download options…"),async delegate(CancellationToken ct){
                 string url=selected==null?SelectedUrl():selected.Url;var info=await new Backend(settings).Resolve(url,false,ct,Append,true);ct.ThrowIfCancellationRequested();
                 using(var dialog=new DownloadForm(settings,info)) {
                     if(dialog.ShowDialog(this)!=DialogResult.OK)return;
                     ct.ThrowIfCancellationRequested();var selection=dialog.Selection;
-                    settings.DownloadFps30=dialog.LimitFps;settings.DownloadH264=dialog.H264Only;
+                    settings.DownloadEmbed=dialog.Embed;settings.DownloadFps30=dialog.LimitFps;settings.DownloadH264=dialog.H264Only;
                     if(selection.AudioOnly)settings.AudioDownloadFormat=selection.Kind;
                     else{settings.DownloadFormat=selection.Kind;settings.DownloadHeight=selection.Height;}
                     settings.AudioBitrate=selection.Bitrate;SaveSettings();status.Text=L.T("Downloading file…");
@@ -1196,6 +1196,8 @@ namespace LowTube {
                 var resumePlayback=new CheckBox{Text=L.T("Resume from last position"),Checked=settings.ResumePlayback,AutoSize=true};flow.Controls.Add(resumePlayback);
                 var autoRecover=new CheckBox{Text=L.T("Automatically restore interrupted streams (up to 2 attempts)"),Checked=settings.AutoRecover,AutoSize=true};flow.Controls.Add(autoRecover);
                 var preload=new CheckBox{Text=L.T("Prepare selected and upcoming videos"),Checked=settings.PreloadNext,AutoSize=true};flow.Controls.Add(preload);
+                var mediaKeysBox=new CheckBox{Text=L.T("Keyboard media keys control sound-only playback"),Checked=settings.MediaKeys,AutoSize=true};flow.Controls.Add(mediaKeysBox);
+                flow.Controls.Add(Ui.Label("While LowTube plays only sound, other programs do not receive these keys.",620));
                 flow.Controls.Add(Ui.Label("Theme",620));
                 var theme=Ui.Combo(new[]{L.T("Light"),L.T("Dark")},L.T(settings.Theme=="dark"?"Dark":"Light"),280);flow.Controls.Add(theme);
                 flow.Controls.Add(Ui.Label("Guest recommendations topic",620));
@@ -1220,7 +1222,7 @@ namespace LowTube {
                 flow.Controls.Add(new UpdatePanel());
                 var clear=new Button{Text=L.T("Clear local history"),AutoSize=true};clear.Click+=delegate{foreach(string file in new[]{Path.Combine(Paths.Data,"history.json"),WatchedPath,ResumePath})UserData.Forget(file);history.Clear();if(watched.Count>0){watched.Clear();checkpoints.MarkWatchedDirty();}resumePoints.Clear();SaveResume();FlushWatched();SaveHistory();ForgetViews(v=>v.Target==":local-history");ShowVideos(history,L.T("Local history cleared"));};flow.Controls.Add(clear);
                 var help=new Button{Text=L.T("Open instructions"),AutoSize=true};help.Click+=delegate{Instructions.Open(form);};flow.Controls.Add(help);
-                var save=new Button{Text=L.T("Save"),AutoSize=true};save.Click+=delegate{try{string full=Path.GetFullPath(folder.Text.Trim());Directory.CreateDirectory(full);settings.DownloadFolder=full;buffer.Write(settings);settings.ResumePlayback=resumePlayback.Checked;settings.AutoRecover=autoRecover.Checked;settings.PreloadNext=preload.Checked;if(!settings.PreloadNext)CancelSelectedPreload();settings.DownloadLimitKiB=(int)downloadRate.Value;QueueChanged();settings.PageSize=(int)pageSizeInput.Value;settings.FeedPreset=feedPreset.SelectedIndex;nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);ResourceProfiles.Normalize(settings);if(cards!=null)cards.ThumbnailConcurrency=VideoGrid.ThumbnailConcurrencyFor(settings);settings.Language=codes[language.SelectedIndex];settings.Theme=theme.SelectedIndex==1?"dark":"light";settings.DiscoveryTopic=topic.Text.Trim();settings.DiscoveryLanguage=LocalFeeds.LanguageCodes[recommendationLanguage.SelectedIndex];L.Set(settings.Language);Theme.Set(settings.Theme);SaveSettings();form.Close();}catch(Exception e){MessageBox.Show(form,e.Message);}};var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=45,Padding=new Padding(16,0,0,0)};footer.Controls.Add(save);form.Controls.Add(footer);form.AcceptButton=save;Ui.Attach(form);form.AutoScaleDimensions=new SizeF(96F,96F);form.AutoScaleMode=AutoScaleMode.Dpi;form.ResumeLayout(false);form.PerformLayout();form.ShowDialog(this);
+                var save=new Button{Text=L.T("Save"),AutoSize=true};save.Click+=delegate{try{string full=Path.GetFullPath(folder.Text.Trim());Directory.CreateDirectory(full);settings.DownloadFolder=full;buffer.Write(settings);settings.ResumePlayback=resumePlayback.Checked;settings.AutoRecover=autoRecover.Checked;settings.PreloadNext=preload.Checked;settings.MediaKeys=mediaKeysBox.Checked;UpdateMediaKeys();if(!settings.PreloadNext)CancelSelectedPreload();settings.DownloadLimitKiB=(int)downloadRate.Value;QueueChanged();settings.PageSize=(int)pageSizeInput.Value;settings.FeedPreset=feedPreset.SelectedIndex;nextFeedRefresh=DateTime.UtcNow.AddMinutes(FeedPreset.Get(settings.FeedPreset).Minutes);ResourceProfiles.Normalize(settings);if(cards!=null)cards.ThumbnailConcurrency=VideoGrid.ThumbnailConcurrencyFor(settings);settings.Language=codes[language.SelectedIndex];settings.Theme=theme.SelectedIndex==1?"dark":"light";settings.DiscoveryTopic=topic.Text.Trim();settings.DiscoveryLanguage=LocalFeeds.LanguageCodes[recommendationLanguage.SelectedIndex];L.Set(settings.Language);Theme.Set(settings.Theme);SaveSettings();form.Close();}catch(Exception e){MessageBox.Show(form,e.Message);}};var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=45,Padding=new Padding(16,0,0,0)};footer.Controls.Add(save);form.Controls.Add(footer);form.AcceptButton=save;Ui.Attach(form);form.AutoScaleDimensions=new SizeF(96F,96F);form.AutoScaleMode=AutoScaleMode.Dpi;form.ResumeLayout(false);form.PerformLayout();form.ShowDialog(this);
             }
             }finally{feedModal=false;}
             if(PageSize!=previousSize){

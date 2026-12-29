@@ -78,7 +78,7 @@ namespace LowTube {
                     SchedulePlayerSettings();
                     try{await player.UpdateWindowAutofit(settings);}catch(IOException){}catch(InvalidOperationException){}catch(TimeoutException){}catch(OperationCanceledException){}
                 }
-                RefreshDownloadRows();RefreshPlaybackStatus();CheckPreparedTransition();
+                RefreshDownloadRows();RefreshPlaybackStatus();CheckPreparedTransition();UpdateMediaKeys();
                 // Two ticks in a row, so that the moment between the end of a video and the next one does not count.
                 bool unused=PlayerWindowUnused;if(unused && playerWindowUnused)CloseIdlePlayerWindow();playerWindowUnused=unused;
             };featureTimer.Start();Disposed+=delegate{featureTimer.Dispose();};
@@ -345,13 +345,16 @@ namespace LowTube {
             downloadList.SelectedIndexChanged+=delegate{RefreshDownloadDetail();};
             buttons.Controls.Add(Ui.Button("Cancel",delegate{downloads.Cancel(chosen());RefreshDownloadRows();}));
             buttons.Controls.Add(Ui.Button("Retry / resume",delegate{downloads.Retry(chosen());RefreshDownloadRows();}));
-            buttons.Controls.Add(Ui.Button("Resume pending",delegate{foreach(var j in downloads.Jobs.Where(x=>x.State=="Interrupted").ToList())downloads.Retry(j);RefreshDownloadRows();}));
+            buttons.Controls.Add(Ui.Button("Resume pending",delegate{downloads.RetryAll("Interrupted");RefreshDownloadRows();}));
+            buttons.Controls.Add(Ui.Button("Retry failed",delegate{downloads.RetryAll("Failed");RefreshDownloadRows();}));
             buttons.Controls.Add(Ui.Button("Remove",delegate{downloads.Remove(chosen());RefreshDownloadRows();}));
             buttons.Controls.Add(Ui.Button("Clear completed",delegate{downloads.ClearCompleted();RefreshDownloadRows();}));
             openDownload=Ui.Button("Open file",delegate{OpenDownloadedFile(chosen());});buttons.Controls.Add(openDownload);
             buttons.Controls.Add(Ui.Button("Open folder",delegate{try{var j=chosen();string path=j==null?settings.DownloadFolder:j.Folder;Directory.CreateDirectory(path);System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path){UseShellExecute=true});}catch(Exception e){Error(e);}}));
             buttons.Controls.Add(Ui.Label("Download limit (KiB/s; 0 = unlimited)",300));var rate=DownloadRateInput();buttons.Controls.Add(rate);
             rate.ValueChanged+=delegate{settings.DownloadLimitKiB=(int)rate.Value;SaveSettings();};
+            var resume=new CheckBox{Text=L.T("Continue interrupted downloads when LowTube starts"),Checked=settings.ResumeDownloads,AutoSize=true,Margin=new Padding(3,8,3,3)};
+            resume.CheckedChanged+=delegate{settings.ResumeDownloads=resume.Checked;SaveSettings();};buttons.Controls.Add(resume);
             buttons.Controls.Add(Ui.Label("Applies to new or retried jobs. Cancel and retry an active download to apply the limit.",890));
             buttons.Controls.Add(Ui.Label("One download at a time. Interrupted jobs wait for Resume. Partial files are kept; conversion may restart.",890));
             f.FormClosed+=delegate{downloadsWindow=null;downloadList=null;downloadDetail=null;openDownload=null;};RefreshDownloadRows();Ui.Attach(f);f.Show(this);

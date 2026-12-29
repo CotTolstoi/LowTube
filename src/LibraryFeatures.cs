@@ -63,6 +63,7 @@ namespace LowTube {
             if(ChannelTargetFor(video).Length>0)item("Open channel",async delegate{await OpenChannel(video);});
             if(video.Kind=="playlist" || ContentFeeds.IsPlaylist(video.Url)){
                 item("Browse playlist",async delegate{changingFilters=true;contentType.SelectedIndex=0;changingFilters=false;await Browse(Rules.YouTubeUrl(video.Url),video.Title,currentAccount,0);});
+                item("Download playlist",delegate{DownloadPlaylist(video,currentAccount);});
             }else{
                 item("About video",delegate{OpenVideoInfo(video);});
                 item("Similar videos",async delegate{await OpenSimilar(video);});
@@ -155,6 +156,7 @@ namespace LowTube {
                 await ResetContinuity();watchQueue.InsertRange(0,p.Items.Select(v=>new WatchEntry{Video=v}));SaveQueue();await AdvanceQueue(true,false);
             }));
             bottom.Controls.Add(Ui.Button("Add to queue",delegate{var p=SelectedLocalPlaylist();if(p!=null)EnqueueVideos(p.Items);}));
+            bottom.Controls.Add(Ui.Button("Download playlist",delegate{var p=SelectedLocalPlaylist();if(p!=null && p.Items.Count>0)DownloadPlaylist(p);}));
             foreach(int dir in new[]{-1,1}){int d=dir;var step=Ui.Button(d<0?"Move up":"Move down",delegate{var p=SelectedLocalPlaylist();int i=localPlaylistItems.SelectedIndices.Count==0?-1:localPlaylistItems.SelectedIndices[0];if(p==null || i<0 || i+d<0 || i+d>=p.Items.Count)return;QueueRules.Move(p.Items,i,i+d);SaveLocalPlaylists();RefreshLocalPlaylistRows(i+d);});move.Add(step);bottom.Controls.Add(step);}
             bottom.Controls.Add(Ui.Button("Remove",delegate{var p=SelectedLocalPlaylist();if(p==null || localPlaylistItems.SelectedIndices.Count==0)return;int row=localPlaylistItems.SelectedIndices[0];p.Items.RemoveAt(localPlaylistRows[row]);SaveLocalPlaylists();RefreshLocalPlaylistRows(row);}));
             var url=new TextBox{Width=430,MaxLength=2048};bottom.Controls.Add(url);

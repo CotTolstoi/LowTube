@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Test.CheckpointTests")]
 [assembly: InternalsVisibleTo("Test.ListNavigationRegressionTests")]
+[assembly: InternalsVisibleTo("Test.PlaylistDownloadRegressionTests")]
 [assembly: InternalsVisibleTo("Test.StartupFatalTests")]
 [assembly: InternalsVisibleTo("Test.VideoPageRegressionTests")]
 [assembly: InternalsVisibleTo("Test.WorkerTransportTests")]
