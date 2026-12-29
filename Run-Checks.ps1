@@ -13,6 +13,13 @@ function New-Check([string]$Name, [string]$File, [string]$Arguments, [int]$Secon
 function New-ScriptCheck([string]$Name) {
     New-Check $Name $powerShell ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $root ('tests\' + $Name)) + '"')
 }
+# The log of a GitHub run needs a sign-in, its annotations do not: show there what failed.
+function Write-Annotation($Check) {
+    if ($env:GITHUB_ACTIONS -ne 'true') { return }
+    $lines = @(foreach ($file in $Check.Out,$Check.Err) { [IO.File]::ReadAllLines($file, $Check.Encoding) | Where-Object { $_.Trim() -and $_ -notmatch '^PASS' } })
+    $text = (@("$($Check.Name): $($Check.Error)") + @($lines | Select-Object -Last 15)) -join "`n"
+    Write-Host ('::error title=Check failed::' + $text.Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A'))
+}
 # Runs all checks, at most $Jobs at once, prints their output in the given order and then fails if any of them failed.
 function Invoke-Checks($Checks, [string]$FailureText) {
     $all = @($Checks)
@@ -48,7 +55,7 @@ function Invoke-Checks($Checks, [string]$FailureText) {
                     if ($text) { Write-Host $text }
                 }
                 if (-not $check.Error -and $check.Process.ExitCode -ne 0) { $check.Error = "exit $($check.Process.ExitCode)" }
-                if ($check.Error) { $failed += "$($check.Name) ($($check.Error))"; Write-Host "FAILED: $($check.Name) ($($check.Error))" }
+                if ($check.Error) { $failed += "$($check.Name) ($($check.Error))"; Write-Host "FAILED: $($check.Name) ($($check.Error))"; Write-Annotation $check }
             }
             Start-Sleep -Milliseconds 50
         }

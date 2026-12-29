@@ -33,6 +33,9 @@ guidance is in docs/README_UK.txt and the account documentation.
   - Nothing is requested before the window is opened, and playback does not wait
     for it.
 - "Similar videos" opens as an ordinary list with the queue, pages and Back.
+- Playback:
+  - Closing the player window at the moment the next video was being sent to it
+    could be ignored, and that video opened anyway.
 - Appearance:
   - The headings of the side panel could lose their font after the layout was
     measured again.

@@ -681,9 +681,10 @@ namespace LowTube {
                                     }
                                 }
                                 if(args!=null && args.Length==1 && Object.Equals(args[0],"lowtube-closed")){
-                                    // The window was closed between two streams: no session is left to report the stop.
-                                    bool between=windowHeld && session==null && replacingSession==null;windowHeld=false;
-                                    if(between && Stopped!=null)Stopped();
+                                    // The window was closed between two streams, or while the next one was being sent: no session reports the stop.
+                                    bool opened=session!=null && (loaded==null || loaded.Task.IsCompleted);
+                                    bool between=windowHeld && !opened;windowHeld=false;
+                                    if(between){CancelPlayback();if(Stopped!=null)Stopped();}
                                 }
                                 if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-seek-reload") && Object.Equals(args[1],session)){awaitingEntry=true;seekReloading=true;DropPrepared();}
                                 if(args!=null && args.Length==2 && Object.Equals(args[0],"lowtube-load-error") && Object.Equals(args[1],session) && loaded!=null)loaded.TrySetException(new StreamOpenException("unknown"));

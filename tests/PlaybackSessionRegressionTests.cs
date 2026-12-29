@@ -88,6 +88,7 @@ public static class PlaybackSessionRegressionTests {
             Write(new Dictionary<string, object> { { "event", "end-file" }, { "playlist_entry_id", id }, { "reason", "error" }, { "file_error", "loading failed" } });
         }
 
+        public volatile bool CloseOnLoad; // The user closed the empty window just before this load arrived.
         public void WindowClosed() { Host("lowtube-closed"); }
 
         public void SeekReload(string session) { Host("lowtube-seek-reload", session); Opened(); }
@@ -107,7 +108,7 @@ public static class PlaybackSessionRegressionTests {
                         Write(new Dictionary<string, object> { { "request_id", message["request_id"] }, { "error", "success" }, { "data", data } });
                         if (command[0] != "script-message") continue;
                         if (name == "lowtube-sponsorblock") lock (Segments) Segments.Add(command[2]);
-                        else if (name == "lowtube-load") { Loads++; lock (Payloads) Payloads.Add(Json.Object(command[2])); if (RejectLoads) Failed(); else Opened(); }
+                        else if (name == "lowtube-load") { Loads++; lock (Payloads) Payloads.Add(Json.Object(command[2])); if (CloseOnLoad) { CloseOnLoad = false; Host("lowtube-stopped", ""); WindowClosed(); } else if (RejectLoads) Failed(); else Opened(); }
                         else if (name == "lowtube-menu-state") MenuStates++;
                         else if (name == "lowtube-stage") { var staged = Json.Object(command[2]); lock (Staged) Staged.Add(staged); Host("lowtube-stage-ready", Json.Str(staged, "session")); }
                         else if (name == "lowtube-play-next") { if (FailPlayNext) FailNext(command[3], true, "stop"); else StartNext(command[3]); }
@@ -348,9 +349,14 @@ public static class PlaybackSessionRegressionTests {
         End(form, player, 599.9);
         Check(!player.Running && String.Join("|", window()) == "script-message lowtube-close-window", "the window closes when the queue has ended");
         Open(form, C); clear(); int stops = 0; Action stopped = () => stops++; player.Stopped += stopped;
-        OnUi(form, delegate { Call(player, "CancelPlayback"); Call(form, "Play", false, VideoOf(B), false); });
-        Task.Run(() => mpv.WindowClosed()); Pump(idle, "closed between two streams"); Settle(); player.Stopped -= stopped;
+        // The report is in the pipe before the UI thread goes on, so it is always read before the next video can open.
+        OnUi(form, delegate { Call(player, "CancelPlayback"); Call(form, "Play", false, VideoOf(B), false); Task.Run(() => mpv.WindowClosed()).Wait(); });
+        Pump(idle, "closed between two streams"); Settle();
         Check(stops == 1 && !player.Running, "closing the empty window cancels the video that is being opened");
+        Open(form, C); stops = 0; mpv.CloseOnLoad = true;
+        var clock = Stopwatch.StartNew();
+        OnUi(form, () => Call(form, "Play", false, VideoOf(B), false)); Pump(idle, "closed while the video was being sent"); Settle(); player.Stopped -= stopped;
+        Check(stops == 1 && !player.Running && !Get<bool>(form, "miniPlayerVisible") && clock.Elapsed.TotalSeconds < 10, "closing it while the next video is being sent cancels that video too");
         Set(player, "playing", false); // The next checks start with nothing playing.
     }
 

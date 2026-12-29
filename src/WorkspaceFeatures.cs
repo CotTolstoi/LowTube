@@ -69,7 +69,10 @@ namespace LowTube {
             };
             player.PreparedStarted+=ticket=>{if(!closing && IsHandleCreated)BeginInvoke(new Action(delegate{AdoptPrepared(ticket);}));};
             player.PreparedDropped+=ticket=>{if(!closing && IsHandleCreated)BeginInvoke(new Action(delegate{if(prepared!=null && prepared.Ticket==ticket){prepared=null;preloadAttempt="";}}));};
-            player.Stopped+=()=>{if(!closing && IsHandleCreated){if(InvokeRequired)BeginInvoke(new Action(delegate{if(player.Session==null)OnPlayerStopped();}));else OnPlayerStopped();}};
+            player.Stopped+=()=>{if(!closing && IsHandleCreated){
+                int request=playRequest; // The same request may have sent its video before the call below runs. A newer one must go on.
+                if(InvokeRequired)BeginInvoke(new Action(delegate{if(player.Session==null || playRequest==request)OnPlayerStopped();}));else OnPlayerStopped();
+            }};
             player.PlaybackFailed+=(failedSession,message)=>{if(!closing && IsHandleCreated)BeginInvoke(new Action(delegate{if(failedSession==resumeSession)RequestRecovery("mpv error");else ReopenPrepared(failedSession);}));};
             featureTimer.Tick+=async delegate{
                 if(closing)return;
