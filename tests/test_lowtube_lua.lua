@@ -744,6 +744,17 @@ local function run_all()
     window_fixture('auto'); payload = { session = 'x', url = 'stream-x', options = { vid = 'no' } }; messages['lowtube-load']('{}')
     check(props['force-window'] == 'no', 'switching to sound alone closes the window')
 
+    window_fixture('auto'); events['end-file'](); messages['lowtube-offer-quality']('720', 'slow')
+    check(bindings['ENTER'] == nil, 'no offer of a lower quality without a playing video')
+    window_fixture('auto')
+    messages['lowtube-offer-quality']('720', 'slow')
+    check(last_osd == 'slow' and binding_names['ENTER'] == 'lowtube-offer-enter', 'the offer is shown and Enter accepts it')
+    timeouts[#timeouts].fn(); check(bindings['ENTER'] == nil, 'Enter is free again when the text disappears')
+    messages['lowtube-offer-quality']('720', 'slow'); bindings['ENTER']()
+    local chosen = commands[#commands]
+    check(chosen[2] == 'lowtube-quick' and chosen[3] == 'height' and chosen[4] == '720' and bindings['ENTER'] == nil, 'accepting changes the quality as the player menu does')
+    messages['lowtube-offer-quality']('720', 'slow'); events['end-file']({ reason = 'eof' }); check(bindings['ENTER'] == nil, 'the offer ends with its video')
+
     -- benchmark/sample.lua checks (ported from benchmark/tests/test_sample.py)
     install_mocks({ paused = false, video = true, enabled = true })
     props['time-pos'] = 12; props['hwdec-current'] = 'dxva2'; props['path'] = 'secret URL'; props['cookies'] = 'secret'

@@ -199,7 +199,7 @@ namespace LowTube {
                 try{
                     var loaded=await Task.Run(delegate{return UserData.Load(Path.Combine(Paths.Data,"history.json"),new List<Video>())??new List<Video>();});
                     if(closing)return;history=loaded.Where(v=>v!=null).Take(500).ToList();HistoryView(0);
-                    string missing=await Task.Run(delegate{foreach(string name in new[]{"yt-dlp","mpv","ffmpeg","ffprobe"})try{if(name!="yt-dlp" || !ExtractorRuntime.Embedded)Paths.Tool(name);}catch(FileNotFoundException){return name;}return File.Exists(JavaScriptRuntime.Executable)?"":"node";});
+                    string missing=await Task.Run(delegate{ExtractorUpdate.Restore();foreach(string name in new[]{"yt-dlp","mpv","ffmpeg","ffprobe"})try{if(name!="yt-dlp" || !ExtractorRuntime.Embedded)Paths.Tool(name);}catch(FileNotFoundException){return name;}return File.Exists(JavaScriptRuntime.Executable)?"":"node";});
                     if(closing)return;if(missing.Length>0)Append(L.T("Close LowTube and run SETUP.cmd first. Internet access is required to install components."));
                     else if(!ExtractorRuntime.Embedded && !File.Exists(Path.Combine(Paths.Root,"tools","yt-dlp","yt-dlp.exe")))Append(L.T("For faster HDD startup, close LowTube and run SETUP.cmd to install the portable extractor."));
                 }catch(Exception e){if(!closing)Error(e);}
@@ -1217,8 +1217,9 @@ namespace LowTube {
                 var buffer=new BufferEditor(settings);flow.Controls.Add(buffer);
                 flow.Controls.Add(Ui.Label("Video and separate audio each have a buffer. The memory cap can limit the requested seconds. A larger buffer does not increase the startup threshold.",620));
                 var report=Ui.Button("Startup report",delegate{ShowReport(L.T("Startup report"),StartupTrace.Report());});flow.Controls.Add(report);
-                var fresh=Ui.Button("Clear stream cache",delegate{Backend.ClearMetadataCache();MessageBox.Show(form,L.T("Stream cache cleared. The next playback will fetch fresh metadata."));});flow.Controls.Add(fresh);
+                var fresh=Ui.Button("Clear stream cache",delegate{Backend.ClearMetadataCache();ExtractorRuntime.ClearPlayerCache();MessageBox.Show(form,L.T("Stream cache cleared. The next playback will fetch fresh metadata."));});flow.Controls.Add(fresh);
                 var update=new Button{Text=L.T("Update components (after closing LowTube)"),AutoSize=true};update.Click+=delegate{MessageBox.Show(form,L.T("Close LowTube and run SETUP.cmd again to update yt-dlp, mpv, FFmpeg, Node.js. Internet access is required."));};flow.Controls.Add(update);
+                flow.Controls.Add(new ExtractorPanel(()=>downloads.Busy));
                 flow.Controls.Add(new UpdatePanel());
                 var clear=new Button{Text=L.T("Clear local history"),AutoSize=true};clear.Click+=delegate{foreach(string file in new[]{Path.Combine(Paths.Data,"history.json"),WatchedPath,ResumePath})UserData.Forget(file);history.Clear();if(watched.Count>0){watched.Clear();checkpoints.MarkWatchedDirty();}resumePoints.Clear();SaveResume();FlushWatched();SaveHistory();ForgetViews(v=>v.Target==":local-history");ShowVideos(history,L.T("Local history cleared"));};flow.Controls.Add(clear);
                 var help=new Button{Text=L.T("Open instructions"),AutoSize=true};help.Click+=delegate{Instructions.Open(form);};flow.Controls.Add(help);

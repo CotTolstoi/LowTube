@@ -1,6 +1,7 @@
-﻿param([switch]$Update,[switch]$YtDlpOnly,[switch]$Rebuild,[switch]$BundleVulkan)
+﻿param([switch]$Update,[switch]$YtDlpOnly,[switch]$StageYtDlp,[switch]$Rebuild,[switch]$BundleVulkan)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+if ($StageYtDlp) { $YtDlpOnly = [switch]$true }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $root = $PSScriptRoot
 $downloadAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -344,7 +345,8 @@ try {
         $clientPath = Join-Path $root 'LowTube.exe'
         $running = @($running | Where-Object { -not $_.Path -or $_.Path -eq $clientPath })
     }
-    if ($running.Count) {
+    # LowTube itself asks for a staged copy and replaces the folder later, so it may run.
+    if ($running.Count -and -not $StageYtDlp) {
         $copies = @($running | ForEach-Object { if ($_.Path) { $_.Path } else { "process $($_.Id) (its path cannot be read)" } } | Select-Object -Unique)
         throw "Close LowTube before installing or updating components. Running now:`n$($copies -join "`n")"
     }
@@ -373,6 +375,14 @@ try {
     if ($YtDlpOnly) {
         $versions | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $toolStage 'yt-dlp\lowtube-version.json') -Encoding UTF8
         New-Item -ItemType Directory -Force -Path $tools | Out-Null
+        if ($StageYtDlp) {
+            $fresh = Join-Path $tools 'yt-dlp.new'
+            if (Test-Path -LiteralPath $fresh) { Remove-Item -LiteralPath $fresh -Recurse -Force }
+            [IO.Directory]::Move((Join-Path $toolStage 'yt-dlp'),$fresh)
+            $done = $true
+            Write-Host 'Ready. The new yt-dlp is prepared beside the current one.'
+            return
+        }
         $oldBackups = Leftovers $tools '^yt-dlp\.previous-[0-9a-f]{32}$'
         CommitToolsDirectory (Join-Path $toolStage 'yt-dlp') (Join-Path $tools 'yt-dlp')
         $done = $true

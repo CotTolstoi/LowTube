@@ -4,6 +4,19 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
+## 1.7.0
+- yt-dlp can be updated from the settings, without closing LowTube:
+  - "Check yt-dlp" only looks for a newer version. The download starts after a
+    second press.
+  - The new copy has to read a test video before it replaces the current one.
+    If it cannot, nothing changes.
+  - The previous version is kept, and one press returns to it.
+- Faster first video after the start of LowTube when YouTube needs the slower
+  way: the prepared code of YouTube's player is kept between runs (up to three
+  versions in the LowTube data folder). "Clear stream cache" also removes it.
+- When the PC skips most frames of a video for 20 seconds, LowTube says so and
+  offers the next lower quality: press Enter in the player.
+
 ## 1.6.0
 - Playlists can be downloaded: "Download playlist" in the menu of a playlist and
   in local playlists.

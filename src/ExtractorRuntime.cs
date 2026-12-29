@@ -20,6 +20,12 @@ namespace LowTube {
         internal static bool Embedded {
             get { return File.Exists(Python) && File.Exists(Path.Combine(Bundle,"packages","yt_dlp","__main__.py")); }
         }
+        // The worker keeps YouTube's player code here in the form its solver needs, at most three versions.
+        internal static string PlayerCache { get { return Path.Combine(Paths.Data,"player-cache"); } }
+        internal static void ClearPlayerCache() {
+            try{if(Directory.Exists(PlayerCache))foreach(string file in Directory.GetFiles(PlayerCache,"*.player"))File.Delete(file);}
+            catch(IOException){}catch(UnauthorizedAccessException){}
+        }
         internal static string CaFile() {
             foreach(string path in new[]{
                 Path.Combine(Bundle,"packages","certifi","cacert.pem"),
@@ -27,11 +33,34 @@ namespace LowTube {
                 if(File.Exists(path))return path;
             return "";
         }
-        internal static Task<RunResult> Run(IEnumerable<string> args,CancellationToken ct,int timeout,bool capture,Action<string> progress,StartupTrace.Attempt trace=null) {
-            bool embedded=Embedded;
-            if(trace!=null)trace.Event("yt-dlp transport: "+(embedded?"module CLI":"legacy CLI"));
-            return Runner.Run(embedded?Python:Paths.Tool("yt-dlp"),
-                embedded?new[]{"-I","-B","-m","yt_dlp"}.Concat(args):args,ct,timeout,capture,progress,trace);
+        static readonly object gate=new object();
+        static int running;
+        static TaskCompletionSource<bool> held;
+        internal static async Task<RunResult> Run(IEnumerable<string> args,CancellationToken ct,int timeout,bool capture,Action<string> progress,StartupTrace.Attempt trace=null) {
+            while(true){
+                Task wait;lock(gate){if(held==null){running++;break;}wait=held.Task;}
+                await wait; // The folder is being replaced: a matter of a second.
+            }
+            try{
+                bool embedded=Embedded;
+                if(trace!=null)trace.Event("yt-dlp transport: "+(embedded?"module CLI":"legacy CLI"));
+                return await Runner.Run(embedded?Python:Paths.Tool("yt-dlp"),
+                    embedded?new[]{"-I","-B","-m","yt_dlp"}.Concat(args):args,ct,timeout,capture,progress,trace);
+            }finally{lock(gate)running--;}
+        }
+        sealed class Release : IDisposable { public void Dispose(){TaskCompletionSource<bool> done;lock(gate){done=held;held=null;}GuestExtractor.Shared.Resume();if(done!=null)done.TrySetResult(true);} }
+        // Nothing runs from the bundle until the result is disposed, so that its folder can be replaced.
+        internal static async Task<IDisposable> Hold(CancellationToken ct,int waitMs=20000){
+            lock(gate){if(held!=null)throw new InvalidOperationException("The extractor is already held.");held=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);}
+            var release=new Release();
+            try{
+                await Task.Run(new Action(GuestExtractor.Shared.Pause)).ConfigureAwait(false);
+                for(var clock=Stopwatch.StartNew();;){
+                    lock(gate)if(running==0)return release;
+                    if(clock.ElapsedMilliseconds>waitMs)throw new IOException(L.T("yt-dlp is busy. Wait until the current request ends and try again."));
+                    await Task.Delay(100,ct).ConfigureAwait(false);
+                }
+            }catch{release.Dispose();throw;}
         }
     }
 
@@ -48,7 +77,7 @@ namespace LowTube {
         Session current;
         Active active;
         long nextId;
-        bool closed;
+        bool closed,paused;
 
         sealed class Active {
             internal Session Session;
@@ -77,6 +106,7 @@ namespace LowTube {
                 start.UseShellExecute=false;start.CreateNoWindow=true;
                 start.RedirectStandardInput=true;start.RedirectStandardOutput=true;start.RedirectStandardError=true;
                 start.StandardOutputEncoding=Encoding.UTF8;start.StandardErrorEncoding=Encoding.UTF8;
+                start.EnvironmentVariables["LOWTUBE_PLAYER_CACHE"]=ExtractorRuntime.PlayerCache;
                 process=new Process{StartInfo=start};
             }
             internal int StartupRemaining { get { return Math.Max(0,StartupMs-(int)age.ElapsedMilliseconds); } }
@@ -197,7 +227,7 @@ namespace LowTube {
             if(!ExtractorRuntime.Embedded || !File.Exists(ExtractorRuntime.WorkerScript) || !File.Exists(JavaScriptRuntime.Executable))return;
             Session recycle=null;
             lock(gate){
-                if(closed || DateTime.UtcNow<retryAt)return;
+                if(closed || paused || DateTime.UtcNow<retryAt)return;
                 if(current!=null){
                     if(active==null && current.Ready.Status==TaskStatus.RanToCompletion && current.Ready.Result && DateTime.UtcNow>=nextRamCheck){
                         nextRamCheck=DateTime.UtcNow.AddSeconds(5);
@@ -344,6 +374,12 @@ namespace LowTube {
                 return done;
             }
         }
+        internal void Pause() {
+            Session worker;
+            lock(gate){paused=true;worker=current;current=null;active=null;}
+            if(worker!=null)worker.Stop(false);
+        }
+        internal void Resume() { lock(gate){paused=false;retryAt=DateTime.MinValue;} }
         internal void Shutdown() {
             Session worker;
             bool idle;

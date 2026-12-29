@@ -107,6 +107,12 @@ try {
         [pscustomobject]@{ Id=4242; Path="D:\Another copy\LowTube.exe" }
         [pscustomobject]@{ Id=4343; Path=$null }
     }'
+    Write-Fixture "$app\tools\yt-dlp\marker.txt" 'current yt-dlp'
+    Write-Fixture "$app\tools\yt-dlp.new\marker.txt" 'abandoned yt-dlp'
+    $run = Run-Setup $app '-StageYtDlp'
+    Assert ($run.code -eq 0 -and (Read-Fixture "$app\tools\yt-dlp\marker.txt") -eq 'current yt-dlp' -and (Read-Fixture "$app\tools\yt-dlp.new\marker.txt") -eq 'new yt-dlp' -and
+        -not (Test-Path "$app\tools\mpv") -and @(Get-ChildItem $app -Force -Filter '.setup-*').Count -eq 0) 'setup run prepares a new yt-dlp beside the current one while LowTube runs'
+    [IO.File]::Delete("$app\work.log")
     $run = Run-Setup $app
     Assert ($run.code -eq 1 -and -not $run.work -and $run.text -match 'Close LowTube before' -and $run.text.Contains('D:\Another copy\LowTube.exe') -and
         $run.text -match 'process 4343') 'setup run names every LowTube copy that blocks it'

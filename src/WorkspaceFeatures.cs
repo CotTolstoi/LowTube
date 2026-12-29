@@ -133,6 +133,7 @@ namespace LowTube {
             if(position>=0){RecordWatched(position,duration);ResumeRules.Record(resumePoints,mediaUrl,mediaTitle,position,duration,mediaLive);if((DateTime.UtcNow-lastResumeWrite).TotalSeconds>=5){SaveResume();lastResumeWrite=DateTime.UtcNow;}}
             if(miniPlayer!=null && miniPlayerVisible)miniPlayer.UpdateProgress(position,duration,paused);
             ObserveContinuity(sample);
+            CheckSlowPlayback(sample);
             RefreshPlaybackStatus();
         }
         bool TryPlaybackSnapshot(string session,out Dictionary<string,object> snapshot){

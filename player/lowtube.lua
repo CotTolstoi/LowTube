@@ -657,6 +657,20 @@ mp.register_script_message('lowtube-menu-toggle',function()
  mp.add_forced_key_binding('MOUSE_MOVE','lowtube-menu-move',function() local i=mouse_row();if i and i~=menu_index then menu_index=i;draw_menu() end end)
  draw_menu();menu_timer=mp.add_periodic_timer(0.25,draw_menu)
 end)
+-- The host saw that most frames are skipped. Enter accepts the lower quality while the text is visible.
+local offer_timer
+local function end_offer()
+ if offer_timer then offer_timer:kill();offer_timer=nil end
+ mp.remove_key_binding('lowtube-offer-enter')
+end
+mp.register_script_message('lowtube-offer-quality',function(height,text)
+ end_offer()
+ if not progress_active then return end
+ mp.osd_message(text,12)
+ mp.add_forced_key_binding('ENTER','lowtube-offer-enter',function() end_offer();mp.osd_message('',0);mp.commandv('script-message','lowtube-quick','height',height) end)
+ offer_timer=mp.add_timeout(12,end_offer)
+end)
+mp.register_event('end-file',end_offer)
 mp.register_script_message('lowtube-menu-state',function(payload)
  local value=require('mp.utils').parse_json(payload)
  if value then

@@ -35,7 +35,10 @@ namespace LowTube {
         }
         // On a pool thread: HttpWebRequest looks up the proxy and the address before it becomes asynchronous.
         public static Task<UpdateResult> Run(CancellationToken ct) { return Task.Run(()=>Ask(Latest,TimeoutMs,MaxBytes,ct)); }
-        public static async Task<UpdateResult> Ask(string url,int timeoutMs,int maxBytes,CancellationToken ct) {
+        public static Task<UpdateResult> Ask(string url,int timeoutMs,int maxBytes,CancellationToken ct) {
+            return Ask(url,timeoutMs,maxBytes,ct,(status,body)=>Read(status,body,AppVersion.Current),L.T("Could not reach GitHub. Check the internet connection and try again."));
+        }
+        internal static async Task<UpdateResult> Ask(string url,int timeoutMs,int maxBytes,CancellationToken ct,Func<int,string,UpdateResult> parse,string offline) {
             InnerTubeClient.ConfigureHttpDefaults();
             var request=(HttpWebRequest)WebRequest.Create(url);
             request.UserAgent="LowTube";request.Accept="application/vnd.github+json";
@@ -50,18 +53,18 @@ namespace LowTube {
                     using(var body=new MemoryStream()) {
                         var chunk=new byte[8192];int read;
                         while((read=await stream.ReadAsync(chunk,0,chunk.Length,timeout.Token).ConfigureAwait(false))>0) {
-                            if(body.Length+read>maxBytes)return Read(0,"",AppVersion.Current);
+                            if(body.Length+read>maxBytes)return parse(0,"");
                             body.Write(chunk,0,read);
                         }
-                        return Read((int)response.StatusCode,Encoding.UTF8.GetString(body.ToArray()),AppVersion.Current);
+                        return parse((int)response.StatusCode,Encoding.UTF8.GetString(body.ToArray()));
                     }
                 }catch(Exception e){
                     ct.ThrowIfCancellationRequested();
                     var failure=e as WebException;
                     var answer=failure==null?null:failure.Response as HttpWebResponse;
-                    if(answer!=null)using(answer)return Read((int)answer.StatusCode,"",AppVersion.Current);
+                    if(answer!=null)using(answer)return parse((int)answer.StatusCode,"");
                     if(failure!=null || e is IOException || e is OperationCanceledException || e is ObjectDisposedException)
-                        return new UpdateResult{Text=L.T("Could not reach GitHub. Check the internet connection and try again.")};
+                        return new UpdateResult{Text=offline};
                     throw;
                 }
             }

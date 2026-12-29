@@ -22,7 +22,7 @@ WARM_NODE_IDLE_EXIT_MS = 300000
 WARM_NODE_INIT_TIMEOUT = 20.0
 WARM_NODE_SOLVE_TIMEOUT = 60.0
 WARM_NODE_QUIT_TIMEOUT = 2.0
-WARM_NODE_MAX_STDOUT_LINE = 4 * 1024 * 1024
+WARM_NODE_MAX_STDOUT_LINE = 24 * 1024 * 1024
 WARM_NODE_MAX_STDERR_TAIL = 16 * 1024
 WARM_NODE_MAX_NODE_LINE = 32 * 1024 * 1024
 WARM_NODE_BREAKER_LIMIT = 2
@@ -34,6 +34,7 @@ const DEFAULT_MAX_ENTRIES = 3;
 const DEFAULT_MAX_BYTES = 12 * 1024 * 1024;
 const DEFAULT_IDLE_MS = 300000;
 const MAX_LINE_BYTES = 32 * 1024 * 1024;
+const MAX_KEPT_LENGTH = 8 * 1024 * 1024; // one answer has to fit into the line limit of the worker
 
 let maxEntries = DEFAULT_MAX_ENTRIES;
 let maxBytes = DEFAULT_MAX_BYTES;
@@ -147,15 +148,27 @@ function handleMessage(msg) {
       return;
     }
     const cached = cacheGet(msg.key);
-    if (!cached && typeof msg.player !== 'string') {
+    const prepared = cached ? cached.code : typeof msg.prepared === 'string' ? msg.prepared : null;
+    if (prepared === null && typeof msg.player !== 'string') {
       writeMsg({ id, ok: true, status: 'need_player' });
       return;
     }
     try {
-      const input = cached
-        ? { type: 'preprocessed', preprocessed_player: cached.code, requests: msg.requests }
+      const input = prepared !== null
+        ? { type: 'preprocessed', preprocessed_player: prepared, requests: msg.requests }
         : { type: 'player', player: msg.player, requests: msg.requests, output_preprocessed: true };
-      const out = jsc(input);
+      let out;
+      try {
+        out = jsc(input);
+      } catch (err) {
+        if (cached || prepared === null) throw err;
+      }
+      const complete = !!out && out.type === 'result' && Array.isArray(out.responses)
+        && out.responses.length > 0 && out.responses.every((r) => r && r.type === 'result');
+      if (!cached && prepared !== null && !complete) {
+        writeMsg({ id, ok: true, status: 'need_player' }); // A saved player that fails is prepared anew.
+        return;
+      }
       if (!out || typeof out !== 'object' || typeof out.type !== 'string') {
         writeMsg({ id, ok: false, error: 'Unexpected jsc output shape' });
         return;
@@ -168,11 +181,11 @@ function handleMessage(msg) {
         writeMsg({ id, ok: false, error: 'Unexpected jsc result shape' });
         return;
       }
-      if (!cached && typeof out.preprocessed_player === 'string'
-          && out.responses.length > 0 && out.responses.every((r) => r && r.type === 'result')) {
-        cacheSet(msg.key, out.preprocessed_player);
-      }
-      writeMsg({ id, ok: true, status: 'solved', cached: !!cached, responses: out.responses });
+      const fresh = prepared === null && complete && typeof out.preprocessed_player === 'string' ? out.preprocessed_player : null;
+      if (!cached && complete && (fresh !== null || prepared !== null)) cacheSet(msg.key, fresh !== null ? fresh : prepared);
+      const answer = { id, ok: true, status: 'solved', cached: !!cached, responses: out.responses };
+      if (msg.keep === true && fresh !== null && fresh.length <= MAX_KEPT_LENGTH) answer.prepared = fresh;
+      writeMsg(answer);
     } catch (err) {
       writeMsg({ id, ok: false, error: String(err && err.message ? err.message : err).slice(0, 2000) });
     }
@@ -566,12 +579,74 @@ class WarmNodeSession:
                     pass
 
 
+class PreparedPlayerStore:
+    """Prepared player code of earlier runs. Preparing it is most of the work of the first slow extraction."""
+
+    LIMIT = 3
+
+    def __init__(self, folder):
+        self._folder = folder
+
+    def _path(self, key):
+        return os.path.join(self._folder, hashlib.sha256(key.encode("utf-8")).hexdigest() + ".player")
+
+    def load(self, key):
+        if not self._folder:
+            return None
+        try:
+            path = self._path(key)
+            with open(path, "rb") as file:
+                checksum, body = file.readline().strip(), file.read()
+            if hashlib.sha256(body).hexdigest().encode("ascii") != checksum:
+                raise ValueError("damaged")
+            text = body.decode("utf-8")
+            os.utime(path)
+            return text
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            self.drop(key)
+            return None
+
+    def save(self, key, code):
+        if not self._folder or not isinstance(code, str) or not code:
+            return
+        temporary = None
+        try:
+            os.makedirs(self._folder, exist_ok=True)
+            body = code.encode("utf-8")
+            temporary = self._path(key) + f".{os.getpid()}.tmp"
+            with open(temporary, "wb") as file:
+                file.write(hashlib.sha256(body).hexdigest().encode("ascii") + b"\n" + body)
+            os.replace(temporary, self._path(key))
+            temporary = None
+            files = [entry for entry in os.scandir(self._folder) if entry.name.endswith(".player")]
+            for entry in sorted(files, key=lambda item: item.stat().st_mtime, reverse=True)[self.LIMIT:]:
+                os.remove(entry.path)
+        except (OSError, ValueError):
+            pass
+        finally:
+            if temporary:
+                try:
+                    os.remove(temporary)
+                except OSError:
+                    pass
+
+    def drop(self, key):
+        try:
+            os.remove(self._path(key))
+        except OSError:
+            pass
+
+
 class WarmNodeManager:
     def __init__(self, *, breaker_limit=WARM_NODE_BREAKER_LIMIT,
                  init_timeout=WARM_NODE_INIT_TIMEOUT,
                  solve_timeout=WARM_NODE_SOLVE_TIMEOUT,
                  session_factory=None,
-                 driver_js=NODE_DRIVER_JS):
+                 driver_js=NODE_DRIVER_JS,
+                 store=None):
+        self._store = store if store is not None else PreparedPlayerStore(os.environ.get("LOWTUBE_PLAYER_CACHE", ""))
         self._lock = threading.Lock()
         self._breaker = CircuitBreaker(breaker_limit)
         self._init_timeout = init_timeout
@@ -634,6 +709,17 @@ class WarmNodeManager:
                         "requests": requests_payload,
                     }, timeout=self._solve_timeout)
                     if resp.get("ok") and resp.get("status") == "need_player":
+                        prepared = self._store.load(cache_key)
+                        if prepared is not None:
+                            resp = session.request({
+                                "op": "solve",
+                                "key": cache_key,
+                                "prepared": prepared,
+                                "requests": requests_payload,
+                            }, timeout=self._solve_timeout)
+                            if resp.get("status") != "solved":
+                                self._store.drop(cache_key)
+                    if resp.get("ok") and resp.get("status") == "need_player":
                         try:
                             player_code = get_player_fn()
                         except Exception as exc:
@@ -644,7 +730,10 @@ class WarmNodeManager:
                             "key": cache_key,
                             "player": player_code,
                             "requests": requests_payload,
+                            "keep": True,
                         }, timeout=self._solve_timeout)
+                        if resp.get("ok"):
+                            self._store.save(cache_key, resp.pop("prepared", None))
                     if not resp.get("ok"):
                         raise WarmNodeJsError(str(resp.get("error") or "Warm node solve error."))
                     if resp.get("status") != "solved":

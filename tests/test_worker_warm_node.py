@@ -559,6 +559,64 @@ def test_session_protocol_errors_and_shutdown():
     check(len(shutdown_called) == 1, "main() invokes warm_node_shutdown() in finally")
 
 
+def test_prepared_player_store():
+    _install_fake_ytdlp()
+    w = _load_worker()
+    with tempfile.TemporaryDirectory() as root:
+        folder = os.path.join(root, "player-cache")
+        store = w.PreparedPlayerStore(folder)
+        check(store.load("a") is None and not os.path.exists(folder), "an empty store answers nothing and creates nothing")
+        text = "код \r\n\u2028 '\"" * 9
+        store.save("a", text)
+        check(store.load("a") == text, "the prepared player is returned exactly as it was saved")
+        with open(store._path("a"), "r+b") as file:
+            file.seek(80)
+            file.write(b"#")
+        check(store.load("a") is None and not os.path.exists(store._path("a")), "a damaged file is refused and removed")
+        for index, key in enumerate("abcd"):
+            store.save(key, "code " + key)
+            os.utime(store._path(key), (1000 + index, 1000 + index)) if os.path.exists(store._path(key)) else None
+        store.save("e", "code e")
+        left = [key for key in "abcde" if store.load(key)]
+        check(left == ["c", "d", "e"] and len(os.listdir(folder)) == 3, "only the three newest players stay")
+        off = w.PreparedPlayerStore("")
+        off.save("a", "x")
+        check(off.load("a") is None, "without a folder nothing is kept")
+        blocked = w.PreparedPlayerStore(os.path.join(store._path("c"), "x"))
+        blocked.save("a", "x")
+        check(blocked.load("a") is None, "a folder that cannot be created is not an error")
+
+        sent = []
+        stale = [False]
+
+        def handler(payload, session):
+            if payload["op"] != "solve":
+                return {"ok": True}
+            sent.append(next((name for name in ("player", "prepared") if name in payload), "key"))
+            if sent[-1] == "key" or (sent[-1] == "prepared" and stale[0]):
+                return {"ok": True, "status": "need_player"}
+            answer = {"ok": True, "status": "solved", "cached": False, "responses": [{"type": "result", "data": {}}]}
+            if payload.get("keep"):
+                answer["prepared"] = "prepared code"
+            return answer
+
+        def solve(url="https://youtube.com/p.js"):
+            sent.clear()
+            manager = w.WarmNodeManager(session_factory=lambda cmd: FakeSession(handler), store=store)
+            manager.solve_group(exe_path="node.exe", version_tuple=(22, 23, 4), jitless=False, lib_code="L", core_code="C",
+                                script_hash="h", player_url=url, requests_payload=[{"type": "n", "challenges": ["a"]}],
+                                get_player_fn=lambda: "PLAYER")
+            return ",".join(sent)
+
+        check(solve() == "key,player", "a new player is prepared from its code")
+        check(solve() == "key,prepared", "the next run of the program uses the saved form and does not ask for the code")
+        check(solve("https://youtube.com/other.js") == "key,player", "another player version is prepared anew")
+        stale[0] = True
+        check(solve() == "key,prepared,player", "a saved player that no longer solves is replaced")
+        stale[0] = False
+        check(solve() == "key,prepared", "and the replacement is used afterwards")
+
+
 def test_real_node_if_present():
     if not NODE_EXE.is_file():
         print("INFO: tools/js/node22/node.exe not present; skipping optional local Node runtime checks")
@@ -699,6 +757,39 @@ def test_real_node_if_present():
             sess_ejs.kill()
 
 
+def test_real_node_prepared_player():
+    if not NODE_EXE.is_file():
+        return
+    _install_fake_ytdlp()
+    w = _load_worker()
+    core = r"""
+    var jsc = function(input) {
+      const prepared = input.type === 'player' ? 'PP:' + input.player : input.preprocessed_player;
+      if (prepared === 'throws') throw new Error('broken');
+      const type = prepared === 'fails' ? 'error' : 'result';
+      return { type: 'result', preprocessed_player: prepared, responses: input.requests.map((r) => ({ type, data: { from: prepared }, error: 'x' })) };
+    };
+    """
+    session = w.WarmNodeSession([str(NODE_EXE), *w.build_node_args((22, 23, 4)), "-e", w._node_driver_eval_arg()])
+    try:
+        session.start()
+        session.request({"op": "init", "lib": "const lib = {};", "core": core, "hash": "h"}, timeout=10.0)
+        requests = [{"type": "n", "challenges": ["a"]}]
+
+        def solve(key, **extra):
+            return session.request({"op": "solve", "key": key, "requests": requests, **extra}, timeout=20.0)
+
+        big = "x" * (5 * 1024 * 1024)
+        check(solve("a", player=big, keep=True).get("prepared") == "PP:" + big, "real Node driver hands out a prepared player of 5 MB")
+        check("prepared" not in solve("b", player="p"), "real Node driver keeps it to itself unless asked")
+        check(solve("c", prepared="PP:saved")["responses"][0]["data"] == {"from": "PP:saved"} and solve("c")["cached"] is True,
+              "real Node driver solves with a saved player and remembers it")
+        check(solve("d", prepared="throws").get("status") == "need_player" and solve("d", prepared="fails").get("status") == "need_player"
+              and solve("d").get("status") == "need_player", "real Node driver asks for the code when a saved player fails, and does not remember it")
+    finally:
+        session.close()
+
+
 def test_real_ytdlp_registration_if_present():
     if not YTDLP_PACKAGES.is_dir():
         print("INFO: tools/yt-dlp/packages not present; skipping optional real yt_dlp registration check")
@@ -790,9 +881,11 @@ def main():
     test_args_and_guards()
     test_manager_protocol_breaker_and_reinit()
     test_session_protocol_errors_and_shutdown()
+    test_prepared_player_store()
     test_extractor_session_follows_system_proxy()
     test_worker_process_accepts_bom()
     test_real_node_if_present()
+    test_real_node_prepared_player()
     test_real_ytdlp_registration_if_present()
     print(f"Warm Node JSC offline checks complete: {PASS_COUNT} passed.")
 
