@@ -4,6 +4,13 @@ For a clean Windows x64 install, follow README.md. Run SETUP.cmd to install
 and verify the dependencies, then start LowTube. Current browser-session
 guidance is in docs/README_UK.txt and the account documentation.
 
+## 1.7.2
+- Fixed the player window changing both its width and its height when, after a
+  resize, a video with other proportions opens (for example 4:3 after 16:9).
+  LowTube could remember a size from the middle of the resize. Now the final size
+  is kept, and only one side changes.
+- The window is no longer refitted while you still hold its edge.
+
 ## 1.7.1
 - First published version of the 1.7 stage. 1.7.0 was tagged but never published:
   its release checks found that saved player code could be removed right after it

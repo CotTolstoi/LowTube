@@ -141,6 +141,21 @@ namespace LowTube {
     // mpv centres a window of another shape on the previous one and keeps it on the screen, so a portrait
     // video would move the window for good. This remembers one place for each shape until the user moves or
     // resizes the window. Rectangles are client areas; an empty one means full screen, maximized or minimized.
+    // Tells a size that the user gave to the player window from one that mpv chose for a video.
+    // The next video is fitted into the saved size, so it has to be the size the window really has.
+    public sealed class WindowSizeWatch {
+        System.Drawing.Size seen;
+        public void Forget(){seen=System.Drawing.Size.Empty;}
+        public void Fitted(System.Drawing.Size size){seen=Player.HasUsableWindowSize(size.Width,size.Height)?size:System.Drawing.Size.Empty;}
+        public bool Resized(System.Drawing.Size size,Settings settings){
+            if(!Player.HasUsableWindowSize(size.Width,size.Height))return false;
+            if(seen.IsEmpty){seen=size;return false;}
+            if(Math.Abs(size.Width-seen.Width)<=2 && Math.Abs(size.Height-seen.Height)<=2)return false; // rounding by mpv
+            seen=size;
+            if(size.Width==settings.PlayerWindowWidth && size.Height==settings.PlayerWindowHeight)return false;
+            settings.PlayerWindowWidth=size.Width;settings.PlayerWindowHeight=size.Height;return true;
+        }
+    }
     public sealed class WindowPlace {
         readonly List<System.Drawing.Rectangle> places=new List<System.Drawing.Rectangle>();
         System.Drawing.Rectangle last,seen;bool pending;
@@ -207,7 +222,7 @@ namespace LowTube {
         Stopwatch mediaClock;
         bool loadObserved,playbackObserved,awaitingEntry,loadPaused;
         bool nextNeedsAudio, preparedOpening, preparedNeedsAudio, preparedAudioVerified, fullscreen;
-        System.Drawing.Size observedClientSize;
+        readonly WindowSizeWatch sizeWatch=new WindowSizeWatch();
         string appliedAutofit;
         bool windowSizeReady,applyingAutofit;
         WindowPlace place=new WindowPlace();IntPtr placeWindow;
@@ -820,7 +835,7 @@ namespace LowTube {
         void UpdateProperty(Dictionary<string,object> message){
             object value;message.TryGetValue("data",out value);
             switch(Json.Str(message,"name")){
-                case "fullscreen":fullscreen=Object.Equals(value,true);observedClientSize=System.Drawing.Size.Empty;if(!fullscreen)LeaveFullscreen();break;
+                case "fullscreen":fullscreen=Object.Equals(value,true);sizeWatch.Forget();if(!fullscreen)LeaveFullscreen();break;
                 case "pause":
                     if(value is bool){
                         Action<bool> handler=PauseChanged;
@@ -868,8 +883,7 @@ namespace LowTube {
                 SetWindowPos(window,IntPtr.Zero,outer.Left+to.X-now.X,outer.Top+to.Y-now.Y,0,0,0x15);
         }
         void RememberClientSize(){
-            var size=ClientSize(NormalWindow());
-            observedClientSize=HasUsableWindowSize(size.Width,size.Height)?size:System.Drawing.Size.Empty;
+            sizeWatch.Fitted(ClientSize(NormalWindow()));
             windowSizeReady=true;
         }
         // Win32 mpv rounds the display size of anamorphic sources to integer pixels.
@@ -922,11 +936,6 @@ namespace LowTube {
             int height=Math.Max(minH,Math.Min(savedHeight,maxH));
             return width+"x"+height;
         }
-        public static bool ShouldCaptureWindowSize(System.Drawing.Size current,System.Drawing.Size observed,int savedWidth,int savedHeight){
-            if(!HasUsableWindowSize(current.Width,current.Height) || observed.IsEmpty)return false;
-            if(Math.Abs(current.Width-observed.Width)<=2 && Math.Abs(current.Height-observed.Height)<=2)return false;
-            return current.Width!=savedWidth || current.Height!=savedHeight;
-        }
         static string SavedAutofit(Settings settings){
             return HasUsableWindowSize(settings.PlayerWindowWidth,settings.PlayerWindowHeight)?settings.PlayerWindowWidth+"x"+settings.PlayerWindowHeight:"85%";
         }
@@ -934,13 +943,17 @@ namespace LowTube {
             try{
                 if(!Running || !windowSizeReady || applyingAutofit)return false;
                 if(place.Pending)RestorePlace();else place.Idle(WindowBounds());
-                var size=ClientSize(NormalWindow());
-                if(!HasUsableWindowSize(size.Width,size.Height))return false;
-                if(observedClientSize.IsEmpty){observedClientSize=size;return false;}
-                if(Math.Abs(size.Width-observedClientSize.Width)<=2 && Math.Abs(size.Height-observedClientSize.Height)<=2)return false;
-                observedClientSize=size;
-                if(size.Width==settings.PlayerWindowWidth && size.Height==settings.PlayerWindowHeight)return false;
-                settings.PlayerWindowWidth=size.Width;settings.PlayerWindowHeight=size.Height;return true;
+                return sizeWatch.Resized(ClientSize(NormalWindow()),settings);
+            }catch(InvalidOperationException){return false;}
+        }
+        [StructLayout(LayoutKind.Sequential)] struct GuiThreadInfo { public int Size,Flags; public IntPtr Active,Focus,Capture,MenuOwner,MoveSize,Caret; public WindowRect CaretRect; }
+        [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr window,IntPtr process);
+        [DllImport("user32.dll")]static extern bool GetGUIThreadInfo(uint thread,ref GuiThreadInfo info);
+        // The user still holds an edge or the title bar: the size is not final, and fitting the window now would pull it back.
+        public bool WindowBeingDragged(){
+            try{
+                var window=NormalWindow();var info=new GuiThreadInfo{Size=Marshal.SizeOf(typeof(GuiThreadInfo))};
+                return window!=IntPtr.Zero && GetGUIThreadInfo(GetWindowThreadProcessId(window,IntPtr.Zero),ref info) && (info.Flags&2)!=0;
             }catch(InvalidOperationException){return false;}
         }
         static string WindowAutofit(Settings settings,IntPtr window){
@@ -960,9 +973,8 @@ namespace LowTube {
             applyingAutofit=true;
             try{
                 await Command("set_property","options/autofit",value);
+                // sizeWatch keeps the size of the user: a resize that goes on after this one has to be noticed.
                 appliedAutofit=value;
-                // mpv can round the fitted client rectangle. Do not save that correction as a manual resize.
-                observedClientSize=System.Drawing.Size.Empty;
             }finally{applyingAutofit=false;}
         }
         public async Task UpdateWindowAutofit(Settings settings){
@@ -1013,7 +1025,7 @@ namespace LowTube {
         }
         void Shutdown() {
             lock(lifecycle){
-            playing=false;pipe=null;windowHeld=false;windowSizeReady=false;observedClientSize=System.Drawing.Size.Empty;appliedAutofit=null;fullscreen=false;FinishManualNext(false);var connection=ipc;ipc=null;if(connection!=null)connection.Dispose();if(ready!=null)ready.TrySetCanceled();if(loaded!=null)loaded.TrySetCanceled();if(events!=null){events.Dispose();events=null;}
+            playing=false;pipe=null;windowHeld=false;windowSizeReady=false;sizeWatch.Forget();appliedAutofit=null;fullscreen=false;FinishManualNext(false);var connection=ipc;ipc=null;if(connection!=null)connection.Dispose();if(ready!=null)ready.TrySetCanceled();if(loaded!=null)loaded.TrySetCanceled();if(events!=null){events.Dispose();events=null;}
             if(job!=null) { job.Dispose(); job=null; }
             if(process!=null) { try { if(!process.HasExited) process.Kill(); } catch(InvalidOperationException){} process.Dispose(); process=null; }
         }

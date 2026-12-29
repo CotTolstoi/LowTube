@@ -77,7 +77,7 @@ namespace LowTube {
             featureTimer.Tick+=async delegate{
                 if(closing)return;
                 if(settings.PlayerOnTop && settings.AboveFullscreen && player.Running && !mediaAudio)player.RaiseTopmost();
-                if(player.CaptureWindowSize(settings)){
+                if(!player.WindowBeingDragged() && player.CaptureWindowSize(settings)){
                     SchedulePlayerSettings();
                     try{await player.UpdateWindowAutofit(settings);}catch(IOException){}catch(InvalidOperationException){}catch(TimeoutException){}catch(OperationCanceledException){}
                 }

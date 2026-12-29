@@ -467,16 +467,19 @@ public static class CoreTests {
             file(larger,portrait);Check(file(portrait,new System.Drawing.Rectangle(7,90,1000,563)).Location==larger.Location,"the window returns to the place that the user gave it by resizing");
             file(larger,pushed);var dragged=pushed;dragged.X=400;place.Opening(dragged);
             Check(place.Shown(dragged)==none && file(dragged,portrait)==none && file(portrait,pushed).Location==dragged.Location,"a window dragged while a video opens keeps its new place");
-            Check(!Player.ShouldCaptureWindowSize(new System.Drawing.Size(160,28),new System.Drawing.Size(960,540),960,540),
-                "CaptureWindowSize rejects tiny transient Win32 rects");
-            Check(!Player.ShouldCaptureWindowSize(new System.Drawing.Size(405,720),new System.Drawing.Size(960,540),960,540),
-                "CaptureWindowSize rejects narrow vertical Short rects below floor");
-            Check(!Player.ShouldCaptureWindowSize(new System.Drawing.Size(962,539),new System.Drawing.Size(960,540),960,540),
-                "CaptureWindowSize ignores <=2px rounding jitter");
-            Check(!Player.ShouldCaptureWindowSize(new System.Drawing.Size(960,540),System.Drawing.Size.Empty,0,0),
-                "CaptureWindowSize requires an initial valid baseline before saving");
-            Check(Player.ShouldCaptureWindowSize(new System.Drawing.Size(1100,618),new System.Drawing.Size(960,540),960,540),
-                "CaptureWindowSize persists genuine manual user resizes");
+            var sized=new Settings();var watch=new WindowSizeWatch();
+            Func<int,int,bool> resized=(w,h)=>watch.Resized(new System.Drawing.Size(w,h),sized);Func<string> kept=()=>sized.PlayerWindowWidth+"x"+sized.PlayerWindowHeight;
+            Check(!resized(960,540) && kept()=="0x0","a first look at the window is not a resize");
+            Check(!resized(160,28) && !resized(405,720) && kept()=="0x0","tiny transient and narrow vertical windows are not saved");
+            Check(!resized(962,539) && kept()=="0x0","2 pixels of rounding are not a resize");
+            Check(resized(1029,578) && kept()=="1029x578","a resize by the user is saved");
+            Check(resized(800,450) && kept()=="800x450","a resize that goes on after it was noticed once is saved at its final size");
+            Check(!resized(799,450) && kept()=="800x450","mpv may round the size it was given");
+            Check(resized(1000,700) && resized(1000,562) && kept()=="1000x562","a free shape that mpv corrects to the shape of the video is not kept");
+            watch.Fitted(new System.Drawing.Size(749,562));
+            Check(!resized(749,562) && kept()=="1000x562","a video of another shape does not change the saved size");
+            Check(resized(640,480) && kept()=="640x480","a resize during that video does");
+            watch.Forget();Check(!resized(1600,900) && kept()=="640x480","the first size after full screen is not a resize");
 
             if(arguments.Length==1) {
                 var selectors=new Dictionary<string,string>();var clean=new Settings();
