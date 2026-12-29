@@ -120,6 +120,8 @@ static class WorkerTransportTests {
             Check(badHost.Code==1 && badHost.Error.Contains("Expected a YouTube video URL"),"real yt-dlp-worker.py rejects non-YouTube URLs offline");
             var cookieReq=liveSession.Exchange(2,new[]{"--cookies","secret.txt","--","https://www.youtube.com/watch?v=rMW2sfAWIJU"},3000,CancellationToken.None).GetAwaiter().GetResult();
             Check(cookieReq.Code==1 && cookieReq.Error.Contains("Cookies are unavailable"),"real yt-dlp-worker.py rejects --cookies requests offline");
+            var renewed=liveSession.Exchange(3,new[]{"--no-playlist","--","https://example.invalid/x"},8000,CancellationToken.None,true).GetAwaiter().GetResult();
+            Check(renewed.Code==1 && renewed.Error.Contains("Expected a YouTube video URL"),"real yt-dlp-worker.py goes on after a request for a new visitor");
         }finally{liveSession.Stop(true);}
     }
 }

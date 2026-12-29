@@ -449,7 +449,7 @@ public static class Stage0ExtractorTests {
         RecordOpen(afterLease, true);
         Check(!IsBreakerOpen(), "healthy RecordStreamOpenResult resets Stage 0 circuit breaker");
 
-        // 12. StreamOpenException on Stage 0 evicts \nstage0-nojs, updates Stage 0 breaker only, and refreshes via worker; node
+        // 12. A refused Stage 0 stream is asked for once more as a new visitor, and only then through worker; node
         Backend.ClearMetadataCache();
         stage0Calls = 0; noJsCalls = 0; nodeCalls = 0;
         var bOpenFail = CreateBackend(
@@ -459,21 +459,34 @@ public static class Stage0ExtractorTests {
         var initStage0 = await CallResolvePlayback(bOpenFail, VideoUrl);
         var openInternal = typeof(StreamOpenRecovery).GetMethods(BindingFlags.Static | BindingFlags.NonPublic).First(m => m.Name == "Open" && m.GetParameters().Length == 10);
         var refMethod = BackendType.GetMethod("RefreshPlayback", BindingFlags.Instance | BindingFlags.NonPublic);
-        int opens = 0;
-        var recovered = await (Task<Dictionary<string, object>>)openInternal.Invoke(null, new object[] {
-            initStage0, true, null,
-            (Func<Dictionary<string, object>, Task<Dictionary<string, object>>>)(cur => (Task<Dictionary<string, object>>)refMethod.Invoke(bOpenFail, new object[] { VideoUrl, false, cur, CancellationToken.None, null })),
-            (Func<Dictionary<string, object>, Task>)(cur => { opens++; if (opens == 1) throw new StreamOpenException("loading failed"); return Task.FromResult(0); }),
-            (Action)(() => bOpenFail.InvalidateStreamCache(VideoUrl)),
+        int opens = 0, refusals = 1;
+        Func<Backend, Dictionary<string, object>, Task<Dictionary<string, object>>> openWith = (b, first) => (Task<Dictionary<string, object>>)openInternal.Invoke(null, new object[] {
+            first, true, null,
+            (Func<Dictionary<string, object>, Task<Dictionary<string, object>>>)(cur => (Task<Dictionary<string, object>>)refMethod.Invoke(b, new object[] { VideoUrl, false, cur, CancellationToken.None, null })),
+            (Func<Dictionary<string, object>, Task>)(cur => { opens++; if (opens <= refusals) throw new StreamOpenException("loading failed"); return Task.FromResult(0); }),
+            (Action)(() => b.InvalidateStreamCache(VideoUrl)),
             CancellationToken.None, null,
             (Func<Dictionary<string, object>, bool>)IsGuestFast,
             (Action<Dictionary<string, object>, bool>)RecordOpen
         });
-        Check(Json.Str(recovered, "format_id") == "137+140" && opens == 2 && nodeCalls == 1 && noJsCalls == 0 && GuestFastFailures() == 0 && Cache().Get(stage0CacheKey) == null,
-            "StreamOpenException on Stage 0 evicts \\nstage0-nojs, spares guest-nojs counter, and refreshes via worker; node");
+        // Links of other videos came from the same refused visitor; what the worker found did not.
+        Cache().Put("other\nstage0-nojs", GetRoot(validMapped), 1000);
+        Cache().Put("other\nguest-nojs", GetRoot(validMapped), 1000);
+        var recovered = await openWith(bOpenFail, initStage0);
+        Check(IsStage0(recovered) && opens == 2 && stage0Calls == 2 && nodeCalls == 0 && noJsCalls == 0 && !IsBreakerOpen(),
+            "a refused Stage 0 stream is asked for again as a new visitor without yt-dlp");
+        Check(Cache().Get("other\nstage0-nojs") == null && Cache().Get("other\nguest-nojs") != null,
+            "a refused visitor loses its links of every video, and only its own");
 
-        // Second Stage 0 StreamOpenException trips breaker
-        RecordOpen(initStage0, false);
+        Backend.ClearMetadataCache();
+        stage0Calls = 0; noJsCalls = 0; nodeCalls = 0; opens = 0; refusals = 2;
+        var bRefusedTwice = CreateBackend(
+            cfg1080, true, "stamp7b",
+            (u, c) => { stage0Calls++; return Task.FromResult(SuccessResult(GetRoot(validMapped), 1000)); },
+            (emb, noJs, args, use) => { if (noJs) noJsCalls++; else nodeCalls++; return new RunResult { Code = 0, Output = workerOkJson, Error = "" }; });
+        recovered = await openWith(bRefusedTwice, await CallResolvePlayback(bRefusedTwice, VideoUrl));
+        Check(Json.Str(recovered, "format_id") == "137+140" && !IsStage0(recovered) && opens == 3 && stage0Calls == 2 && nodeCalls == 1 && noJsCalls == 0 && Cache().Get(stage0CacheKey) == null,
+            "two refused Stage 0 visitors lead to worker; node");
         Check(IsBreakerOpen() && GuestFastFailures() == 0, "2 consecutive Stage 0 StreamOpenExceptions trip Stage 0 breaker without blocking worker; no-js");
 
         // 13. Cancellation never increments Stage 0 breaker or wedges probe
@@ -525,6 +538,12 @@ public static class Stage0ExtractorTests {
             && sentVisitorsInBody[1] == "ANON_VD_001" && sentVisitorsInHeader[1] == "ANON_VD_001"
             && (string)GetCachedVisitorMethod.Invoke(null, null) == "ANON_VD_001",
             "cold visitorData bootstrap retries once with body+header and caches token");
+        RecordOpen(initStage0, false);
+        Check((string)GetCachedVisitorMethod.Invoke(null, null) == "", "a refused stream forgets the anonymous visitor");
+        vdCalls = 0; sentVisitorsInBody.Clear(); sentVisitorsInHeader.Clear();
+        await tBootstrap(VideoUrl, CancellationToken.None);
+        Check(vdCalls == 2 && sentVisitorsInBody[0] == "" && (string)GetCachedVisitorMethod.Invoke(null, null) == "ANON_VD_001", "the next request starts without the refused visitor");
+        RecordOpen(initStage0, true);
 
         // 14b. Warm 1-RTT hit: second call sends cached visitorData in 1 transport call
         vdCalls = 0; sentVisitorsInBody.Clear(); sentVisitorsInHeader.Clear();

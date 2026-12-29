@@ -885,6 +885,42 @@ def test_worker_process_accepts_bom():
                   f"worker process starts when stdin begins {name}")
 
 
+def test_worker_forgets_refused_visitor():
+    # Every fake session has its own number, as every real one has its own anonymous visitor.
+    with tempfile.TemporaryDirectory() as folder:
+        package = Path(folder) / "yt_dlp"
+        package.mkdir()
+        (package / "__init__.py").write_text(
+            "import sys, types\n"
+            "class YoutubeDL:\n"
+            "    count = 0\n"
+            "    def __init__(self, params): YoutubeDL.count += 1; self.visitor = YoutubeDL.count\n"
+            "    def extract_info(self, url, download): return {'visitor': self.visitor}\n"
+            "    def sanitize_info(self, data): return data\n"
+            "    def close(self): sys.stderr.write('closed %d\\n' % self.visitor)\n"
+            "def parse_options(args): return types.SimpleNamespace(ydl_opts={})\n", encoding="utf-8")
+        url = ["--", "https://www.youtube.com/watch?v=rMW2sfAWIJU"]
+        requests = [{"fast": [], "node": []}]
+        for number, fresh in enumerate((False, False, True, False)):
+            requests.append({"id": number, "args": url, "new_visitor": fresh})
+        proc = subprocess.run([sys.executable, "-B", str(WORKER_PATH)],
+                              input="".join(json.dumps(r) + "\n" for r in requests).encode(),
+                              capture_output=True, env=dict(os.environ, PYTHONPATH=folder), timeout=30)
+        replies = [json.loads(line) for line in proc.stdout.splitlines()[1:]]
+        check([json.loads(r["output"])["visitor"] for r in replies] == [1, 1, 2, 2],
+              "worker keeps its visitor until the host asks for a new one")
+        check(proc.returncode == 0 and proc.stderr.split() == [b"closed", b"1", b"closed", b"2"],
+              "session of the refused visitor is closed")
+    _install_fake_ytdlp()
+    w = _load_worker()
+    closed = []
+    for mode in (False, True):
+        w.sessions[mode] = ("key", types.SimpleNamespace(close=lambda mode=mode: closed.append(mode)))
+    w.forget_visitor(["--js-runtimes", "node:x", *url])
+    w.forget_visitor(["--js-runtimes", "node:x", *url])
+    check(closed == [True] and list(w.sessions) == [False], "a refused Node.js visitor leaves the no-JS one alone")
+
+
 def main():
     test_args_and_guards()
     test_manager_protocol_breaker_and_reinit()
@@ -892,6 +928,7 @@ def main():
     test_prepared_player_store()
     test_extractor_session_follows_system_proxy()
     test_worker_process_accepts_bom()
+    test_worker_forgets_refused_visitor()
     test_real_node_if_present()
     test_real_node_prepared_player()
     test_real_ytdlp_registration_if_present()

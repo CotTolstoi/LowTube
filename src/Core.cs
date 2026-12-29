@@ -367,7 +367,7 @@ namespace LowTube {
         static readonly TimeSpan Stage0MaxCooldown=TimeSpan.FromMinutes(10);
         internal static Func<DateTime> Stage0Clock=delegate{return DateTime.UtcNow;};
         Dictionary<string,object> embeddedRoot,embeddedSelection;
-        bool usedGuestNodeFallback,escalatedToSaved;
+        bool usedGuestNodeFallback,escalatedToSaved,stage0Retried;
         const string GuestFastSuffix="\nguest-nojs";
         const string GuestFastMarker="_lowtube_guest_nojs";
         const string Stage0Suffix="\nstage0-nojs";
@@ -447,7 +447,17 @@ namespace LowTube {
                 return stage0Failures>=Stage0FailureThreshold && Stage0Clock()<stage0CooldownUntil;
             }
         }
+        // YouTube puts some anonymous visitors into a group whose links are refused (HTTP 403) for every video.
+        // The next request has to come from a new visitor, and links given to the refused one are of no use.
+        static void ForgetVisitor(Dictionary<string,object> info){
+            if(info==null || info.ContainsKey(SavedFallbackMarker))return;
+            if(IsStage0(info)){Stage0Extractor.ClearVisitorData();metadata.RemoveWhere(key=>key.EndsWith(Stage0Suffix,StringComparison.Ordinal));return;}
+            bool noJs=IsGuestFast(info);
+            GuestExtractor.Shared.NewVisitor(noJs);
+            metadata.RemoveWhere(key=>noJs?key.EndsWith(GuestFastSuffix,StringComparison.Ordinal):key.Contains(ClientSuffix));
+        }
         internal static void RecordStreamOpenResult(Dictionary<string,object> info,bool succeeded){
+            if(!succeeded)ForgetVisitor(info);
             if(IsStage0(info)){
                 if(succeeded)ResetStage0Breaker();
                 else RecordStage0Failure();
@@ -558,7 +568,8 @@ namespace LowTube {
                 return Regex.IsMatch(configured,@"^[a-z0-9_]+(?:,[a-z0-9_]+)*$")?configured:"";
             }
         }
-        static string ClientCacheSuffix(string clients){return clients.Length==0?"":"\nplayer_client="+clients;}
+        const string ClientSuffix="\nplayer_client=";
+        static string ClientCacheSuffix(string clients){return clients.Length==0?"":ClientSuffix+clients;}
         internal static object GuestWorkerOptions(Settings settings){
             var backend=new Backend(settings);
             return new{fast=backend.MetadataArguments(false,true,""),node=backend.MetadataArguments(false,false,backend.GuestNodeClients)};
@@ -893,6 +904,13 @@ namespace LowTube {
                 var refreshedSaved=await Resolve(url,audio,ct,progress,false,true,true,false,true);
                 refreshedSaved[SavedFallbackMarker]=true;
                 return refreshedSaved;
+            }
+            // Another visitor is usually served, and asking for one takes a fraction of a second.
+            if(IsStage0(current) && !stage0Retried){
+                stage0Retried=true;
+                if(trace!=null)trace.Event("stage0: stream refused; asking as a new visitor");
+                var again=await TryResolveStage0(Rules.YouTubeUrl(url),audio,false,ct);
+                if(again!=null)return again;
             }
             // The same client may return the same rejected CDN route. The embedded
             // client can offer HLS for public VOD, but has more limited availability.

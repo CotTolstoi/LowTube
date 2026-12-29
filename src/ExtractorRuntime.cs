@@ -77,7 +77,7 @@ namespace LowTube {
         Session current;
         Active active;
         long nextId;
-        bool closed,paused;
+        bool closed,paused,newFastVisitor,newNodeVisitor;
 
         sealed class Active {
             internal Session Session;
@@ -186,8 +186,8 @@ namespace LowTube {
                     throw;
                 }
             }
-            internal async Task<RunResult> Exchange(long id,IEnumerable<string> args,int timeoutMs,CancellationToken ct) {
-                string line=await Transact(new{id=id,args=args.ToArray()},timeoutMs,ct).ConfigureAwait(false);
+            internal async Task<RunResult> Exchange(long id,IEnumerable<string> args,int timeoutMs,CancellationToken ct,bool newVisitor=false) {
+                string line=await Transact(new{id=id,args=args.ToArray(),new_visitor=newVisitor},timeoutMs,ct).ConfigureAwait(false);
                 if(line==null || line.Length>40*1024*1024)throw new IOException("Invalid extractor response.");
                 var data=Json.Object(line);
                 if(Rules.Number(data,"id")!=id)throw new IOException("Unexpected extractor response ID.");
@@ -246,6 +246,10 @@ namespace LowTube {
                 StartupTrace.Mark("extractor worker idle recycle: private bytes over 225 MiB");
                 Task.Run(()=>recycle.Stop(true));
             }
+        }
+        // The worker keeps one yt-dlp session, and so one anonymous visitor, for each mode. YouTube refused the links of this one.
+        internal void NewVisitor(bool noJs) {
+            lock(gate){if(noJs)newFastVisitor=true;else newNodeVisitor=true;}
         }
         internal void PromoteWarmup(StartupTrace.Attempt trace) {
             Session worker;
@@ -343,12 +347,15 @@ namespace LowTube {
                 long id=++nextId;
                 if(foreground && trace!=null)trace.Event("yt-dlp transport: worker; "+(fast?"no-js":"node"));
                 active=request;
-                request.Result=Task.Run(()=>Run(request,id,args,timeoutSeconds,ct));
+                bool newVisitor=fast?newFastVisitor:newNodeVisitor;
+                if(fast)newFastVisitor=false;else newNodeVisitor=false;
+                if(newVisitor && trace!=null)trace.Event("extractor worker asks as a new visitor");
+                request.Result=Task.Run(()=>Run(request,id,args,newVisitor,timeoutSeconds,ct));
             }
             return await request.Result.ConfigureAwait(false);
         }
-        async Task<RunResult> Run(Active request,long id,IEnumerable<string> args,int timeoutSeconds,CancellationToken ct) {
-            try{return await request.Session.Exchange(id,args,timeoutSeconds*1000,ct).ConfigureAwait(false);}
+        async Task<RunResult> Run(Active request,long id,IEnumerable<string> args,bool newVisitor,int timeoutSeconds,CancellationToken ct) {
+            try{return await request.Session.Exchange(id,args,timeoutSeconds*1000,ct,newVisitor).ConfigureAwait(false);}
             catch(OperationCanceledException){
                 // The caller's deadline arrives as a plain cancellation, just ahead of our own timeout.
                 // A worker silent for nearly that long is stuck, not merely browsed past.

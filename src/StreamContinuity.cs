@@ -77,7 +77,7 @@ namespace LowTube {
             if(item==null || item.Ticket!=ticket || player.Session!=ticket || player.Running || advancingQueue || closing || closePending || stoppingPlayer)return;
             waitingPrepared="";prepared=null;EventNote("prepared stream failed");
             if(resumeSession==item.Owner)FinishCurrent(); // The transition was faster than OnEnded.
-            try{new Backend(settings).InvalidateStreamCache(item.Entry.Video.Url);await ContinueQueue(ticket);}
+            try{Backend.RecordStreamOpenResult(item.Info,false);new Backend(settings).InvalidateStreamCache(item.Entry.Video.Url);await ContinueQueue(ticket);}
             catch(Exception e){Error(e);}
         }
         async void QueueChanged(){
@@ -162,7 +162,7 @@ namespace LowTube {
             if(Object.ReferenceEquals(prepared,item)){
                 prepared=null;
                 if(player.Session==item.Ticket){
-                    new Backend(settings).InvalidateStreamCache(entry.Video.Url);
+                    Backend.RecordStreamOpenResult(item.Info,false);new Backend(settings).InvalidateStreamCache(entry.Video.Url);
                     if(resumeSession==item.Owner)resumeSession=""; // mpv has closed that video: if the reopen fails too, Play hides the mini-player.
                 }
             }
@@ -229,9 +229,9 @@ namespace LowTube {
                 if(operation!=null){if(!liveEnded)Notify(L.T("Stream recovery stopped. Check the connection, quality or browser session, then press Play."));return;}
                 while(resumeSession==owner && generation==continuityGeneration && recoveryBudget.Take()){
                     own.Token.ThrowIfCancellationRequested();EventNote("recovery attempt "+recoveryBudget.Attempts);Notify(L.T("Restoring stream… attempt {0}/2",recoveryBudget.Attempts));
+                    Dictionary<string,object> info=null;
                     try{
                         await Task.Delay(recoveryBudget.Attempts==1?1000:3000,own.Token);
-                        Dictionary<string,object> info;
                         using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(own.Token)){
                             timeout.CancelAfter(45000);info=await new Backend(settings).ResolvePlayback(url,audio,timeout.Token,Append,true);
                         }
@@ -245,6 +245,7 @@ namespace LowTube {
                         StartSponsorBlockForCurrent(player.Session); // The new load cleared the segments in mpv.
                         EventNote("recovery succeeded");Notify(L.T("Stream restored."));return;
                     }catch(OperationCanceledException){if(own.IsCancellationRequested)throw;EventNote("recovery request timed out");}
+                    catch(StreamOpenException e){if(e.CanRefresh)Backend.RecordStreamOpenResult(info,false);EventNote("recovery failed "+e.GetType().Name);}
                     catch(Exception e){EventNote("recovery failed "+e.GetType().Name);}
                 }
                 if(!liveEnded)Notify(L.T("Stream recovery stopped. Check the connection, quality or browser session, then press Play."));

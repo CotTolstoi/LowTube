@@ -943,6 +943,13 @@ def extractor(options):
     return session[1]
 
 
+def forget_visitor(args):
+    # A session keeps its anonymous visitor. YouTube can refuse every link of one visitor.
+    session = sessions.pop("--js-runtimes" in args, None)
+    if session is not None:
+        session[1].close()
+
+
 def extract(args):
     if not isinstance(args, list) or len(args) < 2 or args[-2] != "--":
         raise ValueError("Invalid guest extraction request.")
@@ -978,6 +985,8 @@ def main():
             request = json.loads(line)
             messages.clear()
             try:
+                if request.get("new_visitor") is True:
+                    forget_visitor(request["args"])
                 output = extract(request["args"])
                 reply(request["id"], 0, output, "\n".join(messages))
             except Exception as error:

@@ -22,14 +22,15 @@ namespace LowTube {
         public static Task<Dictionary<string,object>> Open(Dictionary<string,object> initial,bool enabled,Func<Task<Dictionary<string,object>>> refresh,Func<Dictionary<string,object>,Task> open,Action invalidate,CancellationToken ct,Action retry=null){
             return Open(initial,enabled,null,refresh==null?(Func<Dictionary<string,object>,Task<Dictionary<string,object>>>)null:(current=>refresh()),open,invalidate,ct,retry);
         }
-        // Retry at most once when fast-stage escalates, once via alternate metadata on post-fast, and at most once via embedded refresh.
+        // Leave the fast stage in at most two steps (a new visitor of the same stage, then the full extraction),
+        // retry once via alternate metadata on post-fast, and at most once via embedded refresh.
         internal static async Task<Dictionary<string,object>> Open(Dictionary<string,object> initial,bool enabled,
             Func<Dictionary<string,object>,Dictionary<string,object>> alternate,
             Func<Dictionary<string,object>,Task<Dictionary<string,object>>> refresh,
             Func<Dictionary<string,object>,Task> open,Action invalidate,CancellationToken ct,Action retry=null,
             Func<Dictionary<string,object>,bool> isFastStage=null,Action<Dictionary<string,object>,bool> onOpenResult=null){
             var info=initial;
-            bool fastEscalated=false,triedAlternate=false,refreshed=false;
+            int fastEscalations=0;bool triedAlternate=false,refreshed=false;
             while(true){
                 ct.ThrowIfCancellationRequested();
                 Dictionary<string,object> candidate=null;
@@ -47,9 +48,9 @@ namespace LowTube {
                     }
                     if(!enabled || !error.CanRefresh)throw;
                     bool currentIsFast=isFastStage!=null && isFastStage(info);
-                    if(currentIsFast && !fastEscalated){
+                    if(currentIsFast && fastEscalations<2){
                         if(refresh==null)throw;
-                        fastEscalated=true;
+                        fastEscalations++;
                     }else{
                         if(!triedAlternate && alternate!=null){
                             triedAlternate=true;

@@ -185,6 +185,7 @@ namespace LowTube {
 
         public void Clear(){lock(gate){items.Clear();pending.Clear();}}
         public void Remove(string key){lock(gate){items.RemoveAll(x=>x.Key==key);pending.Remove(key);}}
+        internal void RemoveWhere(Predicate<string> match){lock(gate)items.RemoveAll(x=>match(x.Key));}
         public Dictionary<string,object> Get(string key){lock(gate){var hit=FindEntry(key);return hit==null?null:hit.Formats.Root;}}
         public void Put(string key,Dictionary<string,object> root,int bytes){lock(gate)Store(key,new ExtractedFormats(root,bytes,false));}
         internal Dictionary<string,object> GetVerifiedPlayback(string key,string selection){
